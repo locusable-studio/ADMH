@@ -41,7 +41,19 @@ class ContentAnalysisTest {
         assertNull(extract(null, "").dueAt)
         assertNull(extract("2026-11-08T09:00:00+08:00", "明天上午九点", true).dueAt)
     }
-    @Test fun itemExtractionRequiresSourceEvidenceAndPreservesUnknownLocation() {
+    @Test fun missingTimeDefaultsToLocalNoon() {
+        fun millis(value: String) = OffsetDateTime.parse(value).toInstant().toEpochMilli()
+        fun extract(now: String, phrase: String = "", due: String? = null) = ContentAnalysis.parseExtraction(
+            JSONObject().put("content", "买牛奶").put("due_at", due ?: JSONObject.NULL)
+                .put("time_phrase", phrase).put("default_noon", true).put("needs_confirmation", false).toString(),
+            "明天买牛奶", millis(now), "Asia/Shanghai").dueAt
+        assertEquals(millis("2026-11-07T12:00:00+08:00"), extract("2026-11-07T10:00:00+08:00"))
+        assertEquals(millis("2026-11-08T12:00:00+08:00"), extract("2026-11-07T12:00:00+08:00"))
+        assertEquals(millis("2026-11-08T12:00:00+08:00"), extract("2026-11-07T14:00:00+08:00", "明天", "2026-11-08T09:00:00+08:00"))
+        assertNull(extract("2026-11-09T14:00:00+08:00", "明天", "2026-11-08T12:00:00+08:00"))
+    }
+    @Test fun itemExtractionRequiresSourceEvidenceAndPreservesUnknownLocation()
+ {
         val original = "护照放在床头柜，钥匙的位置没说。"
         val parsed = ContentAnalysis.parseItems("""{"items":[{"name":"护照","location":"床头柜"},{"name":"钥匙","location":""}]}""", original)
         assertEquals(2, parsed.size)

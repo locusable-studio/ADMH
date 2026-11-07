@@ -1,10 +1,11 @@
 package com.locusable.cuip
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -17,33 +18,94 @@ import org.junit.Test
 
 class VoiceSheetLayoutTest {
     @get:Rule val compose = createComposeRule()
-    @Test fun emptyRetryAndContinueStayCompactAndResetTranscript() {
-        var state by mutableStateOf<VoiceState>(VoiceState.Empty("靠近麦克风，再说一次吧。"))
+    @Test fun capsuleSupportsSilentFinishContinueAndTranscriptionWithoutCountdownText() {
+        var state by mutableStateOf<VoiceState>(VoiceState.Empty("未检测到语音"))
         var draft by mutableStateOf("")
         compose.setContent {
             CuipTheme {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    Surface(Modifier.testTag("capture")) {
-                        VoiceCaptureContent(state, draft, 0f, onStop = { state = VoiceState.Transcribing },
-                            onStart = { draft = ""; state = VoiceState.Recording(0) }, onSettings = {})
-                    }
+                Surface(Modifier.width(280.dp).testTag("capture")) {
+                    VoiceCaptureContent(state, draft, 0f, onStop = { state = VoiceState.Transcribing },
+                        onStart = { draft = ""; state = VoiceState.Recording(0) }, onSettings = {})
                 }
             }
         }
-        compose.onNodeWithText("重新录音").assertIsDisplayed()
-        val emptyHeight = compose.onNodeWithTag("capture").fetchSemanticsNode().boundsInRoot.height
-        compose.onNodeWithText("重新录音").performClick()
-        compose.onNodeWithContentDescription("结束录音，剩余15秒").assertIsDisplayed()
-        val recordingHeight = compose.onNodeWithTag("capture").fetchSemanticsNode().boundsInRoot.height
-        assertTrue("Empty state must wrap its shorter content", emptyHeight < recordingHeight)
-        compose.runOnIdle { state = VoiceState.Result("很长的已保存内容。".repeat(80)) }
-        compose.onNodeWithText("继续录音").assertIsDisplayed().performClick()
-        compose.onNodeWithText("说出你的想法…").assertIsDisplayed()
-        compose.onNodeWithContentDescription("结束录音，剩余15秒").assertIsDisplayed().performClick()
+        val idleBounds = compose.onNodeWithContentDescription("录音胶囊").fetchSemanticsNode().boundsInRoot
+        assertEquals(idleBounds.height, idleBounds.width, 1f)
+        compose.onNodeWithContentDescription("开始录音").assertIsDisplayed().performClick()
+        val activeBounds = compose.onNodeWithContentDescription("录音胶囊").fetchSemanticsNode().boundsInRoot
+        assertTrue(activeBounds.width > idleBounds.width)
+        assertEquals(idleBounds.height, activeBounds.height, 1f)
+        assertEquals(idleBounds.right, activeBounds.right, 1f)
+        compose.onNodeWithContentDescription("结束录音").assertIsDisplayed()
+        compose.onNodeWithText("30").assertDoesNotExist()
+        compose.runOnIdle { draft = "正在识别的内容" }
+        compose.onNodeWithText("正在识别的内容").assertIsDisplayed()
+        compose.onNodeWithContentDescription("结束录音").performClick()
         compose.onNodeWithText("正在转写").assertIsDisplayed()
-        compose.runOnIdle { state = VoiceState.Failed("无法打开麦克风") }
-        compose.onNodeWithText("无法打开麦克风").assertIsDisplayed()
-        compose.onNodeWithText("重新录音").assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("结束录音，剩余15秒").assertIsDisplayed()
+        compose.runOnIdle { state = VoiceState.Result("已保存内容"); draft = "旧转写" }
+        compose.onNodeWithText("旧转写").assertDoesNotExist()
+        compose.onNodeWithContentDescription("开始录音").assertIsDisplayed().performClick()
+        compose.onNodeWithText("旧转写").assertDoesNotExist()
+        compose.runOnIdle { state = VoiceState.Failed("麦克风权限未开启") }
+        compose.onNodeWithText("打开应用设置").assertIsDisplayed()
     }
+    @Test fun longTranscriptFollowsLatestText() {
+        var draft by mutableStateOf("开始")
+        compose.setContent {
+            CuipTheme {
+                Box(Modifier.width(280.dp)) {
+                    VoiceCaptureContent(VoiceState.Recording(1000), draft, 0f, {}, {}, {})
+                }
+            }
+        }
+        compose.runOnIdle { draft = "这是一段连续转写的文本。".repeat(100) }
+        val range = compose.onNodeWithText(draft, useUnmergedTree = true).fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange]
+        assertTrue(range.maxValue() > 0f)
+        assertEquals(range.maxValue(), range.value(), 1f)
+    }
+
+    @Test fun microphoneRemainsAtRightEdgeDuringCollapse() {
+        var state by mutableStateOf<VoiceState>(VoiceState.Recording(1000))
+        compose.setContent {
+            CuipTheme {
+                Box(Modifier.width(280.dp)) {
+                    VoiceCaptureContent(state, "", 0f, {}, {}, {})
+                }
+            }
+        }
+        val right = compose.onNodeWithContentDescription("结束录音").fetchSemanticsNode().boundsInRoot.right
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { state = VoiceState.Empty("无内容") }
+        compose.mainClock.advanceTimeBy(96)
+        val during = compose.onNodeWithContentDescription("开始录音").fetchSemanticsNode().boundsInRoot.right
+        assertEquals(right, during, 1f)
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test fun waveformTapDoesNotDismissButOutsideTapDoes() {
+        var state by mutableStateOf<VoiceState>(VoiceState.Recording(1000))
+        var dismissed = false
+        var stopped = false
+        compose.setContent {
+            CuipTheme {
+                Box(Modifier.width(280.dp).clickable { dismissed = true }) {
+                    VoiceCaptureContent(state, "", 0f, { stopped = true }, {}, {})
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("录音胶囊").performTouchInput {
+            click(Offset(width * 0.2f, center.y))
+        }
+        assertFalse(dismissed)
+        assertFalse(stopped)
+        compose.runOnIdle { state = VoiceState.Transcribing }
+        compose.onNodeWithContentDescription("录音胶囊").performTouchInput {
+            click(Offset(width * 0.2f, center.y))
+        }
+        assertFalse(dismissed)
+        compose.onRoot().performTouchInput { click(Offset(2f, 20f)) }
+        assertTrue(dismissed)
+    }
+
 }

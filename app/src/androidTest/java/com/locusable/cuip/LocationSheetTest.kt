@@ -20,7 +20,7 @@ class LocationSheetTest {
                 items = listOf(ItemLocation("充电器", "桌面")))
         )
         compose.setContent {
-            CuipTheme { LibraryScreen(true, records, null, 0, false, {}, {}, {}, {}) }
+            CuipTheme { LibraryScreen(true, records, null, 0, false, {}, {}, {}) }
         }
         compose.onNodeWithContentDescription("搜索记录").performTextInput("钥匙在抽屉")
         compose.onNodeWithText("抽屉", useUnmergedTree = true).performClick()

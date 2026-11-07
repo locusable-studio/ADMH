@@ -12,7 +12,7 @@ internal class SpeechSegmenter {
     private var previousEnd = 0
 
     val shouldFinishRecording: Boolean
-        get() = if (lastVoiceEnd > 0) processed - lastVoiceEnd >= 48_000 else processed >= 80_000
+        get() = if (lastVoiceEnd > 0) processed - lastVoiceEnd >= 24_000 else processed >= 40_000
 
     fun accept(samples: FloatArray, available: Int): List<SpeechSegment> {
         require(available <= samples.size && available >= processed)

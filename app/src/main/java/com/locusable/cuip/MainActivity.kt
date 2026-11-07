@@ -205,8 +205,6 @@ class MainActivity : ComponentActivity() {
                             } catch (_: Exception) { Toast.makeText(this@MainActivity, "归档失败，请重试", Toast.LENGTH_SHORT).show() }
                         }
                     },
-                    onPreview =
- { startActivity(Intent(this, AssistActivity::class.java)) },
                     onSetAssistant = ::selectAssistant,
                     notificationsAllowed = notificationsAllowed,
                     exactAllowed = exactAllowed,

@@ -18,7 +18,7 @@ import kotlin.math.sqrt
 
 private val completionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-internal const val MAX_RECORDING_MILLIS = 30_000L
+internal const val MAX_RECORDING_MILLIS = 15_000L
 
 sealed interface VoiceState {
     data object Idle : VoiceState
@@ -43,17 +43,19 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
     val draft = mutableDraft.asStateFlow()
     private var recording: Job? = null
     private val stopRequested = AtomicBoolean(false)
+    private val cancelRequested = AtomicBoolean(false)
 
     fun permissionDenied() {
         mutableState.value = VoiceState.Failed("麦克风权限未开启，请在应用设置中开启。")
     }
 
     fun start() {
-        if (recording?.isActive == true || models.state.value != ModelState.Ready) return
+        if (recording?.isCompleted == false || models.state.value != ModelState.Ready) return
         if (ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permissionDenied()
             return
         }
+        cancelRequested.set(false)
         stopRequested.set(false)
         mutableDraft.value = ""
         mutableLevel.value = 0f
@@ -68,8 +70,10 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
             var recordedSamples = FloatArray(0)
             var draft: RecordingDraft? = null
             try {
-                val session = RecordingDraft.begin(getApplication())
-                draft = session
+                val session = withContext(NonCancellable) {
+                    RecordingDraft.begin(getApplication()).also { draft = it }
+                }
+                ensureActive()
                 val live = LiveTranscription(
                     recognize = { samples -> session.recognize(samples) { SenseVoiceEngine.transcribe(models, it) } },
                     onDraft = { mutableDraft.value = it }
@@ -80,11 +84,12 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
                     recordedSamples = samples
                     if (samples.isNotEmpty()) mutableState.value = VoiceState.Transcribing
                 }
-                if (recordedSamples.isEmpty()) {
+                if (recordedSamples.isEmpty() || !hasTranscriptContent(text)) {
                     withContext(Dispatchers.IO) { session.discard() }
-                    mutableState.value = VoiceState.Empty("未检测到语音，本次未保存。")
+                    mutableState.value = VoiceState.Empty("未识别到有效内容，本次未保存。")
                     return@launch
                 }
+                ensureActive()
                 mutableState.value = VoiceState.Saving
                 val savedId = withContext(Dispatchers.IO) { session.save(getApplication(), recordedSamples, text) }
                 mutableState.value = if (savedId == null) VoiceState.Empty("未识别到文字，本次未保存。") else VoiceState.Result(text)
@@ -95,7 +100,11 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
             } catch (_: LinkageError) {
                 mutableState.value = VoiceState.Failed("无法加载识别引擎，请重新安装应用")
             } finally {
-                draft?.let { RecordingDraft.release(it.id) }
+                draft?.let { session ->
+                    try {
+                        if (cancelRequested.get()) withContext(NonCancellable + Dispatchers.IO) { session.discard() }
+                    } finally { RecordingDraft.release(session.id) }
+                }
             }
         }
     }
@@ -107,9 +116,14 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun interruptRecording() {
-        if (mutableState.value is VoiceState.Recording) {
-            stop()
+    fun cancelRecording() {
+        if (mutableState.value is VoiceState.Recording || mutableState.value == VoiceState.Transcribing) {
+            cancelRequested.set(true)
+            stopRequested.set(true)
+            recording?.cancel()
+            mutableDraft.value = ""
+            mutableLevel.value = 0f
+            mutableState.value = VoiceState.Empty("本次录音已取消")
         }
     }
 

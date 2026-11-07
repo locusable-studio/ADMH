@@ -22,7 +22,7 @@ class AnalysisWorker(context: Context, parameters: WorkerParameters) : Coroutine
                 if (!AiSettings.ready(applicationContext)) return saveAsNote(id, record.revision)
                 val general = AiSettings.load(applicationContext)
                 ContentAnalysis.parseExtraction(ContentAnalysis.outputText(ResponsesClient.request(general, AiProfile.GENERAL,
-                    ContentAnalysis.extractionRequest(general, record.text, record.createdAt, record.zoneId))), record.text, record.createdAt)
+                    ContentAnalysis.extractionRequest(general, record.text, record.createdAt, record.zoneId))), record.text, record.createdAt, record.zoneId)
             } else null
             val items = if (category == "item") {
                 if (!AiSettings.ready(applicationContext)) return saveAsNote(id, record.revision)

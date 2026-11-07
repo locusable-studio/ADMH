@@ -13,7 +13,7 @@ class ReminderNavigationTest {
     @Test fun notificationTargetScrollsToOlderRecord() {
         val records = (0..30).map { SavedRecording("$it", File("unused"), "记录 $it", System.currentTimeMillis() - it * 1000L) }
         compose.setContent {
-            CuipTheme { LibraryScreen(true, records, null, 0, false, {}, {}, {}, {}, targetRecordId = "30") }
+            CuipTheme { LibraryScreen(true, records, null, 0, false, {}, {}, {}, targetRecordId = "30") }
         }
         compose.onNodeWithText("记录 30").assertIsDisplayed()
     }

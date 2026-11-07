@@ -16,7 +16,7 @@ class RecordExpansionTest {
             CuipTheme {
                 LibraryScreen(true, listOf(SavedRecording("test", File("unused"), "明天下午三点提醒我取快递。",
                     System.currentTimeMillis(), 3000, category = "todo", reminderText = "取快递", reminderState = "needs_time")),
-                    null, 0, false, { played = true }, {}, {}, {})
+                    null, 0, false, { played = true }, {}, {})
             }
         }
         compose.onNodeWithText("明天下午三点提醒我取快递。", useUnmergedTree = true).assertIsDisplayed()

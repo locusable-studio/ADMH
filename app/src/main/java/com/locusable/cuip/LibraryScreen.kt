@@ -1,7 +1,6 @@
 package com.locusable.cuip
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -59,7 +58,6 @@ internal fun LibraryScreen(
     playbackLoading: Boolean,
     onPlay: (SavedRecording) -> Unit,
     onArchive: (SavedRecording) -> Unit,
-    onPreview: () -> Unit,
     onSetAssistant: () -> Unit,
     notificationsAllowed: Boolean = true,
     exactAllowed: Boolean = true,
@@ -69,17 +67,15 @@ internal fun LibraryScreen(
     onTargetHandled: () -> Unit = {},
     onArchiveItem: (String, String) -> Unit = { _, _ -> }
 ) {
+    var colorRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedLocation by rememberSaveable { mutableStateOf<String?>(null) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var profile by rememberSaveable { mutableStateOf<com.locusable.cuip.ai.AiProfile?>(null) }
-    var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
     var category by rememberSaveable { mutableStateOf("all") }
     var query by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(targetRecordId, recordings.firstOrNull { it.id == targetRecordId }?.archived) {
         if (targetRecordId != null) { settings = false; profile = null; category = if (recordings.firstOrNull { it.id == targetRecordId }?.archived == true) "archived" else "all"; query = "" }
     }
-    val deleting =
- recordings.firstOrNull { it.id == deletingId }
     val focusManager = LocalFocusManager.current
     val context = LocalContext.current
     val models = remember { ModelStore.get(context) }
@@ -87,16 +83,6 @@ internal fun LibraryScreen(
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
     BackHandler(!settings && category == "archived") { category = "all"; query = "" }
     BackHandler(settings) { if (profile != null) profile = null else settings = false }
-    if (deleting != null) AlertDialog(
-        onDismissRequest = { deletingId = null },
-        title = { Text("归档这条记录？") },
-        text = { Text("归档后不再显示在首页，文字和语音保留，可在「归档记录」中查看。") },
-        confirmButton = { TextButton(
-            onClick = { onArchive(deleting); deletingId = null },
-            colors = ButtonDefaults.textButtonColors()
-        ) { Text("归档") } },
-        dismissButton = { TextButton(onClick = { deletingId = null }) { Text("取消") } }
-    )
     selectedLocation?.let { location ->
         val names = recordings.asSequence().filter { !it.archived && it.category == "item" }
             .flatMap { it.items.asSequence() }
@@ -168,15 +154,7 @@ internal fun LibraryScreen(
             )
             }
         },
-        floatingActionButton = {
-            if (!settings && category != "archived") FloatingActionButton(
-                onClick = onPreview,
-                modifier = Modifier.size(56.dp),
-                shape = CircleShape
-            ) {
-                AppIcon(R.drawable.ic_mic, "记录")
-            }
-        }
+
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
 when {
@@ -255,7 +233,7 @@ when {
                     }
                     LazyColumn(state = listState, modifier = Modifier.widthIn
 (max = 840.dp).fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (category == "archived") 24.dp else 104.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
                         if (recordings.any { !it.archived && it.category == "todo" && it.reminderState != "done" }) item {
@@ -286,20 +264,12 @@ when {
                             item(key = "date-$date") { Text(date, Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp).semantics { heading() },
                                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
                             items(entries, key = { it.id }) { recording ->
-                                Card(modifier = Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                                    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        RecordContent(recording, onLocationClick = { selectedLocation = it })
-                                        FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            PlaybackButton(recording, playingId, playbackPosition, playbackLoading, onPlay)
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (!recording.archived) IconButton(onClick = { deletingId = recording.id }, colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                                                AppIcon(R.drawable.ic_archive, "归档记录")
-                                            }
-                                            }
-                                        }
-                                    }
+                                Surface(onClick = { colorRecordId = if (colorRecordId == recording.id) null else recording.id }, modifier = Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                                    color = recordContainerColor(recording.category, recording.colorIndex), contentColor = recordForegroundColor(recording.category, recording.colorIndex),
+                                    shadowElevation = 2.dp,
+                                    border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))) {
+                                    RecordCardContent(recording, playingId, playbackPosition, playbackLoading, onPlay, onArchive,
+                                        onLocationClick = { selectedLocation = it }, showColors = colorRecordId == recording.id)
                                 }
                             }
                         }
@@ -311,21 +281,21 @@ when {
 }
 
 @Composable
-private fun PlaybackButton(recording: SavedRecording, playingId: String?, position: Int, loading: Boolean, onPlay: (SavedRecording) -> Unit) {
+internal fun PlaybackButton(recording: SavedRecording, playingId: String?, position: Int, loading: Boolean, onPlay: (SavedRecording) -> Unit, enabled: Boolean = true) {
     val active = playingId == recording.id
     val elapsed = if (active && !loading) position.coerceIn(0, recording.durationMillis) else 0
     val progress = elapsed.toFloat() / recording.durationMillis.coerceAtLeast(1)
-    TextButton(onClick = { onPlay(recording) },
+    TextButton(onClick = { onPlay(recording) }, enabled = enabled,
         modifier = Modifier.heightIn(min = 48.dp).semantics {
             stateDescription = if (active) { if (loading) "正在加载" else "正在播放" } else "未播放"
         },
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+        colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
         Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
             if (active) CircularProgressIndicator(progress = { progress },
                 modifier = Modifier.size(30.dp).clearAndSetSemantics { },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                trackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f),
+                color = LocalContentColor.current,
+                trackColor = LocalContentColor.current.copy(alpha = 0.16f),
                 strokeWidth = 2.dp)
             AppIcon(if (active) R.drawable.ic_pause else R.drawable.ic_play,
                 if (active) "停止播放" else "播放语音")
