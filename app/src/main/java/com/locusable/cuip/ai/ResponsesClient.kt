@@ -59,10 +59,10 @@ object ResponsesClient {
             val status = connection.responseCode
             if (status !in 200..299) throw AiHttpException(status,
                 when (status) {
-                    401, 403 -> "鉴权失败，请检查 API 密钥 和模型权限"
-                    404 -> "接口不存在，请检查 服务地址 和模型名称"
+                    401, 403 -> "鉴权失败，请检查 API 密钥和模型权限"
+                    404 -> "接口不存在，请检查服务地址和模型名称"
                     429 -> "请求受限，请检查额度或稍后重试"
-                    in 300..399 -> "接口发生重定向，请直接填写目标 服务地址"
+                    in 300..399 -> "接口发生重定向，请直接填写目标服务地址"
                     else -> "请求失败（HTTP $status），请确认服务支持 ${profile.endpointPath} 接口"
                 }
             )

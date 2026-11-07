@@ -129,10 +129,10 @@ if (state == ModelState.Ready) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("语音模型", style = MaterialTheme.typography.titleMedium)
+            Text("语音模型", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             Text("SenseVoice Small · 已下载", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("用于本地语音识别", style = MaterialTheme.typography.bodySmall,
+            Text("用于本地语音识别", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         TextButton(onClick = { confirmRemoval = true }) { Text("移除") }
@@ -140,8 +140,8 @@ if (state == ModelState.Ready) {
     return
 }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("语音模型", style = MaterialTheme.typography.titleMedium)
-        Text("SenseVoice Small · 240 MB\n用于本地语音识别。")
+        Text("语音模型", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Text("SenseVoice Small · 240 MB\n用于本地语音识别", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         when (val current = state) {
             is ModelState.Downloading -> {
                 LinearProgressIndicator(progress = { current.bytes.toFloat() / ModelStore.SIZE },

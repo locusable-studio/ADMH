@@ -159,18 +159,11 @@ suspend fun deliverReminder(context: Context, id: String, expectedAt: Long) = wi
     }
 }
 
-suspend fun archive(context: Context, id: String, itemName: String? = null, location: String? = null) {
+suspend fun archive(context: Context, id: String) {
     update(context, id) { json ->
-        val items = json.optJSONArray("items")
-        if (itemName == null) json.put("archived", true)
-        if (items != null) {
-            for (index in 0 until items.length()) {
-                val item = items.getJSONObject(index)
-                if (itemName == null || (item.optString("name").trim() == itemName.trim() &&
-                    item.optString("location").trim() == location?.trim())) item.put("archived", true)
-            }
-            if (items.length() > 0 && (0 until items.length()).all { items.getJSONObject(it).optBoolean("archived") })
-                json.put("archived", true)
+        json.put("archived", true)
+        json.optJSONArray("items")?.let { items ->
+            for (index in 0 until items.length()) items.getJSONObject(index).put("archived", true)
         }
     }
 }

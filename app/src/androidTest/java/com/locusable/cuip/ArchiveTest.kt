@@ -7,7 +7,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 class ArchiveTest {
-    @Test fun partialItemArchivePreservesOtherItemsAndAudio() = runBlocking {
+    @Test fun cardArchivePreservesAllItemsAndAudio() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val id = RecordingStore.save(context, floatArrayOf(0.1f), "钥匙和护照在抽屉")!!
         try {
@@ -17,14 +17,11 @@ class ArchiveTest {
                 })
             }
             assertFalse(RecordingStore.get(context,id)!!.archived)
-            RecordingStore.archive(context,id,"钥匙","抽屉")
-            val partial=RecordingStore.get(context,id)!!
-            assertFalse(partial.archived)
-            assertTrue(partial.items[0].archived)
-            assertFalse(partial.items[1].archived)
-            RecordingStore.archive(context,id,"护照","抽屉")
+            RecordingStore.archive(context, id)
             val archived=RecordingStore.get(context,id)!!
             assertTrue(archived.archived)
+            assertEquals(2, archived.items.size)
+            assertTrue(archived.items.all { it.archived })
             assertTrue(archived.audio.isFile)
             assertEquals("钥匙和护照在抽屉",archived.text)
         } finally { RecordingStore.delete(context,id) }

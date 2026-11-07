@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
     private var playingId by mutableStateOf<String?>(null)
     private var playbackPosition by mutableStateOf(0)
     private var playbackLoading by mutableStateOf(false)
+    private var playbackPaused by mutableStateOf(false)
     private var assistantEnabled by mutableStateOf(false)
     private var showAssistantHelp by mutableStateOf(false)
     private val requestAssistant = registerForActivityResult(
@@ -88,12 +89,15 @@ class MainActivity : ComponentActivity() {
 
     private fun play(recording: SavedRecording) {
         if (playingId == recording.id) {
-            player?.release()
-            player = null
-            playingId = null
-            playbackLoading = false
+            if (playbackLoading) return
+            player?.let {
+                if (playbackPaused) it.start() else it.pause()
+                playbackPaused = !playbackPaused
+                playbackPosition = it.currentPosition
+            }
             return
         }
+        playbackPaused = false
         player?.release()
         playbackPosition = 0
         playingId = recording.id
@@ -181,6 +185,7 @@ class MainActivity : ComponentActivity() {
                     playingId = playingId,
                     playbackPosition = playbackPosition,
                     playbackLoading = playbackLoading,
+                    playbackPaused = playbackPaused,
                     onPlay = ::play,
                     onArchive = { recording ->
                         if (playingId == recording.id) {
@@ -192,16 +197,6 @@ class MainActivity : ComponentActivity() {
                         lifecycleScope.launch {
                             try { RecordingStore.archive(applicationContext, recording.id) }
                             catch (_: Exception) { Toast.makeText(this@MainActivity, "归档失败，请重试", Toast.LENGTH_SHORT).show() }
-                        }
-                    },
-                    onArchiveItem = { name, location ->
-                        lifecycleScope.launch {
-                            try {
-                                RecordingStore.list(applicationContext).filter { !it.archived && it.category == "item" }.forEach {
-                                    if (it.items.any { item -> !item.archived && item.name.trim() == name.trim() && item.location.trim() == location.trim() })
-                                        RecordingStore.archive(applicationContext, it.id, name, location)
-                                }
-                            } catch (_: Exception) { Toast.makeText(this@MainActivity, "归档失败，请重试", Toast.LENGTH_SHORT).show() }
                         }
                     },
                     onSetAssistant = ::selectAssistant,

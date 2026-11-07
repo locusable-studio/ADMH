@@ -27,7 +27,7 @@ class CapsuleMotionTest {
                     Surface(Modifier.testTag("capsule")) {
                         CapsuleContentTransition(expanded, 500.dp,
                             summary = { CapsuleSummary(record) },
-                            content = { RecordCardContent(record, null, 0, false, {}, {}, {}) })
+                            content = { RecordCardContent(record, null, 0, false, {}, {}) })
                     }
                 }
             }

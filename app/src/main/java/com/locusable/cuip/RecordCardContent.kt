@@ -34,11 +34,11 @@ internal fun RecordCardContent(
     playbackLoading: Boolean,
     onPlay: (SavedRecording) -> Unit,
     onArchive: (SavedRecording) -> Unit,
-    onLocationClick: ((String) -> Unit)?,
     playbackEnabled: Boolean = true,
     archiveEnabled: Boolean = true,
     playbackError: Boolean = false,
-    showColors: Boolean = false
+    showColors: Boolean = false,
+    playbackPaused: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -46,17 +46,7 @@ internal fun RecordCardContent(
     var colorError by remember(record.id) { mutableStateOf(false) }
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        RecordContent(record, onLocationClick)
-        FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            PlaybackButton(record, playingId, playbackPosition, playbackLoading, onPlay, playbackEnabled)
-            if (!record.archived) IconButton(enabled = archiveEnabled, onClick = { onArchive(record) },
-                colors = IconButtonDefaults.iconButtonColors(contentColor = LocalContentColor.current)) {
-                AppIcon(R.drawable.ic_archive, "归档记录")
-            }
-        }
-        if (showColors) {
+        if (showColors && !record.archived) {
             RecordColorPicker(record.category, record.colorIndex, !savingColor) { color ->
                 if (color != record.colorIndex) {
                     savingColor = true
@@ -69,7 +59,18 @@ internal fun RecordCardContent(
                     }
                 }
             }
+            HorizontalDivider(color = recordForegroundColor(record.category, record.colorIndex).copy(alpha = 0.2f))
             if (colorError) Text("颜色未保存，请重试", style = MaterialTheme.typography.bodySmall)
+        }
+        RecordContent(record)
+        FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            PlaybackButton(record, playingId, playbackPosition, playbackLoading, onPlay, playbackEnabled, playbackPaused)
+            if (!record.archived) IconButton(enabled = archiveEnabled, onClick = { onArchive(record) },
+                colors = IconButtonDefaults.iconButtonColors(contentColor = LocalContentColor.current)) {
+                AppIcon(R.drawable.ic_archive, "归档记录")
+            }
         }
         if (playbackError) Text("播放失败，请重试", style = MaterialTheme.typography.bodySmall)
     }

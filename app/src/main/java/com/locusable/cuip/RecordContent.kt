@@ -2,7 +2,6 @@ package com.locusable.cuip
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -23,7 +22,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun RecordContent(record: SavedRecording, onLocationClick: ((String) -> Unit)? = null) {
+internal fun RecordContent(record: SavedRecording) {
 
     val label = when (record.category) { "todo" -> "待办"; "item" -> "物品"; "note" -> "笔记"; else -> "记录" }
     val icon = when (record.category) { "todo" -> R.drawable.ic_reminder; "item" -> R.drawable.ic_inventory; else -> R.drawable.ic_note }
@@ -42,7 +41,7 @@ internal fun RecordContent(record: SavedRecording, onLocationClick: ((String) ->
             "todo" -> {
                 val done = record.reminderState == "done"
                 val delivered = record.reminderState == "delivered"
-                Text(record.reminderText.ifBlank { record.text },
+                Text(record.reminderText.ifBlank { "待办事项" },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None,
@@ -70,7 +69,6 @@ internal fun RecordContent(record: SavedRecording, onLocationClick: ((String) ->
                         else -> "时间未明确 · 未设置提醒"
                     }, style = MaterialTheme.typography.bodyMedium, color = accent)
                 }
-                if (record.reminderText.isNotBlank()) OriginalText(record.text)
             }
             "item" -> {
                 val visibleItems = record.items.filter { record.archived || !it.archived }
@@ -86,7 +84,7 @@ internal fun RecordContent(record: SavedRecording, onLocationClick: ((String) ->
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.SemiBold, color = foreground)
                         }
-                        Row(modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(insetColor).then(if (onLocationClick != null && item.location.isNotBlank()) Modifier.clickable(onClickLabel = "查看此位置的物品") { onLocationClick(item.location) } else Modifier).heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(insetColor).heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Surface(shape = MaterialTheme.shapes.small, color = Color.Transparent,
                                 contentColor = accent) {
                                 Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
@@ -103,9 +101,10 @@ internal fun RecordContent(record: SavedRecording, onLocationClick: ((String) ->
                 if (record.items.isEmpty()) Text(
                     if (record.aiState == "pending") "正在识别物品和位置" else "尚未提取到物品位置",
                     style = MaterialTheme.typography.bodyMedium, color = accent)
-                OriginalText(record.text)
             }
-            else -> SelectionContainer(Modifier.fillMaxWidth()) {
+            else -> if (record.archived) {
+                Text(record.displayText, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 28.sp), color = foreground)
+            } else SelectionContainer(Modifier.fillMaxWidth()) {
                 Text(record.displayText, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 28.sp),
                     color = foreground)
             }
@@ -116,16 +115,5 @@ internal fun RecordContent(record: SavedRecording, onLocationClick: ((String) ->
         }
         if (record.aiState == "error") Text(record.aiError.ifBlank { "分析未完成" },
             style = MaterialTheme.typography.bodySmall, color = accent)
-    }
-}
-
-@Composable
-private fun OriginalText(text: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HorizontalDivider(color = LocalContentColor.current.copy(alpha = 0.2f))
-        SelectionContainer(Modifier.fillMaxWidth()) {
-            Text(text, style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
-                color = LocalContentColor.current.copy(alpha = 0.8f))
-        }
     }
 }

@@ -187,6 +187,8 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
                                 .animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = tween(120))
                                 .clip(RoundedCornerShape(24.dp))
                                 .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
                                     onClickLabel = if (open) "收起内容" else "展开内容",
                                     enabled = entranceComplete && !closing && !positioning,
                                     onClick = {
@@ -215,7 +217,6 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
                                 summary = { CapsuleSummary(record) },
                                 content = {
                                     RecordCardContent(record, playing, playbackPosition, loading, ::play, ::archiveRecord,
-                                        onLocationClick = null,
                                         playbackEnabled = !closing && state !is VoiceState.Recording && state != VoiceState.Transcribing && state != VoiceState.Saving,
                                         archiveEnabled = !archiving && !closing,
                                         playbackError = playError == record.id, showColors = true)

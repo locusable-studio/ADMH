@@ -1,6 +1,16 @@
+import java.util.Properties
+import java.io.File
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+val releaseSigningDirectory = File(providers.environmentVariable("CUIP_SIGNING_DIR").orNull
+    ?: File(System.getProperty("user.home"), "Documents/Cuip签名").path)
+val releaseSigningProperties = Properties().apply {
+    val propertiesFile = File(releaseSigningDirectory, "keystore.properties")
+    if (propertiesFile.isFile) propertiesFile.inputStream().use { load(it) }
 }
 
 android {
@@ -28,12 +38,21 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (releaseSigningProperties.isNotEmpty()) create("release") {
+            storeFile = File(releaseSigningDirectory, releaseSigningProperties.getProperty("storeFile"))
+            storePassword = releaseSigningProperties.getProperty("storePassword")
+            keyAlias = releaseSigningProperties.getProperty("keyAlias")
+            keyPassword = releaseSigningProperties.getProperty("keyPassword")
+        }
+    }
     buildTypes {
+
         release {
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }

@@ -14,7 +14,7 @@ object JevClient {
         val answer = JSONObject(body).optJSONObject("answers")?.optJSONObject("ok")
         val value = answer?.opt("noul")
         check(value is Number && value.toDouble().isFinite() && value.toDouble() in 0.0..1.0) {
-            "接口未返回有效的 JEV 决策结果"
+            "接口未返回有效的决策结果"
         }
     }
 

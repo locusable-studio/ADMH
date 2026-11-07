@@ -15,18 +15,18 @@ internal fun EmbeddingModelCard() {
     var confirmRemoval by remember { mutableStateOf(false) }
     if (confirmRemoval) AlertDialog(onDismissRequest = { confirmRemoval = false },
         title = { Text("移除 Embedding 模型？") },
-        text = { Text("移除后无法进行本地向量匹配。已保存的数据不受影响。") },
+        text = { Text("移除后无法生成本地向量或进行向量匹配。已保存的数据不受影响。") },
         confirmButton = { TextButton(onClick = { confirmRemoval = false; store.remove() }) { Text("移除") } },
         dismissButton = { TextButton(onClick = { confirmRemoval = false }) { Text("取消") } })
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Embedding 模型", style = MaterialTheme.typography.titleMedium)
+        Text("Embedding 模型", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         Text(if (state == EmbeddingModelState.Ready) "MiniLM · 已下载" else "MiniLM · 123 MB",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("用于本地向量生成与相似度匹配", style = MaterialTheme.typography.bodySmall,
+        Text("用于本地向量生成与相似度匹配", style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (state == EmbeddingModelState.Ready) TextButton(onClick = { confirmRemoval = true }) { Text("移除") }

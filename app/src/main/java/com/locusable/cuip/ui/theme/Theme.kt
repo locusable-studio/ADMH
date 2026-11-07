@@ -9,15 +9,28 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.MutableStateFlow
 
+internal enum class ThemeMode(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色") }
+
 internal object ThemePreference {
     private val dynamic = MutableStateFlow(false)
+    private val mode = MutableStateFlow(ThemeMode.SYSTEM)
     private var initialized = false
     fun state(context: Context): MutableStateFlow<Boolean> {
         if (!initialized) {
             dynamic.value = context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getBoolean("dynamic", false)
+            mode.value = runCatching { ThemeMode.valueOf(context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getString("mode", "SYSTEM")!!) }.getOrDefault(ThemeMode.SYSTEM)
             initialized = true
         }
         return dynamic
+    }
+    fun modeState(context: Context): MutableStateFlow<ThemeMode> {
+        state(context)
+        return mode
+    }
+    fun setMode(context: Context, value: ThemeMode) {
+        modeState(context)
+        context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putString("mode", value.name).apply()
+        mode.value = value
     }
     fun setDynamic(context: Context, enabled: Boolean) {
         context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putBoolean("dynamic", enabled).apply()
@@ -64,7 +77,16 @@ internal val CuipDarkColors = darkColorScheme(
 fun CuipTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val dynamic by ThemePreference.state(context).collectAsState()
-    val dark = isSystemInDarkTheme()
+    val mode by ThemePreference.modeState(context).collectAsState()
+    val dark = when (mode) { ThemeMode.SYSTEM -> isSystemInDarkTheme(); ThemeMode.LIGHT -> false; ThemeMode.DARK -> true }
+    SideEffect {
+        (context as? android.app.Activity)?.window?.let { window ->
+            androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
     val colors = if (dynamic && Build.VERSION.SDK_INT >= 31) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else if (dark) CuipDarkColors else CuipLightColors

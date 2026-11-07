@@ -34,3 +34,6 @@ secrets.properties
 # Temporary output
 *.log
 *.tmp
+
+# Local release signing identity
+signing/
