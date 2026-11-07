@@ -1,0 +1,72 @@
+package com.locusable.cuip.ui.theme
+
+import android.content.Context
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.flow.MutableStateFlow
+
+internal object ThemePreference {
+    private val dynamic = MutableStateFlow(false)
+    private var initialized = false
+    fun state(context: Context): MutableStateFlow<Boolean> {
+        if (!initialized) {
+            dynamic.value = context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getBoolean("dynamic", false)
+            initialized = true
+        }
+        return dynamic
+    }
+    fun setDynamic(context: Context, enabled: Boolean) {
+        context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putBoolean("dynamic", enabled).apply()
+        state(context).value = enabled
+    }
+}
+
+internal val CuipLightColors = lightColorScheme(
+    primary = Color(0xFF756B9E), onPrimary = Color.White,
+    primaryContainer = Color(0xFFE8DFF8), onPrimaryContainer = Color(0xFF241B3E),
+    secondary = Color(0xFF625B71), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE8E0F2), onSecondaryContainer = Color(0xFF211B2D),
+    tertiary = Color(0xFF79576B), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFD8E9), onTertiaryContainer = Color(0xFF301322),
+    background = Color(0xFFFCF8FF), onBackground = Color(0xFF1D1B20),
+    surface = Color(0xFFFCF8FF), onSurface = Color(0xFF1D1B20),
+    surfaceVariant = Color(0xFFE8E1EC), onSurfaceVariant = Color(0xFF4A454F),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF6F1FA),
+    surfaceContainer = Color(0xFFF0EBF4), surfaceContainerHigh = Color(0xFFEAE5EE),
+    surfaceContainerHighest = Color(0xFFE4DFE8), surfaceDim = Color(0xFFDED8E2),
+    surfaceBright = Color(0xFFFCF8FF), outline = Color(0xFF7B7480), outlineVariant = Color(0xFFCCC4D1),
+    inverseSurface = Color(0xFF322F36), inverseOnSurface = Color(0xFFF5EFF8), inversePrimary = Color(0xFFCFC0EF)
+)
+
+internal val CuipDarkColors = darkColorScheme(
+    primary = Color(0xFFCFC0EF), onPrimary = Color(0xFF362B50),
+    primaryContainer = Color(0xFF4D4267), onPrimaryContainer = Color(0xFFE8DFF8),
+    secondary = Color(0xFFCCC2DB), onSecondary = Color(0xFF332D40),
+    secondaryContainer = Color(0xFF4A4358), onSecondaryContainer = Color(0xFFE8E0F2),
+    tertiary = Color(0xFFE9B9D0), onTertiary = Color(0xFF482639),
+    tertiaryContainer = Color(0xFF603D51), onTertiaryContainer = Color(0xFFFFD8E9),
+    background = Color(0xFF151218), onBackground = Color(0xFFE8E0EB),
+    surface = Color(0xFF151218), onSurface = Color(0xFFE8E0EB),
+    surfaceVariant = Color(0xFF4A454F), onSurfaceVariant = Color(0xFFCCC4D1),
+    surfaceContainerLowest = Color(0xFF100D13), surfaceContainerLow = Color(0xFF1D1921),
+    surfaceContainer = Color(0xFF211D25), surfaceContainerHigh = Color(0xFF2C2730),
+    surfaceContainerHighest = Color(0xFF37323B), surfaceDim = Color(0xFF151218),
+    surfaceBright = Color(0xFF3B363F), outline = Color(0xFF958D9B), outlineVariant = Color(0xFF4A454F),
+    inverseSurface = Color(0xFFE8E0EB), inverseOnSurface = Color(0xFF322F36), inversePrimary = Color(0xFF675B8B)
+)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun CuipTheme(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val dynamic by ThemePreference.state(context).collectAsState()
+    val dark = isSystemInDarkTheme()
+    val colors = if (dynamic && Build.VERSION.SDK_INT >= 31) {
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else if (dark) CuipDarkColors else CuipLightColors
+    MaterialExpressiveTheme(colorScheme = colors, typography = Typography, content = content)
+}

@@ -1,0 +1,36 @@
+# IDE and local machine settings
+.idea/
+*.iml
+.DS_Store
+local.properties
+
+# Android / Kotlin build outputs
+.gradle/
+.kotlin/
+**/build/
+**/.cxx/
+**/.externalNativeBuild/
+captures/
+*.apk
+*.aab
+*.apks
+*.hprof
+
+# Tool dependencies and model-generation cache
+node_modules/
+.cache/
+.huggingface/
+
+# Credentials and signing material
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+keystore.properties
+secrets.properties
+*-settings.enc
+
+# Temporary output
+*.log
+*.tmp

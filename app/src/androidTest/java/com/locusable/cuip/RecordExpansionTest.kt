@@ -1,0 +1,30 @@
+package com.locusable.cuip
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import com.locusable.cuip.speech.SavedRecording
+import com.locusable.cuip.ui.theme.CuipTheme
+import org.junit.Rule
+import org.junit.Test
+import java.io.File
+
+class RecordExpansionTest {
+    @get:Rule val compose = createComposeRule()
+    @Test fun originalIsAlwaysVisibleAndPlaybackKeepsItVisible() {
+        var played = false
+        compose.setContent {
+            CuipTheme {
+                LibraryScreen(true, listOf(SavedRecording("test", File("unused"), "明天下午三点提醒我取快递。",
+                    System.currentTimeMillis(), 3000, category = "todo", reminderText = "取快递", reminderState = "needs_time")),
+                    null, 0, false, { played = true }, {}, {}, {})
+            }
+        }
+        compose.onNodeWithText("明天下午三点提醒我取快递。", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("播放语音").performClick()
+        org.junit.Assert.assertTrue(played)
+        compose.onNodeWithText("明天下午三点提醒我取快递。", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("更多操作").assertDoesNotExist()
+        compose.onNodeWithText("设置提醒").assertDoesNotExist()
+        compose.onNodeWithContentDescription("归档记录").assertIsDisplayed()
+    }
+}

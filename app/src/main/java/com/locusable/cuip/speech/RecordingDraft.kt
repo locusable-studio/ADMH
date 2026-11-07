@@ -1,0 +1,153 @@
+package com.locusable.cuip.speech
+
+import android.content.Context
+import android.util.AtomicFile
+import androidx.work.*
+import com.locusable.cuip.ai.AnalysisWorker
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+internal class RecordingDraft private constructor(private val directory: File, val id: String) {
+    private val metadata = AtomicFile(File(directory, "draft.json"))
+    private val audio = File(directory, "audio.pcm")
+    private val lock = Any()
+    private var output: FileOutputStream? = null
+    private var lastSync = 0
+    private var written = 0
+
+    fun append(samples: ShortArray, count: Int) {
+        if (count <= 0) return
+        val bytes = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(count) { bytes.putShort(samples[it]) }
+        val stream = output ?: FileOutputStream(audio, true).also { output = it }
+        stream.write(bytes.array())
+        written += count
+        if (written - lastSync >= 16_000) { stream.fd.sync(); lastSync = written }
+    }
+
+    fun finishAudio() {
+        output?.let { stream ->
+            try { stream.fd.sync() } finally { stream.close(); output = null }
+        }
+    }
+
+    suspend fun recognize(samples: FloatArray, recognize: suspend (FloatArray) -> String): String {
+        val key = withContext(Dispatchers.Default) {
+        val bytes = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        samples.forEach { bytes.putShort((it * 32768f).toInt().coerceIn(-32768, 32767).toShort()) }
+        MessageDigest.getInstance("SHA-256").digest(bytes.array()).joinToString("") { "%02x".format(it) }
+        }
+        val cached = withContext(Dispatchers.IO) {
+            synchronized(lock) { read().optJSONObject("segments")?.let { if (it.has(key)) it.getString(key) else null } }
+        }
+        if (cached != null) return cached
+        val text = recognize(samples).trim()
+        withContext(Dispatchers.IO) {
+            synchronized(lock) {
+                val json = read()
+                val segments = json.optJSONObject("segments") ?: JSONObject()
+                segments.put(key, text)
+                write(json.put("segments", segments))
+            }
+        }
+        return text
+    }
+
+    suspend fun save(context: Context, samples: FloatArray, text: String): String? {
+        val saved = RecordingStore.save(context, samples, text, id)
+        if (saved != null && RecordingStore.get(context, saved)?.aiState == "pending") runCatching { AnalysisWorker.enqueue(context, saved) }
+        discard()
+        return saved
+    }
+
+    fun discard() {
+        finishAudio()
+        directory.deleteRecursively()
+    }
+
+    private fun read() = JSONObject(String(metadata.readFully(), Charsets.UTF_8))
+    private fun write(json: JSONObject) {
+        val stream = metadata.startWrite()
+        try { stream.write(json.toString().toByteArray(Charsets.UTF_8)); metadata.finishWrite(stream) }
+        catch (error: Throwable) { metadata.failWrite(stream); throw error }
+    }
+
+    companion object {
+        private val active = ConcurrentHashMap.newKeySet<String>()
+        private val recoveryMutex = Mutex()
+        private fun root(context: Context) = File(context.noBackupFilesDir, "recording-drafts").apply { mkdirs() }
+
+        suspend fun begin(context: Context): RecordingDraft = withContext(Dispatchers.IO) {
+            val id = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
+            active.add(id)
+            try {
+                val draft = RecordingDraft(File(root(context), id).apply { check(mkdirs()) }, id)
+                draft.write(JSONObject().put("id", id).put("segments", JSONObject()))
+                enqueue(context, id, 20)
+                draft
+            } catch (error: Throwable) { active.remove(id); throw error }
+        }
+
+        fun release(id: String) { active.remove(id) }
+
+        fun enqueue(context: Context, id: String, delaySeconds: Long = 0) {
+            val request = OneTimeWorkRequestBuilder<RecordingRecoveryWorker>()
+                .setInputData(workDataOf("id" to id, "origin" to "new-record-v2"))
+                .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS).build()
+            WorkManager.getInstance(context).enqueueUniqueWork("recover-recording-$id", ExistingWorkPolicy.KEEP, request)
+        }
+
+        suspend fun recoverOne(context: Context, id: String, recognize: suspend (FloatArray) -> String): Boolean = recoveryMutex.withLock {
+            if (!id.matches(Regex("[0-9]+-[a-fA-F0-9-]+"))) return@withLock true
+            if (id in active) return@withLock false
+            val directory = File(root(context), id)
+            if (!directory.isDirectory) return@withLock true
+            val draft = RecordingDraft(directory, id)
+            if (RecordingStore.get(context, id) != null) {
+                draft.discard()
+                return@withLock true
+            }
+            val bytes = if (draft.audio.exists()) draft.audio.readBytes() else ByteArray(0)
+            val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            val samples = FloatArray(bytes.size / 2) { buffer.short / 32768f }
+            val segmenter = SpeechSegmenter()
+            val segments = segmenter.accept(samples, samples.size).toMutableList()
+            segmenter.finish(samples.size)?.let { segments.add(it) }
+            val sentences = segments.map { segment ->
+                draft.recognize(samples.copyOfRange(segment.start, segment.end), recognize)
+            }
+            draft.save(context, samples, sentences.filter { it.isNotBlank() }.joinToString(" "))
+            true
+        }
+    }
+}
+
+class RecordingRecoveryWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        if (inputData.getString("origin") != "new-record-v2") return Result.success()
+        val id = inputData.getString("id") ?: return Result.failure()
+        return try {
+            val models = ModelStore.get(applicationContext)
+            val finished = withContext(Dispatchers.IO) {
+                RecordingDraft.recoverOne(applicationContext, id) { samples ->
+                    check(models.state.value == ModelState.Ready) { "语音模型尚未就绪" }
+                    SenseVoiceEngine.transcribe(models, samples)
+                }
+            }
+            if (finished) Result.success() else Result.retry()
+        } catch (error: CancellationException) { throw error }
+        catch (_: Exception) { Result.retry() }
+        catch (_: LinkageError) { Result.retry() }
+    }
+}

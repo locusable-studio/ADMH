@@ -1,0 +1,366 @@
+{
+  "eyeglasses": [
+    "眼镜",
+    "近视眼镜",
+    "老花镜",
+    "太阳镜",
+    "墨镜"
+  ],
+  "key": [
+    "钥匙",
+    "门钥匙",
+    "车钥匙"
+  ],
+  "mobile": [
+    "手机",
+    "智能手机",
+    "smartphone",
+    "mobile phone"
+  ],
+  "directions_car": [
+    "汽车",
+    "轿车",
+    "车"
+  ],
+  "pedal_bike": [
+    "自行车",
+    "单车"
+  ],
+  "electric_bike": [
+    "电动车",
+    "电动自行车"
+  ],
+  "headphones": [
+    "耳机",
+    "头戴式耳机"
+  ],
+  "earbuds": [
+    "无线耳机",
+    "蓝牙耳机"
+  ],
+  "wallet": [
+    "钱包"
+  ],
+  "badge": [
+    "证件",
+    "身份证"
+  ],
+  "passport": [
+    "护照"
+  ],
+  "book": [
+    "书",
+    "书籍"
+  ],
+  "medication": [
+    "药品",
+    "药",
+    "药片"
+  ],
+  "umbrella": [
+    "雨伞",
+    "伞"
+  ],
+  "photo_camera": [
+    "相机",
+    "照相机"
+  ],
+  "backpack": [
+    "背包",
+    "书包"
+  ],
+  "watch": [
+    "手表"
+  ],
+  "battery_charging_full": [
+    "充电宝",
+    "移动电源",
+    "power bank"
+  ],
+  "battery_full": [
+    "电池"
+  ],
+  "checkroom": [
+    "衣服",
+    "外套",
+    "衣物"
+  ],
+  "description": [
+    "文件",
+    "文档"
+  ],
+  "folder": [
+    "文件夹"
+  ],
+  "computer": [
+    "电脑",
+    "台式电脑"
+  ],
+  "laptop_windows": [
+    "笔记本电脑"
+  ],
+  "tablet": [
+    "平板电脑"
+  ],
+  "mouse": [
+    "鼠标"
+  ],
+  "keyboard": [
+    "键盘"
+  ],
+  "cable": [
+    "数据线",
+    "充电线",
+    "电线"
+  ],
+  "power": [
+    "充电器",
+    "电源插头"
+  ],
+  "speaker": [
+    "音箱",
+    "音响",
+    "蓝牙音箱"
+  ],
+  "usb": [
+    "U盘",
+    "优盘"
+  ],
+  "hard_drive": [
+    "硬盘",
+    "移动硬盘"
+  ],
+  "memory": [
+    "内存",
+    "内存条"
+  ],
+  "sd_card": [
+    "存储卡",
+    "内存卡"
+  ],
+  "tv": [
+    "电视",
+    "电视机"
+  ],
+  "remote_gen": [
+    "遥控器"
+  ],
+  "print": [
+    "打印机"
+  ],
+  "tools_power_drill": [
+    "电钻",
+    "手电钻"
+  ],
+  "hardware": [
+    "锤子",
+    "榔头"
+  ],
+  "handyman": [
+    "工具",
+    "工具箱"
+  ],
+  "build": [
+    "扳手"
+  ],
+  "content_cut": [
+    "剪刀"
+  ],
+  "straighten": [
+    "尺子"
+  ],
+  "edit": [
+    "笔",
+    "铅笔"
+  ],
+  "ink_pen": [
+    "钢笔"
+  ],
+  "brush": [
+    "画笔",
+    "刷子"
+  ],
+  "water_bottle": [
+    "水瓶",
+    "水壶"
+  ],
+  "glass_cup": [
+    "水杯",
+    "玻璃杯"
+  ],
+  "coffee": [
+    "咖啡杯",
+    "马克杯"
+  ],
+  "kettle": [
+    "烧水壶",
+    "电热水壶"
+  ],
+  "skillet": [
+    "锅",
+    "平底锅"
+  ],
+  "cooking": [
+    "炒锅"
+  ],
+  "flatware": [
+    "餐具",
+    "筷子"
+  ],
+  "restaurant": [
+    "刀叉"
+  ],
+  "blender": [
+    "搅拌机",
+    "榨汁机"
+  ],
+  "microwave": [
+    "微波炉"
+  ],
+  "oven": [
+    "烤箱"
+  ],
+  "kitchen": [
+    "冰箱"
+  ],
+  "chair": [
+    "椅子"
+  ],
+  "table_restaurant": [
+    "餐桌",
+    "桌子"
+  ],
+  "bed": [
+    "床"
+  ],
+  "light": [
+    "灯"
+  ],
+  "desk": [
+    "书桌"
+  ],
+  "dresser": [
+    "衣柜",
+    "柜子"
+  ],
+  "styler": [
+    "衣架"
+  ],
+  "laundry": [
+    "洗衣篮"
+  ],
+  "local_laundry_service": [
+    "洗衣机"
+  ],
+  "vacuum": [
+    "吸尘器"
+  ],
+  "iron": [
+    "熨斗"
+  ],
+  "dry_cleaning": [
+    "毛巾"
+  ],
+  "soap": [
+    "肥皂",
+    "洗手液"
+  ],
+  "cleaning_services": [
+    "扫帚",
+    "清洁工具"
+  ],
+  "mop": [
+    "拖把"
+  ],
+  "sanitizer": [
+    "消毒液"
+  ],
+  "face_4": [
+    "假发"
+  ],
+  "footprint": [
+    "鞋",
+    "鞋子"
+  ],
+  "apparel": [
+    "围巾",
+    "围脖"
+  ],
+  "diamond": [
+    "钻石",
+    "珠宝"
+  ],
+  "ring_volume": [
+    "电话铃"
+  ],
+  "shopping_bag": [
+    "袋子",
+    "购物袋"
+  ],
+  "luggage": [
+    "行李箱"
+  ],
+  "stroller": [
+    "婴儿车"
+  ],
+  "toys": [
+    "玩具"
+  ],
+  "sports_basketball": [
+    "篮球"
+  ],
+  "sports_soccer": [
+    "足球"
+  ],
+  "sports_tennis": [
+    "网球拍"
+  ],
+  "sports_baseball": [
+    "棒球"
+  ],
+  "fitness_center": [
+    "哑铃",
+    "健身器材"
+  ],
+  "sports_esports": [
+    "游戏手柄"
+  ],
+  "music_note": [
+    "乐谱"
+  ],
+  "piano": [
+    "钢琴"
+  ],
+  "mic": [
+    "麦克风",
+    "话筒"
+  ],
+  "potted_plant": [
+    "盆栽",
+    "花盆"
+  ],
+  "credit_card": [
+    "银行卡",
+    "信用卡"
+  ],
+  "payments": [
+    "现金",
+    "纸币"
+  ],
+  "receipt_long": [
+    "发票",
+    "票据"
+  ],
+  "mail": [
+    "信",
+    "信封"
+  ],
+  "package_2": [
+    "包裹",
+    "快递",
+    "纸箱"
+  ],
+  "inventory_2": [
+    "收纳箱"
+  ]
+}

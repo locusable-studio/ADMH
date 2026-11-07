@@ -1,0 +1,19 @@
+{
+  "id": "minilm-v1",
+  "model": "Xenova/paraphrase-multilingual-MiniLM-L12-v2",
+  "revision": "2c4055b12046f11709e9df2c122e59ffbdc2f900",
+  "modelSha256": "66fc00f5f29afcaff34092e1bdd20008ca3918265a82fb9695a551e510cc4ebc",
+  "tokenizerSha256": "b60b6b43406a48bf3638526314f3d232d97058bc93472ff2de930d43686fa441",
+  "sentencepieceSha256": "cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865",
+  "dimensions": 384,
+  "maxTokens": 64,
+  "pooling": "masked-mean",
+  "normalization": "L2",
+  "format": "float32-le",
+  "iconCount": 3940,
+  "rows": 4106,
+  "vectorsSha256": "d89db2d191e5f4d6b2bdc71bf689216c58ab8ba16a495f4cd661cd026a7be3b3",
+  "labelsSha256": "3e9f054b549c6dd6a90224e6aecc7916eea259079916c65e68499bb954c1afa0",
+  "catalogSha256": "77937347688e1ab569c1d915d6eccbb19c3aa14c45925e65223218572434d87c",
+  "fontSha256": "e0ee59a154a4e3b08cf300b746772cac2c65c4ffac46bfd54299e51aa34022e1"
+}

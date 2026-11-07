@@ -1,0 +1,9 @@
+{
+  "name": "cuip-symbol-vectors",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@huggingface/transformers": "3.8.1",
+    "fontkit": "2.0.4"
+  }
+}

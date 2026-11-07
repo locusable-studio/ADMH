@@ -1,0 +1,74 @@
+package com.locusable.cuip
+
+import androidx.test.platform.app.InstrumentationRegistry
+import com.locusable.cuip.ai.*
+import com.locusable.cuip.speech.RecordingStore
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.OffsetDateTime
+
+class ContentAnalysisTest {
+    @Test fun onlySupportedCategoriesAreAccepted() {
+        assertEquals("todo", ContentAnalysis.parseCategory("""{"answers":{"category":{"choice":"todo"}}}"""))
+        assertTrue(runCatching { ContentAnalysis.parseCategory("""{"answers":{"category":{"choice":"unknown"}}}""") }.isFailure)
+        val request = ContentAnalysis.classificationRequest(AiConfig(model = "decision"), "买牛奶")
+        assertEquals("choice", request.getJSONObject("questions").getJSONObject("category").getString("type"))
+    }
+    @Test fun otherFallsBackAndDecisionMetricsArePreserved() {
+        val decision = ContentAnalysis.parseDecision("""{"answers":{"category":{"type":"choice","choice":"other","confidence":0.8,"probabilities":{"note":0.1,"todo":0.05,"item":0.05,"other":0.8}}}}""")
+        assertEquals("note", decision.category)
+        assertEquals("other", decision.toJson().getString("choice"))
+        assertEquals(0.8, decision.confidence!!, 0.0001)
+        assertEquals(4, decision.probabilities.size)
+        assertNull(ContentAnalysis.parseDecision("""{"answers":{"category":{"choice":"note"}}}""").confidence)
+        for (value in listOf("-0.1", "1.1", "\"0.8\"")) {
+            assertTrue(runCatching { ContentAnalysis.parseDecision("""{"answers":{"category":{"choice":"item","confidence":$value}}}""") }.isFailure)
+        }
+        val request = ContentAnalysis.classificationRequest(AiConfig(model = "decision"), "输入")
+        assertEquals(4, request.getJSONObject("questions").getJSONObject("category").getJSONObject("criteria").length())
+    }
+    @Test fun ambiguousPastOrInventedTimeNeverSchedules() {
+        val now = OffsetDateTime.parse("2026-11-07T10:00:00+08:00").toInstant().toEpochMilli()
+        fun extract(due: String?, phrase: String, confirm: Boolean = false) = ContentAnalysis.parseExtraction(
+            JSONObject().put("content", "买牛奶").put("due_at", due ?: JSONObject.NULL)
+                .put("time_phrase", phrase).put("needs_confirmation", confirm).toString(), "明天上午九点提醒我买牛奶", now)
+        assertNotNull(extract("2026-11-08T09:00:00+08:00", "明天上午九点").dueAt)
+        assertNull(extract("2026-11-08T09:00:00+08:00", "今天下午").dueAt)
+        assertNull(extract("2026-11-06T09:00:00+08:00", "明天上午九点").dueAt)
+        assertNull(extract("2026-11-08T09:00:00", "明天上午九点").dueAt)
+        assertNull(extract(null, "").dueAt)
+        assertNull(extract("2026-11-08T09:00:00+08:00", "明天上午九点", true).dueAt)
+    }
+    @Test fun itemExtractionRequiresSourceEvidenceAndPreservesUnknownLocation() {
+        val original = "护照放在床头柜，钥匙的位置没说。"
+        val parsed = ContentAnalysis.parseItems("""{"items":[{"name":"护照","location":"床头柜"},{"name":"钥匙","location":""}]}""", original)
+        assertEquals(2, parsed.size)
+        assertEquals("", parsed[1].location)
+        assertTrue(ContentAnalysis.parseItems("""{"items":[]}""", original).isEmpty())
+        for (bad in listOf("""{"items":[{"name":"护照","location":"保险箱"}]}""",
+            """{"items":[{"name":true,"location":"床头柜"}]}""")) {
+            assertTrue(runCatching { ContentAnalysis.parseItems(bad, original) }.isFailure)
+        }
+        assertEquals("item", ContentAnalysis.parseCategory("""{"answers":{"category":{"choice":"item"}}}"""))
+    }
+
+    @Test fun extractionUsesRecordingTimeAndZone() {
+        val request = ContentAnalysis.extractionRequest(AiConfig(model = "general"), "十分钟后提醒喝水", 0, "Asia/Shanghai")
+        assertTrue(request.getString("instructions").contains("1970-01-01T08:00+08:00"))
+        assertFalse(request.getBoolean("store"))
+    }
+    @Test fun staleAnalysisCannotOverwriteManualEditOrResurrectDeletedRecord() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val id = RecordingStore.save(context, floatArrayOf(0.1f), "并发保存测试")!!
+        try {
+            assertTrue(RecordingStore.update(context, id, 0) { it.put("category", "todo").put("aiState", "ready").put("reminderState", "needs_time") })
+            assertFalse(RecordingStore.update(context, id, 0) { it.put("category", "note") })
+            assertEquals("todo", RecordingStore.get(context, id)!!.category)
+            RecordingStore.delete(context, id)
+            assertFalse(RecordingStore.update(context, id) { it.put("category", "todo") })
+            assertNull(RecordingStore.get(context, id))
+        } finally { RecordingStore.delete(context, id) }
+    }
+}
