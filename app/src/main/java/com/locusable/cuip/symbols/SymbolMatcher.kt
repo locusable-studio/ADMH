@@ -14,6 +14,7 @@ internal object EmbeddingNative {
         System.loadLibrary("onnxruntime")
         System.loadLibrary("cuip-embedding")
     }
+    external fun encodeContent(model: ByteArray, tokenizer: ByteArray, texts: Array<ByteArray>): FloatArray
     external fun encode(model: ByteArray, tokenizer: ByteArray, texts: Array<ByteArray>): FloatArray
 }
 
@@ -44,6 +45,22 @@ internal object SymbolMatcher {
             catch (_: Exception) { fallback }
         }
     }
+    suspend fun embedContent(context: Context, text: String): FloatArray? = withContext(Dispatchers.Default) {
+        val store = EmbeddingModelStore.get(context)
+        if (text.isBlank()) return@withContext null
+        mutex.withLock {
+            if (store.state.value != EmbeddingModelState.Ready) return@withLock null
+            ensureActive()
+            val vector = SenseVoiceEngine.withRecognizerReleased {
+                EmbeddingNative.encodeContent(store.model.absolutePath.toByteArray(Charsets.UTF_8),
+                    store.tokenizer.absolutePath.toByteArray(Charsets.UTF_8), arrayOf(text.toByteArray(Charsets.UTF_8)))
+            }
+            ensureActive()
+            check(vector.size == 384 && vector.all { it.isFinite() })
+            if (store.state.value == EmbeddingModelState.Ready) vector else null
+        }
+    }
+
     internal suspend fun nearest(context: Context, vectors: FloatArray): List<String> {
         require(vectors.isNotEmpty() && vectors.size % 384 == 0 && vectors.all { it.isFinite() })
         val count = vectors.size / 384

@@ -44,79 +44,14 @@ import com.locusable.cuip.speech.*
 import com.locusable.cuip.ui.theme.CuipTheme
 
 class AssistActivity : ComponentActivity() {
-    private val voice by lazy { ViewModelProvider(this)[VoiceViewModel::class.java] }
     private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!isFinishing && capsulesReady.value && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            if (granted) voice.start() else voice.permissionDenied()
-        }
+        startService(Intent(this, CuipVoiceService::class.java).setAction(CuipVoiceService.RESUME_AFTER_PERMISSION).putExtra("permissionDenied", !granted))
+        finish()
     }
 
-    private var permissionRequested = false
-    private val windowReady = kotlinx.coroutines.flow.MutableStateFlow(false)
-    private val capsulesReady = kotlinx.coroutines.flow.MutableStateFlow(false)
-
-    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setWindowAnimations(0)
-        if (android.os.Build.VERSION.SDK_INT >= 34) {
-            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
-            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
-        } else {
-            @Suppress("DEPRECATION")
-            overridePendingTransition(0, 0)
-        }
-        windowReady.value = savedInstanceState != null
-        enableEdgeToEdge()
-        permissionRequested = savedInstanceState?.getBoolean("permissionRequested") ?: false
-        setContent {
-            CuipTheme {
-                val ready by windowReady.collectAsState()
-                CapsuleAssistant(voice, presentationReady = ready, onDismissing = { capsulesReady.value = false }, onShown = { capsulesReady.value = true }, onClose = { voice.cancelRecording(); finish() }, onSettings = {
-                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-                })
-            }
-        }
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                kotlinx.coroutines.flow.combine(voice.models.state, capsulesReady) { model, ready -> model to ready }.collect { (model, ready) ->
-                    if (ready && model == ModelState.Ready) {
-                        val granted = ContextCompat.checkSelfPermission(this@AssistActivity,
-                            Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                        val state = voice.state.value
-                        if (state == VoiceState.Idle ||
-                            (granted && state is VoiceState.Failed && state.message.contains("权限"))) {
-                            if (granted) voice.start()
-                            else if (!permissionRequested) {
-                                permissionRequested = true
-                                microphone.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    override fun onEnterAnimationComplete() {
-        super.onEnterAnimationComplete()
-        windowReady.value = true
-    }
-
-    @Suppress("DEPRECATION")
-    override fun finish() {
-        super.finish()
-        overridePendingTransition(0, 0)
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean("permissionRequested", permissionRequested)
-        super.onSaveInstanceState(outState)
-    }
-
-    override fun onStop() {
-        if (!isChangingConfigurations) voice.cancelRecording()
-        super.onStop()
+        if (savedInstanceState == null) microphone.launch(Manifest.permission.RECORD_AUDIO)
     }
 }
 
@@ -128,9 +63,9 @@ internal fun VoiceCaptureContent(
     val active = state is VoiceState.Recording || state == VoiceState.Transcribing || state == VoiceState.Saving
     var entered by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
-    val halfScreen = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / 2f).dp
+    val expandedWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.5f).dp
     val width by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (active && entered) halfScreen.coerceAtLeast(144.dp) else 48.dp,
+        targetValue = if (active && entered) expandedWidth.coerceAtLeast(144.dp) else 48.dp,
         animationSpec = androidx.compose.animation.core.tween(260), label = "recordingCapsuleWidth")
     val transcriptScroll = rememberScrollState()
     LaunchedEffect(draft, transcriptScroll.maxValue) {

@@ -181,11 +181,21 @@ suspend fun delete(context: Context, id: String) = withContext(Dispatchers.IO) {
         ReminderManager.cancel(context, id)
         androidx.work.WorkManager.getInstance(context).cancelUniqueWork("analyze-$id")
         try {
-            for (extension in listOf("wav", "json", "txt")) {
+            for (extension in listOf("wav", "json", "txt", "vector", "vector.bak", "vector.new")) {
                 val file = File(directory(context), "$id.$extension")
                 check(!file.exists() || file.delete()) { "删除失败" }
             }
         } finally { changes.update { it + 1 } }
+    }
+}
+
+internal suspend fun saveVector(context: Context, expected: SavedRecording, vector: FloatArray): Boolean = withContext(Dispatchers.IO) {
+    mutex.withLock {
+        if (!validId(expected.id)) return@withLock false
+        val current = read(context, expected.id) ?: return@withLock false
+        if (ContentVectors.fingerprint(current) != ContentVectors.fingerprint(expected)) return@withLock false
+        write(File(directory(context), "${expected.id}.vector"), ContentVectors.serialize(current, vector))
+        true
     }
 }
 

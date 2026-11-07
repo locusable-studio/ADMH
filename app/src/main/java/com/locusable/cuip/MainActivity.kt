@@ -126,8 +126,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshAssistantStatus() {
-        assistantEnabled = getSystemService(RoleManager::class.java)
-            .isRoleHeld(RoleManager.ROLE_ASSISTANT)
+        assistantEnabled = android.service.voice.VoiceInteractionService.isActiveService(this, android.content.ComponentName(this, CuipVoiceService::class.java))
     }
 
     private fun openAssistantSettings() {
@@ -145,7 +144,7 @@ class MainActivity : ComponentActivity() {
 
     private fun selectAssistant() {
         val roles = getSystemService(RoleManager::class.java)
-        if (roles.isRoleAvailable(RoleManager.ROLE_ASSISTANT) && !assistantEnabled) {
+        if (roles.isRoleAvailable(RoleManager.ROLE_ASSISTANT) && !roles.isRoleHeld(RoleManager.ROLE_ASSISTANT)) {
             try {
                 requestAssistant.launch(roles.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT))
             } catch (_: ActivityNotFoundException) {

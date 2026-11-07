@@ -22,8 +22,8 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release"; targets += listOf("cuip-whisper", "cuip-embedding") } }
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 1223
+        versionName = "2026.10.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

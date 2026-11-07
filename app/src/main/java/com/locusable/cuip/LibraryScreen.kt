@@ -85,9 +85,9 @@ internal fun LibraryScreen(
     BackHandler(settings) { if (profile != null) profile = null else settings = false }
     selectedLocation?.let { location ->
         val names = recordings.asSequence().filter { !it.archived && it.category == "item" }
-            .flatMap { it.items.asSequence() }
-            .filter { !it.archived && it.location.trim() == location.trim() }
-            .filter { it.name.isNotBlank() }.distinctBy { it.name.trim() }.toList()
+            .flatMap { record -> record.items.asSequence().map { item -> record to item } }
+            .filter { (_, item) -> !item.archived && item.location.trim() == location.trim() }
+            .filter { (_, item) -> item.name.isNotBlank() }.distinctBy { (_, item) -> item.name.trim() }.toList()
         ModalBottomSheet(
             onDismissRequest = { selectedLocation = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -102,16 +102,25 @@ internal fun LibraryScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                items(names) { item ->
-                    val name = item.name
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ItemSymbol(item.symbol, size = 28.dp, tint = MaterialTheme.colorScheme.tertiary)
-                    Text(name,
-
-                        modifier = Modifier.weight(1f).padding(vertical = 14.dp),
-                        style = MaterialTheme.typography.bodyLarge)
-                    IconButton(onClick = { onArchiveItem(name, location) }, colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) { AppIcon(R.drawable.ic_archive, "归档$name") }
+                items(names, key = { (_, item) -> item.name.trim() }) { (record, item) ->
+                    val foreground = recordForegroundColor(record.category, record.colorIndex)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        shape = MaterialTheme.shapes.large,
+                        color = recordContainerColor(record.category, record.colorIndex),
+                        contentColor = foreground
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ItemSymbol(item.symbol, size = 28.dp, tint = foreground)
+                            Text(item.name, modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                                style = MaterialTheme.typography.bodyLarge)
+                            IconButton(onClick = { onArchiveItem(item.name, location) },
+                                colors = IconButtonDefaults.iconButtonColors(contentColor = foreground.copy(alpha = 0.7f))) {
+                                AppIcon(R.drawable.ic_archive, "归档${item.name}")
+                            }
+                        }
                     }
                 }
                 if (names.isEmpty()) item { Text("此位置还没有物品", Modifier.padding(vertical = 16.dp)) }

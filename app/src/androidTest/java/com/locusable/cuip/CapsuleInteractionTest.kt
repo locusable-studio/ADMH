@@ -64,15 +64,15 @@ class CapsuleInteractionTest {
         assertTrue(closed)
     }
 
-    @Test fun itemCollectionDeduplicatesSymbolsAndTodoKeepsTitleVisible() {
+    @Test fun itemLocationIsDisplayOnlyAndTodoKeepsTitleVisible() {
         seed("1700000000000-abc", "较早的钥匙位置", "item", "inventory_2")
         seed("1700000000001-abc", "较新的钥匙位置", "item", "key")
         seed("1700000000002-abc", "明年去取快递", "todo")
         show()
         compose.onNodeWithText("取快递").assertIsDisplayed()
         compose.onAllNodesWithText("钥匙 · 玄关")[0].performClick()
-        compose.onNodeWithText("玄关", useUnmergedTree = true).performClick()
-        compose.onAllNodesWithContentDescription("归档钥匙").assertCountEquals(1)
+        compose.onNodeWithText("玄关", useUnmergedTree = true).assertIsDisplayed().assertHasNoClickAction()
+        compose.onAllNodesWithContentDescription("归档钥匙").assertCountEquals(0)
     }
 
     @Test fun olderLongExpandedNoteStartsAtItsBeginningAndCanReachPlayback() {
@@ -100,17 +100,6 @@ class CapsuleInteractionTest {
         compose.onNodeWithContentDescription("归档记录").performClick()
         compose.waitUntil(timeoutMillis = 5000) { runBlocking { RecordingStore.get(context, id)?.archived == true } }
         compose.onNodeWithText("直接归档测试").assertDoesNotExist()
-    }
-
-    @Test fun locationItemArchivesAllRelatedCardsWithoutConfirmation() {
-        seed("1700000000000-abc", "旧物品位置", "item", "inventory_2")
-        seed("1700000000001-abc", "新物品位置", "item", "key")
-        show()
-        compose.onAllNodesWithText("钥匙 · 玄关")[0].performClick()
-        compose.onNodeWithText("玄关", useUnmergedTree = true).performClick()
-        compose.onNodeWithContentDescription("归档钥匙").performClick()
-        compose.waitUntil(timeoutMillis = 5000) { runBlocking { RecordingStore.list(context).all { it.archived } } }
-        compose.onNodeWithContentDescription("归档钥匙").assertDoesNotExist()
     }
 
     @Test fun choosingColorPersistsWithoutClosingCardOrInvalidatingAnalysis() {

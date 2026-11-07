@@ -57,9 +57,8 @@ struct Tensors {
 };
 }
 
-extern "C" JNIEXPORT jfloatArray JNICALL
-Java_com_locusable_cuip_symbols_EmbeddingNative_encode(
-    JNIEnv* env, jobject, jbyteArray modelPath, jbyteArray tokenizerPath, jobjectArray texts) {
+static jfloatArray encode(
+    JNIEnv* env, jbyteArray modelPath, jbyteArray tokenizerPath, jobjectArray texts, bool fullContent) {
     try {
         sentencepiece::SentencePieceProcessor tokenizer;
         if (!tokenizer.Load(utf8(env, tokenizerPath)).ok()) throw std::runtime_error("Invalid tokenizer");
@@ -86,8 +85,12 @@ Java_com_locusable_cuip_symbols_EmbeddingNative_encode(
             env->DeleteLocalRef(bytes);
             std::vector<int> pieces;
             if (!tokenizer.Encode(text, &pieces).ok()) throw std::runtime_error("Tokenization failed");
+            const size_t length = fullContent ? std::max(size_t(1), pieces.size()) : size_t(1);
+            float* pooled = result.data() + row * 384;
+            for (size_t offset = 0; offset < length; offset += 62) {
             std::vector<int64_t> ids{0};
-            for (int piece : pieces) {
+            for (size_t p = offset; p < pieces.size(); ++p) {
+                const int piece = pieces[p];
                 if (ids.size() >= 63) break;
                 ids.push_back(piece == 0 ? 3 : piece + 1);
             }
@@ -116,14 +119,19 @@ Java_com_locusable_cuip_symbols_EmbeddingNative_encode(
                 throw std::runtime_error("Invalid embedding dimensions");
             float* output;
             check(api()->GetTensorMutableData(tensors.output, reinterpret_cast<void**>(&output)));
-            float* vector = result.data() + row * 384;
+            float vector[384] = {};
             double norm = 0;
             for (int d = 0; d < 384; ++d) {
                 for (size_t t = 0; t < ids.size(); ++t) vector[d] += output[t * 384 + d] / ids.size();
                 norm += vector[d] * vector[d];
             }
             if (!std::isfinite(norm) || norm < 1e-12) throw std::runtime_error("Invalid embedding values");
-            for (int d = 0; d < 384; ++d) vector[d] /= std::sqrt(norm);
+            for (int d = 0; d < 384; ++d) pooled[d] += vector[d] / std::sqrt(norm) * (fullContent ? ids.size() - 2 : 1);
+            }
+            double pooledNorm = 0;
+            for (int d = 0; d < 384; ++d) pooledNorm += pooled[d] * pooled[d];
+            if (!std::isfinite(pooledNorm) || pooledNorm < 1e-12) throw std::runtime_error("Invalid pooled embedding");
+            for (int d = 0; d < 384; ++d) pooled[d] /= std::sqrt(pooledNorm);
         }
         auto array = env->NewFloatArray(result.size());
         if (array) env->SetFloatArrayRegion(array, 0, result.size(), result.data());
@@ -132,4 +140,16 @@ Java_com_locusable_cuip_symbols_EmbeddingNative_encode(
         env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), error.what());
         return nullptr;
     }
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_locusable_cuip_symbols_EmbeddingNative_encode(
+    JNIEnv* env, jobject, jbyteArray model, jbyteArray tokenizer, jobjectArray texts) {
+    return encode(env, model, tokenizer, texts, false);
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_locusable_cuip_symbols_EmbeddingNative_encodeContent(
+    JNIEnv* env, jobject, jbyteArray model, jbyteArray tokenizer, jobjectArray texts) {
+    return encode(env, model, tokenizer, texts, true);
 }

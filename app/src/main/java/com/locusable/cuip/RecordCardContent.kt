@@ -34,7 +34,7 @@ internal fun RecordCardContent(
     playbackLoading: Boolean,
     onPlay: (SavedRecording) -> Unit,
     onArchive: (SavedRecording) -> Unit,
-    onLocationClick: (String) -> Unit,
+    onLocationClick: ((String) -> Unit)?,
     playbackEnabled: Boolean = true,
     archiveEnabled: Boolean = true,
     playbackError: Boolean = false,

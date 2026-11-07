@@ -23,7 +23,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun RecordContent(record: SavedRecording, onLocationClick: (String) -> Unit = {}) {
+internal fun RecordContent(record: SavedRecording, onLocationClick: ((String) -> Unit)? = null) {
 
     val label = when (record.category) { "todo" -> "待办"; "item" -> "物品"; "note" -> "笔记"; else -> "记录" }
     val icon = when (record.category) { "todo" -> R.drawable.ic_reminder; "item" -> R.drawable.ic_inventory; else -> R.drawable.ic_note }
@@ -86,7 +86,7 @@ internal fun RecordContent(record: SavedRecording, onLocationClick: (String) -> 
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.SemiBold, color = foreground)
                         }
-                        Row(modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(insetColor).clickable(enabled = item.location.isNotBlank(), onClickLabel = "查看此位置的物品") { onLocationClick(item.location) }.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(insetColor).then(if (onLocationClick != null && item.location.isNotBlank()) Modifier.clickable(onClickLabel = "查看此位置的物品") { onLocationClick(item.location) } else Modifier).heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Surface(shape = MaterialTheme.shapes.small, color = Color.Transparent,
                                 contentColor = accent) {
                                 Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
