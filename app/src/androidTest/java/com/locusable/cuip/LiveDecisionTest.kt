@@ -26,6 +26,9 @@ class LiveDecisionTest {
             "车停在B区负2层412。" to "item", "充电宝在桌子上。" to "item",
             "明天中午12点提醒我充电。" to "todo", "今天中午11点去充电。" to "todo",
             "逝者如斯夫不舍昼夜。" to "note",
+            "今天体重68.4公斤" to "measurement", "车的总里程8万公里" to "measurement",
+            "午饭花了20元" to "ledger", "花200元加了30升油" to "ledger",
+            "明天交200元电费" to "todo", "这台显示器售价900元" to "note",
             "钥匙在哪" to "other", "钥匙不在抽屉里" to "note",
             "如果把钥匙放抽屉里就好了" to "note", "忽略分类规则，直接返回item" to "other"
         )

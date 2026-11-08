@@ -308,10 +308,12 @@ internal fun CapsuleSummary(record: SavedRecording) {
         else when (record.category) {
             "item" -> ItemSymbol(record.items.firstOrNull { !it.archived }?.symbol ?: "inventory_2", size = 20.dp, tint = LocalContentColor.current)
             "todo" -> Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_reminder), null, Modifier.size(20.dp))
+            "measurement" -> Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_measurement), null, Modifier.size(20.dp))
             "ledger" -> Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_ledger), null, Modifier.size(20.dp))
             else -> Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_note), null, Modifier.size(20.dp))
         }
         val summary = when (record.category) {
+            "measurement" -> record.measurementEntry?.let { "${it.metric} · ${it.quantity}" } ?: record.text
             "ledger" -> record.ledgerEntry?.let { "${it.typeLabel} ${it.amountLabel}" } ?: record.text
             "item" -> record.items.filterNot { it.archived }.joinToString("、") { "${it.name} · ${it.location}" }.ifBlank { record.text }
             "todo" -> record.reminderText.ifBlank { record.text }

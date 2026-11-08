@@ -75,6 +75,7 @@
     <string name="todo">Task</string>
     <string name="item">Item</string>
     <string name="ledger">Transaction</string>
+    <string name="measurement">Measurement</string>
     <string name="task">Task</string>
     <string name="reminded">Reminder sent</string>
     <string name="remind">Reminder</string>

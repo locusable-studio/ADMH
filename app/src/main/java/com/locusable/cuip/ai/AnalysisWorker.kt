@@ -32,6 +32,13 @@ class AnalysisWorker(context: Context, parameters: WorkerParameters) : Coroutine
                     ContentAnalysis.itemRequest(general, record.text))), record.text)
             } else emptyList()
             if (category == "item" && items.none { it.location.isNotBlank() }) return saveAsNote(id, record.revision, decision)
+            val measurement = if (category == "measurement") {
+                if (!AiSettings.ready(applicationContext)) return saveAsNote(id, record.revision)
+                val general = AiSettings.load(applicationContext)
+                ContentAnalysis.parseMeasurement(ContentAnalysis.outputText(ResponsesClient.request(general, AiProfile.GENERAL,
+                    ContentAnalysis.measurementRequest(general, record.text))), record.text)
+                    ?: return saveAsNote(id, record.revision, decision)
+            } else null
             val ledger = if (category == "ledger") {
                 if (!AiSettings.ready(applicationContext)) return saveAsNote(id, record.revision)
                 val general = AiSettings.load(applicationContext)
@@ -45,6 +52,7 @@ class AnalysisWorker(context: Context, parameters: WorkerParameters) : Coroutine
             RecordingStore.update(applicationContext, id, record.revision) {
                 it.put("decision", decision.toJson()).put("category", category).put("aiState", "ready").put("aiError", "")
                     .put("ledgerEntry", ledger?.toJson() ?: org.json.JSONObject.NULL)
+                    .put("measurementEntry", measurement?.toJson() ?: org.json.JSONObject.NULL)
                     .put("reminderText", extraction?.content ?: "")
                     .put("reminderAt", extraction?.dueAt ?: 0)
                     .put("items", org.json.JSONArray().apply { resolvedItems.forEach { item ->
@@ -60,6 +68,7 @@ class AnalysisWorker(context: Context, parameters: WorkerParameters) : Coroutine
             if (!retry) RecordingStore.update(applicationContext, id, record.revision) {
                 it.put("category", "note").put("items", org.json.JSONArray())
                     .put("ledgerEntry", org.json.JSONObject.NULL)
+                    .put("measurementEntry", org.json.JSONObject.NULL)
                     .put("reminderAt", 0).put("reminderText", "").put("reminderState", "none")
                     .put("aiState", "error").put("aiError", ResponsesClient.userMessage(error))
             }
@@ -72,6 +81,7 @@ private suspend fun saveAsNote(id: String, revision: Int, decision: CategoryDeci
         if (decision != null) it.put("decision", decision.toJson())
         it.put("category", "note").put("aiState", "ready").put("aiError", "")
             .put("ledgerEntry", org.json.JSONObject.NULL)
+            .put("measurementEntry", org.json.JSONObject.NULL)
             .put("items", org.json.JSONArray()).put("reminderAt", 0)
             .put("reminderText", "").put("reminderState", "none")
     }

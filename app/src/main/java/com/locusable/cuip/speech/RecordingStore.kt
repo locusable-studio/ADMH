@@ -15,11 +15,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.locusable.cuip.reminders.ReminderManager
 
-internal fun resolvedRecordColor(index: Int, category: String): Int = index.takeIf { it in 1..com.locusable.cuip.recordColorNames.size } ?: when (category) { "todo" -> 2; "item" -> 4; "ledger" -> 3; else -> 6 }
+internal fun resolvedRecordColor(index: Int, category: String): Int = index.takeIf { it in 1..com.locusable.cuip.recordColorNames.size } ?: when (category) { "todo" -> 2; "item" -> 4; "ledger" -> 3; "measurement" -> 8; else -> 6 }
 
 data class ItemLocation(val name: String, val location: String, val archived: Boolean = false, val symbol: String = "inventory_2")
 
-data class SavedRecording(val id: String, val audio: File, val text: String, val createdAt: Long, val durationMillis: Int = 0, val category: String = "note", val aiState: String = "ready", val reminderText: String = "", val reminderAt: Long? = null, val reminderState: String = "none", val revision: Int = 0, val zoneId: String = java.time.ZoneId.systemDefault().id, val aiError: String = "", val items: List<ItemLocation> = emptyList(), val archived: Boolean = false, val colorIndex: Int = 6, val ledgerEntry: LedgerEntry? = null) {
+data class SavedRecording(val id: String, val audio: File, val text: String, val createdAt: Long, val durationMillis: Int = 0, val category: String = "note", val aiState: String = "ready", val reminderText: String = "", val reminderAt: Long? = null, val reminderState: String = "none", val revision: Int = 0, val zoneId: String = java.time.ZoneId.systemDefault().id, val aiError: String = "", val items: List<ItemLocation> = emptyList(), val archived: Boolean = false, val colorIndex: Int = 6, val ledgerEntry: LedgerEntry? = null, val measurementEntry: MeasurementEntry? = null) {
     val displayText: String get() = text.ifBlank { "语音已保存，暂无识别文本" }
     val timeLabel: String get() = java.time.Instant.ofEpochMilli(createdAt).atZone(java.time.ZoneId.systemDefault())
         .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
@@ -169,13 +169,20 @@ private fun read(context: Context, id: String): SavedRecording? {
     val legacy = File(directory(context), "$id.txt")
     val text = record?.optString("text") ?: if (legacy.exists()) legacy.readText() else ""
     if (text.isBlank()) return null
+    val ledger = LedgerEntry.read(record)
+    val measurement = MeasurementEntry.read(record)
+    val category = when (val saved = record?.optString("category", "note") ?: "note") {
+        "ledger" -> if (ledger == null) "note" else saved
+        "measurement" -> if (measurement == null) "note" else saved
+        else -> saved
+    }
     return SavedRecording(id, audio, text, id.substringBefore('-').toLongOrNull() ?: audio.lastModified(),
         ((audio.length() - 44).coerceAtLeast(0) / 32).toInt(),
-        record?.optString("category", "note")?.let { if (it == "ledger" && (LedgerEntry.read(record) == null)) "note" else it } ?: "note", record?.optString("aiState", "ready") ?: "ready",
+        category, record?.optString("aiState", "ready") ?: "ready",
         record?.optString("reminderText", "") ?: "", record?.optLong("reminderAt", 0)?.takeIf { it > 0 },
         record?.optString("reminderState", "none") ?: "none", record?.optInt("revision", 0) ?: 0,
         record?.optString("zoneId", java.time.ZoneId.systemDefault().id) ?: java.time.ZoneId.systemDefault().id,
-        record?.optString("aiError", "") ?: "", readItems(record), record?.optBoolean("archived", false) ?: false, resolvedRecordColor(record?.optInt("colorIndex", 0) ?: 0, record?.optString("category", "note") ?: "note"), LedgerEntry.read(record))
+        record?.optString("aiError", "") ?: "", readItems(record), record?.optBoolean("archived", false) ?: false, resolvedRecordColor(record?.optInt("colorIndex", 0) ?: 0, category), ledger, measurement)
 }
 
 private fun readItems(record: JSONObject?): List<ItemLocation> {

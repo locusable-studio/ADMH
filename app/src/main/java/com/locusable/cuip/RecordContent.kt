@@ -24,8 +24,8 @@ import java.time.format.DateTimeFormatter
 @Composable
 internal fun RecordContent(record: SavedRecording) {
 
-    val label = when (record.category) { "todo" -> appText(R.string.todo); "item" -> appText(R.string.item); "ledger" -> appText(R.string.ledger); "note" -> appText(R.string.note); else -> appText(R.string.records) }
-    val icon = when (record.category) { "todo" -> if (record.archived) R.drawable.ic_archive else R.drawable.ic_reminder; "item" -> R.drawable.ic_inventory; "ledger" -> R.drawable.ic_ledger; else -> R.drawable.ic_note }
+    val label = when (record.category) { "todo" -> appText(R.string.todo); "item" -> appText(R.string.item); "ledger" -> appText(R.string.ledger); "measurement" -> appText(R.string.measurement); "note" -> appText(R.string.note); else -> appText(R.string.records) }
+    val icon = when (record.category) { "todo" -> if (record.archived) R.drawable.ic_archive else R.drawable.ic_reminder; "item" -> R.drawable.ic_inventory; "ledger" -> R.drawable.ic_ledger; "measurement" -> R.drawable.ic_measurement; else -> R.drawable.ic_note }
     val foreground = recordForegroundColor(record.category, record.colorIndex)
     val accent = foreground.copy(alpha = 0.8f)
     val insetColor = foreground.copy(alpha = 0.06f).compositeOver(recordContainerColor(record.category, record.colorIndex))
@@ -40,6 +40,15 @@ internal fun RecordContent(record: SavedRecording) {
         }
         when (record.category) {
             "ledger" -> LedgerCardContent(record)
+            "measurement" -> record.measurementEntry?.let { entry ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(entry.metric, style = MaterialTheme.typography.titleMedium, color = foreground)
+                    Text(entry.quantity, style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold, color = foreground)
+                }
+                HorizontalDivider(color = accent.copy(alpha = 0.20f))
+                Text(record.displayText, style = MaterialTheme.typography.bodyMedium, color = accent)
+            }
             "todo" -> {
                 val done = record.reminderState == "done"
                 val delivered = record.reminderState == "delivered"

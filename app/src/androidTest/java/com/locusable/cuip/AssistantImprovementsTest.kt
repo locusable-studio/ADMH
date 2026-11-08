@@ -1,12 +1,5 @@
 package com.locusable.cuip
 
-import androidx.test.espresso.Espresso.onView
-import androidx.test.espresso.action.ViewActions.click
-import androidx.test.espresso.assertion.ViewAssertions.matches
-import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
-import androidx.test.espresso.matcher.ViewMatchers.withId
-import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
-
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
@@ -51,9 +44,9 @@ class AssistantImprovementsTest {
             compose.onNodeWithText("明天", substring = false).performClick()
             compose.runOnIdle { assertEquals(com.locusable.cuip.reminders.DefaultReminderDay.TOMORROW, AssistantPreferences.load(context).reminder.day) }
             compose.onNodeWithText("未指定时刻时").performClick()
-            onView(isAssignableFrom(android.widget.TimePicker::class.java)).check(matches(isDisplayed()))
-            onView(withId(android.R.id.button1)).check(matches(isDisplayed()))
-            onView(withId(android.R.id.button2)).perform(click())
+            compose.onNodeWithText(appText(R.string.default_time)).assertIsDisplayed()
+            compose.onNodeWithText(appText(R.string.save)).assertIsDisplayed()
+            compose.onNodeWithText(appText(R.string.cancel)).performClick()
         } finally { AssistantPreferences.save(context, previous) }
     }
 }

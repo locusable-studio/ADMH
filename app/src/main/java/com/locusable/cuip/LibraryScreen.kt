@@ -266,7 +266,9 @@ displaySettings -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().vertical
                     val filtered = remember(recordings, query, notificationRecordId) { recordings.filter {
                         (if (notificationRecordId != null) it.id == notificationRecordId else it.archived) &&
                             (it.text.contains(query.trim(), ignoreCase = true) || it.reminderText.contains(query.trim(), ignoreCase = true) ||
-                                it.items.any { item -> item.name.contains(query.trim(), true) || item.location.contains(query.trim(), true) }) } }
+                                it.measurementEntry?.let { entry ->
+                                    entry.metric.contains(query.trim(), true) || entry.quantity.contains(query.trim(), true)
+                                } == true || it.items.any { item -> item.name.contains(query.trim(), true) || item.location.contains(query.trim(), true) }) } }
                     val today = java.time.LocalDate.now()
                     val groups = remember(filtered, today) { filtered.groupBy { dateLabel(it.createdAt) } }
                     val listState = androidx.compose.foundation.lazy.rememberLazyListState()

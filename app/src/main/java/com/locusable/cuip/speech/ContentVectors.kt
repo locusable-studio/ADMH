@@ -15,6 +15,7 @@ internal object ContentVectors {
         append(record.text.trim())
         if (record.reminderText.isNotBlank()) append("\n").append(record.reminderText.trim())
         record.reminderAt?.let { append("\n").append(java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.of(record.zoneId))) }
+        record.measurementEntry?.let { append("\n").append(it.metric).append("：").append(it.quantity) }
         record.items.forEach { append("\n").append(it.name.trim()).append("：").append(it.location.trim()) }
     }
 

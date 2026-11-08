@@ -1,6 +1,5 @@
 package com.locusable.cuip
 
-import android.app.TimePickerDialog
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
@@ -76,27 +75,26 @@ internal fun ReminderOptions() {
             }
         } }, confirmButton = { TextButton(onClick = { choosingDay = false }) { Text(appText(R.string.cancel)) } })
     if (choosingTime) {
-        DisposableEffect(context) {
-            val time = value.reminder.time
-            val dialog = TimePickerDialog(
-                context,
-                { _, hour, minute ->
+        val time = value.reminder.time
+        val state = rememberTimePickerState(time.hour, time.minute, DateFormat.is24HourFormat(context))
+
+        TimePickerDialog(
+            onDismissRequest = { choosingTime = false },
+            title = { Text(appText(R.string.default_time)) },
+            confirmButton = {
+                TextButton(onClick = {
                     val current = AssistantPreferences.load(context)
                     AssistantPreferences.save(context, current.copy(
-                        reminder = current.reminder.copy(minuteOfDay = hour * 60 + minute)
+                        reminder = current.reminder.copy(minuteOfDay = state.hour * 60 + state.minute)
                     ))
-                },
-                time.hour,
-                time.minute,
-                DateFormat.is24HourFormat(context)
-            )
-            dialog.setTitle(appText(R.string.default_time))
-            dialog.setOnDismissListener { choosingTime = false }
-            dialog.show()
-            onDispose {
-                dialog.setOnDismissListener(null)
-                dialog.dismiss()
+                    choosingTime = false
+                }) { Text(appText(R.string.save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { choosingTime = false }) { Text(appText(R.string.cancel)) }
             }
+        ) {
+            TimePicker(state)
         }
     }
 }

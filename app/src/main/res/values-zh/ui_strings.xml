@@ -75,6 +75,7 @@
     <string name="todo">待办</string>
     <string name="item">物品</string>
     <string name="ledger">账本</string>
+    <string name="measurement">数值</string>
     <string name="task">待办事项</string>
     <string name="reminded">已提醒</string>
     <string name="remind">提醒</string>

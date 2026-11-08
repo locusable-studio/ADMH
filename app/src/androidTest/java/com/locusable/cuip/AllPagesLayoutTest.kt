@@ -1,12 +1,5 @@
 package com.locusable.cuip
 
-import androidx.test.espresso.Espresso.onView
-import androidx.test.espresso.action.ViewActions.click
-import androidx.test.espresso.assertion.ViewAssertions.matches
-import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
-import androidx.test.espresso.matcher.ViewMatchers.withId
-import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
-
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -69,9 +62,9 @@ class AllPagesLayoutTest {
             compose.onNodeWithText("默认日期").assertIsDisplayed()
             compose.onNodeWithText("取消").performClick()
             tap("未指定时刻时")
-            onView(isAssignableFrom(android.widget.TimePicker::class.java)).check(matches(isDisplayed()))
-            onView(withId(android.R.id.button1)).check(matches(isDisplayed()))
-            onView(withId(android.R.id.button2)).perform(click())
+            compose.onNodeWithText(appText(R.string.default_time)).assertIsDisplayed()
+            compose.onNodeWithText(appText(R.string.save)).assertIsDisplayed()
+            compose.onNodeWithText(appText(R.string.cancel)).performClick()
             back()
             tap("记录")
             compose.onNodeWithText("导出全部记录").assertIsDisplayed()
