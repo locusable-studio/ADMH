@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -94,7 +95,21 @@ internal fun ReminderOptions() {
                 TextButton(onClick = { choosingTime = false }) { Text(appText(R.string.cancel)) }
             }
         ) {
-            TimePicker(state)
+            val typography = MaterialTheme.typography
+            val colors = MaterialTheme.colorScheme
+            MaterialTheme(typography = typography.copy(
+                displayLarge = typography.displaySmall.copy(fontFeatureSettings = "tnum")
+            )) {
+                TimePicker(
+                    state = state,
+                    colors = TimePickerDefaults.colors(
+                        timeSelectorSelectedContainerColor = colors.surfaceContainerHighest,
+                        timeSelectorSelectedContentColor = colors.onSurface,
+                        timeSelectorContainerColor = Color.Transparent,
+                        timeSelectorContentColor = colors.onSurfaceVariant
+                    )
+                )
+            }
         }
     }
 }
