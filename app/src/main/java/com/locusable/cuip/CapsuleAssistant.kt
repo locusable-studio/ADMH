@@ -28,6 +28,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -43,7 +45,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSettings: () -> Unit, onShown: () -> Unit = {}, onDismissing: () -> Unit = {}, presentationReady: Boolean = true, dismissRequested: Boolean = false) {
+internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSettings: () -> Unit, onShown: () -> Unit = {}, onDismissing: () -> Unit = {}, presentationReady: Boolean = true, dismissRequested: Boolean = false, onStartRecording: () -> Unit = voice::start) {
+    val archiveConfirmation = remember { ArchiveConfirmation() }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state by voice.state.collectAsState()
@@ -55,7 +58,12 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
     var entranceComplete by rememberSaveable { mutableStateOf(false) }
 
     val latestOnShown by rememberUpdatedState(onShown)
-    var expanded by remember { mutableStateOf<String?>(null) }
+    var expanded by remember { mutableStateOf(emptySet<String>()) }
+    var colorFilter by remember { mutableStateOf<CapsuleColorFilter?>(null) }
+    var showFilters by remember { mutableStateOf(false) }
+    val colorOptions = remember(records) { records.map { capsuleColorFilter(it) }.distinct().sortedBy { it.index } }
+    val visibleRecords = remember(records, colorFilter) { records.filter { colorFilter == null || capsuleColorFilter(it) == colorFilter } }
+    val allExpanded = remember(visibleRecords, expanded) { visibleRecords.isNotEmpty() && visibleRecords.all { it.id in expanded } }
     var positioning by remember { mutableStateOf(false) }
     var laidOut by remember { mutableStateOf(false) }
     val density = LocalDensity.current
@@ -72,8 +80,8 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
     var exitState by remember { mutableStateOf<VoiceState?>(null) }
     var exitDraft by remember { mutableStateOf("") }
     var closing by remember { mutableStateOf(false) }
-    LaunchedEffect(recordsLoaded, closing, presentationReady, laidOut) {
-        if (closing || !recordsLoaded || !presentationReady || !laidOut) return@LaunchedEffect
+    LaunchedEffect(closing, presentationReady, laidOut) {
+        if (closing || !presentationReady || !laidOut) return@LaunchedEffect
         if (!entranceComplete) {
             withFrameNanos { }
             visibility.animateTo(1f, tween(240, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
@@ -82,6 +90,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
         latestOnShown()
     }
     fun dismiss() {
+        archiveConfirmation.cancel()
         if (closing) return
         exitState = state
         exitDraft = draft
@@ -123,13 +132,35 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
         scope.launch {
             try {
                 RecordingStore.archive(context, record.id)
-                if (expanded == record.id) expanded = null
+                expanded = expanded - record.id
             } catch (error: CancellationException) { throw error }
-            catch (_: Exception) { operationError = "归档失败，请重试。" }
+            catch (_: Exception) { operationError = appText(R.string.archive_failed_period) }
             finally { archiving = false }
         }
     }
+    fun archiveAllRecords() {
+        if (archiving || closing || records.isEmpty()) return
+        val pending = records.toList()
+        archiving = true
+        stopPlayback()
+        scope.launch {
+            var failed = false
+            try {
+                for (record in pending) {
+                    try {
+                        RecordingStore.archive(context, record.id)
+                        expanded = expanded - record.id
+                    } catch (error: CancellationException) { throw error }
+                    catch (_: Exception) { failed = true }
+                }
+                if (failed) operationError = appText(R.string.archive_partial)
+                colorFilter = null
+                showFilters = false
+            } finally { archiving = false }
+        }
+    }
     LaunchedEffect(player, loading) {
+
         val current = player ?: return@LaunchedEffect
         if (loading) return@LaunchedEffect
         while (player === current) {
@@ -147,39 +178,65 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
             try {
                 records = RecordingStore.list(context).filterNot { it.archived }
             } catch (error: CancellationException) { throw error }
-            catch (_: Exception) { operationError = "无法读取记录，请重新打开胶囊。" }
+            catch (_: Exception) { operationError = appText(R.string.read_failed) }
             recordsLoaded = true
         }
     }
     LaunchedEffect(state is VoiceState.Recording) { if (state is VoiceState.Recording) stopPlayback() }
     var previousIds by remember { mutableStateOf(records.map { it.id }.toSet()) }
-    LaunchedEffect(records) {
-        val head = records.firstOrNull()?.id
+    LaunchedEffect(records, colorFilter) {
+        expanded = expanded.intersect(records.map { it.id }.toSet())
+        val head = visibleRecords.firstOrNull()?.id
         if (entranceComplete && head != null && head !in previousIds) listState.animateScrollToItem(0)
         previousIds = records.map { it.id }.toSet()
     }
     LaunchedEffect(dismissRequested) { if (dismissRequested) dismiss() }
     BackHandler { dismiss() }
-    Box(Modifier.fillMaxSize().clipToBounds()) {
+    Box(Modifier.fillMaxSize().clipToBounds().cancelArchiveOutside(archiveConfirmation)) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = visibility.value }
-            .background(Color.Black.copy(alpha = 0.20f)).clickable(
-            interactionSource = remember { MutableInteractionSource() }, indication = null,
-            onClickLabel = "关闭胶囊", onClick = ::dismiss))
+            .background(Color.Black.copy(alpha = 0.32f)).then(blankAreaDismiss(::dismiss))
+            .semantics { onClick(appText(R.string.close_capsules)) { dismiss(); true } })
         Column(Modifier.align(Alignment.BottomEnd).fillMaxHeight()
             .onGloballyPositioned { laidOut = it.size.height > 0 }
             .graphicsLayer { translationX = size.width * (1f - visibility.value) }
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = ::dismiss)
+            .then(blankAreaDismiss(::dismiss))
             .safeDrawingPadding().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
             .widthIn(max = 840.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (records.isNotEmpty()) {
+                CapsuleToolbar(colorOptions, colorFilter, showFilters, allExpanded,
+                    enabled = recordsLoaded && entranceComplete && !closing && !positioning && !archiving,
+                    onToggleFilters = { showFilters = !showFilters },
+                    onFilter = { selected ->
+                        stopPlayback()
+                        colorFilter = selected
+                        scope.launch { listState.scrollToItem(0) }
+                    },
+                    onToggleExpanded = {
+                        expanded = if (allExpanded) expanded - visibleRecords.map { it.id }.toSet()
+                            else expanded + visibleRecords.map { it.id }
+                    }, onArchiveAll = ::archiveAllRecords, archiveConfirmation = archiveConfirmation)
+            }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                if (!recordsLoaded) Surface(Modifier.align(Alignment.BottomEnd), shape = RoundedCornerShape(24.dp)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text(appText(R.string.loading_records), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                if (visibleRecords.isEmpty() && colorFilter != null) {
+                    Surface(Modifier.align(Alignment.BottomEnd), shape = RoundedCornerShape(24.dp)) {
+                        TextButton(onClick = { colorFilter = null }) { Text(appText(R.string.no_color_records)) }
+                    }
+                }
                 val cardMaxHeight = maxHeight
                 LazyColumn(Modifier.fillMaxSize(), state = listState, reverseLayout = true, horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
-                    items(records, key = { it.id }) { record ->
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
+                    items(visibleRecords, key = { it.id }) { record ->
                         var bottomOffset by remember(record.id) { mutableIntStateOf(0) }
-                        val open = expanded == record.id
+                        val open = record.id in expanded
                         val container = recordContainerColor(record.category, record.colorIndex)
-                        val availableHeight = (cardMaxHeight - with(density) { bottomOffset.toDp() }).coerceAtLeast(48.dp)
+                        val availableHeight = if (expanded.size > 1) cardMaxHeight else (cardMaxHeight - with(density) { bottomOffset.toDp() }).coerceAtLeast(48.dp)
                         Surface(shape = RoundedCornerShape(24.dp), color = container,
                             contentColor = recordForegroundColor(record.category, record.colorIndex), shadowElevation = 2.dp,
                             border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
@@ -189,14 +246,14 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
-                                    onClickLabel = if (open) "收起内容" else "展开内容",
+                                    onClickLabel = if (open) appText(R.string.collapse_content) else appText(R.string.expand_content),
                                     enabled = entranceComplete && !closing && !positioning,
                                     onClick = {
-                                        if (open) expanded = null else {
+                                        if (open) expanded = expanded - record.id else {
                                             positioning = true
                                             scope.launch {
                                                 try {
-                                                    val index = records.indexOfFirst { it.id == record.id }
+                                                    val index = visibleRecords.indexOfFirst { it.id == record.id }
                                                     if (index < 0) return@launch
                                                     fun available(): Int {
                                                         val layout = listState.layoutInfo
@@ -207,7 +264,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
                                                     if (available() < minimum) listState.animateScrollToItem(index)
                                                     if (!closing) {
                                                         bottomOffset = (listState.layoutInfo.viewportSize.height - available()).coerceAtLeast(0)
-                                                        expanded = record.id
+                                                        expanded = expanded + record.id
                                                     }
                                                 } finally { positioning = false }
                                             }
@@ -218,7 +275,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
                                 content = {
                                     RecordCardContent(record, playing, playbackPosition, loading, ::play, ::archiveRecord,
                                         playbackEnabled = !closing && state !is VoiceState.Recording && state != VoiceState.Transcribing && state != VoiceState.Saving,
-                                        archiveEnabled = !archiving && !closing,
+                                        archiveEnabled = !archiving && !closing, archiveConfirmation = archiveConfirmation,
                                         playbackError = playError == record.id, showColors = true)
                                 })
                         }
@@ -237,7 +294,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
                     Column(Modifier.padding(16.dp).heightIn(max = 240.dp).verticalScroll(rememberScrollState())) { ModelDownloadCard(voice.models) }
                 }
             } else {
-                VoiceCaptureContent(exitState ?: state, if (closing) exitDraft else draft, level, voice::stop, { if (entranceComplete && !closing) { stopPlayback(); voice.start() } }, onSettings)
+                VoiceCaptureContent(exitState ?: state, if (closing) exitDraft else draft, level, voice::stop, { if (entranceComplete && !closing) { stopPlayback(); onStartRecording() } }, onSettings)
             }
         }
     }
@@ -247,12 +304,15 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
 internal fun CapsuleSummary(record: SavedRecording) {
     Row(Modifier.heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        when (record.category) {
+        if (record.aiState == "pending" && !record.archived) ClassificationIndicator()
+        else when (record.category) {
             "item" -> ItemSymbol(record.items.firstOrNull { !it.archived }?.symbol ?: "inventory_2", size = 20.dp, tint = LocalContentColor.current)
             "todo" -> Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_reminder), null, Modifier.size(20.dp))
+            "ledger" -> Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_ledger), null, Modifier.size(20.dp))
             else -> Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_note), null, Modifier.size(20.dp))
         }
         val summary = when (record.category) {
+            "ledger" -> record.ledgerEntry?.let { "${it.typeLabel} ${it.amountLabel}" } ?: record.text
             "item" -> record.items.filterNot { it.archived }.joinToString("、") { "${it.name} · ${it.location}" }.ifBlank { record.text }
             "todo" -> record.reminderText.ifBlank { record.text }
             else -> record.text

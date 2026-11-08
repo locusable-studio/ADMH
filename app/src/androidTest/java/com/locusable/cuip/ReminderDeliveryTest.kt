@@ -24,7 +24,10 @@ class ReminderDeliveryTest {
             }
             withTimeout(30_000) { while (manager.activeNotifications.none { it.tag == id }) delay(200) }
             assertEquals("delivered", RecordingStore.get(context, id)!!.reminderState)
-            assertTrue(RecordingStore.get(context, id)!!.archived)
+            assertFalse(RecordingStore.get(context, id)!!.archived)
+            val revision = RecordingStore.get(context, id)!!.revision
+            RecordingStore.deliverReminder(context, id, due)
+            assertEquals(revision, RecordingStore.get(context, id)!!.revision)
             ReminderManager.recover(context)
             val first = manager.activeNotifications.first { it.tag == id }.notification
             assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel(first.channelId).importance)

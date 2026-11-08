@@ -1,0 +1,7 @@
+---
+description: Cuip 提交前递增构建号
+alwaysApply: true
+---
+
+- 每次提交前增加 `app/build.gradle.kts` 中的 `versionCode`，确保高于上一提交的构建号；若本次改动已递增则不重复增加。
+- 仅在用户要求时提交或推送。

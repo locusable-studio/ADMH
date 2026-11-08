@@ -9,10 +9,19 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal fun formatReminderTime(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+internal fun formatReminderTime(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(), locale: Locale = AppLanguage.locale()): String {
     val due = Instant.ofEpochMilli(at).atZone(zone)
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    val day = when (due.toLocalDate()) {
+    val chinese = locale.language == "zh"
+   if (!chinese) {
+       val day = when (due.toLocalDate()) {
+           today -> "Today"
+           today.plusDays(1) -> "Tomorrow"
+           else -> due.format(DateTimeFormatter.ofPattern(if (due.year == today.year) "MMM d" else "MMM d, yyyy", Locale.ENGLISH))
+       }
+       return "$day ${due.format(DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH))}"
+   }
+   val day = when (due.toLocalDate()) {
         today -> "今日"
         today.plusDays(1) -> "明日"
         else -> due.format(DateTimeFormatter.ofPattern(if (due.year == today.year) "M月d日" else "yyyy年M月d日", Locale.CHINA))

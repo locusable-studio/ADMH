@@ -35,6 +35,7 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
         ViewModelProvider(this, ViewModelProvider.AndroidViewModelFactory(context.applicationContext as Application))[VoiceViewModel::class.java]
     }
     private var permissionDenied = false
+    private var resumeRecording = false
     private var shown by mutableStateOf(false)
     private var closeRequested by mutableStateOf(false)
     private var generation by mutableIntStateOf(0)
@@ -69,16 +70,11 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
                         CuipTheme {
                             val model by voice.models.state.collectAsState()
                             var ready by remember { mutableStateOf(false) }
-                            var started by remember(recordingRequest) { mutableStateOf(permissionDenied) }
+                            var started by remember(recordingRequest) { mutableStateOf(permissionDenied || (!AssistantPreferences.load(context).autoRecord && !resumeRecording)) }
                             LaunchedEffect(ready, model, closeRequested, recordingRequest) {
                                 if (ready && model == ModelState.Ready && !started && !closeRequested) {
                                     started = true
-                                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                        voice.start()
-                                    } else {
-                                        startAssistantActivity(Intent(context, AssistActivity::class.java))
-                                        hide()
-                                    }
+                                    startRecording()
                                 }
                             }
                             CapsuleAssistant(voice, onClose = { hide() },
@@ -87,7 +83,7 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
                                         android.net.Uri.parse("package:${context.packageName}")))
                                     hide()
                                 }, onShown = { ready = true }, onDismissing = { ready = false },
-                                dismissRequested = closeRequested)
+                                dismissRequested = closeRequested, onStartRecording = ::startRecording)
                         }
                     }
                 }
@@ -105,6 +101,7 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
             }
             return
         }
+        resumeRecording = args?.getBoolean("resumeRecording", false) == true
         permissionDenied = args?.getBoolean("permissionDenied", false) == true
         if (permissionDenied) voice.permissionDenied()
         generation++
@@ -114,7 +111,17 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
         content?.let { if (it.isAttachedToWindow) it.createComposition() }
     }
 
+    private fun startRecording() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            voice.start()
+        } else {
+            startAssistantActivity(Intent(context, AssistActivity::class.java))
+            hide()
+        }
+    }
+
     private fun requestClose() {
+
         if (!shown) return
         voice.cancelRecording()
         closeRequested = true

@@ -65,7 +65,7 @@ internal fun VoiceCaptureContent(
     LaunchedEffect(Unit) { entered = true }
     val expandedWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.5f).dp
     val width by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (active && entered) expandedWidth.coerceAtLeast(144.dp) else 48.dp,
+        targetValue = if (active && entered) expandedWidth.coerceAtLeast(if (state is VoiceState.Recording) 144.dp else 240.dp) else 48.dp,
         animationSpec = androidx.compose.animation.core.tween(260), label = "recordingCapsuleWidth")
     val transcriptScroll = rememberScrollState()
     LaunchedEffect(draft, transcriptScroll.maxValue) {
@@ -84,14 +84,14 @@ internal fun VoiceCaptureContent(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null, onClick = {}), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Column(Modifier.padding(12.dp)) {
-                    Text(state.message, style = MaterialTheme.typography.bodySmall)
-                    if (state.message.contains("权限")) TextButton(onClick = onSettings) { Text("打开应用设置") }
+                    Text(localizedMessage(state.message), style = MaterialTheme.typography.bodySmall)
+                    if (state.message.contains("权限")) TextButton(onClick = onSettings) { Text(appText(R.string.open_app_settings)) }
                 }
             }
         }
         Surface(Modifier.width(width).height(48.dp).clickable(
             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-            indication = null, onClick = {}).then(Modifier.semantics { contentDescription = "录音胶囊" }),
+            indication = null, onClick = {}).then(Modifier.semantics { contentDescription = appText(R.string.recording_capsule) }),
             shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, shadowElevation = 2.dp) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
                 if (active) {
@@ -102,14 +102,14 @@ internal fun VoiceCaptureContent(
                             Box(Modifier.weight(1f)) { RecordingWaveform(level) }
                         } else {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text(if (state == VoiceState.Saving) "正在保存" else "正在转写",
+                            Text(if (state == VoiceState.Saving) appText(R.string.saving) else appText(R.string.transcribing),
                                 Modifier.padding(start = 10.dp), maxLines = 1, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
                 IconButton(enabled = !active || state is VoiceState.Recording,
                     onClick = if (active) onStop else onStart, modifier = Modifier.size(48.dp)) {
-                    AppIcon(if (active) R.drawable.ic_stop else R.drawable.ic_mic, if (active) "结束录音" else "开始录音")
+                    AppIcon(if (active) R.drawable.ic_stop else R.drawable.ic_mic, if (active) appText(R.string.stop_recording) else appText(R.string.start_recording))
                 }
             }
         }
@@ -117,46 +117,44 @@ internal fun VoiceCaptureContent(
 }
 
 @Composable
-internal fun ModelDownloadCard(store: ModelStore) {
+internal fun ModelDownloadCard(store: ModelStore, standalone: Boolean = false) {
     val state by store.state.collectAsState()
 var confirmRemoval by remember { mutableStateOf(false) }
 if (confirmRemoval) AlertDialog(onDismissRequest = { confirmRemoval = false },
-    title = { Text("移除语音模型？") },
-    text = { Text("移除后无法进行本地语音识别。已保存的数据不受影响。") },
-    confirmButton = { TextButton(onClick = { confirmRemoval = false; store.remove() }) { Text("移除") } },
-    dismissButton = { TextButton(onClick = { confirmRemoval = false }) { Text("取消") } })
+    title = { Text(appText(R.string.remove_speech)) },
+    text = { Text(appText(R.string.remove_speech_description)) },
+    confirmButton = { TextButton(onClick = { confirmRemoval = false; store.remove() }) { Text(appText(R.string.remove)) } },
+    dismissButton = { TextButton(onClick = { confirmRemoval = false }) { Text(appText(R.string.cancel)) } })
 if (state == ModelState.Ready) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("语音模型", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Text("SenseVoice Small · 已下载", style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("用于本地语音识别", style = MaterialTheme.typography.bodyMedium,
+            Text(if (standalone) "SenseVoice Small" else appText(R.string.speech_model), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(if (standalone) appText(R.string.speech_ready) else appText(R.string.speech_small_ready), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        TextButton(onClick = { confirmRemoval = true }) { Text("移除") }
+        TextButton(onClick = { confirmRemoval = true }) { Text(appText(R.string.remove)) }
     }
     return
 }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("语音模型", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-        Text("SenseVoice Small · 240 MB\n用于本地语音识别", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (standalone) "SenseVoice Small" else appText(R.string.speech_model), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(if (standalone) "240 MB" else "SenseVoice Small · 240 MB", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         when (val current = state) {
             is ModelState.Downloading -> {
                 LinearProgressIndicator(progress = { current.bytes.toFloat() / ModelStore.SIZE },
                     modifier = Modifier.fillMaxWidth())
-                Text("已下载 ${current.bytes / 1_000_000} / 240 MB", style = MaterialTheme.typography.bodySmall)
-                Text("请保持应用打开。", style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.download_progress, current.bytes / 1_000_000, 240), style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.keep_open), style = MaterialTheme.typography.bodySmall)
             }
             ModelState.Verifying -> {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text("正在校验模型")
+                Text(appText(R.string.checking_model))
             }
             else -> {
-                if (current is ModelState.Failed) Text(current.message, color = MaterialTheme.colorScheme.error)
-                Button(onClick = store::download, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (current is ModelState.Failed) "重新下载" else "下载模型")
+                if (current is ModelState.Failed) Text(localizedMessage(current.message), color = MaterialTheme.colorScheme.error)
+                Button(onClick = store::download, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Text(if (current is ModelState.Failed) appText(R.string.redownload) else appText(R.string.download_model))
                 }
             }
         }
@@ -176,7 +174,7 @@ internal fun RecordingWaveform(level: Float) {
         }
     }
     Canvas(Modifier.fillMaxWidth().height(32.dp)
-        .semantics { contentDescription = "实时录音波形" }) {
+        .semantics { contentDescription = appText(R.string.waveform) }) {
         val spacing = size.width / samples.size
         val width = 3.dp.toPx()
         samples.forEachIndexed { index, amplitude ->

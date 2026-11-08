@@ -2,25 +2,24 @@ package com.locusable.cuip.speech
 import org.junit.Assert.*
 import org.junit.Test
 class SilenceCompletionTest {
-    @Test fun initialSilenceEndsAfterTwoAndHalfSeconds() {
-        val segmenter = SpeechSegmenter()
-        val samples = FloatArray(40000)
-        segmenter.accept(samples, 39680)
-        assertFalse(segmenter.shouldFinishRecording)
-        assertTrue(segmenter.accept(samples, 40000).isEmpty())
-        assertNull(segmenter.finish(40000))
-        assertTrue(segmenter.shouldFinishRecording)
+    @Test fun initialSilenceEndsAtFiveSeconds() {
+        val detector = SpeechSegmenter()
+        val samples = FloatArray(80000)
+        detector.accept(samples, 79680)
+        assertFalse(detector.shouldFinishRecording)
+        detector.accept(samples, 80000)
+        assertTrue(detector.shouldFinishRecording)
+        assertNull(detector.finish(80000))
     }
-    @Test fun speechResetsSilenceAndFinishesAfterOneAndHalfSeconds() {
-        val segmenter = SpeechSegmenter()
-        val samples = FloatArray(72000)
+    @Test fun speechResetsThreeSecondSilenceTimeout() {
+        val detector = SpeechSegmenter()
+        val samples = FloatArray(96000)
         for (i in 0 until 16000) samples[i] = 0.02f
         for (i in 24000 until 48000) samples[i] = 0.02f
-        segmenter.accept(samples, 24000)
-        assertFalse(segmenter.shouldFinishRecording)
-        segmenter.accept(samples, 71680)
-        assertFalse(segmenter.shouldFinishRecording)
-        segmenter.accept(samples, 72000)
-        assertTrue(segmenter.shouldFinishRecording)
+        detector.accept(samples, 95680)
+        assertFalse(detector.shouldFinishRecording)
+        detector.accept(samples, 96000)
+        assertTrue(detector.shouldFinishRecording)
+        assertNotNull(detector.finish(samples.size))
     }
 }

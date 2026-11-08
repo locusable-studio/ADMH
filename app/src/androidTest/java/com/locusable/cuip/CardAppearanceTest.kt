@@ -39,7 +39,7 @@ class CardAppearanceTest {
                     Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         records.forEach { record ->
-                            for (index in 0..7) {
+                            for (index in 1..recordColorNames.size) {
                                 val base = recordContainerColor(record.category, index)
                                 val ink = recordForegroundColor(record.category, index)
                                 val inset = ink.copy(alpha = 0.06f).compositeOver(base)

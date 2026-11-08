@@ -18,7 +18,7 @@ import kotlin.math.sqrt
 
 private val completionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-internal const val MAX_RECORDING_MILLIS = 15_000L
+internal const val MAX_RECORDING_MILLIS = 30_000L
 
 sealed interface VoiceState {
     data object Idle : VoiceState
@@ -74,15 +74,14 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
                     RecordingDraft.begin(getApplication()).also { draft = it }
                 }
                 ensureActive()
-                val live = LiveTranscription(
-                    recognize = { samples -> session.recognize(samples) { SenseVoiceEngine.transcribe(models, it) } },
-                    onDraft = { mutableDraft.value = it }
-                )
-                val text = live.record { emit ->
-                    val samples = withContext(Dispatchers.IO) { capture(emit, session) }
-                    ensureActive()
-                    recordedSamples = samples
-                    if (samples.isNotEmpty()) mutableState.value = VoiceState.Transcribing
+                recordedSamples = withContext(Dispatchers.IO) { capture(session) }
+                ensureActive()
+                if (recordedSamples.isNotEmpty()) mutableState.value = VoiceState.Transcribing
+                val detector = SpeechSegmenter()
+                detector.accept(recordedSamples, recordedSamples.size)
+                val speech = detector.finish(recordedSamples.size)
+                val text = if (speech == null) "" else session.recognize(recordedSamples.copyOfRange(speech.start, speech.end)) {
+                    SenseVoiceEngine.transcribe(models, it)
                 }
                 if (recordedSamples.isEmpty() || !hasTranscriptContent(text)) {
                     withContext(Dispatchers.IO) { session.discard() }
@@ -127,7 +126,7 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun capture(emit: (FloatArray) -> Unit, draft: RecordingDraft): FloatArray {
+    private suspend fun capture(draft: RecordingDraft): FloatArray {
         if (ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             throw SecurityException("麦克风权限已关闭，请重新授权")
         }
@@ -143,7 +142,6 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
             val samples = FloatArray((16_000 * MAX_RECORDING_MILLIS / 1000).toInt())
             val buffer = ShortArray(1_600)
             val segmenter = SpeechSegmenter()
-            var emittedSpeech = false
             var offset = 0
             var lastUpdate = -50L
             while (!stopRequested.get() && offset < samples.size &&
@@ -158,12 +156,7 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
                     mutableLevel.value = (sqrt(energy / count).toFloat() * 8f).coerceIn(0f, 1f)
                 }
                 offset += count
-                if (!stopRequested.get()) {
-                    segmenter.accept(samples, offset).forEach { segment ->
-                        emittedSpeech = true
-                        emit(samples.copyOfRange(segment.start, segment.end))
-                    }
-                }
+                segmenter.accept(samples, offset)
                 if (segmenter.shouldFinishRecording) break
                 val elapsed = (SystemClock.elapsedRealtime() - startedAt).coerceAtMost(MAX_RECORDING_MILLIS)
                 if (elapsed - lastUpdate >= 50 && !stopRequested.get()) {
@@ -174,11 +167,8 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 delay(20)
             }
-            segmenter.finish(offset)?.let {
-                emittedSpeech = true
-                emit(samples.copyOfRange(it.start, it.end))
-            }
-            return if (emittedSpeech) samples.copyOf(offset) else FloatArray(0)
+            val speech = segmenter.finish(offset)
+            return if (speech != null) samples.copyOf(offset) else FloatArray(0)
         } finally {
             mutableLevel.value = 0f
             try { if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop() }

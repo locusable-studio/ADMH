@@ -122,12 +122,10 @@ internal class RecordingDraft private constructor(private val directory: File, v
             val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             val samples = FloatArray(bytes.size / 2) { buffer.short / 32768f }
             val segmenter = SpeechSegmenter()
-            val segments = segmenter.accept(samples, samples.size).toMutableList()
-            segmenter.finish(samples.size)?.let { segments.add(it) }
-            val sentences = segments.map { segment ->
-                draft.recognize(samples.copyOfRange(segment.start, segment.end), recognize)
-            }
-            draft.save(context, samples, sentences.filter { it.isNotBlank() }.joinToString(" "))
+            segmenter.accept(samples, samples.size)
+            val speech = segmenter.finish(samples.size)
+            val text = if (speech == null) "" else draft.recognize(samples.copyOfRange(speech.start, speech.end), recognize)
+            draft.save(context, samples, text)
             true
         }
     }

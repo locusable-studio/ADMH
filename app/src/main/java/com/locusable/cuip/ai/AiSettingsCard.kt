@@ -1,5 +1,8 @@
 package com.locusable.cuip.ai
 
+import com.locusable.cuip.appText
+import com.locusable.cuip.R
+
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
@@ -40,7 +43,7 @@ internal class AiEditor(application: Application) : AndroidViewModel(application
                 val config = AiSettings.load(getApplication(), value)
                 baseUrl = config.baseUrl; model = config.model; apiKey = config.apiKey; verified = config.verified
             } catch (error: CancellationException) { throw error }
-            catch (_: Exception) { failed = true; message = "无法读取配置，请重新填写" }
+            catch (_: Exception) { failed = true; message = appText(R.string.config_load_error) }
             finally { loading = false }
         }
     }
@@ -57,7 +60,7 @@ fun edit(url: String = baseUrl, key: String = apiKey, name: String = model) {
         try { write.await() }
         catch (error: CancellationException) { throw error }
         catch (_: Exception) {
-            if (version == revision) { failed = true; message = "自动保存失败，请重新输入" }
+            if (version == revision) { failed = true; message = appText(R.string.autosave_error) }
         }
     }
 }
@@ -67,7 +70,7 @@ fun verify() {
     val current = profile ?: return
     val config = AiConfig(baseUrl, apiKey, model)
     verified = false
-    action = "正在验证"
+    action = appText(R.string.verifying)
     message = null
     failed = false
     val write = AiSettings.persist(getApplication(), config, current)
@@ -89,38 +92,58 @@ fun verify() {
 }
 
 @Composable
-internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
+internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabel: String? = null, onContinue: (() -> Unit)? = null) {
     val activity = LocalActivity.current as ComponentActivity
     val editor = remember(activity, profile) {
         ViewModelProvider(activity)["ai-editor-${profile.name}", AiEditor::class.java].also { it.initialize(profile) }
     }
     val focus = LocalFocusManager.current
     val enabled = !editor.loading && editor.action == null
-    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Text(if (profile == AiProfile.GENERAL) "配置用于语言理解与信息提取的 AI 服务。" else "配置用于分类与决策的 AI 服务。", style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = MaterialTheme.colorScheme.surface,
+        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+        disabledContainerColor = MaterialTheme.colorScheme.surface,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant)
+    val complete = editor.baseUrl.isNotBlank() && editor.model.isNotBlank() && editor.apiKey.isNotBlank()
+    val continueReady = editor.verified && onContinue != null
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+
         OutlinedTextField(value = editor.baseUrl, onValueChange = { editor.edit(url = it) },
-            label = { Text("服务地址") }, singleLine = true, enabled = enabled,
+            label = { Text(appText(R.string.base_url)) }, singleLine = true, enabled = enabled,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            colors = fieldColors,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
-            supportingText = { Text("填写到 /v1，接口路径自动补全") }, modifier = Modifier.fillMaxWidth())
+            supportingText = { Text(appText(R.string.base_url_hint)) }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = editor.model, onValueChange = { editor.edit(name = it) },
-            label = { Text("模型名称") }, singleLine = true, enabled = enabled,
+            label = { Text(appText(R.string.model_name)) }, singleLine = true, enabled = enabled,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            colors = fieldColors,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = editor.apiKey, onValueChange = { editor.edit(key = it) },
-            label = { Text("API 密钥") }, singleLine = true, enabled = enabled,
+            label = { Text(appText(R.string.api_key)) }, singleLine = true, enabled = enabled,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            colors = fieldColors,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-            supportingText = { Text("加密保存，不显示完整密钥") }, modifier = Modifier.fillMaxWidth())
-        val status = editor.action ?: editor.message ?: if (editor.verified) "已验证" else "未验证"
-        if (status != null) Surface(shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth())
+        val status = editor.action ?: editor.message ?: if (editor.verified) appText(R.string.verified) else appText(R.string.unverified)
+        Surface(shape = MaterialTheme.shapes.medium,
             color = if (editor.failed && editor.action == null) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Text(status, Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            Text(com.locusable.cuip.localizedMessage(status), Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (editor.failed && editor.action == null) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface)
         }
-        Button(onClick = { focus.clearFocus(); editor.verify() }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("验证") }
-        Text("输入后自动保存。验证会向服务发送测试请求。", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = {
+            focus.clearFocus()
+            if (continueReady) onContinue?.invoke() else editor.verify()
+        }, enabled = enabled && complete, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+            if (editor.action != null) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(if (editor.loading) appText(R.string.loading_config) else editor.action ?: if (continueReady) continueLabel ?: appText(R.string.continue_action) else appText(R.string.verify))
+        }
+
     }
 }

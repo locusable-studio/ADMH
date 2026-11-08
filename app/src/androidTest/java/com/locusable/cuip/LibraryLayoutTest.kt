@@ -22,12 +22,14 @@ class LibraryLayoutTest {
         compose.onNodeWithText("Cuip Assistant").assertIsDisplayed()
         compose.onNodeWithContentDescription("搜索归档记录").assertDoesNotExist()
         compose.onNodeWithText("未归档内容").assertDoesNotExist()
+        compose.onNodeWithText("记录").performClick()
         compose.onNodeWithText("归档记录").performScrollTo().performClick()
         compose.onNodeWithText("归档内容").assertIsDisplayed()
         compose.onNodeWithText("未归档内容").assertDoesNotExist()
         compose.onNodeWithContentDescription("播放语音").assertIsDisplayed().assertHasClickAction()
-        compose.onNodeWithContentDescription("默认色").assertDoesNotExist()
+        compose.onNodeWithContentDescription("玫瑰").assertDoesNotExist()
         compose.onNodeWithText("归档内容").assertHasNoClickAction()
+        compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("Cuip Assistant").assertIsDisplayed()
         compose.onNodeWithContentDescription("搜索归档记录").assertDoesNotExist()
@@ -42,6 +44,33 @@ class LibraryLayoutTest {
         }
         compose.onNodeWithText("提醒内容").assertIsDisplayed()
         compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("Cuip Assistant").assertIsDisplayed()
+    }
+    @Test fun deliveredNotificationKeepsActiveTargetVisibleAfterHandling() {
+        val target = androidx.compose.runtime.mutableStateOf<String?>("active")
+        compose.setContent {
+            CuipTheme {
+                LibraryScreen(true, listOf(SavedRecording("active", File("unused"), "提醒原文", 1,
+                    category = "todo", reminderText = "买牛奶", reminderState = "delivered")),
+                    null, 0, false, {}, {}, {}, targetRecordId = target.value, onTargetHandled = { target.value = null })
+            }
+        }
+        compose.onNodeWithText("买牛奶").assertIsDisplayed()
+        compose.onNodeWithContentDescription("搜索归档记录").assertDoesNotExist()
+        compose.runOnIdle { org.junit.Assert.assertNull(target.value) }
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithText("导出全部记录").assertIsDisplayed()
+    }
+
+    @Test fun dynamicColorRowIsLabeledAndTogglesFromItsTitle() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val previous = com.locusable.cuip.ui.theme.ThemePreference.state(context).value
+        try {
+            com.locusable.cuip.ui.theme.ThemePreference.setDynamic(context, false)
+            compose.setContent { CuipTheme { LibraryScreen(true, emptyList(), null, 0, false, {}, {}, {}) } }
+            compose.onNodeWithText("外观").performClick()
+            compose.onNodeWithText("动态配色").assertIsOff().performClick().assertIsOn()
+        } finally { com.locusable.cuip.ui.theme.ThemePreference.setDynamic(context, previous) }
     }
 }

@@ -29,7 +29,7 @@ class RecordingDraftTest {
         }
     }
 
-    @Test fun resumesOnlyUnfinishedSegmentsAndKeepsPartialTail() = runBlocking {
+    @Test fun recognizesWholeDraftOnceAndReusesWholeUtteranceCache() = runBlocking {
         isolated { context ->
             val draft = RecordingDraft.begin(context)
             val pcm = ShortArray(28_801) { if (it < 8000 || it >= 20800) 3276 else 0 }
@@ -37,14 +37,13 @@ class RecordingDraftTest {
             draft.finishAudio()
             val samples = FloatArray(pcm.size) { pcm[it] / 32768f }
             val segmenter = SpeechSegmenter()
-            val first = segmenter.accept(samples, samples.size).first()
-            draft.recognize(samples.copyOfRange(first.start, first.end)) { "已经识别的短句" }
+            segmenter.accept(samples, samples.size)
+            val speech = segmenter.finish(samples.size)!!
+            draft.recognize(samples.copyOfRange(speech.start, speech.end)) { "完整的一段话" }
             RecordingDraft.release(draft.id)
-            var decodes = 0
-            assertTrue(RecordingDraft.recoverOne(context, draft.id) { decodes++; "恢复的尾句" })
-            assertEquals(1, decodes)
+            assertTrue(RecordingDraft.recoverOne(context, draft.id) { error("must reuse whole utterance") })
             val saved = RecordingStore.get(context, draft.id)!!
-            assertEquals("已经识别的短句 恢复的尾句", saved.text)
+            assertEquals("完整的一段话", saved.text)
             assertEquals(44L + pcm.size * 2, saved.audio.length())
             assertTrue(RecordingDraft.recoverOne(context, draft.id) { error("already recovered") })
             assertEquals(1, RecordingStore.list(context).size)

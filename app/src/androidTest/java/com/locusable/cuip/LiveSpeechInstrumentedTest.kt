@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 @RunWith(AndroidJUnit4::class)
 class LiveSpeechInstrumentedTest {
     @Test
-    fun sentencesAppearBeforeFinalCorrection() {
+    fun wholeUtterancePreservesBothSentences() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val wav = instrumentation.context.assets.open("asr_example_zh.wav").use { it.readBytes() }
         val buffer = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
@@ -52,32 +52,14 @@ class LiveSpeechInstrumentedTest {
         runBlocking {
             withTimeout(60_000) {
                 com.locusable.cuip.speech.SenseVoiceEngine.prepare(store)
-                val previews = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED)
-                val live = com.locusable.cuip.speech.LiveTranscription(
-                    recognize = { com.locusable.cuip.speech.SenseVoiceEngine.transcribe(store, it) },
-                    onDraft = { previews.trySend(it) }
-                )
-                val sentence = pcm + FloatArray(16_000)
-                val all = sentence + sentence
-                val segmenter = com.locusable.cuip.speech.SpeechSegmenter()
-                val final = live.record { emit ->
-                    segmenter.accept(all, sentence.size).forEach {
-                        Log.i("CuipSpeechTest", "Segment samples=${it.start}..${it.end}")
-                        emit(all.copyOfRange(it.start, it.end))
-                    }
-                    val first = previews.receive()
-                    assertTrue("First draft: $first", first.contains("欢迎大家") && first.contains("语音识别模型"))
-                    Log.i("CuipSpeechTest", "Live first sentence received before end")
-                    segmenter.accept(all, all.size).forEach { emit(all.copyOfRange(it.start, it.end)) }
-                    val second = previews.receive()
-                    assertTrue(second.length > first.length)
-                    assertTrue(second.contains("\n"))
-                    Log.i("CuipSpeechTest", "Live second sentence received before end")
-                    all
-                }
+                val all = pcm + FloatArray(16_000) + pcm
+                val detector = com.locusable.cuip.speech.SpeechSegmenter()
+                detector.accept(all, all.size)
+                val speech = detector.finish(all.size)!!
+                val final = com.locusable.cuip.speech.SenseVoiceEngine.transcribe(store, all.copyOfRange(speech.start, speech.end))
                 assertTrue(final.contains("欢迎大家"))
                 assertEquals(2, Regex("语音识别模型").findAll(final).count())
-                Log.i("CuipSpeechTest", "Live sentences saved without correction")
+                Log.i("CuipSpeechTest", "Whole utterance recognized with both sentences")
             }
         }
     }

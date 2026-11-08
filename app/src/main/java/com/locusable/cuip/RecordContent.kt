@@ -24,30 +24,32 @@ import java.time.format.DateTimeFormatter
 @Composable
 internal fun RecordContent(record: SavedRecording) {
 
-    val label = when (record.category) { "todo" -> "待办"; "item" -> "物品"; "note" -> "笔记"; else -> "记录" }
-    val icon = when (record.category) { "todo" -> R.drawable.ic_reminder; "item" -> R.drawable.ic_inventory; else -> R.drawable.ic_note }
+    val label = when (record.category) { "todo" -> appText(R.string.todo); "item" -> appText(R.string.item); "ledger" -> appText(R.string.ledger); "note" -> appText(R.string.note); else -> appText(R.string.records) }
+    val icon = when (record.category) { "todo" -> if (record.archived) R.drawable.ic_archive else R.drawable.ic_reminder; "item" -> R.drawable.ic_inventory; "ledger" -> R.drawable.ic_ledger; else -> R.drawable.ic_note }
     val foreground = recordForegroundColor(record.category, record.colorIndex)
     val accent = foreground.copy(alpha = 0.8f)
     val insetColor = foreground.copy(alpha = 0.06f).compositeOver(recordContainerColor(record.category, record.colorIndex))
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(painterResource(icon), null, Modifier.size(16.dp), tint = accent)
+            if (record.aiState == "pending" && !record.archived) ClassificationIndicator(size = 16.dp, color = accent)
+            else Icon(painterResource(icon), null, Modifier.size(16.dp), tint = accent)
             Text(label, style = MaterialTheme.typography.labelMedium, color = accent)
             Spacer(Modifier.weight(1f))
             Text(record.timeLabel, style = MaterialTheme.typography.labelMedium, color = accent)
         }
         when (record.category) {
+            "ledger" -> LedgerCardContent(record)
             "todo" -> {
                 val done = record.reminderState == "done"
                 val delivered = record.reminderState == "delivered"
-                Text(record.reminderText.ifBlank { "待办事项" },
+                Text(record.reminderText.ifBlank { appText(R.string.task) },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None,
                     color = if (done) accent else foreground)
                 val due = record.reminderAt?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()) }
-                if (due != null && !done && record.aiState != "pending") {
+                if (due != null && !done && !record.archived && record.aiState != "pending") {
                     val timeLabel = reminderTimeLabel(record.reminderAt!!)
                     Surface(shape = MaterialTheme.shapes.medium,
                         color = insetColor,
@@ -55,7 +57,7 @@ internal fun RecordContent(record: SavedRecording) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(painterResource(R.drawable.ic_schedule), null, Modifier.size(16.dp))
-                                Text(if (delivered) "已提醒" else "提醒", style = MaterialTheme.typography.labelMedium)
+                                Text(if (delivered) appText(R.string.reminded) else appText(R.string.remind), style = MaterialTheme.typography.labelMedium)
                             }
                             Text(timeLabel,
                                 style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
@@ -64,9 +66,10 @@ internal fun RecordContent(record: SavedRecording) {
                     }
                 } else {
                     Text(when {
-                        done -> "已完成"
-                        record.aiState == "pending" -> "正在确认提醒时间"
-                        else -> "时间未明确 · 未设置提醒"
+                        record.archived -> appText(R.string.archived_reminder)
+                        done -> appText(R.string.completed)
+                        record.aiState == "pending" -> appText(R.string.confirming_time)
+                        else -> appText(R.string.missing_time)
                     }, style = MaterialTheme.typography.bodyMedium, color = accent)
                 }
             }
@@ -91,7 +94,7 @@ internal fun RecordContent(record: SavedRecording) {
                                     Icon(painterResource(R.drawable.ic_location), null, Modifier.size(18.dp))
                                 }
                             }
-                            Text(item.location.ifBlank { "位置未明确" },
+                            Text(item.location.ifBlank { appText(R.string.missing_location) },
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (item.location.isBlank()) accent else foreground)
@@ -99,7 +102,7 @@ internal fun RecordContent(record: SavedRecording) {
                     }
                 }
                 if (record.items.isEmpty()) Text(
-                    if (record.aiState == "pending") "正在识别物品和位置" else "尚未提取到物品位置",
+                    if (record.aiState == "pending") appText(R.string.extracting_item) else appText(R.string.no_location),
                     style = MaterialTheme.typography.bodyMedium, color = accent)
             }
             else -> if (record.archived) {
@@ -110,10 +113,10 @@ internal fun RecordContent(record: SavedRecording) {
             }
         }
         if (record.aiState == "pending" && record.category != "todo" && record.category != "item") {
-            Text(if (record.category == "pending") "正在分类" else "正在整理",
+            Text(if (record.category == "pending") appText(R.string.classifying) else appText(R.string.organizing),
                 style = MaterialTheme.typography.bodySmall, color = accent)
         }
-        if (record.aiState == "error") Text(record.aiError.ifBlank { "分析未完成" },
+        if (record.aiState == "error") Text(record.aiError.ifBlank { appText(R.string.analysis_incomplete) },
             style = MaterialTheme.typography.bodySmall, color = accent)
     }
 }

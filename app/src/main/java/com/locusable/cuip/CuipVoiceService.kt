@@ -14,7 +14,7 @@ class CuipVoiceService : VoiceInteractionService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == RESUME_AFTER_PERMISSION && isActiveService(this, android.content.ComponentName(this, CuipVoiceService::class.java))) {
-            showSession(Bundle().apply { putBoolean("permissionDenied", intent.getBooleanExtra("permissionDenied", false)) }, 0)
+            showSession(Bundle().apply { putBoolean("permissionDenied", intent.getBooleanExtra("permissionDenied", false)); putBoolean("resumeRecording", !intent.getBooleanExtra("permissionDenied", false)) }, 0)
         }
         return START_NOT_STICKY
     }

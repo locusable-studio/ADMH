@@ -27,7 +27,17 @@ class ContentAnalysisTest {
             assertTrue(runCatching { ContentAnalysis.parseDecision("""{"answers":{"category":{"choice":"item","confidence":$value}}}""") }.isFailure)
         }
         val request = ContentAnalysis.classificationRequest(AiConfig(model = "decision"), "输入")
-        assertEquals(4, request.getJSONObject("questions").getJSONObject("category").getJSONObject("criteria").length())
+        assertEquals(5, request.getJSONObject("questions").getJSONObject("category").getJSONObject("criteria").length())
+    }
+    @Test fun ledgerDecisionPreservesCategoryAndProbabilities() {
+        val decision = ContentAnalysis.parseDecision("""{"answers":{"category":{"choice":"ledger","confidence":0.9,"probabilities":{"ledger":0.9,"note":0.1}}}}""")
+        assertEquals("ledger", decision.category)
+        assertEquals(0.9, decision.probabilities.getValue("ledger"), 0.0001)
+        assertEquals("ledger", decision.toJson().getString("choice"))
+        val request = ContentAnalysis.classificationRequest(AiConfig(model = "decision"), "午饭花了30元")
+        assertTrue(request.getJSONObject("questions").getJSONObject("category").getJSONObject("criteria").has("ledger"))
+        assertEquals(3, com.locusable.cuip.speech.resolvedRecordColor(0, "ledger"))
+        assertEquals(8, com.locusable.cuip.speech.resolvedRecordColor(8, "ledger"))
     }
     @Test fun ambiguousPastOrInventedTimeNeverSchedules() {
         val now = OffsetDateTime.parse("2026-11-07T10:00:00+08:00").toInstant().toEpochMilli()
@@ -64,6 +74,18 @@ class ContentAnalysisTest {
             assertTrue(runCatching { ContentAnalysis.parseItems(bad, original) }.isFailure)
         }
         assertEquals("item", ContentAnalysis.parseCategory("""{"answers":{"category":{"choice":"item"}}}"""))
+    }
+
+    @Test fun configurableDefaultsPreserveExplicitDatesAndTimes() {
+        val defaults = com.locusable.cuip.reminders.ReminderDefaults(com.locusable.cuip.reminders.DefaultReminderDay.TOMORROW, 570)
+        val now = java.time.OffsetDateTime.parse("2026-11-08T10:00:00+08:00").toInstant().toEpochMilli()
+        fun parse(body: String, text: String) = ContentAnalysis.parseExtraction(body, text, now, "Asia/Shanghai", defaults).dueAt
+        assertEquals(java.time.OffsetDateTime.parse("2026-11-09T09:30:00+08:00").toInstant().toEpochMilli(),
+            parse("""{"content":"充电","due_at":null,"time_phrase":"","default_time":true,"date_missing":true,"needs_confirmation":false}""", "提醒我充电"))
+        assertEquals(java.time.OffsetDateTime.parse("2026-11-08T18:00:00+08:00").toInstant().toEpochMilli(),
+            parse("""{"content":"充电","due_at":"2026-11-08T18:00:00+08:00","time_phrase":"今天18点","default_time":false,"date_missing":false,"needs_confirmation":false}""", "今天18点提醒我充电"))
+        assertEquals(java.time.OffsetDateTime.parse("2026-11-09T18:00:00+08:00").toInstant().toEpochMilli(),
+            parse("""{"content":"充电","due_at":"2026-11-08T18:00:00+08:00","time_phrase":"18点","default_time":false,"date_missing":true,"needs_confirmation":false}""", "18点提醒我充电"))
     }
 
     @Test fun extractionUsesRecordingTimeAndZone() {

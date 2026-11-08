@@ -17,8 +17,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 enum class AiProfile(val fileName: String, val title: String, val defaultUrl: String, val endpointPath: String) {
-    GENERAL("ai-settings.enc", "通用 AI", "https://api.openai.com/v1", "responses"),
-    JEV("jev-settings.enc", "决策 AI", "https://api.typesafe.ai/v1", "systemone")
+    GENERAL("ai-settings.enc", "通用模型", "https://api.openai.com/v1", "responses"),
+    JEV("jev-settings.enc", "决策模型", "https://api.typesafe.ai/v1", "systemone")
 }
 
 class AiConfig(val baseUrl: String = "https://api.openai.com/v1", val apiKey: String = "", val model: String = "", val verified: Boolean = false) {

@@ -12,18 +12,12 @@ import androidx.compose.ui.unit.dp
 import com.locusable.cuip.speech.SavedRecording
 
 @Composable
-internal fun recordContainerColor(category: String, colorIndex: Int = 0) = customRecordColor(colorIndex) ?: when (category) {
-    "todo" -> MaterialTheme.colorScheme.secondaryContainer
-    "item" -> MaterialTheme.colorScheme.tertiaryContainer
-    else -> MaterialTheme.colorScheme.surfaceContainerHigh
-}
+internal fun recordContainerColor(category: String, colorIndex: Int = 6) =
+    customRecordColor(com.locusable.cuip.speech.resolvedRecordColor(colorIndex, category))
 
 @Composable
-internal fun recordForegroundColor(category: String, colorIndex: Int = 0) = customRecordForeground(colorIndex) ?: when (category) {
-    "todo" -> MaterialTheme.colorScheme.onSecondaryContainer
-    "item" -> MaterialTheme.colorScheme.onTertiaryContainer
-    else -> MaterialTheme.colorScheme.onSurface
-}
+internal fun recordForegroundColor(category: String, colorIndex: Int = 6) =
+    customRecordForeground(com.locusable.cuip.speech.resolvedRecordColor(colorIndex, category))
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -38,7 +32,8 @@ internal fun RecordCardContent(
     archiveEnabled: Boolean = true,
     playbackError: Boolean = false,
     showColors: Boolean = false,
-    playbackPaused: Boolean = false
+    playbackPaused: Boolean = false,
+    archiveConfirmation: ArchiveConfirmation? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -48,7 +43,7 @@ internal fun RecordCardContent(
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (showColors && !record.archived) {
             RecordColorPicker(record.category, record.colorIndex, !savingColor) { color ->
-                if (color != record.colorIndex) {
+                if (!savingColor) {
                     savingColor = true
                     colorError = false
                     scope.launch {
@@ -60,18 +55,15 @@ internal fun RecordCardContent(
                 }
             }
             HorizontalDivider(color = recordForegroundColor(record.category, record.colorIndex).copy(alpha = 0.2f))
-            if (colorError) Text("颜色未保存，请重试", style = MaterialTheme.typography.bodySmall)
+            if (colorError) Text(appText(R.string.color_save_failed), style = MaterialTheme.typography.bodySmall)
         }
         RecordContent(record)
         FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             PlaybackButton(record, playingId, playbackPosition, playbackLoading, onPlay, playbackEnabled, playbackPaused)
-            if (!record.archived) IconButton(enabled = archiveEnabled, onClick = { onArchive(record) },
-                colors = IconButtonDefaults.iconButtonColors(contentColor = LocalContentColor.current)) {
-                AppIcon(R.drawable.ic_archive, "归档记录")
-            }
+            if (!record.archived) ConfirmArchiveButton(record.id, appText(R.string.archive), archiveEnabled, archiveConfirmation) { onArchive(record) }
         }
-        if (playbackError) Text("播放失败，请重试", style = MaterialTheme.typography.bodySmall)
+        if (playbackError) Text(appText(R.string.playback_failed), style = MaterialTheme.typography.bodySmall)
     }
 }

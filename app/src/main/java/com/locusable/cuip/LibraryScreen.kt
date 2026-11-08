@@ -1,6 +1,10 @@
 package com.locusable.cuip
 
-import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.horizontalScroll
@@ -44,9 +48,9 @@ internal fun durationLabel(milliseconds: Int): String = "%d:%02d".format(millise
 private fun dateLabel(timestamp: Long): String {
     val day = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
     return when (day) {
-        LocalDate.now() -> "今天"
-        LocalDate.now().minusDays(1) -> "昨天"
-        else -> day.format(DateTimeFormatter.ofPattern("M月d日 · yyyy"))
+        LocalDate.now() -> appText(R.string.today)
+        LocalDate.now().minusDays(1) -> appText(R.string.yesterday)
+        else -> day.format(DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(AppLanguage.locale()))
     }
 }
 
@@ -71,132 +75,196 @@ internal fun LibraryScreen(
 ) {
     var settings by rememberSaveable { mutableStateOf(true) }
     var profile by rememberSaveable { mutableStateOf<com.locusable.cuip.ai.AiProfile?>(null) }
+    var settingsPage by rememberSaveable { mutableStateOf<String?>(null) }
+    var notificationRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(targetRecordId, recordings.firstOrNull { it.id == targetRecordId }?.archived) {
-        if (targetRecordId != null && recordings.any { it.id == targetRecordId && it.archived }) { settings = false; profile = null; query = "" }
+        recordings.firstOrNull { it.id == targetRecordId }?.let { target ->
+            notificationRecordId = target.id.takeUnless { target.archived }
+            settings = false; profile = null; settingsPage = null; query = ""
+        }
     }
     val focusManager = LocalFocusManager.current
     val context = LocalContext.current
     val models = remember { ModelStore.get(context) }
-    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
-    BackHandler(!settings || profile != null) {
-        if (profile != null) profile = null else { settings = true; query = "" }
+    val export = rememberRecordExport()
+    val settingsScroll = rememberScrollState()
+    val homeBarState = rememberTopAppBarState()
+    val scroll = key(settings, profile, settingsPage) {
+        TopAppBarDefaults.pinnedScrollBehavior(state = if (settings && profile == null && settingsPage == null) homeBarState else rememberTopAppBarState())
     }
+val detailOpen = !settings || profile != null || (settingsPage != null && settingsPage != "权限" && settingsPage != "关于")
+val navigateBack: () -> Unit = {
+    when {
+        profile != null -> profile = null
+        !settings -> { settings = true; notificationRecordId = null; query = ""; settingsPage = "记录" }
+        settingsPage == "语音模型" -> settingsPage = "语音输入"
+        settingsPage == "向量模型" -> settingsPage = "模型设置"
+        else -> settingsPage = null
+    }
+}
+val backProgress = remember { androidx.compose.animation.core.Animatable(0f) }
+var backFromLeft by remember { mutableStateOf(true) }
+val backScope = rememberCoroutineScope()
+androidx.activity.compose.PredictiveBackHandler(enabled = detailOpen) { events ->
+    try {
+        events.collect { event ->
+            backFromLeft = event.swipeEdge == androidx.activity.BackEventCompat.EDGE_LEFT
+            backProgress.snapTo(event.progress)
+        }
+        navigateBack()
+        backProgress.snapTo(0f)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        backScope.launch { backProgress.animateTo(0f) }
+        throw cancelled
+    }
+}
+MaterialTheme(typography = com.locusable.cuip.ui.theme.Typography) {
     Scaffold(
 
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = {
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface), horizontalAlignment = Alignment.CenterHorizontally) {
+topBar = {
+
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer), horizontalAlignment = Alignment.CenterHorizontally) {
             TopAppBar(
-                title = { Text(profile?.title ?: if (settings) "Cuip Assistant" else "归档记录", style = MaterialTheme.typography.headlineSmall) },
-                navigationIcon = {
-                    if (!settings || profile != null) IconButton(onClick = { if (profile != null) profile = null else { settings = true; query = "" } }) {
-                        AppIcon(R.drawable.ic_back, "返回")
-                    }
-                },
+                title = { Text(settingLabel(profile?.title ?: settingsPage ?: if (settings) "Cuip Assistant" else if (notificationRecordId != null) appText(R.string.record_details) else appText(R.string.archive_records))) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
                 scrollBehavior = scroll
             )
-            if (!settings) TextField(
+            if (!settings && notificationRecordId == null) TextField(
                 value = query, onValueChange = { query = it },
-                modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).semantics { contentDescription = "搜索归档记录" },
+                modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).semantics { contentDescription = appText(R.string.search_archive) },
                 singleLine = true, shape = MaterialTheme.shapes.extraLarge,
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
                     unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent),
-                placeholder = { Text("搜索归档记录") },
+                placeholder = { Text(appText(R.string.search_archive)) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                 leadingIcon = { AppIcon(R.drawable.ic_search) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { AppIcon(R.drawable.ic_close, "清空搜索") } }
+                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { AppIcon(R.drawable.ic_close, appText(R.string.clear_search)) } }
             )
             }
         },
 
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
+androidx.compose.animation.Crossfade(targetState = Triple(settings, profile, settingsPage), animationSpec = androidx.compose.animation.core.tween(300), label = "settingsPage", modifier = Modifier.fillMaxSize().graphicsLayer { val progress = backProgress.value; scaleX = 1f - 0.08f * progress; scaleY = scaleX; translationX = (if (backFromLeft) 1 else -1) * 16.dp.toPx() * progress; shape = RoundedCornerShape(32.dp * progress); clip = progress > 0f }) { (displaySettings, displayProfile, displayPage) ->
+Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
 when {
-    profile != null -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().imePadding()
-        .verticalScroll(rememberScrollState()).padding(24.dp)) {
-        key(profile) { com.locusable.cuip.ai.AiSettingsCard(profile!!) }
+    displayProfile != null -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().imePadding()
+        .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 96.dp)) {
+        key(displayProfile) { com.locusable.cuip.ai.AiSettingsCard(displayProfile!!) }
     }
-                settings -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
-                    .verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-    SettingsSection("外观") {
-        val themeMode by com.locusable.cuip.ui.theme.ThemePreference.modeState(context).collectAsState()
-        var choosingTheme by remember { mutableStateOf(false) }
-        Card(onClick = { choosingTheme = true }, modifier = Modifier.fillMaxWidth()) {
-            ListItem(headlineContent = { Text("主题模式") }, supportingContent = { Text(themeMode.label) },
-                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent, headlineColor = MaterialTheme.colorScheme.onSurface, supportingColor = MaterialTheme.colorScheme.onSurfaceVariant, trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant),
-                trailingContent = { SettingsChevron() })
+displayPage == "权限" -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
+    .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 96.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+var mic by remember { mutableStateOf(context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
+DisposableEffect(owner) {
+    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+        if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) mic = context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+    owner.lifecycle.addObserver(observer)
+    onDispose { owner.lifecycle.removeObserver(observer) }
+}
+if (mic && notificationsAllowed && (android.os.Build.VERSION.SDK_INT < 31 || exactAllowed) && assistantEnabled) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Icon(painterResource(R.drawable.ic_granted), null, Modifier.size(28.dp))
+            Column {
+                Text(appText(R.string.ready), style = MaterialTheme.typography.titleMedium)
+                Text(appText(R.string.permissions_ready), style = MaterialTheme.typography.bodySmall)
+            }
         }
-        if (choosingTheme) AlertDialog(onDismissRequest = { choosingTheme = false },
-            title = { Text("主题模式") },
-            text = {
-                Column(Modifier.selectableGroup()) {
-                    com.locusable.cuip.ui.theme.ThemeMode.entries.forEach { option ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .selectable(selected = themeMode == option, role = androidx.compose.ui.semantics.Role.RadioButton,
-                                onClick = { com.locusable.cuip.ui.theme.ThemePreference.setMode(context, option); choosingTheme = false })
-                            .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            RadioButton(selected = themeMode == option, onClick = null)
-                            Text(option.label)
-                        }
-                    }
-                }
-            }, confirmButton = { TextButton(onClick = { choosingTheme = false }) { Text("取消") } })
+    }
+}
+Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), verticalArrangement = Arrangement.spacedBy(4.dp)) {
 
+    MicrophonePermissionRow()
+    PermissionStatusCard(R.drawable.ic_reminder, appText(R.string.notification_permission), appText(R.string.notification_description), notificationsAllowed, onNotifications)
+    if (android.os.Build.VERSION.SDK_INT >= 31)
+        PermissionStatusCard(R.drawable.ic_reminder, appText(R.string.exact_permission), appText(R.string.exact_description), exactAllowed, onExactAlarm)
+    PermissionStatusCard(R.drawable.ic_mic, appText(R.string.assistant_permission), appText(R.string.assistant_description), assistantEnabled, onSetAssistant)
+}
+}
+displayPage == "关于" -> AboutSettingsPage()
+    displayPage in listOf("外观", "语音输入", "模型设置", "待办提醒", "记录") -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
+        .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        when (displayPage) {
+"外观" -> SettingsGroup {
+ThemeModeCard()
         if (android.os.Build.VERSION.SDK_INT >= 31) {
     val dynamic by com.locusable.cuip.ui.theme.ThemePreference.state(context).collectAsState()
-    Card(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().toggleable(value = dynamic, role = Role.Switch,
+            onValueChange = { com.locusable.cuip.ui.theme.ThemePreference.setDynamic(context, it) }).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("动态配色", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                Text("使用系统提供的主题颜色", style = MaterialTheme.typography.bodyMedium,
+                Text(appText(R.string.dynamic_colors), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(appText(R.string.dynamic_description), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(checked = dynamic, onCheckedChange = { com.locusable.cuip.ui.theme.ThemePreference.setDynamic(context, it) },
-                modifier = Modifier.semantics { contentDescription = "动态配色" })
+            Switch(checked = dynamic, onCheckedChange = null)
         }
     }
 }
 
-    }
-    SettingsSection("语音输入") {
-        Card(onClick = onSetAssistant, modifier = Modifier.fillMaxWidth()) {
-            ListItem(headlineContent = { Text("默认数字助理") },
-                supportingContent = { Text(if (assistantEnabled) "已设为 Cuip" else "未设为 Cuip") },
-                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent, headlineColor = MaterialTheme.colorScheme.onSurface, supportingColor = MaterialTheme.colorScheme.onSurfaceVariant, trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant),
-                trailingContent = { SettingsChevron() })
-        }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 20.dp)) { ModelDownloadCard(models) }
-        }
-    }
-    SettingsSection("智能处理") {
+
+}
+"语音输入" -> SettingsGroup {
+
+        VoiceOptions()
+val speechState by models.state.collectAsState()
+SettingsNavigationRow("语音模型", if (speechState == ModelState.Ready) appText(R.string.speech_downloaded) else appText(R.string.manage_speech)) { settingsPage = "语音模型" }
+
+
+}
+"模型设置" -> SettingsGroup {
+
         com.locusable.cuip.ai.AiProfile.entries.forEach { entry ->
             AiConfigurationRow(entry) { profile = entry }
         }
-        com.locusable.cuip.symbols.EmbeddingModelCard()
-    }
-    SettingsSection("待办提醒") {
-        com.locusable.cuip.reminders.ReminderAccess(notificationsAllowed, exactAllowed, onNotifications, onExactAlarm, showAll = true)
-    }
-    SettingsSection("记录") {
-        Card(onClick = { query = ""; settings = false }, modifier = Modifier.fillMaxWidth()) {
-            ListItem(headlineContent = { Text("归档记录") },
-                supportingContent = { Text("查看已归档的记录") },
-                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent, headlineColor = MaterialTheme.colorScheme.onSurface, supportingColor = MaterialTheme.colorScheme.onSurfaceVariant, trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant),
-                trailingContent = { SettingsChevron() })
+        SettingsRow("向量模型", appText(R.string.manage_embedding), R.drawable.ic_ai) { settingsPage = "向量模型" }
+
+}
+"待办提醒" -> SettingsGroup {
+
+        ReminderOptions()
+
+
+}
+"记录" -> SettingsGroup {
+RecordExportRow(export)
+SettingsRow(appText(R.string.archive_records), icon = R.drawable.ic_archive) { query = ""; settings = false; settingsPage = null }
+
+}
         }
+    }
+
+displayPage != null -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
+        .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 96.dp)) {
+        if (displayPage == "语音模型") Surface(shape = RoundedCornerShape(24.dp), color = settingsContainerColor()) {
+            Column(Modifier.padding(16.dp)) { ModelDownloadCard(models, standalone = true) }
+        } else com.locusable.cuip.symbols.EmbeddingModelCard()
+    }
+
+displaySettings -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(settingsScroll)
+    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 96.dp)) {
+    SettingsGroup {
+        SettingsRow("外观", appText(R.string.appearance_summary), icon = R.drawable.ic_appearance) { settingsPage = "外观" }
+        SettingsRow("语音输入", appText(R.string.voice_summary), icon = R.drawable.ic_mic) { settingsPage = "语音输入" }
+        SettingsRow("模型设置", appText(R.string.models_summary), icon = R.drawable.ic_ai) { settingsPage = "模型设置" }
+        SettingsRow("待办提醒", appText(R.string.reminders_summary), icon = R.drawable.ic_reminder) { settingsPage = "待办提醒" }
+        SettingsRow("记录", appText(R.string.records_summary), icon = R.drawable.ic_note) { settingsPage = "记录" }
     }
 }
 
                 else -> {
-                    val filtered = remember(recordings, query) { recordings.filter {
-                        it.archived &&
+                    val filtered = remember(recordings, query, notificationRecordId) { recordings.filter {
+                        (if (notificationRecordId != null) it.id == notificationRecordId else it.archived) &&
                             (it.text.contains(query.trim(), ignoreCase = true) || it.reminderText.contains(query.trim(), ignoreCase = true) ||
                                 it.items.any { item -> item.name.contains(query.trim(), true) || item.location.contains(query.trim(), true) }) } }
                     val today = java.time.LocalDate.now()
@@ -213,18 +281,18 @@ when {
                         }
                     }
                     LazyColumn(state = listState, modifier = Modifier.widthIn
-(max = 840.dp).fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+(max = 840.dp).fillMaxSize().imePadding(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
                         if (filtered.isEmpty()) item {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 72.dp),
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (WindowInsets.isImeVisible) 12.dp else 40.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.secondaryContainer) {
+                                if (!WindowInsets.isImeVisible) Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.secondaryContainer) {
                                     Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) { AppIcon(if (query.isBlank()) R.drawable.ic_archive else R.drawable.ic_search) }
                                 }
-                                Text(if (query.isNotBlank()) "没有找到记录" else "暂无归档记录", style = MaterialTheme.typography.titleLarge)
-                                Text(if (query.isNotBlank()) "请尝试其他关键词" else "已归档的记录将显示在这里", style = MaterialTheme.typography.bodyMedium,
+                                Text(if (query.isNotBlank()) appText(R.string.no_results) else appText(R.string.empty_archive), style = MaterialTheme.typography.titleLarge)
+                                Text(if (query.isNotBlank()) appText(R.string.search_again) else appText(R.string.archive_hint), style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             }
                         }
@@ -244,8 +312,24 @@ when {
                     }
                 }
             }
+            }
+}
+Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(140.dp)
+    .background(androidx.compose.ui.graphics.Brush.verticalGradient(
+        0f to androidx.compose.ui.graphics.Color.Transparent,
+        0.7f to MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.7f),
+        1f to MaterialTheme.colorScheme.surfaceContainer)))
+Box(Modifier.align(Alignment.BottomCenter).imePadding().padding(horizontal = 16.dp, vertical = 16.dp)) {
+    val detail = if (!settings) { if (notificationRecordId != null) appText(R.string.record_details) else appText(R.string.archive_records) } else profile?.title ?: settingsPage?.takeUnless { it == "权限" || it == "关于" }
+    SettingsBottomBar(settingsPage, detail,
+        onBack = navigateBack,
+        onSelect = { settingsPage = it; profile = null; settings = true })
+}
+
         }
     }
+}
+
 }
 
 @Composable
@@ -255,7 +339,7 @@ internal fun PlaybackButton(recording: SavedRecording, playingId: String?, posit
     val progress = elapsed.toFloat() / recording.durationMillis.coerceAtLeast(1)
     TextButton(onClick = { onPlay(recording) }, enabled = enabled,
         modifier = Modifier.heightIn(min = 48.dp).semantics {
-            stateDescription = if (active) { if (loading) "正在加载" else if (paused) "已暂停" else "正在播放" } else "未播放"
+            stateDescription = if (active) { if (loading) appText(R.string.loading) else if (paused) appText(R.string.paused) else appText(R.string.playing) } else appText(R.string.not_playing)
         },
         colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
@@ -266,7 +350,7 @@ internal fun PlaybackButton(recording: SavedRecording, playingId: String?, posit
                 trackColor = LocalContentColor.current.copy(alpha = 0.16f),
                 strokeWidth = 2.dp)
             AppIcon(if (active && !paused) R.drawable.ic_pause else R.drawable.ic_play,
-                if (active && !paused) { if (recording.archived) "暂停播放" else "停止播放" } else if (active) "继续播放" else "播放语音")
+                if (active && !paused) { if (recording.archived) appText(R.string.pause) else appText(R.string.stop_playback) } else if (active) appText(R.string.resume) else appText(R.string.play))
         }
         Spacer(Modifier.width(8.dp))
         Text(if (active) durationLabel(elapsed) + " / " + durationLabel(recording.durationMillis) else durationLabel(recording.durationMillis),
@@ -277,38 +361,100 @@ internal fun PlaybackButton(recording: SavedRecording, playingId: String?, posit
 @Composable
 private fun AiConfigurationRow(profile: com.locusable.cuip.ai.AiProfile, onClick: () -> Unit) {
     val context = LocalContext.current.applicationContext
-    var summary by remember(profile) { mutableStateOf("正在读取配置") }
+    var summary by remember(profile) { mutableStateOf(appText(R.string.loading_config)) }
     val settingsRevision by com.locusable.cuip.ai.AiSettings.changes.collectAsState()
     LaunchedEffect(profile, settingsRevision) {
         summary = try {
             val config = com.locusable.cuip.ai.AiSettings.load(context, profile)
-            val state = if (config.verified) "已验证" else "未验证"
+            val state = if (config.verified) appText(R.string.verified) else appText(R.string.unverified)
             if (config.model.isBlank()) state else config.model + " · " + state
         } catch (error: kotlinx.coroutines.CancellationException) { throw error }
-        catch (_: Exception) { "无法读取配置" }
+        catch (_: Exception) { appText(R.string.read_config_failed) }
     }
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(profile.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SettingsRow(profile.title, summary, R.drawable.ic_ai, onClick = onClick)
+}
+
+@Composable
+internal fun SettingsChevron() {
+    Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun SettingsNavigationRow(title: String, summary: String, onClick: () -> Unit) {
+    SettingsRow(title, summary, onClick = onClick)
+}
+
+@Composable
+internal fun settingsContainerColor() = MaterialTheme.colorScheme.surface
+
+@Composable
+private fun MicrophonePermissionRow() {
+    val context = LocalContext.current
+    val activity = androidx.activity.compose.LocalActivity.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val permission = android.Manifest.permission.RECORD_AUDIO
+    fun hasPermission() = context.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    var allowed by remember { mutableStateOf(hasPermission()) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    val requestPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        allowed = granted
+        showSettings = !granted && activity != null &&
+            !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                allowed = hasPermission()
+                if (allowed) showSettings = false
             }
-            Icon(painterResource(R.drawable.ic_back), null, Modifier.size(20.dp).then(Modifier.graphicsLayer { rotationZ = 180f }))
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    PermissionStatusCard(R.drawable.ic_mic, appText(R.string.microphone), appText(R.string.microphone_description), allowed) {
+        requestPermission.launch(permission)
+    }
+    if (showSettings) AlertDialog(
+        onDismissRequest = { showSettings = false },
+        title = { Text(appText(R.string.allow_microphone)) },
+        text = { Text(appText(R.string.microphone_settings)) },
+        confirmButton = {
+            TextButton(onClick = {
+                showSettings = false
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:${context.packageName}")))
+            }) { Text(appText(R.string.open_settings)) }
+        },
+        dismissButton = { TextButton(onClick = { showSettings = false }) { Text(appText(R.string.cancel)) } }
+    )
 }
 
 @Composable
-private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, Modifier.padding(start = 16.dp, bottom = 4.dp).semantics { heading() },
-            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        content()
+private fun AboutSettingsPage() {
+    val context = LocalContext.current
+    val info = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0) }
+    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
+        .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(28.dp)) {
+Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+        Icon(painterResource(R.mipmap.ic_launcher_monochrome), null, Modifier.size(104.dp), tint = MaterialTheme.colorScheme.primary)
     }
+    Text("Cuip Assistant", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.headlineMedium,
+        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+    Text(appText(R.string.about_tagline), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
-
-@Composable
-private fun SettingsChevron() {
-    Icon(painterResource(R.drawable.ic_back), null,
-        Modifier.size(20.dp).graphicsLayer { rotationZ = 180f })
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(appText(R.string.version), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(info.versionName ?: "—", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
+                Text(appText(R.string.build_number, info.longVersionCode), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        SettingsGroup { LanguageSetting() }
+    }
 }

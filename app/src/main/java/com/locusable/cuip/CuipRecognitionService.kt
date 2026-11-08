@@ -48,24 +48,23 @@ class CuipRecognitionService : RecognitionService() {
             check(recorder.state == AudioRecord.STATE_INITIALIZED)
             recorder.startRecording()
             check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-            val samples = FloatArray(240000)
+            val samples = FloatArray((16 * MAX_RECORDING_MILLIS).toInt())
             val buffer = ShortArray(1600)
             val detector = SpeechSegmenter()
             val start = SystemClock.elapsedRealtime()
             var count = 0
-            var hasSpeech = false
-            while (!stopped.get() && count < samples.size && SystemClock.elapsedRealtime() - start < 15000) {
+            while (!stopped.get() && count < samples.size && SystemClock.elapsedRealtime() - start < MAX_RECORDING_MILLIS) {
                 currentCoroutineContext().ensureActive()
                 val read = recorder.read(buffer, 0, minOf(buffer.size, samples.size - count), AudioRecord.READ_NON_BLOCKING)
                 check(read >= 0)
                 for (index in 0 until read) samples[count + index] = buffer[index] / 32768f
                 count += read
-                if (detector.accept(samples, count).isNotEmpty()) hasSpeech = true
+                detector.accept(samples, count)
                 if (detector.shouldFinishRecording) break
                 if (read == 0) delay(10)
             }
-            if (detector.finish(count) != null) hasSpeech = true
-            return if (hasSpeech) samples.copyOf(count) else FloatArray(0)
+            val speech = detector.finish(count)
+            return if (speech != null) samples.copyOfRange(speech.start, speech.end) else FloatArray(0)
         } finally {
             runCatching { recorder.stop() }
             recorder.release()

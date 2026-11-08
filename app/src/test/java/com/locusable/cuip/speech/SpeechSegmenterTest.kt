@@ -4,34 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SpeechSegmenterTest {
-    @Test fun silenceDoesNotGenerateSentences() {
-        assertTrue(SpeechSegmenter().accept(FloatArray(16000 * 10), 16000 * 10).isEmpty())
-    }
-
-    @Test fun pauseEmitsOnlyOnceAndRetainsVoiceEdges() {
-        val samples = FloatArray(32000)
+    @Test fun preservesPausesAndReturnsOneWholeUtterance() {
+        val samples = FloatArray(16_000 * 30)
         for (i in 4000 until 16000) samples[i] = 0.05f
-        val segmenter = SpeechSegmenter()
-        assertTrue(segmenter.accept(samples, 24000).isEmpty())
-        val segments = segmenter.accept(samples, samples.size)
-        assertEquals(1, segments.size)
-        assertTrue(segments.single().start <= 4000)
-        assertTrue(segments.single().end >= 16000)
-        assertTrue(segmenter.accept(samples, samples.size).isEmpty())
+        for (i in 40000 until 440000) samples[i] = 0.05f
+        val detector = SpeechSegmenter()
+        for (end in 1600..samples.size step 1600) detector.accept(samples, end)
+        val speech = detector.finish(samples.size)!!
+        assertTrue(speech.start <= 4000)
+        assertTrue(speech.end >= 440000)
+        assertNull(detector.finish(samples.size))
     }
-
-    @Test fun uninterruptedSpeechIsBoundedAndSegmentsDoNotOverlap() {
-        val samples = FloatArray(16000 * 30) { 0.05f }
-        val segments = SpeechSegmenter().accept(samples, samples.size)
-        assertEquals(2, segments.size)
-        assertEquals(0, segments[0].start)
-        assertEquals(16000 * 12, segments[0].end)
-        assertEquals(segments[0].end, segments[1].start)
-    }
-
-    @Test fun shortClickIsNotASentence() {
-        val samples = FloatArray(32000)
+    @Test fun shortClickAndSilenceAreDiscarded() {
+        val samples = FloatArray(80000)
         for (i in 0 until 1600) samples[i] = 0.5f
-        assertTrue(SpeechSegmenter().accept(samples, samples.size).isEmpty())
+        val detector = SpeechSegmenter()
+        detector.accept(samples, samples.size)
+        assertNull(detector.finish(samples.size))
     }
 }

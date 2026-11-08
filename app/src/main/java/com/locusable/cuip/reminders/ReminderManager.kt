@@ -1,5 +1,7 @@
 package com.locusable.cuip.reminders
 
+import com.locusable.cuip.appText
+
 import android.Manifest
 import android.app.*
 import android.content.*
@@ -20,8 +22,8 @@ import kotlinx.coroutines.*
 object ReminderManager {
     const val CHANNEL = "todo_reminders"
     fun createChannel(context: Context) {
-        val channel = NotificationChannel(CHANNEL, "待办提醒", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "待办到期时播放提示音并振动"
+        val channel = NotificationChannel(CHANNEL, appText(R.string.reminders), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = appText(R.string.reminder_channel_description)
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 500, 200, 500, 200, 1000)
             setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), AudioAttributes.Builder()
@@ -44,7 +46,7 @@ object ReminderManager {
     fun schedule(context: Context, record: SavedRecording) {
         if (record.archived) {
             context.getSystemService(AlarmManager::class.java).cancel(intent(context, record.id, "ALARM"))
-            if (record.reminderState != "delivered") NotificationManagerCompat.from(context).cancel(record.id, 1)
+            NotificationManagerCompat.from(context).cancel(record.id, 1)
             return
         }
 
@@ -75,7 +77,7 @@ object ReminderManager {
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).setData(Uri.parse("cuip://record/${record.id}")).putExtra("recordId", record.id)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_reminder).setContentTitle("待办时间到了").setContentText(content)
+            .setSmallIcon(R.drawable.ic_reminder).setContentTitle(appText(R.string.reminder_title)).setContentText(content)
             .setStyle(NotificationCompat.BigTextStyle().bigText(content))
             .setCategory(NotificationCompat.CATEGORY_REMINDER).setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setAutoCancel(true)

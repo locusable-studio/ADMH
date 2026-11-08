@@ -3,6 +3,7 @@ package com.locusable.cuip.speech
 import android.content.Context
 import android.util.AtomicFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
@@ -14,9 +15,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.locusable.cuip.reminders.ReminderManager
 
+internal fun resolvedRecordColor(index: Int, category: String): Int = index.takeIf { it in 1..com.locusable.cuip.recordColorNames.size } ?: when (category) { "todo" -> 2; "item" -> 4; "ledger" -> 3; else -> 6 }
+
 data class ItemLocation(val name: String, val location: String, val archived: Boolean = false, val symbol: String = "inventory_2")
 
-data class SavedRecording(val id: String, val audio: File, val text: String, val createdAt: Long, val durationMillis: Int = 0, val category: String = "note", val aiState: String = "ready", val reminderText: String = "", val reminderAt: Long? = null, val reminderState: String = "none", val revision: Int = 0, val zoneId: String = java.time.ZoneId.systemDefault().id, val aiError: String = "", val items: List<ItemLocation> = emptyList(), val archived: Boolean = false, val colorIndex: Int = 0) {
+data class SavedRecording(val id: String, val audio: File, val text: String, val createdAt: Long, val durationMillis: Int = 0, val category: String = "note", val aiState: String = "ready", val reminderText: String = "", val reminderAt: Long? = null, val reminderState: String = "none", val revision: Int = 0, val zoneId: String = java.time.ZoneId.systemDefault().id, val aiError: String = "", val items: List<ItemLocation> = emptyList(), val archived: Boolean = false, val colorIndex: Int = 6, val ledgerEntry: LedgerEntry? = null) {
     val displayText: String get() = text.ifBlank { "语音已保存，暂无识别文本" }
     val timeLabel: String get() = java.time.Instant.ofEpochMilli(createdAt).atZone(java.time.ZoneId.systemDefault())
         .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
@@ -26,6 +29,18 @@ object RecordingStore {
     private val mutex = Mutex()
     private data class Snapshot(val directory: String, val revision: Long, val records: List<SavedRecording>)
     @Volatile private var snapshot: Snapshot? = null
+    private var trackedRevision = -1L
+    private val changedIds = mutableSetOf<String>()
+
+    private fun markChanged(context: Context, id: String) {
+        if (snapshot?.directory != directory(context).absolutePath || trackedRevision != changes.value) {
+            snapshot = null
+            changedIds.clear()
+        }
+        changedIds.add(id)
+        changes.update { it + 1 }
+        trackedRevision = changes.value
+    }
 
     fun cachedList(context: Context): List<SavedRecording>? = snapshot?.takeIf {
         it.directory == File(context.filesDir, "recordings").absolutePath && it.revision == changes.value
@@ -65,23 +80,86 @@ object RecordingStore {
             .put("createdAt", id.substringBefore('-').toLong())
             .put("durationMillis", (audio.length() - 44).coerceAtLeast(0) / 32)
             .put("schemaVersion", 1).put("category", if (aiReady) "pending" else "note").put("aiState", if (aiReady) "pending" else "ready")
-            .put("revision", 0).put("zoneId", java.time.ZoneId.systemDefault().id)
+            .put("colorIndex", 6).put("automaticColor", true).put("revision", 0).put("zoneId", java.time.ZoneId.systemDefault().id)
         write(File(directory(context), "$id.json"), record.toString().toByteArray(Charsets.UTF_8))
-        changes.update { it + 1 }
+        markChanged(context, id)
     }
 
 suspend fun list(context: Context): List<SavedRecording> = withContext(Dispatchers.IO) {
     mutex.withLock {
-        cachedList(context) ?: directory(context).listFiles().orEmpty().filter { it.extension == "wav" }
-            .sortedByDescending { it.name }.mapNotNull { read(context, it.nameWithoutExtension) }.also {
-                snapshot = Snapshot(directory(context).absolutePath, changes.value, it)
-            }
+        cachedList(context) ?: run {
+            val folder = directory(context)
+            val previous = snapshot?.takeIf { it.directory == folder.absolutePath && trackedRevision == changes.value }
+            val records = if (previous != null) {
+                val updated = previous.records.associateByTo(mutableMapOf()) { it.id }
+                changedIds.forEach { id ->
+                    val record = read(context, id)
+                    if (record == null) updated.remove(id) else updated[id] = record
+                }
+                updated.values.sortedByDescending { it.id }
+            } else checkNotNull(folder.listFiles()) { "无法读取记录" }.filter { it.extension == "wav" }
+                .sortedByDescending { it.name }.mapNotNull { read(context, it.nameWithoutExtension) }
+            snapshot = Snapshot(folder.absolutePath, changes.value, records)
+            trackedRevision = changes.value
+            changedIds.clear()
+            records
+        }
     }
 }
 
 suspend fun get(context: Context, id: String): SavedRecording? = withContext(Dispatchers.IO) {
     mutex.withLock { if (validId(id)) read(context, id) else null }
 }
+
+suspend fun exportAll(context: Context, output: java.io.OutputStream, onProgress: suspend (Int, Int) -> Unit = { _, _ -> }): Int = withContext(Dispatchers.IO) {
+    val folder = directory(context)
+    val ids = mutex.withLock {
+        checkNotNull(folder.listFiles()) { "无法读取记录" }
+            .filter { it.extension == "wav" && validId(it.nameWithoutExtension) }
+            .map { it.nameWithoutExtension }.sorted()
+    }
+    var count = 0
+    onProgress(0, ids.size)
+    java.util.zip.ZipOutputStream(output).use { zip ->
+        for ((index, id) in ids.withIndex()) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val snapshot = mutex.withLock {
+                val record = read(context, id) ?: return@withLock null
+                val metadata = File(folder, "$id.json")
+                val json = if (metadata.exists()) JSONObject(String(AtomicFile(metadata).readFully(), Charsets.UTF_8))
+                    else JSONObject().put("schemaVersion", 1).put("id", id)
+                        .put("text", record.text).put("createdAt", record.createdAt)
+                        .put("category", record.category).put("archived", record.archived)
+                json.put("audio", "$id.wav").put("durationMillis", record.durationMillis)
+                Triple(record, json.toString(2).toByteArray(Charsets.UTF_8), record.audio.inputStream())
+            }
+            if (snapshot == null) { onProgress(index + 1, ids.size); continue }
+            val (record, metadata, audio) = snapshot
+            audio.use {
+                zip.putNextEntry(java.util.zip.ZipEntry("$id.json"))
+                zip.write(metadata)
+                zip.closeEntry()
+                val textName = if (record.archived) "${id}_achived.txt" else "$id.txt"
+                zip.putNextEntry(java.util.zip.ZipEntry(textName))
+                zip.write(record.text.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+                zip.putNextEntry(java.util.zip.ZipEntry("$id.wav"))
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    val size = it.read(buffer)
+                    if (size < 0) break
+                    zip.write(buffer, 0, size)
+                }
+                zip.closeEntry()
+            }
+            count++
+            onProgress(index + 1, ids.size)
+        }
+    }
+    count
+}
+
 
 private fun read(context: Context, id: String): SavedRecording? {
     val audio = File(directory(context), "$id.wav")
@@ -93,11 +171,11 @@ private fun read(context: Context, id: String): SavedRecording? {
     if (text.isBlank()) return null
     return SavedRecording(id, audio, text, id.substringBefore('-').toLongOrNull() ?: audio.lastModified(),
         ((audio.length() - 44).coerceAtLeast(0) / 32).toInt(),
-        record?.optString("category", "note") ?: "note", record?.optString("aiState", "ready") ?: "ready",
+        record?.optString("category", "note")?.let { if (it == "ledger" && (LedgerEntry.read(record) == null)) "note" else it } ?: "note", record?.optString("aiState", "ready") ?: "ready",
         record?.optString("reminderText", "") ?: "", record?.optLong("reminderAt", 0)?.takeIf { it > 0 },
         record?.optString("reminderState", "none") ?: "none", record?.optInt("revision", 0) ?: 0,
         record?.optString("zoneId", java.time.ZoneId.systemDefault().id) ?: java.time.ZoneId.systemDefault().id,
-        record?.optString("aiError", "") ?: "", readItems(record), record?.optBoolean("archived", false) ?: false, (record?.optInt("colorIndex", 0) ?: 0).takeIf { it in 0..7 } ?: 0)
+        record?.optString("aiError", "") ?: "", readItems(record), record?.optBoolean("archived", false) ?: false, resolvedRecordColor(record?.optInt("colorIndex", 0) ?: 0, record?.optString("category", "note") ?: "note"), LedgerEntry.read(record))
 }
 
 private fun readItems(record: JSONObject?): List<ItemLocation> {
@@ -110,16 +188,16 @@ private fun readItems(record: JSONObject?): List<ItemLocation> {
 }
 
 suspend fun setColor(context: Context, id: String, colorIndex: Int): Boolean = withContext(Dispatchers.IO) {
-    require(colorIndex in 0..7)
+    require(colorIndex in 1..com.locusable.cuip.recordColorNames.size)
     mutex.withLock {
         if (!validId(id)) return@withLock false
         val current = read(context, id) ?: return@withLock false
         val file = File(directory(context), "$id.json")
         val json = if (file.exists()) JSONObject(String(AtomicFile(file).readFully(), Charsets.UTF_8)) else
             JSONObject().put("id", id).put("text", current.text).put("createdAt", current.createdAt)
-        json.put("colorIndex", colorIndex)
+        json.put("colorIndex", colorIndex).put("automaticColor", false)
         write(file, json.toString().toByteArray(Charsets.UTF_8))
-        changes.update { it + 1 }
+        markChanged(context, id)
         true
     }
 }
@@ -133,9 +211,12 @@ suspend fun update(context: Context, id: String, expectedRevision: Int? = null, 
         val json = if (file.exists()) JSONObject(String(AtomicFile(file).readFully(), Charsets.UTF_8)) else
             JSONObject().put("id", id).put("text", current.text).put("createdAt", current.createdAt)
         transform(json)
+        if (json.optBoolean("automaticColor", false)) {
+            json.put("colorIndex", resolvedRecordColor(0, json.optString("category", "note")))
+        }
         json.put("revision", current.revision + 1).put("schemaVersion", 1)
         write(file, json.toString().toByteArray(Charsets.UTF_8))
-        changes.update { it + 1 }
+        markChanged(context, id)
         read(context, id)?.let { ReminderManager.schedule(context, it) }
         true
     }
@@ -153,9 +234,9 @@ suspend fun deliverReminder(context: Context, id: String, expectedAt: Long) = wi
         if (!ReminderManager.notify(context, record)) return@withLock
         val file = File(directory(context), "$id.json")
         val json = JSONObject(String(AtomicFile(file).readFully(), Charsets.UTF_8))
-            .put("reminderState", "delivered").put("archived", true).put("revision", record.revision + 1)
+            .put("reminderState", "delivered").put("revision", record.revision + 1)
         write(file, json.toString().toByteArray(Charsets.UTF_8))
-        changes.update { it + 1 }
+        markChanged(context, id)
     }
 }
 
@@ -178,7 +259,7 @@ suspend fun delete(context: Context, id: String) = withContext(Dispatchers.IO) {
                 val file = File(directory(context), "$id.$extension")
                 check(!file.exists() || file.delete()) { "删除失败" }
             }
-        } finally { changes.update { it + 1 } }
+        } finally { markChanged(context, id) }
     }
 }
 

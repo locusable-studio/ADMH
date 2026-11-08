@@ -20,9 +20,10 @@ class AnalysisWorker(context: Context, parameters: WorkerParameters) : Coroutine
             val category = decision.category
             val extraction = if (category == "todo") {
                 if (!AiSettings.ready(applicationContext)) return saveAsNote(id, record.revision)
+                val defaults = com.locusable.cuip.AssistantPreferences.load(applicationContext).reminder
                 val general = AiSettings.load(applicationContext)
                 ContentAnalysis.parseExtraction(ContentAnalysis.outputText(ResponsesClient.request(general, AiProfile.GENERAL,
-                    ContentAnalysis.extractionRequest(general, record.text, record.createdAt, record.zoneId))), record.text, record.createdAt, record.zoneId)
+                    ContentAnalysis.extractionRequest(general, record.text, record.createdAt, record.zoneId, defaults))), record.text, record.createdAt, record.zoneId, defaults)
             } else null
             val items = if (category == "item") {
                 if (!AiSettings.ready(applicationContext)) return saveAsNote(id, record.revision)
@@ -31,12 +32,19 @@ class AnalysisWorker(context: Context, parameters: WorkerParameters) : Coroutine
                     ContentAnalysis.itemRequest(general, record.text))), record.text)
             } else emptyList()
             if (category == "item" && items.none { it.location.isNotBlank() }) return saveAsNote(id, record.revision, decision)
+            val ledger = if (category == "ledger") {
+                if (!AiSettings.ready(applicationContext)) return saveAsNote(id, record.revision)
+                val general = AiSettings.load(applicationContext)
+                ContentAnalysis.parseLedger(ContentAnalysis.outputText(ResponsesClient.request(general, AiProfile.GENERAL,
+                    ContentAnalysis.ledgerRequest(general, record.text))), record.text)
+            } else null
             if (!AiSettings.ready(applicationContext)) return saveAsNote(id, record.revision)
             val symbols = com.locusable.cuip.symbols.SymbolMatcher.match(applicationContext, items.map { it.name })
             val resolvedItems = items.mapIndexed { index, item -> item.copy(symbol = symbols[index]) }
             if (!AiSettings.ready(applicationContext)) return saveAsNote(id, record.revision)
             RecordingStore.update(applicationContext, id, record.revision) {
                 it.put("decision", decision.toJson()).put("category", category).put("aiState", "ready").put("aiError", "")
+                    .put("ledgerEntry", ledger?.toJson() ?: org.json.JSONObject.NULL)
                     .put("reminderText", extraction?.content ?: "")
                     .put("reminderAt", extraction?.dueAt ?: 0)
                     .put("items", org.json.JSONArray().apply { resolvedItems.forEach { item ->
@@ -51,6 +59,7 @@ class AnalysisWorker(context: Context, parameters: WorkerParameters) : Coroutine
             val retry = (error is java.io.IOException || (error is AiHttpException && (error.status == 429 || error.status >= 500))) && runAttemptCount < 3
             if (!retry) RecordingStore.update(applicationContext, id, record.revision) {
                 it.put("category", "note").put("items", org.json.JSONArray())
+                    .put("ledgerEntry", org.json.JSONObject.NULL)
                     .put("reminderAt", 0).put("reminderText", "").put("reminderState", "none")
                     .put("aiState", "error").put("aiError", ResponsesClient.userMessage(error))
             }
@@ -62,6 +71,7 @@ private suspend fun saveAsNote(id: String, revision: Int, decision: CategoryDeci
     RecordingStore.update(applicationContext, id, revision) {
         if (decision != null) it.put("decision", decision.toJson())
         it.put("category", "note").put("aiState", "ready").put("aiError", "")
+            .put("ledgerEntry", org.json.JSONObject.NULL)
             .put("items", org.json.JSONArray()).put("reminderAt", 0)
             .put("reminderText", "").put("reminderState", "none")
     }

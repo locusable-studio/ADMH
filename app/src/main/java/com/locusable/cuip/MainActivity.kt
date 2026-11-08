@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.locusable.cuip.ui.theme.CuipTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     private var targetRecordId by mutableStateOf<String?>(null)
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); targetRecordId = intent.getStringExtra("recordId") }
     private var notificationsAllowed by mutableStateOf(false)
@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
             next.setOnErrorListener { media, _, _ ->
                 if (player === media) { player = null; playingId = null; playbackLoading = false }
                 media.release()
-                Toast.makeText(this, "无法播放这条录音", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, appText(R.string.cannot_play), Toast.LENGTH_SHORT).show()
                 true
             }
             next.prepareAsync()
@@ -125,7 +125,7 @@ class MainActivity : ComponentActivity() {
             player = null
             playingId = null
             playbackLoading = false
-            Toast.makeText(this, "无法打开录音", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, appText(R.string.cannot_open_audio), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -143,7 +143,7 @@ class MainActivity : ComponentActivity() {
                 continue
             }
         }
-        Toast.makeText(this, "请在系统设置的默认应用中选择 Cuip", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, appText(R.string.select_assistant), Toast.LENGTH_LONG).show()
     }
 
     private fun selectAssistant() {
@@ -196,7 +196,7 @@ class MainActivity : ComponentActivity() {
                         }
                         lifecycleScope.launch {
                             try { RecordingStore.archive(applicationContext, recording.id) }
-                            catch (_: Exception) { Toast.makeText(this@MainActivity, "归档失败，请重试", Toast.LENGTH_SHORT).show() }
+                            catch (_: Exception) { Toast.makeText(this@MainActivity, appText(R.string.archive_failed), Toast.LENGTH_SHORT).show() }
                         }
                     },
                     onSetAssistant = ::selectAssistant,
@@ -211,16 +211,16 @@ class MainActivity : ComponentActivity() {
                 if (showAssistantHelp) {
                     AlertDialog(
                         onDismissRequest = { showAssistantHelp = false },
-                        title = { Text("未设为默认数字助理") },
-                        text = { Text("在系统设置中将 Cuip 设为默认数字助理，即可通过系统快捷方式录音。") },
+                        title = { Text(appText(R.string.not_assistant)) },
+                        text = { Text(appText(R.string.assistant_help)) },
                         confirmButton = {
                             TextButton(onClick = {
                                 showAssistantHelp = false
                                 openAssistantSettings()
-                            }) { Text("打开系统设置") }
+                            }) { Text(appText(R.string.system_settings)) }
                         },
                         dismissButton = {
-                            TextButton(onClick = { showAssistantHelp = false }) { Text("稍后") }
+                            TextButton(onClick = { showAssistantHelp = false }) { Text(appText(R.string.later)) }
                         }
                     )
                 }

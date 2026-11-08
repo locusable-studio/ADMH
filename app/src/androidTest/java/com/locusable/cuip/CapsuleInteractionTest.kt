@@ -114,9 +114,30 @@ class CapsuleInteractionTest {
         assertEquals(0, runBlocking { RecordingStore.get(context, id)!!.revision })
         runBlocking { assertTrue(RecordingStore.update(context, id, 0) { it.put("aiState", "ready") }) }
         assertEquals(6, runBlocking { RecordingStore.get(context, id)!!.colorIndex })
-        compose.onNodeWithContentDescription("默认色").performScrollTo().performClick()
-        compose.waitUntil(5000) { runBlocking { RecordingStore.get(context, id)?.colorIndex == 0 } }
-        compose.onNodeWithContentDescription("默认色").assertIsSelected()
+        compose.onNodeWithContentDescription("玫瑰").performScrollTo().performClick()
+        compose.waitUntil(5000) { runBlocking { RecordingStore.get(context, id)?.colorIndex == 1 } }
+        compose.onNodeWithContentDescription("玫瑰").assertIsSelected()
+    }
+
+    @Test fun toolbarFiltersAndExpandsVisibleCardsIndependently() {
+        seed("1700000000000-abc", "笔记筛选测试")
+        seed("1700000000001-abc", "物品筛选测试", "item")
+        show()
+        compose.onNodeWithContentDescription("颜色筛选").performClick()
+        compose.onNodeWithContentDescription("筛选雾蓝").performClick()
+        compose.onNodeWithText("钥匙 · 玄关").assertDoesNotExist()
+        compose.onNodeWithText("笔记筛选测试").assertIsDisplayed()
+        compose.onNodeWithContentDescription("全部展开").performClick()
+        compose.onNodeWithContentDescription("播放语音").assertIsDisplayed()
+        compose.onNodeWithContentDescription("全部收起").performClick()
+        compose.onNodeWithContentDescription("播放语音").assertDoesNotExist()
+        compose.onNodeWithContentDescription("全部颜色").performClick()
+        compose.onNodeWithText("钥匙 · 玄关").assertIsDisplayed()
+        compose.onNodeWithContentDescription("全部展开").performClick()
+        compose.onNodeWithContentDescription("全部收起").assertIsDisplayed()
+        compose.onNodeWithContentDescription("全部收起").performClick()
+        compose.onNodeWithText("钥匙 · 玄关").assertIsDisplayed()
+        compose.onNodeWithText("笔记筛选测试").assertIsDisplayed()
     }
 
     @Test fun entryKeepsRowsAtStableHeightAndStartsOnlyAfterArrival() {

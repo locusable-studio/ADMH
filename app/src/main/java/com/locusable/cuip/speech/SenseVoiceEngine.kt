@@ -13,6 +13,26 @@ object SenseVoiceEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var recognizer: OfflineRecognizer? = null
     private var releaseJob: Job? = null
+    private var warmModels: ModelStore? = null
+
+    suspend fun setWarmModels(models: ModelStore?) = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            warmModels = models
+            releaseJob?.cancel()
+            if (models != null && models.state.value == ModelState.Ready) load(models)
+            scheduleRelease()
+        }
+    }
+
+    fun releaseForMemoryPressure() {
+        scope.launch {
+            mutex.withLock {
+                releaseJob?.cancel()
+                recognizer?.release()
+                recognizer = null
+            }
+        }
+    }
 
     suspend fun prepare(models: ModelStore) = withContext(Dispatchers.Default) {
         mutex.withLock {
@@ -39,13 +59,26 @@ object SenseVoiceEngine {
         }
     }
 
-suspend fun <T> withRecognizerReleased(block: () -> T): T = withContext(Dispatchers.Default) {
+suspend fun <T> withRecognizerReleased(restoreWarm: Boolean = false, block: () -> T): T = withContext(Dispatchers.Default) {
     mutex.withLock {
         ensureActive()
         releaseJob?.cancel()
         recognizer?.release()
         recognizer = null
-        block()
+        try { block() } finally {
+            if (restoreWarm && warmModels != null) {
+                releaseJob = scope.launch {
+                    delay(5000)
+                    mutex.withLock {
+                        warmModels?.takeIf { it.state.value == ModelState.Ready }?.let { models ->
+                            try { load(models) }
+                            catch (_: Exception) { }
+                            catch (_: LinkageError) { }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -63,6 +96,7 @@ private fun load(models: ModelStore): OfflineRecognizer {
 
     private fun scheduleRelease() {
         releaseJob?.cancel()
+        if (warmModels != null) return
         releaseJob = scope.launch {
             delay(120_000)
             mutex.withLock {
