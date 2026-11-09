@@ -105,6 +105,8 @@ class VoiceViewModel internal constructor(application: Application, private val 
     val level = mutableLevel.asStateFlow()
     private val mutableDraft = MutableStateFlow("")
     val draft = mutableDraft.asStateFlow()
+    private val mutableBusy = MutableStateFlow(false)
+    internal val busy = mutableBusy.asStateFlow()
     private var recording: Job? = null
     private val stopRequested = AtomicBoolean(false)
     private val cancelRequested = AtomicBoolean(false)
@@ -130,6 +132,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
             catch (_: Exception) { }
             catch (_: LinkageError) { }
         }
+        mutableBusy.value = true
         val currentPresentation = presentation
         recording = completionScope.launch {
             var recordedSamples = FloatArray(0)
@@ -171,11 +174,13 @@ class VoiceViewModel internal constructor(application: Application, private val 
             } catch (_: LinkageError) {
                 if (currentPresentation == presentation) mutableState.value = VoiceState.Failed("无法加载识别引擎，请重新安装应用")
             } finally {
-                draft?.let { session ->
-                    try {
-                        if (cancelRequested.get()) withContext(NonCancellable + Dispatchers.IO) { session.discard() }
-                    } finally { RecordingDraft.release(session.id) }
-                }
+                try {
+                    draft?.let { session ->
+                        try {
+                            if (cancelRequested.get()) withContext(NonCancellable + Dispatchers.IO) { session.discard() }
+                        } finally { RecordingDraft.release(session.id) }
+                    }
+                } finally { mutableBusy.value = false }
             }
         }
     }

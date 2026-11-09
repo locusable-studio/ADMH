@@ -34,6 +34,38 @@ class CapsuleInteractionTest {
     }
     @After fun clean() { root.deleteRecursively() }
 
+    @Test fun reopenWaitsForPreviousRecordingAndStartsOnlyOnce() {
+        val voice = VoiceViewModel(app, context)
+        @Suppress("UNCHECKED_CAST")
+        val model = voice.models.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
+            .get(voice.models) as kotlinx.coroutines.flow.MutableStateFlow<com.locusable.cuip.speech.ModelState>
+        @Suppress("UNCHECKED_CAST")
+        val busy = voice.javaClass.getDeclaredField("mutableBusy").apply { isAccessible = true }
+            .get(voice) as kotlinx.coroutines.flow.MutableStateFlow<Boolean>
+        val previousModel = model.value
+        var starts = 0
+        try {
+            model.value = com.locusable.cuip.speech.ModelState.Ready
+            busy.value = true
+            compose.setContent {
+                CompositionLocalProvider(LocalContext provides context) {
+                    CuipTheme { CapsuleAssistant(voice, {}, autoStartRequest = 1, autoListen = false,
+                        onStartRecording = { starts++ }) }
+                }
+            }
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(0, starts); busy.value = false }
+            compose.waitUntil(5000) { starts == 1 }
+            compose.runOnIdle { busy.value = true }
+            compose.waitForIdle()
+            compose.runOnIdle { busy.value = false }
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(1, starts) }
+        } finally {
+            compose.runOnIdle { model.value = previousModel }
+        }
+    }
+
     private fun seed(id: String, text: String, category: String = "note", symbol: String = "key") {
         val directory = File(root, "recordings").apply { mkdirs() }
         File(directory, "$id.wav").writeBytes(ByteArray(76))
@@ -51,6 +83,9 @@ class CapsuleInteractionTest {
             CompositionLocalProvider(LocalContext provides context) {
                 CuipTheme { CapsuleAssistant(voice, onClose, onShown, presentationReady = presentationReady()) }
             }
+        }
+        compose.waitUntil(5000) {
+            runCatching { compose.onAllNodes(isRoot()).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
         }
     }
 

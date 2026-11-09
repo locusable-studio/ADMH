@@ -19,6 +19,35 @@ class IntakeBatchTest {
         IntakeExtraction.prepare(InstrumentationRegistry.getInstrumentation().targetContext,
             SavedRecording("test", File("unused"), text, 1794225600000L, zoneId = "Asia/Shanghai"), draft, memory = memory)
 
+    @Test fun malformedTimeMetadataIsRepairedBeforeReview() = runBlocking {
+        val source = "明天提醒我取快递"
+        val original = JSONObject().put("content", "取快递").put("due_at", JSONObject.NULL)
+            .put("needs_confirmation", true)
+        for (bad in listOf(
+            JSONObject(original.toString()),
+            JSONObject(original.toString()).put("time_complete", "false"),
+            JSONObject(original.toString()).put("time_complete", false).put("time_evidence",
+                JSONObject().put("date", JSONArray(listOf("后天"))).put("time", JSONArray()).put("relative", JSONArray()))
+        )) {
+            var calls = 0
+            var reviews = 0
+            val result = IntakeAgent(next = { history ->
+                val data = if (calls++ == 0) bad else {
+                    assertTrue(history.toString().contains("error"))
+                    JSONObject(original.toString()).put("time_complete", false)
+                }
+                submit(entry(source, "todo", data))
+            }, search = { emptyList() }, prepare = ::prepare,
+                review = { _, _, _ ->
+                    reviews++
+                    IntakeVerdict("clarify", "time", question = "明天几点取快递？")
+                }).run(source)
+            assertEquals(2, calls)
+            assertEquals(1, reviews)
+            assertEquals("明天几点取快递？", result.single().getJSONObject("intakeReview").getString("question"))
+        }
+    }
+
     @Test fun splitTurnTimeRepairsInternallyAndFinishesWithoutAnotherQuestion() = runBlocking {
         val source = "明天提醒我取快递\n下午三点"
         val data = JSONObject().put("content", "明天下午三点取快递")

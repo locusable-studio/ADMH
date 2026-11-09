@@ -49,6 +49,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
     onOpenSettings: (() -> Unit)? = null, autoStartRequest: Int? = null) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state by voice.state.collectAsState()
+    val busy by voice.busy.collectAsState()
     val model by voice.models.state.collectAsState()
     val draft by voice.draft.collectAsState()
     val level by voice.level.collectAsState()
@@ -205,24 +206,28 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
     }
     LaunchedEffect(state is VoiceState.Recording) { if (state is VoiceState.Recording) stopPlayback() }
     var startedRequest by rememberSaveable { mutableStateOf<Int?>(null) }
-    LaunchedEffect(autoStartRequest, entranceComplete, closing, model, intakeLoaded) {
+    LaunchedEffect(autoStartRequest, entranceComplete, closing, model, intakeLoaded, busy, conversation?.aiState) {
         if (autoStartRequest != null && autoStartRequest != startedRequest && entranceComplete &&
-            !closing && model == ModelState.Ready && intakeLoaded) {
-            startedRequest = autoStartRequest
+            !closing && model == ModelState.Ready && intakeLoaded && !busy) {
             if (conversation?.aiState !in setOf("pending", "awaiting_model") &&
                 (conversation?.aiState != "needs_confirmation" || !autoListen || !microphoneAllowed)) {
+                startedRequest = autoStartRequest
                 onStartRecording()
             }
         }
     }
-    LaunchedEffect(conversation?.id, conversation?.revision, entranceComplete, closing, model, autoListen, microphoneAllowed) {
+    var followedUp by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    LaunchedEffect(conversation?.id, conversation?.revision, entranceComplete, closing, model, autoListen, microphoneAllowed, busy) {
         if (autoListen && microphoneAllowed && entranceComplete && !closing && model == ModelState.Ready &&
-            conversation?.aiState == "needs_confirmation") {
+            !busy && conversation?.aiState == "needs_confirmation" &&
+            followedUp != (conversation!!.id to conversation!!.revision)) {
             kotlinx.coroutines.delay(250)
             val current = voice.state.value
             if (current is VoiceState.Recording || current == VoiceState.Transcribing || current == VoiceState.Saving) {
                 return@LaunchedEffect
             }
+            followedUp = conversation!!.id to conversation!!.revision
+            startedRequest = autoStartRequest
             stopPlayback()
             onStartRecording()
         }

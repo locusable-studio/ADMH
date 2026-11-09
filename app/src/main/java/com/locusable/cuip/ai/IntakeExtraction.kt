@@ -10,6 +10,22 @@ internal object IntakeExtraction {
         require(draft.optString("aiError").isBlank()) { "草稿不能包含处理错误" }
         val category = draft.getString("category")
         require(category in setOf("note", "todo", "item", "ledger", "measurement")) { "未知草稿类别" }
+        if (category == "todo") {
+            val data = draft.getJSONObject("data")
+            require(data.opt("time_complete") is Boolean) { "time_complete缺失或类型错误，请根据原文修复草稿，不要要求用户重复回答" }
+            if (data.has("time_evidence")) {
+                val evidence = data.getJSONObject("time_evidence")
+                for (field in listOf("date", "time", "relative")) {
+                    val quotes = evidence.getJSONArray(field)
+                    for (index in 0 until quotes.length()) {
+                        val quote = quotes.get(index)
+                        require(quote is String && quote.isNotBlank() && record.text.contains(quote)) {
+                            "time_evidence.${field}必须是用户原文中的非空片段，请修复依据"
+                        }
+                    }
+                }
+            }
+        }
         val turns = conversation?.let { org.json.JSONArray(it) }
         val referenceTime = turns?.takeIf { it.length() > 0 }?.getJSONObject(turns.length() - 1)?.getLong("at") ?: record.createdAt
         val extraction = if (category == "todo") ContentAnalysis.parseExtraction(

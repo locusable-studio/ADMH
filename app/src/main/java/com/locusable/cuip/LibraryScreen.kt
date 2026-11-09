@@ -458,7 +458,7 @@ private fun AboutSettingsPage() {
     val info = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0) }
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
         .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
     SettingsPageTitle(settingLabel("关于"))
 Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
