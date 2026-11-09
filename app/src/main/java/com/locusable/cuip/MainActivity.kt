@@ -181,7 +181,14 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         }
         setContent {
             CuipTheme {
-                com.locusable.cuip.ai.AiSetupGate(openSettings = settingsGeneration > 0) {
+                com.locusable.cuip.ai.AiSetupGate(
+                    notificationsAllowed = notificationsAllowed, exactAllowed = exactAllowed,
+                    assistantEnabled = assistantEnabled, onNotifications = ::openNotificationSettings,
+                    onSetAssistant = ::selectAssistant,
+                    onExactAlarm = {
+                        if (android.os.Build.VERSION.SDK_INT >= 31) startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            android.net.Uri.parse("package:$packageName")))
+                    }) {
                     key(settingsGeneration) {
                         LibraryScreen(
                                 targetRecordId = targetRecordId,

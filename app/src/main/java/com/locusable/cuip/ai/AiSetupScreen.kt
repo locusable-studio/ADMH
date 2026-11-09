@@ -2,6 +2,9 @@ package com.locusable.cuip.ai
 
 import com.locusable.cuip.appText
 import com.locusable.cuip.R
+import com.locusable.cuip.MicrophonePermissionRow
+import com.locusable.cuip.PermissionStatusCard
+import com.locusable.cuip.rememberMicrophoneAllowed
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -21,44 +24,56 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun AiSetupGate(openSettings: Boolean = false, content: @Composable () -> Unit) {
+internal fun AiSetupGate(
+    notificationsAllowed: Boolean, exactAllowed: Boolean, assistantEnabled: Boolean,
+    onNotifications: () -> Unit, onExactAlarm: () -> Unit, onSetAssistant: () -> Unit,
+    content: @Composable () -> Unit
+) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("onboarding", android.content.Context.MODE_PRIVATE) }
-    var complete by rememberSaveable { mutableStateOf(preferences.getBoolean("ai_setup_seen", false)) }
-    if (complete || openSettings) content() else AiSetupScreen {
-        preferences.edit().putBoolean("ai_setup_seen", true).apply()
+    var complete by rememberSaveable { mutableStateOf(preferences.getBoolean("required_setup_complete", false)) }
+    if (complete) content() else AiSetupScreen(
+        notificationsAllowed, exactAllowed, assistantEnabled, onNotifications, onExactAlarm, onSetAssistant
+    ) {
+        preferences.edit().putBoolean("required_setup_complete", true).apply()
         complete = true
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AiSetupScreen(onFinish: () -> Unit) {
+internal fun AiSetupScreen(
+    notificationsAllowed: Boolean = false, exactAllowed: Boolean = false, assistantEnabled: Boolean = false,
+    onNotifications: () -> Unit = {}, onExactAlarm: () -> Unit = {}, onSetAssistant: () -> Unit = {},
+    onFinish: () -> Unit
+) {
     var step by rememberSaveable { mutableIntStateOf(0) }
-    val profile = AiProfile.entries[step]
+    val profile = AiProfile.entries.getOrNull(step)
+    var microphoneAllowed by rememberMicrophoneAllowed()
+    val permissionsReady = microphoneAllowed && notificationsAllowed &&
+        (android.os.Build.VERSION.SDK_INT < 31 || exactAllowed) && assistantEnabled
     val context = LocalContext.current
     val focus = LocalFocusManager.current
-    val steps = AiProfile.entries.size
+    val steps = AiProfile.entries.size + 1
     fun finish() { focus.clearFocus(); onFinish() }
     fun previous() { focus.clearFocus(); step-- }
     val revision by AiSettings.changes.collectAsState()
     var verified by remember(step) { mutableStateOf(false) }
     LaunchedEffect(step, revision) {
         verified = try {
-            val config = AiSettings.load(context, profile)
-            config.verified && runCatching { config.validate(profile) }.isSuccess &&
+            val config = profile?.let { AiSettings.load(context, it) }
+            if (profile == null) AiSettings.ready(context) else config != null && config.verified && runCatching { config.validate(checkNotNull(profile)) }.isSuccess &&
                 (step == 0 || AiSettings.ready(context))
         } catch (error: CancellationException) { throw error }
         catch (_: Exception) { false }
     }
-    BackHandler { if (step > 0) previous() else finish() }
+    BackHandler { if (step > 0) previous() }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
             TopAppBar(
-                title = { Text(appText(R.string.models), style = MaterialTheme.typography.titleLarge) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                actions = { TextButton(onClick = { finish() }) { Text(appText(R.string.skip)) } })
+                title = { Text(if (profile == null) com.locusable.cuip.settingLabel("权限") else appText(R.string.models), style = MaterialTheme.typography.titleLarge) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer))
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
@@ -77,17 +92,29 @@ internal fun AiSetupScreen(onFinish: () -> Unit) {
                         }
                     }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(com.locusable.cuip.settingLabel(profile.title), style = MaterialTheme.typography.headlineMedium)
-                    Text(if (profile == AiProfile.GENERAL) appText(R.string.general_setup) else appText(R.string.decision_setup),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (profile != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(com.locusable.cuip.settingLabel(profile.title), style = MaterialTheme.typography.headlineMedium)
+                        Text(appText(if (profile == AiProfile.GENERAL) R.string.general_setup else R.string.decision_setup),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    key(profile) {
+                        AiSettingsCard(profile, continueLabel = appText(R.string.next),
+                            onContinue = if (verified) ({ focus.clearFocus(); step++ }) else null)
+                    }
+                } else {
+                    Text(com.locusable.cuip.settingLabel("权限"), style = MaterialTheme.typography.headlineMedium)
+                    MicrophonePermissionRow(microphoneAllowed) { microphoneAllowed = it }
+                    PermissionStatusCard(R.drawable.ic_reminder, appText(R.string.notification_permission),
+                        appText(R.string.notification_description), notificationsAllowed, onNotifications)
+                    if (android.os.Build.VERSION.SDK_INT >= 31)
+                        PermissionStatusCard(R.drawable.ic_reminder, appText(R.string.exact_permission),
+                            appText(R.string.exact_description), exactAllowed, onExactAlarm)
+                    PermissionStatusCard(R.drawable.ic_mic, appText(R.string.assistant_permission),
+                        appText(R.string.assistant_description), assistantEnabled, onSetAssistant)
+                    Button(onClick = { finish() }, enabled = permissionsReady && verified,
+                        modifier = Modifier.fillMaxWidth()) { Text(appText(R.string.finish_setup)) }
                 }
-                key(profile) {
-                    AiSettingsCard(profile, continueLabel = if (step < steps - 1) appText(R.string.next) else appText(R.string.finish_setup),
-                        onContinue = if (verified) ({ focus.clearFocus(); if (step < steps - 1) step++ else finish() }) else null)
-                }
-                Text(appText(R.string.skip_setup),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

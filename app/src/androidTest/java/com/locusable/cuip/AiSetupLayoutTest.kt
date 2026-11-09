@@ -14,7 +14,7 @@ import com.locusable.cuip.ai.*
 import com.locusable.cuip.ui.theme.CuipLightColors
 import com.locusable.cuip.ui.theme.CuipDarkColors
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -54,8 +54,8 @@ class AiSetupLayoutTest {
         compose.onNodeWithText(appText(R.string.verify)).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
         compose.runOnIdle { dark = true }
         compose.onNodeWithText(appText(R.string.base_url)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(appText(R.string.skip)).performClick()
-        compose.runOnIdle { assertTrue(finished) }
+        compose.onNodeWithText(appText(R.string.skip)).assertDoesNotExist()
+        compose.runOnIdle { assertFalse(finished) }
     }
 
     @Test fun verifiedModelsAdvanceAndReturnWithoutDuplicateActions() {
@@ -66,13 +66,16 @@ class AiSetupLayoutTest {
         compose.onNodeWithText(appText(R.string.verify)).assertDoesNotExist()
         compose.onNodeWithText(appText(R.string.next)).performScrollTo().performClick()
         compose.onNodeWithText(appText(R.string.decision_model)).assertIsDisplayed()
-        compose.waitUntil(5000) { compose.onAllNodesWithText(appText(R.string.finish_setup)).fetchSemanticsNodes().size == 1 }
+        compose.waitUntil(5000) { compose.onAllNodesWithText(appText(R.string.next)).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText("上一步").assertDoesNotExist()
         androidx.test.espresso.Espresso.pressBack()
         compose.onNodeWithText(appText(R.string.general_model)).assertIsDisplayed()
         compose.onNodeWithText(appText(R.string.next)).performScrollTo().performClick()
-        compose.onNodeWithText(appText(R.string.finish_setup)).performScrollTo().performClick()
-        compose.runOnIdle { assertTrue(finished) }
+        compose.waitUntil(5000) { compose.onAllNodesWithText(appText(R.string.next)).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText(appText(R.string.next)).performScrollTo().performClick()
+        compose.onNodeWithText(appText(R.string.finish_setup)).performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(appText(R.string.skip)).assertDoesNotExist()
+        compose.runOnIdle { assertFalse(finished) }
     }
 
     @Test fun keyboardKeepsFocusedFieldReachable() {

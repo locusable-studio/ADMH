@@ -409,7 +409,7 @@ private fun SettingsNavigationRow(title: String, summary: String, onClick: () ->
 internal fun settingsContainerColor() = MaterialTheme.colorScheme.surface
 
 @Composable
-private fun MicrophonePermissionRow(allowed: Boolean, onPermissionChanged: (Boolean) -> Unit) {
+internal fun MicrophonePermissionRow(allowed: Boolean, onPermissionChanged: (Boolean) -> Unit) {
     val context = LocalContext.current
     val activity = androidx.activity.compose.LocalActivity.current
     val permission = android.Manifest.permission.RECORD_AUDIO
