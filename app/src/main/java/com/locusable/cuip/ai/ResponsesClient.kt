@@ -39,6 +39,14 @@ object ResponsesClient {
         validate(request(config, profile, request))
     }
 
+    internal fun requestBody(profile: AiProfile, request: JSONObject): JSONObject =
+        JSONObject(request.toString()).apply {
+            if (profile == AiProfile.GENERAL) {
+                val reasoning = optJSONObject("reasoning") ?: JSONObject()
+                put("reasoning", reasoning.put("effort", "none"))
+            }
+        }
+
     internal suspend fun request(config: AiConfig, profile: AiProfile, request: JSONObject): String = suspendCancellableCoroutine { continuation ->
         config.validate(profile)
         val connection = URL(config.endpoint(profile)).openConnection() as HttpURLConnection
@@ -56,7 +64,7 @@ object ResponsesClient {
                 connection.setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.setRequestProperty("Accept", "application/json")
-                val bytes = request.toString().toByteArray(Charsets.UTF_8)
+                val bytes = requestBody(profile, request).toString().toByteArray(Charsets.UTF_8)
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
                 continuation.context.ensureActive()
