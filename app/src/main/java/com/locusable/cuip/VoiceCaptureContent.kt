@@ -84,7 +84,8 @@ internal fun VoiceCaptureContent(
                     if (active) {
                         Row(Modifier.weight(1f).clipToBounds().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (state is VoiceState.Recording) {
-                                CircularProgressIndicator(progress = { state.remainingFraction }, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                CircularProgressIndicator(progress = { state.remainingFraction }, modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp, trackColor = androidx.compose.ui.graphics.Color.Transparent, gapSize = 0.dp)
                                 Spacer(Modifier.width(10.dp))
                                 if (conversationVisible) {
                                     Text(appText(R.string.conversation_listening), style = MaterialTheme.typography.labelMedium, maxLines = 1)

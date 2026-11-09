@@ -62,10 +62,12 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
             view.setContent {
                 CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides this) {
                     if (shown) key(generation) {
+                        val presentation = generation
                         CuipTheme {
                             val autoRecord = AssistantPreferences.load(context).autoRecord
                             var autoListen by remember { mutableStateOf(autoRecord) }
-                            CapsuleAssistant(voice, onClose = { hide() },
+                            CapsuleAssistant(voice, onClose = { finishDismissal(presentation) },
+                                onDismissing = { if (shown && generation == presentation) closeRequested = true },
                                 dismissRequested = closeRequested,
                                 autoStartRequest = recordingRequest.takeIf { autoRecord },
                                 autoListen = autoListen,
@@ -85,9 +87,10 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
-        if (shown) {
+        android.util.Log.d("CuipAssistant", "show shown=$shown closing=$closeRequested generation=$generation")
+        if (shown && !closeRequested) {
             val state = voice.state.value
-            if (!closeRequested && state !is VoiceState.Recording && state != VoiceState.Transcribing && state != VoiceState.Saving) {
+            if (state !is VoiceState.Recording && state != VoiceState.Transcribing && state != VoiceState.Saving) {
                 recordingRequest++
             }
             return
@@ -99,18 +102,32 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
         content?.let { if (it.isAttachedToWindow) it.createComposition() }
     }
 
+    private fun finishDismissal(presentation: Int) {
+        if (shown && closeRequested && generation == presentation) hide()
+    }
+
+    private fun hideImmediately() {
+        voice.closeConfirmationSession()
+        voice.stop()
+        closeRequested = true
+        hide()
+    }
+
     private fun requestClose() {
 
         if (!shown) return
+        voice.closeConfirmationSession()
         voice.stop()
         closeRequested = true
     }
 
     override fun onBackPressed() = onBackPressedDispatcher.onBackPressed()
-    override fun onCloseSystemDialogs() = requestClose()
-    override fun onLockscreenShown() { hide() }
+    override fun onCloseSystemDialogs() = hideImmediately()
+    override fun onLockscreenShown() = hideImmediately()
 
     override fun onHide() {
+        android.util.Log.d("CuipAssistant", "hide generation=$generation")
+        closeRequested = false
         voice.closeConfirmationSession()
         voice.stop()
         shown = false
@@ -120,6 +137,8 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
     }
 
     override fun onDestroy() {
+        android.util.Log.d("CuipAssistant", "destroy generation=$generation")
+        closeRequested = false
         voice.closeConfirmationSession()
         voice.stop()
         shown = false

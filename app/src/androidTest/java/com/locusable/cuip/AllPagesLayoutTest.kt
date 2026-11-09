@@ -78,17 +78,6 @@ class AllPagesLayoutTest {
             compose.onNodeWithText("MiniLM").assertIsDisplayed()
             assertModelActionReachable()
             back(); back()
-            tap("待办提醒")
-            tap(appText(R.string.unspecified_date))
-            compose.onNodeWithText("默认日期").assertIsDisplayed()
-            snapshot("$it-date-dialog")
-            compose.onNodeWithText("取消").performClick()
-            tap(appText(R.string.unspecified_time))
-            compose.onNodeWithText(appText(R.string.default_time)).assertIsDisplayed()
-            compose.onNodeWithText(appText(R.string.save)).assertIsDisplayed()
-            snapshot("$it-time-dialog")
-            compose.onNodeWithText(appText(R.string.cancel)).performClick()
-            back()
             tap("记录")
             compose.onNodeWithText("导出全部记录").assertIsDisplayed()
             tap("归档记录")
@@ -133,7 +122,7 @@ class AllPagesLayoutTest {
                         records.forEach { record -> Surface(color = recordContainerColor(record.category, record.colorIndex), contentColor = recordForegroundColor(record.category, record.colorIndex)) {
                             RecordCardContent(record, null, 0, false, {}, {}, showColors = true)
                         } }
-                        CapsuleToolbar(listOf(CapsuleColorFilter(1), CapsuleColorFilter(3)), null, true, false, true, {}, {}, {}, {})
+                        CapsuleToolbar(listOf(CapsuleColorFilter(1), CapsuleColorFilter(3)), null, true, false, true, {}, {}, {})
                         VoiceCaptureContent(VoiceState.Transcribing, "语音转写文字", 0f, {}, {})
                         VoiceCaptureContent(VoiceState.Failed("麦克风权限未开启，请在应用设置中开启。"), "", 0f, {}, {})
                     }

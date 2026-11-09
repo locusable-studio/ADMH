@@ -93,6 +93,13 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
     var loading by remember { mutableStateOf(false) }
     var playError by remember { mutableStateOf<String?>(null) }
     var operationError by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(operationError) {
+        operationError?.let {
+            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+            operationError = null
+        }
+    }
     var archiving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -114,6 +121,11 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
         exitState = state
         exitDraft = draft
         voice.closeConfirmationSession()
+        if (confirmationDetails.isNotBlank()) {
+            conversation = null
+            confirmationDetails = ""
+            question = ""
+        }
         onDismissing()
         closing = true
         voice.stop()
@@ -156,23 +168,6 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) { operationError = appText(R.string.archive_failed_period) }
             finally { archiving = false }
-        }
-    }
-    fun archiveAllRecords() {
-        if (archiving || closing || records.isEmpty()) return
-        val pending = records.toList()
-        archiving = true
-        stopPlayback()
-        scope.launch {
-            var failed = false
-            try {
-                try { voice.archiveRecords(pending) }
-                catch (error: CancellationException) { throw error }
-                catch (_: Exception) { failed = true }
-                if (failed) operationError = appText(R.string.archive_partial)
-                colorFilter = null
-                showFilters = false
-            } finally { archiving = false }
         }
     }
     LaunchedEffect(player, loading) {
@@ -275,7 +270,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                     onToggleExpanded = {
                         expanded = if (allExpanded) expanded - visibleRecords.map { it.id }.toSet()
                             else expanded + visibleRecords.map { it.id }
-                    }, onArchiveAll = ::archiveAllRecords,
+                    },
                     settingsEnabled = entranceComplete && !closing && !archiving,
                     settingsNeedsAction = settingsAttention.needsAction,
                     onOpenSettings = onOpenSettings?.let { open -> { dismiss(open) } })
@@ -349,7 +344,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                             }
                         }
                     }
-                    val message = operationError ?: operationResult
+                    val message = operationResult
                     Surface(Modifier.fillMaxWidth().heightIn(max = (availableHeight * 0.45f).coerceAtLeast(160.dp).coerceAtMost(availableHeight * 0.65f)).keepPanelOpen(),
                         shape = RoundedCornerShape(24.dp), color = if (conversation == null && message == null && model == ModelState.Ready) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -357,7 +352,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                                 IntakeConversationContent(conversation!!, question, Modifier.weight(1f, fill = false).heightIn(max = availableHeight * 0.30f), confirmationDetails)
                             } else if (message != null) {
                                 Text(message, Modifier.padding(8.dp).heightIn(max = availableHeight * 0.20f).verticalScroll(rememberScrollState()),
-                                    style = MaterialTheme.typography.bodyMedium, color = if (operationError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                             }
                             if (model != ModelState.Ready) {
                                 Column(Modifier.heightIn(max = if (conversation == null) minOf(240.dp, availableHeight * 0.35f) else 64.dp)

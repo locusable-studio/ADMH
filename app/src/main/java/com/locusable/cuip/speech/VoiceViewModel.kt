@@ -59,7 +59,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
         ?.filter { !it.archived && it.intakeComplete }
 
     internal val recordings = RecordingStore.changes.map { RecordingStore.list(recordsContext) }
-    internal val capsuleRecords = RecordingStore.changes.map {
+    internal val capsuleRecords = kotlinx.coroutines.flow.combine(RecordingStore.changes, RecordingStore.confirmationSessions) { _, _ ->
         try {
             RecordingStore.discardClosedConfirmations(recordsContext)
             val records = RecordingStore.list(recordsContext)
@@ -82,7 +82,10 @@ class VoiceViewModel internal constructor(application: Application, private val 
     internal suspend fun confirmationDeadline(id: String) = RecordingStore.confirmationDeadline(recordsContext, id)
     internal suspend fun expireConfirmations() = RecordingStore.discardClosedConfirmations(recordsContext)
     internal suspend fun archiveRecords(records: List<SavedRecording>) = RecordingStore.requestArchive(recordsContext, records)
-    internal suspend fun archiveRecord(id: String) { RecordingStore.get(recordsContext, id)?.let { archiveRecords(listOf(it)) } }
+    internal suspend fun archiveRecord(id: String) {
+        val session = RecordingStore.confirmationSessions.value
+        RecordingStore.get(recordsContext, id)?.let { RecordingStore.requestArchive(recordsContext, listOf(it), session) }
+    }
     internal suspend fun setRecordColor(id: String, color: Int) = RecordingStore.setColor(recordsContext, id, color)
     private val mutableState = MutableStateFlow<VoiceState>(VoiceState.Idle)
     val state = mutableState.asStateFlow()

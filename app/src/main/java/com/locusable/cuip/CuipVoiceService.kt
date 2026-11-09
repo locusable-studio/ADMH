@@ -8,6 +8,7 @@ import android.service.voice.VoiceInteractionSessionService
 class CuipVoiceService : VoiceInteractionService() {
     override fun onReady() {
         super.onReady()
+        android.util.Log.d("CuipAssistant", "service ready")
         setDisabledShowContext(VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT)
     }
 

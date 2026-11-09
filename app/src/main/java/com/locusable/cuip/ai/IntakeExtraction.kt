@@ -13,8 +13,7 @@ internal object IntakeExtraction {
         val turns = conversation?.let { org.json.JSONArray(it) }
         val referenceTime = turns?.takeIf { it.length() > 0 }?.getJSONObject(turns.length() - 1)?.getLong("at") ?: record.createdAt
         val extraction = if (category == "todo") ContentAnalysis.parseExtraction(
-            draft.getJSONObject("data").toString(), record.text, referenceTime, record.zoneId,
-            com.locusable.cuip.AssistantPreferences.load(context).reminder) else null
+            draft.getJSONObject("data").toString(), record.text, referenceTime) else null
         val items = if (category == "item") ContentAnalysis.parseItems(
             draft.getJSONObject("data").toString(), record.text, memory).also {
                 require(it.any { item -> item.location.isNotBlank() }) { "物品草稿缺少明确位置，请修正分类或补充依据" }

@@ -31,7 +31,7 @@ internal fun capsuleColorFilter(record: SavedRecording) = CapsuleColorFilter(rec
 internal fun CapsuleToolbar(
     colors: List<CapsuleColorFilter>, selected: CapsuleColorFilter?, showFilters: Boolean,
     allExpanded: Boolean, enabled: Boolean, onToggleFilters: () -> Unit,
-    onFilter: (CapsuleColorFilter?) -> Unit, onToggleExpanded: () -> Unit, onArchiveAll: () -> Unit,
+    onFilter: (CapsuleColorFilter?) -> Unit, onToggleExpanded: () -> Unit,
     onOpenSettings: (() -> Unit)? = null,
     settingsEnabled: Boolean = enabled,
     settingsNeedsAction: Boolean = false,
@@ -60,9 +60,7 @@ internal fun CapsuleToolbar(
                         Icon(painterResource(if (allExpanded) R.drawable.ic_collapse_all else R.drawable.ic_expand_all),
                             appText(if (allExpanded) R.string.collapse_all else R.string.expand_all), Modifier.size(20.dp))
                     }
-                    IconButton(onClick = onArchiveAll, enabled = enabled, colors = IconButtonDefaults.iconButtonColors(contentColor = ink)) {
-                        Icon(painterResource(R.drawable.ic_archive), appText(R.string.archive_all), Modifier.size(20.dp))
-                    }
+
                 }
                 if (onOpenSettings != null) {
                     IconButton(onClick = onOpenSettings, enabled = settingsEnabled,

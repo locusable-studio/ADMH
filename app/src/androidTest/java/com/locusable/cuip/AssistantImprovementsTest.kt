@@ -29,24 +29,17 @@ class AssistantImprovementsTest {
         compose.runOnIdle { pending = false }
         compose.onNodeWithContentDescription("正在分类").assertDoesNotExist()
     }
-    @Test fun autoRecordingCanBeDisabledAndDefaultTimeCanBeEdited() {
+    @Test fun autoRecordingCanBeDisabled() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val previous = AssistantPreferences.load(context)
         try {
             AssistantPreferences.save(context, previous.copy(autoRecord = true))
-            compose.setContent { CuipTheme { Column { VoiceOptions(); ReminderOptions() } } }
+            compose.setContent { CuipTheme { Column { VoiceOptions() } } }
             compose.onRoot().captureToImage().asAndroidBitmap().let { bitmap ->
                 File(context.cacheDir, "assistant-options.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             }
             compose.onNodeWithText("打开助理时自动录音").performClick()
             compose.runOnIdle { assertFalse(AssistantPreferences.load(context).autoRecord) }
-            compose.onNodeWithText("未指定日期时").performClick()
-            compose.onNodeWithText("明天", substring = false).performClick()
-            compose.runOnIdle { assertEquals(com.locusable.cuip.reminders.DefaultReminderDay.TOMORROW, AssistantPreferences.load(context).reminder.day) }
-            compose.onNodeWithText("未指定时刻时").performClick()
-            compose.onNodeWithText(appText(R.string.default_time)).assertIsDisplayed()
-            compose.onNodeWithText(appText(R.string.save)).assertIsDisplayed()
-            compose.onNodeWithText(appText(R.string.cancel)).performClick()
         } finally { AssistantPreferences.save(context, previous) }
     }
 }

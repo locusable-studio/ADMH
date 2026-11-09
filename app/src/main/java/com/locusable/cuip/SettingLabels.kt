@@ -17,7 +17,6 @@ internal fun settingLabel(value: String): String = when (value) {
     "浅色" -> appText(R.string.light)
     "深色" -> appText(R.string.dark)
     "明天" -> appText(R.string.tomorrow)
-    "最近一次（今天已过则明天）" -> appText(R.string.next_day)
     "收入" -> appText(R.string.income)
     "支出" -> appText(R.string.expense)
     "玫瑰" -> appText(R.string.color_0)

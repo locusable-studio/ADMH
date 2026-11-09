@@ -10,6 +10,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CardOperationTest {
+    @Test fun closedAuthorizationRejectsLateReplyAndDelayedManualRequest() = runBlocking {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = java.nio.file.Files.createTempDirectory(base.cacheDir.toPath(), "closed-auth-").toFile()
+        val context = object : ContextWrapper(base) { override fun getFilesDir() = folder }
+        try {
+            val targets = (1..2).map {
+                val id = RecordingStore.save(context, floatArrayOf(0f), "记录$it")!!
+                RecordingStore.update(context, id) { it.put("aiState", "ready") }
+                RecordingStore.get(context, id)!!
+            }
+            val session = RecordingStore.confirmationSessions.value
+            RecordingStore.requestArchive(context, targets)
+            val pending = RecordingStore.conversation(context)!!
+            RecordingStore.endConfirmationSession()
+            assertNotEquals(session, RecordingStore.confirmationSessions.value)
+            RecordingStore.discardClosedConfirmations(context)
+            assertNull(RecordingStore.conversation(context))
+            assertNull(RecordingStore.appendConversation(context, pending.id, pending.revision,
+                "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}", floatArrayOf(0f), "确认"))
+            RecordingStore.requestArchive(context, targets, session)
+            assertNull(RecordingStore.conversation(context))
+            assertTrue(targets.all { !RecordingStore.get(context, it.id)!!.archived })
+        } finally { folder.deleteRecursively() }
+    }
+
     @Test fun manualBatchUsesOneVoiceConfirmationAndExpires() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val folder = java.nio.file.Files.createTempDirectory(base.cacheDir.toPath(), "manual-confirm-").toFile()

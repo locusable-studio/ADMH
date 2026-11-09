@@ -192,7 +192,7 @@ class CapsuleInteractionTest {
         compose.onNodeWithContentDescription(appText(R.string.all_colors)).performClick()
         compose.onNodeWithText("钥匙 · 玄关").assertIsDisplayed()
         compose.onNodeWithContentDescription(appText(R.string.expand_all)).performClick()
-        compose.onNodeWithContentDescription(appText(R.string.archive_all)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(appText(R.string.archive_all)).assertDoesNotExist()
         compose.onNodeWithContentDescription(appText(R.string.collapse_all)).performClick()
         compose.onNodeWithText("钥匙 · 玄关").assertIsDisplayed()
         compose.onNodeWithText("笔记筛选测试").assertIsDisplayed()

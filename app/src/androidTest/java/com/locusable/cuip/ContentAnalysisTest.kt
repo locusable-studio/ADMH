@@ -44,7 +44,7 @@ class ContentAnalysisTest {
         val now = OffsetDateTime.parse("2026-11-07T10:00:00+08:00").toInstant().toEpochMilli()
         fun extract(due: String?, phrase: String, confirm: Boolean = false) = ContentAnalysis.parseExtraction(
             JSONObject().put("content", "提醒用户：明天上午九点买牛奶").put("due_at", due ?: JSONObject.NULL)
-                .put("time_phrase", phrase).put("needs_confirmation", confirm).toString(), "明天上午九点提醒我买牛奶", now)
+                .put("time_phrase", phrase).put("time_complete", true).put("needs_confirmation", confirm).toString(), "明天上午九点提醒我买牛奶", now)
         val scheduled = extract("2026-11-08T09:00:00+08:00", "明天上午九点")
         assertEquals("明天上午九点买牛奶", scheduled.content)
         assertNotNull(scheduled.dueAt)
@@ -54,17 +54,19 @@ class ContentAnalysisTest {
         assertNull(extract(null, "").dueAt)
         assertNull(extract("2026-11-08T09:00:00+08:00", "明天上午九点", true).dueAt)
     }
-    @Test fun missingTimeDefaultsToLocalNoon() {
-        fun millis(value: String) = OffsetDateTime.parse(value).toInstant().toEpochMilli()
-        fun extract(now: String, phrase: String = "", due: String? = null) = ContentAnalysis.parseExtraction(
-            JSONObject().put("content", "买牛奶").put("due_at", due ?: JSONObject.NULL)
-                .put("time_phrase", phrase).put("default_noon", true).put("needs_confirmation", false).toString(),
-            "明天买牛奶", millis(now), "Asia/Shanghai").dueAt
-        assertEquals(millis("2026-11-07T12:00:00+08:00"), extract("2026-11-07T10:00:00+08:00"))
-        assertEquals(millis("2026-11-08T12:00:00+08:00"), extract("2026-11-07T12:00:00+08:00"))
-        assertEquals(millis("2026-11-08T12:00:00+08:00"), extract("2026-11-07T14:00:00+08:00", "明天", "2026-11-08T09:00:00+08:00"))
-        assertNull(extract("2026-11-09T14:00:00+08:00", "明天", "2026-11-08T12:00:00+08:00"))
+    @Test fun incompleteTimeNeverUsesDefaults() {
+        val now = OffsetDateTime.parse("2026-11-07T10:00:00+08:00").toInstant().toEpochMilli()
+        for ((source, phrase) in listOf("明天提醒我开车" to "明天", "下午三点提醒我开车" to "下午三点", "提醒我开车" to "")) {
+            val body = JSONObject().put("content", "开车").put("due_at", "2026-11-08T12:00:00+08:00")
+                .put("time_phrase", phrase).put("time_complete", false).put("needs_confirmation", false)
+            val result = ContentAnalysis.parseExtraction(body.toString(), source, now)
+            assertNull(result.dueAt)
+            assertTrue(result.needsConfirmation)
+            body.remove("time_complete")
+            assertNull(ContentAnalysis.parseExtraction(body.toString(), source, now).dueAt)
+        }
     }
+
     @Test fun itemExtractionRequiresSourceEvidenceAndPreservesUnknownLocation()
  {
         val original = "护照放在床头柜，钥匙的位置没说。"
@@ -79,16 +81,15 @@ class ContentAnalysisTest {
         assertEquals("item", ContentAnalysis.parseCategory("""{"answers":{"category":{"choice":"item"}}}"""))
     }
 
-    @Test fun configurableDefaultsPreserveExplicitDatesAndTimes() {
-        val defaults = com.locusable.cuip.reminders.ReminderDefaults(com.locusable.cuip.reminders.DefaultReminderDay.TOMORROW, 570)
-        val now = java.time.OffsetDateTime.parse("2026-11-08T10:00:00+08:00").toInstant().toEpochMilli()
-        fun parse(body: String, text: String) = ContentAnalysis.parseExtraction(body, text, now, "Asia/Shanghai", defaults).dueAt
-        assertEquals(java.time.OffsetDateTime.parse("2026-11-09T09:30:00+08:00").toInstant().toEpochMilli(),
-            parse("""{"content":"充电","due_at":null,"time_phrase":"","default_time":true,"date_missing":true,"needs_confirmation":false}""", "提醒我充电"))
-        assertEquals(java.time.OffsetDateTime.parse("2026-11-08T18:00:00+08:00").toInstant().toEpochMilli(),
-            parse("""{"content":"充电","due_at":"2026-11-08T18:00:00+08:00","time_phrase":"今天18点","default_time":false,"date_missing":false,"needs_confirmation":false}""", "今天18点提醒我充电"))
-        assertEquals(java.time.OffsetDateTime.parse("2026-11-09T18:00:00+08:00").toInstant().toEpochMilli(),
-            parse("""{"content":"充电","due_at":"2026-11-08T18:00:00+08:00","time_phrase":"18点","default_time":false,"date_missing":true,"needs_confirmation":false}""", "18点提醒我充电"))
+    @Test fun explicitAndRelativeTimesRemainSupported() {
+        val now = OffsetDateTime.parse("2026-11-07T10:00:00+08:00").toInstant().toEpochMilli()
+        for ((phrase, due) in listOf("明天下午三点" to "2026-11-08T15:00:00+08:00", "十分钟后" to "2026-11-07T10:10:00+08:00")) {
+            val body = JSONObject().put("content", "开车").put("due_at", due).put("time_phrase", phrase)
+                .put("time_complete", true).put("needs_confirmation", false)
+            val result = ContentAnalysis.parseExtraction(body.toString(), "${phrase}提醒我开车", now)
+            assertEquals(OffsetDateTime.parse(due).toInstant().toEpochMilli(), result.dueAt)
+            assertFalse(result.needsConfirmation)
+        }
     }
 
     @Test fun extractionUsesRecordingTimeAndZone() {

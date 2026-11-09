@@ -19,7 +19,6 @@
     <string name="light">浅色</string>
     <string name="dark">深色</string>
     <string name="tomorrow">明天</string>
-    <string name="next_day">最近一次（今天已过则明天）</string>
     <string name="income">收入</string>
     <string name="expense">支出</string>
     <string name="cancel">取消</string>
@@ -38,7 +37,6 @@
     <string name="appearance_summary">主题模式、动态配色</string>
     <string name="voice_summary">录音选项、语音模型</string>
     <string name="models_summary">通用模型、决策模型、向量模型</string>
-    <string name="reminders_summary">默认提醒日期与时间</string>
     <string name="records_summary">归档记录、数据导出</string>
     <string name="manage_speech">管理本地语音识别模型</string>
     <string name="manage_embedding">管理本地向量模型</string>
@@ -135,10 +133,6 @@
     <string name="auto_record">打开助理时自动录音</string>
     <string name="warm_model">预热语音模型</string>
     <string name="warm_description">加快录音启动，增加内存占用</string>
-    <string name="unspecified_date">未指定日期时</string>
-    <string name="unspecified_time">未指定时刻时</string>
-    <string name="default_date">默认日期</string>
-    <string name="default_time">默认时刻</string>
     <string name="filter_color">颜色筛选</string>
     <string name="collapse_all">全部收起</string>
     <string name="expand_all">全部展开</string>

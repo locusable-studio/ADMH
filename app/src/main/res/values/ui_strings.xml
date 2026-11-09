@@ -19,7 +19,6 @@
     <string name="light">Light</string>
     <string name="dark">Dark</string>
     <string name="tomorrow">Tomorrow</string>
-    <string name="next_day">Next occurrence</string>
     <string name="income">Income</string>
     <string name="expense">Expense</string>
     <string name="cancel">Cancel</string>
@@ -38,7 +37,6 @@
     <string name="appearance_summary">Theme and dynamic colors</string>
     <string name="voice_summary">Recording options and speech model</string>
     <string name="models_summary">General AI, decision AI and embeddings</string>
-    <string name="reminders_summary">Default reminder date and time</string>
     <string name="records_summary">Archive and export</string>
     <string name="manage_speech">Manage the local speech recognition model</string>
     <string name="manage_embedding">Manage the local embedding model</string>
@@ -135,10 +133,6 @@
     <string name="auto_record">Record when assistant opens</string>
     <string name="warm_model">Keep speech model ready</string>
     <string name="warm_description">Start recording faster using more memory</string>
-    <string name="unspecified_date">When no date is specified</string>
-    <string name="unspecified_time">When no time is specified</string>
-    <string name="default_date">Default date</string>
-    <string name="default_time">Default time</string>
     <string name="filter_color">Filter by color</string>
     <string name="collapse_all">Collapse all</string>
     <string name="expand_all">Expand all</string>

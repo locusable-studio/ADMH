@@ -211,7 +211,7 @@ Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), verticalArrangem
 }
 }
 displayPage == "关于" -> AboutSettingsPage()
-    displayPage in listOf("外观", "语音输入", "模型设置", "待办提醒", "记录") -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
+    displayPage in listOf("外观", "语音输入", "模型设置", "记录") -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
         .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         when (displayPage) {
 "外观" -> SettingsGroup {
@@ -249,12 +249,6 @@ SettingsNavigationRow("语音模型", if (speechState == ModelState.Ready) appTe
         SettingsRow("向量模型", appText(R.string.manage_embedding), R.drawable.ic_ai) { settingsPage = "向量模型" }
 
 }
-"待办提醒" -> SettingsGroup {
-
-        ReminderOptions()
-
-
-}
 "记录" -> SettingsGroup {
 RecordExportRow(export)
 SettingsRow(appText(R.string.archive_records), icon = R.drawable.ic_archive) { query = ""; settings = false; settingsPage = null }
@@ -277,7 +271,6 @@ displaySettings -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().vertical
         SettingsRow("语音输入", appText(R.string.voice_summary), icon = R.drawable.ic_mic) { settingsPage = "语音输入" }
         SettingsRow("模型设置", appText(if (settingsAttention.models) R.string.settings_models_need_action else R.string.models_summary),
             icon = R.drawable.ic_ai) { settingsPage = "模型设置" }
-        SettingsRow("待办提醒", appText(R.string.reminders_summary), icon = R.drawable.ic_reminder) { settingsPage = "待办提醒" }
         SettingsRow("记录", appText(R.string.records_summary), icon = R.drawable.ic_note) { settingsPage = "记录" }
     }
 }

@@ -92,6 +92,18 @@ class IntakeBatchTest {
         assertEquals("complete", result.single().getString("operation"))
     }
 
+    @Test fun missingClockRequiresClarificationEvenWhenReviewerApproves() = runBlocking {
+        val source = "明天提醒我开车"
+        val data = JSONObject().put("content", "明天开车").put("due_at", "2026-11-10T12:00:00+08:00")
+            .put("time_phrase", "明天").put("time_complete", false).put("needs_confirmation", false)
+        val result = IntakeAgent(next = { submit(entry(source, "todo", data)) }, search = { emptyList() }, prepare = ::prepare,
+            review = { _, _, _ -> IntakeVerdict("complete", "none") }).run(source)
+        assertEquals("needs_confirmation", result.single().getString("aiState"))
+        assertEquals("time", result.single().getJSONObject("intakeReview").getString("issue"))
+        val draft = result.single().getJSONArray("proposedDrafts").getJSONObject(0)
+        assertEquals(0L, draft.getLong("reminderAt"))
+    }
+
     @Test fun inventedLedgerAmountCannotPassLocalValidation() = runBlocking {
         val data = JSONObject().put("entry", JSONObject().put("amount", "300").put("amount_text", "30元")
             .put("direction", "expense").put("currency", "CNY").put("people", JSONArray()).put("items", JSONArray()))

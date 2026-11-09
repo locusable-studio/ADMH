@@ -1,14 +1,12 @@
 package com.locusable.cuip.ai
 
-import com.locusable.cuip.reminders.ReminderDefaults
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal object IntakeModelRequest {
-    fun request(config: AiConfig, history: JSONArray, createdAt: Long, zone: String,
-        defaults: ReminderDefaults): JSONObject {
+    fun request(config: AiConfig, history: JSONArray, createdAt: Long, zone: String): JSONObject {
         val extractionRules = listOf(
-            ContentAnalysis.extractionRequest(config, "", createdAt, zone, defaults),
+            ContentAnalysis.extractionRequest(config, "", createdAt, zone),
             ContentAnalysis.itemRequest(config, ""),
             ContentAnalysis.ledgerRequest(config, ""),
             ContentAnalysis.measurementRequest(config, ""),

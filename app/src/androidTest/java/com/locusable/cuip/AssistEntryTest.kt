@@ -26,15 +26,45 @@ class AssistEntryTest {
         assertEquals(context.packageName, session.processName)
     }
 
+    @Test fun newShowSupersedesUnfinishedDismissal() {
+        instrumentation.runOnMainSync {
+            val session = CuipVoiceSession(context)
+            fun closing(): Boolean = session.javaClass.getDeclaredMethod("getCloseRequested").apply {
+                isAccessible = true
+            }.invoke(session) as Boolean
+            session.onCreate()
+            try {
+                session.onShow(null, 0)
+                val previousGeneration = session.javaClass.getDeclaredMethod("getGeneration").apply {
+                    isAccessible = true
+                }.invoke(session) as Int
+                session.onBackPressed()
+                assertTrue(closing())
+                session.onShow(null, 0)
+                assertFalse("新唤起必须撤销尚未完成的关闭请求", closing())
+                session.javaClass.getDeclaredMethod("finishDismissal", Int::class.javaPrimitiveType).apply {
+                    isAccessible = true
+                }.invoke(session, previousGeneration)
+                assertFalse(closing())
+                assertEquals(Lifecycle.State.RESUMED, session.lifecycle.currentState)
+            } finally {
+                session.onHide()
+                session.onDestroy()
+            }
+        }
+    }
+
     @Test fun sessionCanHideAndReopenWithoutDestroyingItsLifecycle() {
         instrumentation.runOnMainSync {
             val session = CuipVoiceSession(context)
             session.onCreate()
             assertEquals(Lifecycle.State.CREATED, session.lifecycle.currentState)
-            session.onShow(null, 0)
-            assertEquals(Lifecycle.State.RESUMED, session.lifecycle.currentState)
-            session.onHide()
-            assertEquals(Lifecycle.State.CREATED, session.lifecycle.currentState)
+            repeat(5) {
+                session.onShow(null, 0)
+                assertEquals(Lifecycle.State.RESUMED, session.lifecycle.currentState)
+                session.onHide()
+                assertEquals(Lifecycle.State.CREATED, session.lifecycle.currentState)
+            }
             session.onShow(null, 0)
             assertEquals(Lifecycle.State.RESUMED, session.lifecycle.currentState)
             session.onHide()
