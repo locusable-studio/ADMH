@@ -19,6 +19,31 @@ class IntakeBatchTest {
         IntakeExtraction.prepare(InstrumentationRegistry.getInstrumentation().targetContext,
             SavedRecording("test", File("unused"), text, 1794225600000L, zoneId = "Asia/Shanghai"), draft, memory = memory)
 
+    @Test fun splitTurnTimeRepairsInternallyAndFinishesWithoutAnotherQuestion() = runBlocking {
+        val source = "明天提醒我取快递\n下午三点"
+        val data = JSONObject().put("content", "明天下午三点取快递")
+            .put("due_at", "2026-11-10T15:00:00+08:00")
+            .put("time_phrase", "明天下午三点").put("time_complete", true).put("needs_confirmation", false)
+        var calls = 0
+        var reviews = 0
+        val result = IntakeAgent(next = { history ->
+            if (calls++ > 0) {
+                assertTrue(history.toString().contains("time_evidence"))
+                data.put("time_evidence", JSONObject().put("date", JSONArray(listOf("明天")))
+                    .put("time", JSONArray(listOf("下午三点"))).put("relative", JSONArray()))
+            }
+            submit(entry(source, "todo", data))
+        }, search = { emptyList() }, prepare = ::prepare, review = { _, drafts, _ ->
+            reviews++
+            assertEquals("scheduled", drafts.single().getString("reminderState"))
+            IntakeVerdict("complete", "none")
+        }).run(source)
+        assertEquals(2, calls)
+        assertEquals(1, reviews)
+        assertEquals("ready", result.single().getString("aiState"))
+        assertEquals("complete", result.single().getJSONObject("intakeReview").getString("completion"))
+    }
+
     @Test fun multipleCardsNeedOneGenerationAndOneReview() = runBlocking {
         var generations = 0
         var reviews = 0
@@ -92,14 +117,14 @@ class IntakeBatchTest {
         assertEquals("complete", result.single().getString("operation"))
     }
 
-    @Test fun missingClockRequiresClarificationEvenWhenReviewerApproves() = runBlocking {
+    @Test fun missingClockCannotBePublishedEvenWhenReviewerApproves() = runBlocking {
         val source = "明天提醒我开车"
         val data = JSONObject().put("content", "明天开车").put("due_at", "2026-11-10T12:00:00+08:00")
             .put("time_phrase", "明天").put("time_complete", false).put("needs_confirmation", false)
         val result = IntakeAgent(next = { submit(entry(source, "todo", data)) }, search = { emptyList() }, prepare = ::prepare,
             review = { _, _, _ -> IntakeVerdict("complete", "none") }).run(source)
-        assertEquals("needs_confirmation", result.single().getString("aiState"))
-        assertEquals("time", result.single().getJSONObject("intakeReview").getString("issue"))
+        assertEquals("error", result.single().getString("aiState"))
+        assertEquals("continue", result.single().getJSONObject("intakeReview").getString("completion"))
         val draft = result.single().getJSONArray("proposedDrafts").getJSONObject(0)
         assertEquals(0L, draft.getLong("reminderAt"))
     }

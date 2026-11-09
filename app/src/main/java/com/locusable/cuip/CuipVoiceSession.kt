@@ -107,7 +107,7 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
     }
 
     private fun hideImmediately() {
-        voice.closeConfirmationSession()
+        voice.closeAssistant()
         voice.stop()
         closeRequested = true
         hide()
@@ -116,7 +116,7 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
     private fun requestClose() {
 
         if (!shown) return
-        voice.closeConfirmationSession()
+        voice.closeAssistant()
         voice.stop()
         closeRequested = true
     }
@@ -128,7 +128,7 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
     override fun onHide() {
         android.util.Log.d("CuipAssistant", "hide generation=$generation")
         closeRequested = false
-        voice.closeConfirmationSession()
+        voice.closeAssistant()
         voice.stop()
         shown = false
         content?.disposeComposition()
@@ -139,7 +139,7 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
     override fun onDestroy() {
         android.util.Log.d("CuipAssistant", "destroy generation=$generation")
         closeRequested = false
-        voice.closeConfirmationSession()
+        voice.closeAssistant()
         voice.stop()
         shown = false
         registry.currentState = Lifecycle.State.DESTROYED

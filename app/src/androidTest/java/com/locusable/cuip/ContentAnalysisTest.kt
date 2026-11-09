@@ -54,6 +54,25 @@ class ContentAnalysisTest {
         assertNull(extract(null, "").dueAt)
         assertNull(extract("2026-11-08T09:00:00+08:00", "明天上午九点", true).dueAt)
     }
+    @Test fun timeEvidenceCanSpanTurnsButCannotInventQuotes() {
+        val now = OffsetDateTime.parse("2026-11-09T10:00:00+08:00").toInstant().toEpochMilli()
+        val evidence = JSONObject().put("date", org.json.JSONArray(listOf("明天")))
+            .put("time", org.json.JSONArray(listOf("下午三点"))).put("relative", org.json.JSONArray())
+        val data = JSONObject().put("content", "取快递").put("due_at", "2026-11-10T15:00:00+08:00")
+            .put("time_evidence", evidence).put("time_complete", true).put("needs_confirmation", false)
+        for (source in listOf("明天提醒我取快递\n下午三点", "下午三点提醒我取快递\n明天")) {
+            assertNotNull(ContentAnalysis.parseExtraction(data.toString(), source, now).dueAt)
+        }
+        val invalid = ContentAnalysis.parseExtraction(data.toString(), "明天取快递", now)
+        assertNull(invalid.dueAt)
+        assertTrue(invalid.repairIssue.isNotBlank())
+        evidence.put("time", org.json.JSONArray())
+        data.put("time_complete", false).put("needs_confirmation", true)
+        val missing = ContentAnalysis.parseExtraction(data.toString(), "明天取快递", now)
+        assertNull(missing.dueAt)
+        assertEquals("", missing.repairIssue)
+    }
+
     @Test fun incompleteTimeNeverUsesDefaults() {
         val now = OffsetDateTime.parse("2026-11-07T10:00:00+08:00").toInstant().toEpochMilli()
         for ((source, phrase) in listOf("明天提醒我开车" to "明天", "下午三点提醒我开车" to "下午三点", "提醒我开车" to "")) {

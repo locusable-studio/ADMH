@@ -49,12 +49,12 @@ class AiSetupLayoutTest {
                 }
             }
         }
-        compose.onNodeWithText("模型设置").assertIsDisplayed()
-        compose.onNodeWithText("API 密钥").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("验证连接").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithText(appText(R.string.models)).assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.api_key)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.verify)).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
         compose.runOnIdle { dark = true }
-        compose.onNodeWithText("服务地址").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("跳过").performClick()
+        compose.onNodeWithText(appText(R.string.base_url)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.skip)).performClick()
         compose.runOnIdle { assertTrue(finished) }
     }
 
@@ -62,16 +62,16 @@ class AiSetupLayoutTest {
         config(true)
         var finished = false
         compose.setContent { MaterialTheme { AiSetupScreen { finished = true } } }
-        compose.waitUntil(5000) { compose.onAllNodesWithText("下一步").fetchSemanticsNodes().size == 1 }
-        compose.onNodeWithText("验证连接").assertDoesNotExist()
-        compose.onNodeWithText("下一步").performScrollTo().performClick()
-        compose.onNodeWithText("决策模型").assertIsDisplayed()
-        compose.waitUntil(5000) { compose.onAllNodesWithText("完成设置").fetchSemanticsNodes().size == 1 }
+        compose.waitUntil(5000) { compose.onAllNodesWithText(appText(R.string.next)).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText(appText(R.string.verify)).assertDoesNotExist()
+        compose.onNodeWithText(appText(R.string.next)).performScrollTo().performClick()
+        compose.onNodeWithText(appText(R.string.decision_model)).assertIsDisplayed()
+        compose.waitUntil(5000) { compose.onAllNodesWithText(appText(R.string.finish_setup)).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText("上一步").assertDoesNotExist()
         androidx.test.espresso.Espresso.pressBack()
-        compose.onNodeWithText("通用模型").assertIsDisplayed()
-        compose.onNodeWithText("下一步").performScrollTo().performClick()
-        compose.onNodeWithText("完成设置").performScrollTo().performClick()
+        compose.onNodeWithText(appText(R.string.general_model)).assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.next)).performScrollTo().performClick()
+        compose.onNodeWithText(appText(R.string.finish_setup)).performScrollTo().performClick()
         compose.runOnIdle { assertTrue(finished) }
     }
 
@@ -79,8 +79,8 @@ class AiSetupLayoutTest {
         config(false)
         compose.setContent { MaterialTheme { AiSetupScreen {} } }
         compose.waitUntil(5000) { compose.onAllNodes(hasSetTextAction() and isEnabled()).fetchSemanticsNodes().size == 3 }
-        compose.onNodeWithText("API 密钥").performScrollTo().performClick()
-        compose.onNode(hasSetTextAction() and hasText("API 密钥")).assertIsFocused().assertIsDisplayed()
-        compose.onNodeWithText("验证连接").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.api_key)).performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText(appText(R.string.api_key))).assertIsFocused().assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.verify)).performScrollTo().assertIsDisplayed()
     }
 }

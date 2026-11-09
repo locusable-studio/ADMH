@@ -22,6 +22,15 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+internal fun editableAiBaseUrl(value: String, profile: AiProfile): String {
+    val endpoint = "/${profile.endpointPath}"
+    val trimmed = value.trimEnd('/')
+    return if (trimmed.endsWith(endpoint)) trimmed.removeSuffix(endpoint) else value
+}
+
+internal fun aiUrlWithSuffix(baseUrl: String, profile: AiProfile): String =
+    editableAiBaseUrl(baseUrl.trim(), profile).trimEnd('/') + "/${profile.endpointPath}"
+
 internal class AiEditor(application: Application) : AndroidViewModel(application) {
     var baseUrl by mutableStateOf("")
     var apiKey by mutableStateOf("")
@@ -41,7 +50,7 @@ internal class AiEditor(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 val config = AiSettings.load(getApplication(), value)
-                baseUrl = config.baseUrl; model = config.model; apiKey = config.apiKey; verified = config.verified
+                baseUrl = editableAiBaseUrl(runCatching { config.endpoint(value) }.getOrDefault(config.baseUrl), value); model = config.model; apiKey = config.apiKey; verified = config.verified
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) { failed = true; message = appText(R.string.config_load_error) }
             finally { loading = false }
@@ -50,12 +59,13 @@ internal class AiEditor(application: Application) : AndroidViewModel(application
 
 fun edit(url: String = baseUrl, key: String = apiKey, name: String = model) {
     if (loading || action != null || (url == baseUrl && key == apiKey && name == model)) return
-    baseUrl = url; apiKey = key; model = name
+    val current = profile ?: return
+    baseUrl = editableAiBaseUrl(url, current); apiKey = key; model = name
     verified = false
     message = null
     failed = false
     val version = ++revision
-    val write = AiSettings.persist(getApplication(), AiConfig(baseUrl, apiKey, model), profile ?: return)
+    val write = AiSettings.persist(getApplication(), AiConfig(aiUrlWithSuffix(baseUrl, current), apiKey, model), current)
     viewModelScope.launch {
         try { write.await() }
         catch (error: CancellationException) { throw error }
@@ -68,7 +78,7 @@ fun edit(url: String = baseUrl, key: String = apiKey, name: String = model) {
 fun verify() {
     if (loading || action != null) return
     val current = profile ?: return
-    val config = AiConfig(baseUrl, apiKey, model)
+    val config = AiConfig(aiUrlWithSuffix(baseUrl, current), apiKey, model)
     verified = false
     action = appText(R.string.verifying)
     message = null
@@ -113,7 +123,7 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabe
             shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
             colors = fieldColors,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
-            supportingText = { Text(appText(R.string.base_url_hint)) }, modifier = Modifier.fillMaxWidth())
+            suffix = { Text("/${profile.endpointPath}") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = editor.model, onValueChange = { editor.edit(name = it) },
             label = { Text(appText(R.string.model_name)) }, singleLine = true, enabled = enabled,
             shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),

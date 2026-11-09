@@ -92,9 +92,8 @@ internal fun LibraryScreen(
     val models = remember { ModelStore.get(context) }
     val export = rememberRecordExport()
     val settingsScroll = rememberScrollState()
-    val homeBarState = rememberTopAppBarState()
     val scroll = key(settings, profile, settingsPage) {
-        TopAppBarDefaults.pinnedScrollBehavior(state = if (settings && profile == null && settingsPage == null) homeBarState else rememberTopAppBarState())
+        TopAppBarDefaults.pinnedScrollBehavior()
     }
 val detailOpen = !settings || profile != null || (settingsPage != null && settingsPage != "权限" && settingsPage != "关于")
 val navigateBack: () -> Unit = {
@@ -129,6 +128,7 @@ MaterialTheme(typography = com.locusable.cuip.ui.theme.Typography) {
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
 topBar = {
+            if (!settings) {
 
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer), horizontalAlignment = Alignment.CenterHorizontally) {
             MaterialTheme(typography = Typography()) {
@@ -141,11 +141,6 @@ topBar = {
                     },
                     scrollBehavior = scroll
                 )
-            }
-            if (settings && profile == null && settingsPage == null) {
-                DataMigrationBanner(Modifier.widthIn(max = 840.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    settingsPage = "向量模型"
-                }
             }
             if (!settings && notificationRecordId == null) TextField(
                 value = query, onValueChange = { query = it },
@@ -162,6 +157,7 @@ topBar = {
                 leadingIcon = { AppIcon(R.drawable.ic_search) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { AppIcon(R.drawable.ic_close, appText(R.string.clear_search)) } }
             )
+            }
             }
         },
 
@@ -184,12 +180,14 @@ androidx.compose.animation.Crossfade(targetState = Triple(settings, profile, set
 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
 when {
     displayProfile != null -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().imePadding()
-        .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp)) {
+        .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsPageTitle(settingLabel(displayProfile.title), navigateBack)
         key(displayProfile) { com.locusable.cuip.ai.AiSettingsCard(displayProfile!!) }
     }
 displayPage == "权限" -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
-    .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
+    .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    SettingsPageTitle(settingLabel("权限"))
 if (microphoneAllowed && notificationsAllowed && (android.os.Build.VERSION.SDK_INT < 31 || exactAllowed) && assistantEnabled) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -212,7 +210,8 @@ Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), verticalArrangem
 }
 displayPage == "关于" -> AboutSettingsPage()
     displayPage in listOf("外观", "语音输入", "模型设置", "记录") -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
-        .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsPageTitle(settingLabel(checkNotNull(displayPage)), navigateBack)
         when (displayPage) {
 "外观" -> SettingsGroup {
 ThemeModeCard()
@@ -258,14 +257,20 @@ SettingsRow(appText(R.string.archive_records), icon = R.drawable.ic_archive) { q
     }
 
 displayPage != null -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
-        .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp)) {
+        .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsPageTitle(settingLabel(checkNotNull(displayPage)), navigateBack)
         if (displayPage == "语音模型") Surface(shape = RoundedCornerShape(24.dp), color = settingsContainerColor()) {
             Column(Modifier.padding(16.dp)) { ModelDownloadCard(models, standalone = true) }
         } else com.locusable.cuip.symbols.EmbeddingModelCard()
     }
 
 displaySettings -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(settingsScroll)
-    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp)) {
+    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    SettingsPageTitle("Cuip Assistant")
+    DataMigrationBanner {
+        settingsPage = "向量模型"
+    }
     SettingsGroup {
         SettingsRow("外观", appText(R.string.appearance_summary), icon = R.drawable.ic_appearance) { settingsPage = "外观" }
         SettingsRow("语音输入", appText(R.string.voice_summary), icon = R.drawable.ic_mic) { settingsPage = "语音输入" }
@@ -432,13 +437,29 @@ private fun MicrophonePermissionRow(allowed: Boolean, onPermissionChanged: (Bool
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsPageTitle(title: String, onBack: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null && WindowInsets.isImeVisible) {
+            IconButton(onClick = onBack) { AppIcon(R.drawable.ic_back, appText(R.string.back)) }
+        }
+        Text(title, Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 private fun AboutSettingsPage() {
     val context = LocalContext.current
     val info = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0) }
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
-        .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
+        .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(28.dp)) {
+    SettingsPageTitle(settingLabel("关于"))
 Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
         Icon(painterResource(R.mipmap.ic_launcher_monochrome), null, Modifier.size(104.dp), tint = MaterialTheme.colorScheme.primary)

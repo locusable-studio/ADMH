@@ -29,7 +29,8 @@ import com.locusable.cuip.reminders.ReminderManager
 object RecordingStore {
     internal data class OperationNotice(val directory: String, val message: String, val at: Long = System.currentTimeMillis())
     internal val operationNotice = kotlinx.coroutines.flow.MutableStateFlow<OperationNotice?>(null)
-    private fun notifyOperation(context: Context, message: String) {
+    private fun notifyOperation(context: Context, source: JSONObject, message: String) {
+        if (source.optLong("createdAt") <= closedConversationAt(context)) return
         operationNotice.value = OperationNotice(context.filesDir.absolutePath, message)
     }
 
@@ -46,7 +47,7 @@ object RecordingStore {
                 val root = metadata(context, id) ?: continue
                 val pending = root.optJSONObject("operationConfirmation") ?: continue
                 if (pending.optString("session") == confirmationSession && pending.optLong("expiresAt") > System.currentTimeMillis()) continue
-                if (!root.optBoolean("manualOperation") && pending.optString("session") == confirmationSession) notifyOperation(context, appText(R.string.operation_expired))
+                if (!root.optBoolean("manualOperation") && pending.optString("session") == confirmationSession) notifyOperation(context, root, appText(R.string.operation_expired))
                 root.remove("operationConfirmation")
                 root.put("authorizationCancelled", true)
                 root.remove("intakeReview")
@@ -121,8 +122,23 @@ object RecordingStore {
         mutex.withLock { refreshIndex(context) }
     }
 
-    internal suspend fun conversation(context: Context): SavedRecording? = list(context)
-        .firstOrNull { !it.archived && !it.intakeComplete }
+    internal fun closeConversation(context: Context) {
+        context.getSharedPreferences("conversation_visibility", Context.MODE_PRIVATE).edit()
+            .putLong(context.filesDir.absolutePath, System.currentTimeMillis()).apply()
+        operationNotice.value = null
+        changes.update { it + 1 }
+    }
+
+    private fun closedConversationAt(context: Context): Long =
+        context.getSharedPreferences("conversation_visibility", Context.MODE_PRIVATE)
+            .getLong(context.filesDir.absolutePath, 0L)
+
+    internal fun visibleConversation(context: Context, records: List<SavedRecording>): SavedRecording? {
+        val closedAt = closedConversationAt(context)
+        return records.firstOrNull { !it.archived && !it.intakeComplete && it.createdAt > closedAt }
+    }
+
+    internal suspend fun conversation(context: Context): SavedRecording? = visibleConversation(context, list(context))
 
     internal suspend fun conversationIssue(context: Context, id: String): String = withContext(Dispatchers.IO) {
         mutex.withLock { metadata(context, id)?.optJSONObject("intakeReview")?.let { it.optString("question").ifBlank { it.optString("issue", "other") } } ?: "other" }
@@ -168,7 +184,8 @@ object RecordingStore {
             val folder = File(directory(context), ".conversation-audio/$id").apply { check(mkdirs() || isDirectory) }
             val audio = File(folder, "$turnId.wav")
             write(audio, buffer.array())
-            turns.put(JSONObject().put("id", turnId).put("text", text.trim()).put("at", turnId.substringBefore('-').toLong()))
+            turns.put(JSONObject().put("id", turnId).put("text", text.trim()).put("at", turnId.substringBefore('-').toLong())
+                .put("replyTo", root.optJSONObject("intakeReview")?.optString("question").orEmpty()))
             root.put("conversationTurns", turns).put("conversationAudio", turnId)
                 .put("text", turns.joinUserText()).put("aiState", "pending").put("aiError", "")
                 .put("category", "pending").put("revision", current.revision + 1)
@@ -191,7 +208,7 @@ object RecordingStore {
                     "取消", "取消操作", "不确认", "不要", "算了", "cancel", "no" -> {
                         root.remove("operationConfirmation")
                         root.put("aiState", "ready").put("archived", true)
-                        if (!root.optBoolean("manualOperation")) notifyOperation(context, appText(R.string.operation_cancelled))
+                        if (!root.optBoolean("manualOperation")) notifyOperation(context, root, appText(R.string.operation_cancelled))
                     }
                     else -> {
                         root.remove("operationConfirmation")
@@ -425,7 +442,7 @@ object RecordingStore {
     internal suspend fun commitIntake(context: Context, expected: SavedRecording, drafts: List<JSONObject>): Boolean = withContext(Dispatchers.IO) {
         require(drafts.isNotEmpty())
         require(drafts.joinToString("") { it.getString("text") }.trimEnd() == expected.text.trimEnd())
-        val needsConfirmation = drafts.any { it.optString("aiState") == "needs_confirmation" }
+        val needsConfirmation = drafts.any { it.optString("aiState") in setOf("needs_confirmation", "error") }
         if (needsConfirmation) require(drafts.size == 1 && drafts.single().getString("category") == "note" &&
             drafts.single().optLong("reminderAt") == 0L && drafts.single().optString("reminderState") == "none")
         mutex.withLock {
@@ -543,7 +560,7 @@ object RecordingStore {
                 val card = cards.single()
                 card.keys().forEach { key -> if (key !in setOf("id", "revision", "text")) root.put(key, card.get(key)) }
             } else root.put("cards", org.json.JSONArray(cards)).put("category", "note")
-            root.put("aiState", if (needsConfirmation) "needs_confirmation" else "ready").put("aiError", if (cards.size == 1) cards.single().optString("aiError") else "").put("revision", current.revision + 1)
+            root.put("aiState", if (needsConfirmation) drafts.single().getString("aiState") else "ready").put("aiError", if (cards.size == 1) cards.single().optString("aiError") else "").put("revision", current.revision + 1)
                 .put("schemaVersion", 2).put("intakeVersion", 2).put("vectorEligible", !needsConfirmation)
             cards.forEach { it.put("vectorEligible", !needsConfirmation) }
             changedRoots[expected.id] = root
@@ -552,7 +569,7 @@ object RecordingStore {
                 markChanged(context, id)
                 read(context, id)?.let { ReminderManager.schedule(context, it) }
             }
-            if (!manual && operations.isNotEmpty()) notifyOperation(context, operations.map { appText(when (it.getString("operation")) {
+            if (!manual && operations.isNotEmpty()) notifyOperation(context, root, operations.map { appText(when (it.getString("operation")) {
                 "archive" -> R.string.operation_archived
                 "complete" -> R.string.operation_completed
                 else -> R.string.operation_updated

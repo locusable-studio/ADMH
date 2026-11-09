@@ -26,19 +26,71 @@ class IntakeConversationTest {
         try { block(context) } finally { root.deleteRecursively() }
     }
 
+    @Test fun existingConversationTableMigratesWithoutLosingAnswers() = runBlocking {
+        isolated { context ->
+            val path = File(context.filesDir, "cuip.db")
+            android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(path, null).use { db ->
+                db.execSQL("CREATE TABLE conversation_turn (source_id TEXT NOT NULL, position INTEGER NOT NULL, id TEXT, text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(source_id, position))")
+                db.execSQL("INSERT INTO conversation_turn VALUES (?, ?, ?, ?, ?)", arrayOf("old", 0, "turn", "明天", 1))
+                db.version = 2
+            }
+            val db = com.locusable.cuip.data.RecordingDatabase.get(context).readableDatabase
+            assertEquals(3, db.version)
+            db.rawQuery("SELECT text, replyTo FROM conversation_turn", null).use {
+                assertTrue(it.moveToFirst())
+                assertEquals("明天", it.getString(0))
+                assertEquals("", it.getString(1))
+            }
+        }
+    }
+
+    @Test fun exhaustedRepairIsAnErrorNotAQuestionOrPublishedCard() = runBlocking {
+        isolated { context ->
+            val id = RecordingStore.save(context, FloatArray(160), "明天取快递")!!
+            RecordingStore.update(context, id) { it.put("aiState", "pending") }
+            val pending = RecordingStore.get(context, id)!!
+            val result = IntakeReview.unresolved(pending.text, emptyList(), IntakeVerdict("continue", "time"))
+            assertTrue(RecordingStore.commitIntake(context, pending, result))
+            val failed = RecordingStore.get(context, id)!!
+            assertEquals("error", failed.aiState)
+            assertFalse(failed.intakeComplete)
+        }
+    }
+
+    @Test fun dismissedConversationStaysHiddenAndNextRecordingStartsFresh() = runBlocking {
+        isolated { context ->
+            val id = RecordingStore.save(context, FloatArray(160), "明天取快递")!!
+            RecordingStore.update(context, id) { it.put("aiState", "needs_confirmation") }
+            assertEquals(id, RecordingStore.conversation(context)?.id)
+            RecordingStore.closeConversation(context)
+            assertNull(RecordingStore.conversation(context))
+            RecordingStore.update(context, id) { it.put("aiState", "pending") }
+            assertNull(RecordingStore.conversation(context))
+            val nextId = "${System.currentTimeMillis() + 1000}-${UUID.randomUUID()}"
+            RecordingStore.save(context, FloatArray(160), "钥匙在桌上", nextId)
+            RecordingStore.update(context, nextId) { it.put("aiState", "pending") }
+            assertEquals(nextId, RecordingStore.conversation(context)?.id)
+            assertEquals("明天取快递", RecordingStore.get(context, id)?.text)
+            RecordingStore.update(context, id) { it.put("aiState", "ready") }
+            assertTrue(RecordingStore.list(context).any { it.id == id && it.intakeComplete && !it.archived })
+        }
+    }
+
     @Test fun clarifiedConversationPublishesOnlyAfterAcceptanceAndKeepsAllAudio() = runBlocking {
         isolated { context ->
             val id = RecordingStore.save(context, FloatArray(160) { 0.1f }, "那天提醒我还钱")!!
             RecordingStore.update(context, id) { it.put("aiState", "pending") }
             val first = RecordingStore.get(context, id)!!
-            val deferred = IntakeReview.unresolved(first.text, emptyList(), IntakeVerdict("clarify", "time"))
+            val deferred = IntakeReview.unresolved(first.text, emptyList(), IntakeVerdict("clarify", "time", question = "哪一天几点还钱？"))
             assertTrue(RecordingStore.commitIntake(context, first, deferred))
             val waiting = RecordingStore.conversation(context)!!
             assertFalse(waiting.intakeComplete)
-            assertEquals("time", RecordingStore.conversationIssue(context, id))
+            assertEquals("哪一天几点还钱？", RecordingStore.conversationIssue(context, id))
             assertTrue(RecordingStore.indexedSearch(context, "还钱", "").first.isEmpty())
             val turn = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
             assertEquals(id, RecordingStore.appendConversation(context, id, waiting.revision, turn, FloatArray(320) { 0.2f }, "明天下午三点"))
+            val turns = JSONArray(RecordingStore.conversationContext(context, id))
+            assertEquals("哪一天几点还钱？", turns.getJSONObject(1).getString("replyTo"))
             val combined = RecordingStore.get(context, id)!!
             assertEquals("那天提醒我还钱\n明天下午三点", combined.text)
             assertEquals(44L + 480 * 2, combined.audio.length())
@@ -101,11 +153,15 @@ class IntakeConversationTest {
     }
 
     @Test fun reminderWithoutTimeCannotPassEvenIfModelApproves() = runBlocking {
-        val commands = ArrayDeque(listOf("{\"tool\":\"stage\",\"text\":\"那天提醒我还钱\"}", "{\"tool\":\"finish\"}"))
-        val result = IntakeAgent(next = { commands.removeFirst() }, search = { emptyList() },
+        var calls = 0
+        val result = IntakeAgent(next = {
+            if (calls++ % 2 == 0) JSONObject().put("tool", "stage").put("text", "那天提醒我还钱").toString()
+            else JSONObject().put("tool", "finish").toString()
+        }, search = { emptyList() },
             extract = { _, _ -> JSONObject().put("category", "todo").put("reminderText", "还钱").put("reminderAt", 0).put("reminderState", "needs_time") },
             review = { _, _, _ -> IntakeVerdict("complete", "none") }).run("那天提醒我还钱")
-        assertEquals("needs_confirmation", result.single().getString("aiState"))
-        assertEquals("time", result.single().getJSONObject("intakeReview").getString("issue"))
+        assertEquals("error", result.single().getString("aiState"))
+        assertEquals("continue", result.single().getJSONObject("intakeReview").getString("completion"))
+        assertEquals(4, calls)
     }
 }

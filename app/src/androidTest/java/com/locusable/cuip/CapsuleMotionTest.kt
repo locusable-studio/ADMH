@@ -18,6 +18,25 @@ import java.io.File
 
 class CapsuleMotionTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun longExpandedCardScrollsOnlyWithTheList() {
+        compose.setContent {
+            CuipTheme {
+                androidx.compose.foundation.lazy.LazyColumn(
+                    Modifier.width(320.dp).height(300.dp).testTag("list"), reverseLayout = true
+                ) {
+                    item {
+                        CapsuleContentTransition(true, summary = {}, content = {
+                            repeat(30) { androidx.compose.material3.Text("正文第$it 行", Modifier.height(40.dp)) }
+                        })
+                    }
+                }
+            }
+        }
+        compose.onAllNodes(hasScrollAction()).assertCountEquals(1)
+        compose.onNodeWithText("正文第0 行").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("正文第29 行").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun expansionAndCollapseInterpolateBothDimensionsWithFixedRightEdge() {
         var expanded by mutableStateOf(false)
         val record = SavedRecording("test", File("unused"), "短笔记", 0, 3000)
@@ -25,7 +44,7 @@ class CapsuleMotionTest {
             CuipTheme {
                 Box(Modifier.width(360.dp).height(600.dp), contentAlignment = Alignment.BottomEnd) {
                     Surface(Modifier.testTag("capsule")) {
-                        CapsuleContentTransition(expanded, 500.dp,
+                        CapsuleContentTransition(expanded,
                             summary = { CapsuleSummary(record) },
                             content = { RecordCardContent(record, null, 0, false, {}, {}) })
                     }

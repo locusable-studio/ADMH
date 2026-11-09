@@ -9,6 +9,18 @@ import org.junit.Test
 import java.io.File
 
 class AiConnectionTest {
+    @Test fun fixedSuffixPreservesRootAndVersionedEndpoints() {
+        for (profile in AiProfile.entries) {
+            for (base in listOf("https://example.com", "https://example.com/v1", "https://example.com/proxy/v1")) {
+                val endpoint = "$base/${profile.endpointPath}"
+                assertEquals(base, editableAiBaseUrl(endpoint, profile))
+                assertEquals(endpoint, aiUrlWithSuffix(base, profile))
+                assertEquals(endpoint, aiUrlWithSuffix("$endpoint/", profile))
+                assertEquals(endpoint, AiConfig(aiUrlWithSuffix(base, profile)).endpoint(profile))
+            }
+        }
+    }
+
     @Test fun endpointsAndValidation() {
         assertEquals("https://example.com/v1/responses", AiConfig("https://example.com").endpoint())
         assertEquals("https://example.com/proxy/v1/responses", AiConfig("https://example.com/proxy/v1/").endpoint())

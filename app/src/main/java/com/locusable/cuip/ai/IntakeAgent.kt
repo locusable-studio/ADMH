@@ -89,14 +89,12 @@ internal class IntakeAgent(
                         IntakeReview.validate(source, drafts, memories)
                         val fingerprint = IntakeReview.fingerprint(drafts) + memories.keys.joinToString()
                         if (fingerprint in reviewed || reviewCount >= 3) return IntakeReview.unresolved(source, drafts,
-                            IntakeVerdict("continue", "other"), "自动修复未能通过验收，原文和草稿已保留，需要人工确认")
+                            IntakeVerdict("continue", "other"), "自动整理未完成，原文已保留，请稍后重试")
                         reviewCount++
-                        val verdict = review(source, drafts, memories.values.toList())
+                        val verdict = IntakeReview.enforceRequiredTime(review(source, drafts, memories.values.toList()), drafts)
                         reviewed.add(fingerprint)
                         when (verdict.completion) {
                             "complete" -> {
-                                if (drafts.any { it.optString("category") == "todo" && it.optString("reminderState") == "needs_time" })
-                                    return IntakeReview.unresolved(source, drafts, IntakeVerdict("clarify", "time"))
                                 return drafts.map { it.put("intakeReview", verdict.toJson()) }
                             }
                             "clarify" -> return IntakeReview.unresolved(source, drafts, verdict)

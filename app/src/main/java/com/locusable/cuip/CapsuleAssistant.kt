@@ -29,7 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,9 +86,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
     val colorOptions = remember(records) { records.map { capsuleColorFilter(it) }.distinct().sortedBy { it.index } }
     val visibleRecords = remember(records, colorFilter) { records.filter { colorFilter == null || capsuleColorFilter(it) == colorFilter } }
     val allExpanded = remember(visibleRecords, expanded) { visibleRecords.isNotEmpty() && visibleRecords.all { it.id in expanded } }
-    var positioning by remember { mutableStateOf(false) }
     var laidOut by remember { mutableStateOf(false) }
-    val density = LocalDensity.current
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var playing by remember { mutableStateOf<String?>(null) }
     var playbackPosition by remember { mutableIntStateOf(0) }
@@ -120,12 +120,10 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
         if (closing) return
         exitState = state
         exitDraft = draft
-        voice.closeConfirmationSession()
-        if (confirmationDetails.isNotBlank()) {
-            conversation = null
-            confirmationDetails = ""
-            question = ""
-        }
+        voice.closeAssistant()
+        conversation = null
+        confirmationDetails = ""
+        question = ""
         onDismissing()
         closing = true
         voice.stop()
@@ -180,9 +178,9 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
         }
     }
     DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) { voice.closeConfirmationSession(); stopPlayback() } }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) { voice.closeAssistant(); stopPlayback() } }
         lifecycle.addObserver(observer)
-        onDispose { voice.closeConfirmationSession(); lifecycle.removeObserver(observer); stopPlayback() }
+        onDispose { voice.closeAssistant(); lifecycle.removeObserver(observer); stopPlayback() }
     }
     LaunchedEffect(voice) {
         voice.capsuleRecords.collect { data ->
@@ -260,7 +258,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
             .widthIn(max = 840.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (records.isNotEmpty() || onOpenSettings != null) {
                 CapsuleToolbar(colorOptions, colorFilter, showFilters, allExpanded,
-                    enabled = recordsLoaded && entranceComplete && !closing && !positioning && !archiving,
+                    enabled = recordsLoaded && entranceComplete && !closing && !archiving,
                     onToggleFilters = { showFilters = !showFilters },
                     onFilter = { selected ->
                         stopPlayback()
@@ -278,7 +276,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val availableHeight = maxHeight
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
                         if (!recordsLoaded) Surface(Modifier.align(Alignment.BottomEnd), shape = RoundedCornerShape(24.dp)) {
                             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -291,48 +289,35 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                                 TextButton(onClick = { colorFilter = null }) { Text(appText(R.string.no_color_records)) }
                             }
                         }
-                        val cardMaxHeight = maxHeight
                         LazyColumn(Modifier.fillMaxSize(), state = listState, reverseLayout = true, horizontalAlignment = Alignment.End,
                             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
                             items(visibleRecords, key = { it.id }) { record ->
-                                var bottomOffset by remember(record.id) { mutableIntStateOf(0) }
+                                val contentStart = remember(record.id) { BringIntoViewRequester() }
                                 val open = record.id in expanded
                                 val container = recordContainerColor(record.category, record.colorIndex)
-                                val availableHeight = if (expanded.size > 1) cardMaxHeight else (cardMaxHeight - with(density) { bottomOffset.toDp() }).coerceAtLeast(48.dp)
                                 Surface(shape = RoundedCornerShape(24.dp), color = container,
                                     contentColor = recordForegroundColor(record.category, record.colorIndex), shadowElevation = 2.dp,
                                     border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                                    modifier = Modifier.wrapContentWidth(Alignment.End)
+                                    modifier = Modifier.wrapContentWidth(Alignment.End).bringIntoViewRequester(contentStart)
                                         .animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = tween(120))
                                         .clip(RoundedCornerShape(24.dp))
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null,
                                             onClickLabel = if (open) appText(R.string.collapse_content) else appText(R.string.expand_content),
-                                            enabled = entranceComplete && !closing && !positioning,
+                                            enabled = entranceComplete && !closing,
                                             onClick = {
                                                 if (open) expanded = expanded - record.id else {
-                                                    positioning = true
+                                                    expanded = expanded + record.id
                                                     scope.launch {
-                                                        try {
-                                                            val index = visibleRecords.indexOfFirst { it.id == record.id }
-                                                            if (index < 0) return@launch
-                                                            fun available(): Int {
-                                                                val layout = listState.layoutInfo
-                                                                val offset = layout.visibleItemsInfo.firstOrNull { it.key == record.id }?.offset ?: 0
-                                                                return (layout.viewportSize.height - offset.coerceAtLeast(0)).coerceAtLeast(1)
-                                                            }
-                                                            val minimum = minOf(with(density) { 320.dp.roundToPx() }, listState.layoutInfo.viewportSize.height)
-                                                            if (available() < minimum) listState.animateScrollToItem(index)
-                                                            if (!closing) {
-                                                                bottomOffset = (listState.layoutInfo.viewportSize.height - available()).coerceAtLeast(0)
-                                                                expanded = expanded + record.id
-                                                            }
-                                                        } finally { positioning = false }
+                                                        kotlinx.coroutines.delay(260)
+                                                        if (!closing && record.id in expanded) {
+                                                            contentStart.bringIntoView(Rect(0f, 0f, 1f, 1f))
+                                                        }
                                                     }
                                                 }
                                             })) {
-                                    CapsuleContentTransition(open, availableHeight,
+                                    CapsuleContentTransition(open,
                                         summary = { CapsuleSummary(record) },
                                         content = {
                                             RecordCardContent(record, playing, playbackPosition, loading, ::play, ::archiveRecord,
@@ -406,7 +391,6 @@ internal fun CapsuleSummary(record: SavedRecording) {
 @Composable
 internal fun CapsuleContentTransition(
     expanded: Boolean,
-    maxHeight: androidx.compose.ui.unit.Dp,
     summary: @Composable () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -416,7 +400,7 @@ internal fun CapsuleContentTransition(
                 .using(SizeTransform(clip = true) { _, _ -> tween(240, easing = FastOutSlowInEasing) })
         }, label = "capsuleExpansion") { open ->
         if (open) {
-            Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState())) { content() }
+            Column(Modifier.fillMaxWidth()) { content() }
         } else {
             Box(Modifier.widthIn(max = 280.dp).padding(horizontal = 12.dp, vertical = 8.dp)) { summary() }
         }

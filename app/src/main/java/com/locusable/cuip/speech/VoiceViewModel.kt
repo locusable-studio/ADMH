@@ -54,6 +54,18 @@ class VoiceViewModel internal constructor(application: Application, private val 
         completionScope.launch { RecordingStore.discardClosedConfirmations(recordsContext) }
     }
 
+    private var presentation = 0L
+
+    internal fun closeAssistant() {
+        stop()
+        presentation++
+        mutableState.value = VoiceState.Idle
+        mutableDraft.value = ""
+        mutableLevel.value = 0f
+        RecordingStore.closeConversation(recordsContext)
+        closeConfirmationSession()
+    }
+
     val models = ModelStore.get(application)
     internal fun cachedCards() = RecordingStore.cachedList(recordsContext)
         ?.filter { !it.archived && it.intakeComplete }
@@ -63,7 +75,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
         try {
             RecordingStore.discardClosedConfirmations(recordsContext)
             val records = RecordingStore.list(recordsContext)
-            val conversation = records.firstOrNull { !it.archived && !it.intakeComplete }
+            val conversation = RecordingStore.visibleConversation(recordsContext, records)
             CapsuleRecords(
                 records.filter { !it.archived && it.intakeComplete },
                 conversation,
@@ -118,22 +130,24 @@ class VoiceViewModel internal constructor(application: Application, private val 
             catch (_: Exception) { }
             catch (_: LinkageError) { }
         }
+        val currentPresentation = presentation
         recording = completionScope.launch {
             var recordedSamples = FloatArray(0)
             var draft: RecordingDraft? = null
             try {
                 val conversation = RecordingStore.conversation(recordsContext)
                 if (conversation?.aiState in setOf("pending", "awaiting_model")) {
-                    mutableState.value = VoiceState.Idle
+                    if (currentPresentation == presentation) mutableState.value = VoiceState.Idle
                     return@launch
                 }
+                if (currentPresentation != presentation) return@launch
                 val session = withContext(NonCancellable) {
                     RecordingDraft.begin(recordsContext, conversation).also { draft = it }
                 }
                 ensureActive()
-                recordedSamples = withContext(Dispatchers.IO) { capture(session, conversation != null) }
+                recordedSamples = withContext(Dispatchers.IO) { capture(session, conversation != null, currentPresentation) }
                 ensureActive()
-                if (recordedSamples.isNotEmpty()) mutableState.value = VoiceState.Transcribing
+                if (recordedSamples.isNotEmpty() && currentPresentation == presentation) mutableState.value = VoiceState.Transcribing
                 val detector = SpeechSegmenter()
                 detector.accept(recordedSamples, recordedSamples.size)
                 val speech = detector.finish(recordedSamples.size)
@@ -142,20 +156,20 @@ class VoiceViewModel internal constructor(application: Application, private val 
                 }
                 if (recordedSamples.isEmpty() || !hasTranscriptContent(text)) {
                     withContext(Dispatchers.IO) { session.discard() }
-                    mutableState.value = VoiceState.Empty("未识别到有效内容，本次未保存。")
+                    if (currentPresentation == presentation) mutableState.value = VoiceState.Empty("未识别到有效内容，本次未保存。")
                     return@launch
                 }
                 ensureActive()
-                mutableDraft.value = text
-                mutableState.value = VoiceState.Saving
+                if (currentPresentation == presentation) mutableDraft.value = text
+                if (currentPresentation == presentation) mutableState.value = VoiceState.Saving
                 val savedId = withContext(Dispatchers.IO) { session.save(recordsContext, recordedSamples, text) }
-                mutableState.value = if (savedId == null) VoiceState.Empty("未识别到文字，本次未保存。") else VoiceState.Result(text)
+                if (currentPresentation == presentation) mutableState.value = if (savedId == null) VoiceState.Empty("未识别到文字，本次未保存。") else VoiceState.Result(text)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                mutableState.value = VoiceState.Failed(if (draft != null) "录音未完成，草稿已保留，将自动重试。" else error.message ?: "无法开始录音，请重试")
+                if (currentPresentation == presentation) mutableState.value = VoiceState.Failed(if (draft != null) "录音未完成，草稿已保留，将自动重试。" else error.message ?: "无法开始录音，请重试")
             } catch (_: LinkageError) {
-                mutableState.value = VoiceState.Failed("无法加载识别引擎，请重新安装应用")
+                if (currentPresentation == presentation) mutableState.value = VoiceState.Failed("无法加载识别引擎，请重新安装应用")
             } finally {
                 draft?.let { session ->
                     try {
@@ -184,7 +198,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
         }
     }
 
-    private suspend fun capture(draft: RecordingDraft, answering: Boolean): FloatArray {
+    private suspend fun capture(draft: RecordingDraft, answering: Boolean, currentPresentation: Long): FloatArray {
         if (ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             throw SecurityException("麦克风权限已关闭，请重新授权")
         }
@@ -211,7 +225,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
                 for (i in 0 until count) samples[offset + i] = buffer[i] / 32768f
                 if (count > 0) {
                     val energy = (0 until count).sumOf { val value = buffer[it] / 32768.0; value * value }
-                    mutableLevel.value = (sqrt(energy / count).toFloat() * 8f).coerceIn(0f, 1f)
+                    if (currentPresentation == presentation) mutableLevel.value = (sqrt(energy / count).toFloat() * 8f).coerceIn(0f, 1f)
                 }
                 offset += count
                 segmenter.accept(samples, offset)
@@ -219,7 +233,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
                 val elapsed = (SystemClock.elapsedRealtime() - startedAt).coerceAtMost(MAX_RECORDING_MILLIS)
                 if (elapsed - lastUpdate >= 50 && !stopRequested.get()) {
                     withContext(Dispatchers.Main) {
-                        if (!stopRequested.get()) mutableState.value = VoiceState.Recording(elapsed)
+                        if (!stopRequested.get() && currentPresentation == presentation) mutableState.value = VoiceState.Recording(elapsed)
                     }
                     lastUpdate = elapsed
                 }

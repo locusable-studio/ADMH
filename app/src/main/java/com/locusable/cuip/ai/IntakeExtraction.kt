@@ -13,7 +13,9 @@ internal object IntakeExtraction {
         val turns = conversation?.let { org.json.JSONArray(it) }
         val referenceTime = turns?.takeIf { it.length() > 0 }?.getJSONObject(turns.length() - 1)?.getLong("at") ?: record.createdAt
         val extraction = if (category == "todo") ContentAnalysis.parseExtraction(
-            draft.getJSONObject("data").toString(), record.text, referenceTime) else null
+            draft.getJSONObject("data").toString(), record.text, referenceTime).also {
+                require(it.repairIssue.isBlank()) { it.repairIssue }
+            } else null
         val items = if (category == "item") ContentAnalysis.parseItems(
             draft.getJSONObject("data").toString(), record.text, memory).also {
                 require(it.any { item -> item.location.isNotBlank() }) { "物品草稿缺少明确位置，请修正分类或补充依据" }
@@ -27,6 +29,7 @@ internal object IntakeExtraction {
         return JSONObject().put("category", category).put("aiState", "ready").put("aiError", "")
                 .put("ledgerEntry", ledger?.toJson() ?: org.json.JSONObject.NULL)
                 .put("measurementEntry", measurement?.toJson() ?: org.json.JSONObject.NULL)
+                .put("timeEvidence", if (category == "todo") draft.getJSONObject("data").optJSONObject("time_evidence") ?: JSONObject.NULL else JSONObject.NULL)
                 .put("reminderText", extraction?.content ?: "")
                 .put("reminderAt", extraction?.dueAt ?: 0)
                 .put("items", org.json.JSONArray().apply { resolvedItems.forEach { item ->

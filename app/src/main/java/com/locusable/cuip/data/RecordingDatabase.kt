@@ -11,7 +11,7 @@ import java.io.File
 
 /** The recording store serializes access. Only one database handle is needed per app process. */
 internal class RecordingDatabase private constructor(context: Context, path: String) :
-    SQLiteOpenHelper(context, path, null, 2) {
+    SQLiteOpenHelper(context, path, null, 3) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -45,6 +45,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
                 id TEXT,
                 text TEXT NOT NULL,
                 at INTEGER NOT NULL,
+                replyTo TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY(source_id, position)
             )
         """.trimIndent())
@@ -73,12 +74,14 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        check(oldVersion == 1 && newVersion == 2)
-        db.createRecordingDetails()
-        db.rawQuery("SELECT id FROM recording", null).use { ids ->
-            while (ids.moveToNext()) {
-                val id = ids.getString(0)
-                read(db, id)?.let { db.saveRecording(id, it) }
+        if (oldVersion < 3) db.execSQL("ALTER TABLE conversation_turn ADD COLUMN replyTo TEXT NOT NULL DEFAULT ''")
+        if (oldVersion < 2) {
+            db.createRecordingDetails()
+            db.rawQuery("SELECT id FROM recording", null).use { ids ->
+                while (ids.moveToNext()) {
+                    val id = ids.getString(0)
+                    read(db, id)?.let { db.saveRecording(id, it) }
+                }
             }
         }
     }
@@ -99,10 +102,10 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         }
         if (cards.length() > 0) root.put("cards", cards)
         val turns = JSONArray()
-        db.query("conversation_turn", arrayOf("id", "text", "at"), "source_id = ?", arrayOf(id),
+        db.query("conversation_turn", arrayOf("id", "text", "at", "replyTo"), "source_id = ?", arrayOf(id),
             null, null, "position").use {
             while (it.moveToNext()) {
-                val turn = JSONObject().put("text", it.getString(1)).put("at", it.getLong(2))
+                val turn = JSONObject().put("text", it.getString(1)).put("at", it.getLong(2)).put("replyTo", it.getString(3))
                 if (!it.isNull(0)) turn.put("id", it.getString(0))
                 turns.put(turn)
             }
@@ -146,6 +149,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
                     if (!turn.isNull("id")) put("id", turn.getString("id"))
                     put("text", turn.getString("text"))
                     put("at", turn.getLong("at"))
+                    put("replyTo", turn.optString("replyTo"))
                 })
             }
         }

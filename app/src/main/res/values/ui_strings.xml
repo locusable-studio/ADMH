@@ -148,7 +148,6 @@
     <string name="autosave_error">Could not save automatically. Enter it again.</string>
     <string name="verifying">Verifying</string>
     <string name="base_url">Base URL</string>
-    <string name="base_url_hint">Enter the URL ending in /v1. Endpoint paths are added automatically.</string>
     <string name="model_name">Model name</string>
     <string name="api_key">API key</string>
     <string name="continue_action">Continue</string>

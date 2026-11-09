@@ -75,9 +75,9 @@ class IntakeReviewTest {
         val result = IntakeAgent(next = { commands.removeFirst() }, search = { emptyList() }, extract = { text, _ -> note(text) },
             review = { _, _, _ -> reviews++; IntakeVerdict("continue", "category") }).run("原文")
         assertEquals(1, reviews)
-        assertEquals("needs_confirmation", result.single().getString("aiState"))
+        assertEquals("error", result.single().getString("aiState"))
         assertEquals("原文", result.single().getString("text"))
-        assertTrue(result.single().getString("aiError").contains("自动修复"))
+        assertTrue(result.single().getString("aiError").contains("自动整理"))
     }
 
     @Test fun clarificationStopsAndPersistsOnlyAnInactiveNote() = runBlocking {
@@ -126,7 +126,18 @@ class IntakeReviewTest {
             review = { _, _, _ -> reviews++; IntakeVerdict("continue", "facts") }).run("原文")
         assertEquals(3, reviews)
         assertEquals(8, calls)
-        assertEquals("needs_confirmation", result.single().getString("aiState"))
+        assertEquals("error", result.single().getString("aiState"))
+    }
+
+    @Test fun missingExtractionIsRepairedInsteadOfBlamingUser() {
+        val draft = note("提醒我明天取快递").put("category", "todo").put("reminderState", "needs_time")
+        val verdict = IntakeReview.enforceRequiredTime(IntakeVerdict("complete", "none"), listOf(draft))
+        assertEquals("continue", verdict.completion)
+        assertEquals("time", verdict.issue)
+        val specific = IntakeVerdict("clarify", "time", question = "明天几点取快递？")
+        assertEquals(specific, IntakeReview.enforceRequiredTime(specific, listOf(draft)))
+        draft.put("reminderState", "scheduled")
+        assertEquals("complete", IntakeReview.enforceRequiredTime(IntakeVerdict("complete", "none"), listOf(draft)).completion)
     }
 
     @Test fun inconsistentOrUnknownReviewNeverPasses() {

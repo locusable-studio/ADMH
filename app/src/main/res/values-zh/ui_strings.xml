@@ -148,7 +148,6 @@
     <string name="autosave_error">自动保存失败，请重新输入</string>
     <string name="verifying">正在验证</string>
     <string name="base_url">服务地址</string>
-    <string name="base_url_hint">填写到 /v1，接口路径自动补全</string>
     <string name="model_name">模型名称</string>
     <string name="api_key">API 密钥</string>
     <string name="continue_action">继续</string>
