@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.locusable.cuip.speech.*
 import java.time.Instant
 import java.time.LocalDate
@@ -79,6 +80,8 @@ internal fun LibraryScreen(
     var notificationRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var microphoneAllowed by rememberMicrophoneAllowed()
+    val permissionsNeedAction = !microphoneAllowed || !notificationsAllowed ||
+        (android.os.Build.VERSION.SDK_INT >= 31 && !exactAllowed) || !assistantEnabled
     val settingsAttention = rememberSettingsAttention(microphoneAllowed,
         recordings.any { !it.archived && it.aiState == "awaiting_model" })
     LaunchedEffect(targetRecordId, recordings.firstOrNull { it.id == targetRecordId }?.archived) {
@@ -169,7 +172,7 @@ topBar = {
                     } else profile?.title ?: settingsPage?.takeUnless { it == "权限" || it == "关于" }
                     SettingsBottomBar(settingsPage, detail,
                         onBack = navigateBack,
-                        permissionsNeedAction = settingsAttention.microphone,
+                        permissionsNeedAction = permissionsNeedAction,
                         onSelect = { settingsPage = it; profile = null; settings = true })
                 }
             }
@@ -188,7 +191,7 @@ displayPage == "权限" -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
     .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp)) {
     SettingsPageTitle(settingLabel("权限"))
-if (microphoneAllowed && notificationsAllowed && (android.os.Build.VERSION.SDK_INT < 31 || exactAllowed) && assistantEnabled) {
+if (!permissionsNeedAction) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Icon(painterResource(R.drawable.ic_granted), null, Modifier.size(28.dp))
@@ -439,8 +442,9 @@ private fun MicrophonePermissionRow(allowed: Boolean, onPermissionChanged: (Bool
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SettingsPageTitle(title: String, onBack: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+internal fun SettingsPageTitle(title: String, onBack: (() -> Unit)? = null) {
+    val titleHeight = with(androidx.compose.ui.platform.LocalDensity.current) { 48.sp.toDp() }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).heightIn(min = titleHeight),
         verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null && WindowInsets.isImeVisible) {
             IconButton(onClick = onBack) { AppIcon(R.drawable.ic_back, appText(R.string.back)) }

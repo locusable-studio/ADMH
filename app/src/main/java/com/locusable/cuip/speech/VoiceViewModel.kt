@@ -93,11 +93,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
     internal val operationNotice = RecordingStore.operationNotice.map { notice -> notice?.takeIf { it.directory == recordsContext.filesDir.absolutePath } }
     internal suspend fun confirmationDeadline(id: String) = RecordingStore.confirmationDeadline(recordsContext, id)
     internal suspend fun expireConfirmations() = RecordingStore.discardClosedConfirmations(recordsContext)
-    internal suspend fun archiveRecords(records: List<SavedRecording>) = RecordingStore.requestArchive(recordsContext, records)
-    internal suspend fun archiveRecord(id: String) {
-        val session = RecordingStore.confirmationSessions.value
-        RecordingStore.get(recordsContext, id)?.let { RecordingStore.requestArchive(recordsContext, listOf(it), session) }
-    }
+    internal suspend fun archiveRecord(id: String) = RecordingStore.archive(recordsContext, id)
     internal suspend fun setRecordColor(id: String, color: Int) = RecordingStore.setColor(recordsContext, id, color)
     private val mutableState = MutableStateFlow<VoiceState>(VoiceState.Idle)
     val state = mutableState.asStateFlow()

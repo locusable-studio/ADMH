@@ -13,6 +13,18 @@ class AssistEntryTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
 
+    @Test fun recognitionServicePublishesDefaultSelectionMetadata() {
+        val service = context.packageManager.getServiceInfo(
+            ComponentName(context, CuipRecognitionService::class.java), PackageManager.GET_META_DATA)
+        assertEquals("android.permission.BIND_SPEECH_RECOGNITION_SERVICE", service.permission)
+        service.loadXmlMetaData(context.packageManager, android.speech.RecognitionService.SERVICE_META_DATA).use { xml ->
+            assertNotNull(xml)
+            while (xml.eventType != org.xmlpull.v1.XmlPullParser.START_TAG) xml.next()
+            assertEquals("recognition-service", xml.name)
+            assertTrue(xml.getAttributeBooleanValue("http://schemas.android.com/apk/res/android", "selectableAsDefault", false))
+        }
+    }
+
     @Test fun assistantUsesProtectedServiceInsteadOfActivity() {
         val pm = context.packageManager
         val service = pm.getServiceInfo(ComponentName(context, CuipVoiceService::class.java), PackageManager.GET_META_DATA)

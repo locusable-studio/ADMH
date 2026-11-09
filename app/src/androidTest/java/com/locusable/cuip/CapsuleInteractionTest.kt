@@ -182,6 +182,7 @@ class CapsuleInteractionTest {
         val id = "1700000000000-abc"
         seed(id, "直接归档测试")
         show()
+        compose.waitUntil(5000) { runCatching { compose.onAllNodesWithText("直接归档测试").fetchSemanticsNodes().size == 1 }.getOrDefault(false) }
         val pill = compose.onNodeWithText("直接归档测试")
         assertFalse(pill.fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsActions.OnLongClick))
         val collapsedWidth = pill.fetchSemanticsNode().boundsInRoot.width
@@ -193,6 +194,31 @@ class CapsuleInteractionTest {
 
         compose.waitUntil(timeoutMillis = 5000) { runBlocking { RecordingStore.get(context, id)?.archived == true } }
         compose.onNodeWithText("直接归档测试").assertDoesNotExist()
+        compose.onNodeWithTag("intake-conversation").assertDoesNotExist()
+        assertEquals(1, runBlocking { RecordingStore.list(context).size })
+    }
+
+    @Test fun manualArchiveOfFutureReminderNeverCreatesConversation() {
+        val id = "1700000000000-abc"
+        seed(id, "归档提醒测试", category = "todo")
+        runBlocking {
+            RecordingStore.update(context, id) {
+                it.put("reminderAt", System.currentTimeMillis() + 86400000)
+                    .put("reminderState", "scheduled").put("reminderText", "归档提醒测试")
+            }
+            RecordingStore.operationNotice.value = null
+        }
+        show()
+        compose.waitUntil(5000) { runCatching { compose.onAllNodesWithText("归档提醒测试").fetchSemanticsNodes().size == 1 }.getOrDefault(false) }
+        compose.onNodeWithText("归档提醒测试").performClick()
+        compose.onNodeWithContentDescription(appText(R.string.archive)).performClick()
+        compose.waitUntil(5000) { runBlocking { RecordingStore.get(context, id)?.archived == true } }
+        compose.onNodeWithTag("intake-conversation").assertDoesNotExist()
+        runBlocking {
+            assertEquals(1, RecordingStore.list(context).size)
+            assertNull(RecordingStore.conversation(context))
+            assertNull(RecordingStore.operationNotice.value)
+        }
     }
 
     @Test fun choosingColorPersistsWithoutClosingCardOrInvalidatingAnalysis() {

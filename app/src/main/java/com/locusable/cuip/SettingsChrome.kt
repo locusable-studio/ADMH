@@ -56,7 +56,7 @@ internal fun SettingsBottomBar(page: String?, detailTitle: String?, onBack: () -
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onSelect(destination)
                         }).semantics {
-                            if (needsPermission) stateDescription = appText(R.string.settings_microphone_need_action)
+                            if (needsPermission) stateDescription = appText(R.string.settings_permissions_need_action)
                         }.padding(horizontal = if (selected) 18.dp else 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BadgedBox(badge = {
