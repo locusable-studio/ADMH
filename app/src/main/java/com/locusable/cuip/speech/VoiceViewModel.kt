@@ -48,6 +48,11 @@ internal data class CapsuleRecords(
 class VoiceViewModel internal constructor(application: Application, private val recordsContext: Context) : AndroidViewModel(application) {
     constructor(application: Application) : this(application, application)
 
+    internal fun closeConfirmationSession() {
+        RecordingStore.endConfirmationSession()
+        completionScope.launch { RecordingStore.discardClosedConfirmations(recordsContext) }
+    }
+
     val models = ModelStore.get(application)
     internal fun cachedCards() = RecordingStore.cachedList(recordsContext)
         ?.filter { !it.archived && it.intakeComplete }
@@ -55,6 +60,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
     internal val recordings = RecordingStore.changes.map { RecordingStore.list(recordsContext) }
     internal val capsuleRecords = RecordingStore.changes.map {
         try {
+            RecordingStore.discardClosedConfirmations(recordsContext)
             val records = RecordingStore.list(recordsContext)
             val conversation = records.firstOrNull { !it.archived && !it.intakeComplete }
             CapsuleRecords(

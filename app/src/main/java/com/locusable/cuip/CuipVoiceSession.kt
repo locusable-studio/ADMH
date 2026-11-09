@@ -111,6 +111,7 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
     override fun onLockscreenShown() { hide() }
 
     override fun onHide() {
+        voice.closeConfirmationSession()
         voice.stop()
         shown = false
         content?.disposeComposition()
@@ -119,6 +120,7 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
     }
 
     override fun onDestroy() {
+        voice.closeConfirmationSession()
         voice.stop()
         shown = false
         registry.currentState = Lifecycle.State.DESTROYED

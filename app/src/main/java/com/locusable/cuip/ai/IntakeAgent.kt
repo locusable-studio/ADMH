@@ -23,9 +23,6 @@ internal class IntakeAgent(
         var reviewCount = 0
         val reviewed = mutableSetOf<String>()
         val failedCommands = mutableMapOf<String, Int>()
-        if (IntakeReview.needsReminderDate(source)) {
-            return IntakeReview.unresolved(source, emptyList(), IntakeVerdict("clarify", "time"))
-        }
         repeat(24) {
             val raw = next(history)
             history.put(JSONObject().put("role", "assistant").put("content", raw))
@@ -35,7 +32,7 @@ internal class IntakeAgent(
                     "search" -> {
                         require(++searches <= 3) { "检索次数已用完，请继续录入" }
                         val query = command.getString("query").trim()
-                        require(query.isNotEmpty() && query.length <= 300)
+                        require(query.length <= 300)
                         val key = query.replace(Regex("""\s+"""), " ").lowercase(java.util.Locale.ROOT)
                         val candidates = searchCache[key] ?: search(query).take(5).map { candidate ->
                             memories.getOrPut(candidate.id) { candidate }
@@ -46,20 +43,20 @@ internal class IntakeAgent(
                         require(drafts.size < 12) { "最多拆分12项" }
                         val text = command.getString("text")
                         require(text.isNotBlank() && source.startsWith(text, offset)) { "text 必须是尚未处理原文开头的连续片段，不得遗漏、改写或重复" }
-                        if (MemoryReference.requiresLookup(text)) {
-                            require(searchCache.isNotEmpty()) { "这段原文明确引用历史卡片，请先检索" }
-                            if (!source.contains('\n') && memories.isEmpty()) {
-                                return IntakeReview.unresolved(source, drafts, IntakeVerdict("clarify", "reference"))
-                            }
-                        }
                         val cardId = command.optString("memoryId")
                         val quote = command.optString("reference").trim()
                         val memory = if (cardId.isBlank()) null else {
-                            require(quote.isNotBlank() && quote.length <= 100 && text.contains(quote) &&
-                                MemoryReference.isReference(quote)) { "引用卡片时需要提供该事项中指向旧记录的原话" }
+                            require(quote.isNotBlank() && quote.length <= 100 && text.contains(quote)) { "引用卡片时需要提供该事项中指向旧记录的原话" }
                             requireNotNull(memories[cardId]) { "只能引用已检索到的卡片" }
                         }
-                        val draft = feedback?.let { repair(text, it, memory) } ?: extract(text, memory)
+                        val operation = command.optString("operation", "create")
+                        val draft = if (operation == "create") feedback?.let { repair(text, it, memory) } ?: extract(text, memory)
+                        else {
+                            requireNotNull(memory) { "操作已有卡片必须先检索并指定对象" }
+                            require(operation in setOf("update", "complete", "archive"))
+                            JSONObject().put("category", "note").put("operation", operation)
+                                .put("patch", command.optJSONObject("patch") ?: JSONObject())
+                        }
                         if (memory != null) draft.put("memoryReference", JSONObject().put("id", memory.id)
                             .put("quote", quote).put("revision", memory.revision))
                         draft.put("text", text).put("sourceStart", offset).put("sourceEnd", offset + text.length)
@@ -71,25 +68,11 @@ internal class IntakeAgent(
                     "finish" -> {
                         require(drafts.isNotEmpty() && source.substring(offset).isBlank()) { "还有原文未录入，请继续 stage" }
                         IntakeReview.validate(source, drafts, memories)
-                        val unresolvedReference = !source.contains('\n') && drafts.any {
-                            MemoryReference.requiresLookup(it.getString("text")) && !it.has("memoryReference")
-                        }
                         val fingerprint = IntakeReview.fingerprint(drafts) + memories.keys.joinToString()
-                        if (unresolvedReference && (fingerprint in reviewed || reviewCount >= 3)) {
-                            return IntakeReview.unresolved(source, drafts, IntakeVerdict("clarify", "reference"))
-                        }
                         if (fingerprint in reviewed || reviewCount >= 3) return IntakeReview.unresolved(source, drafts,
                             IntakeVerdict("continue", "other"), "自动修复未能通过验收，原文和草稿已保留，需要人工确认")
                         reviewCount++
-                        val decision = if (drafts.any { draft ->
-                                IntakeReview.requiredCategory(draft.getString("text"))?.let {
-                                    it != draft.optString("category")
-                                } == true
-                            }) {
-                            IntakeVerdict("continue", "category")
-                        } else review(source, drafts, memories.values.toList())
-                        val verdict = if (unresolvedReference && decision.completion == "complete")
-                            IntakeVerdict("continue", "reference") else decision
+                        val verdict = review(source, drafts, memories.values.toList())
                         reviewed.add(fingerprint)
                         when (verdict.completion) {
                             "complete" -> {

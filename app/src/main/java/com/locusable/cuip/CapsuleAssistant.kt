@@ -99,6 +99,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
         if (closing) return
         exitState = state
         exitDraft = draft
+        voice.closeConfirmationSession()
         onDismissing()
         closing = true
         voice.stop()
@@ -174,9 +175,9 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
         }
     }
     DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) stopPlayback() }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) { voice.closeConfirmationSession(); stopPlayback() } }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); stopPlayback() }
+        onDispose { voice.closeConfirmationSession(); lifecycle.removeObserver(observer); stopPlayback() }
     }
     LaunchedEffect(voice) {
         voice.capsuleRecords.collect { data ->

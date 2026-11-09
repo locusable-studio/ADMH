@@ -5,7 +5,6 @@ import com.locusable.cuip.speech.SavedRecording
 import org.json.JSONObject
 
 internal object IntakeExtraction {
-    private val locationFact = Regex("""(?:现在|今天|刚刚|已经)\s*(?:放在|放到|挪到|搬到|收在|搁在|移到)\s*[^。！？?!]+""")
 
     private fun note(decision: CategoryDecision) = JSONObject().put("decision", decision.toJson()).put("category", "note").put("aiState", "ready")
     suspend fun extract(context: Context, record: SavedRecording, feedback: String? = null,
@@ -35,12 +34,8 @@ internal object IntakeExtraction {
         val decision = ContentAnalysis.parseDecision(body)
         val intent = JSONObject(body).getJSONObject("answers").getJSONObject("intent").getString("choice")
         require(intent in setOf("record", "other"))
-        val itemPlacement = memory?.itemNames?.isNotEmpty() == true && locationFact.containsMatchIn(record.text) &&
-            record.text.none { it == '?' || it == '？' } &&
-            !Regex("""^\s*(?:请|帮我)?\s*(?:把|修改|删除|查|找|记得|提醒)""").containsMatchIn(record.text)
-        val requiredCategory = IntakeReview.requiredCategory(record.text) ?: "item".takeIf { itemPlacement }
-        if (intent != "record" && requiredCategory == null) return note(decision).put("aiError", "本次仅保留原文，尚未执行查询或修改")
-        val category = requiredCategory ?: decision.category
+        if (intent != "record") return note(decision).put("aiError", "该请求需要通过卡片操作工具执行")
+        val category = decision.category
         val extraction = if (category == "todo") {
             if (!AiSettings.ready(context)) error("AI 配置已变更")
             val defaults = com.locusable.cuip.AssistantPreferences.load(context).reminder

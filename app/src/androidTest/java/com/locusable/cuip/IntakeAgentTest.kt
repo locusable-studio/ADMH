@@ -92,7 +92,7 @@ class IntakeAgentTest {
             val waiting = IntakeAgent(next = { archivedOnly.removeFirst() },
                 search = { query -> IntakeRetrieval.search(context, query, id) },
                 extract = { text, _ -> draft(text) },
-                review = { _, _, _ -> error("No active card can resolve the reference") },
+                review = { _, _, memories -> assertTrue(memories.isEmpty()); IntakeVerdict("clarify", "reference") },
             ).run(source).single()
             assertEquals("needs_confirmation", waiting.getString("aiState"))
             assertEquals("reference", waiting.getJSONObject("intakeReview").getString("issue"))
@@ -109,10 +109,11 @@ class IntakeAgentTest {
     }
 
     @Test fun ambiguousReminderAsksForDateBeforeItCanBecomeANote() = runBlocking {
+        val commands = ArrayDeque(listOf(stage("那一天提醒我还钱。"), "{\"tool\":\"finish\"}"))
         val result = IntakeAgent(
-            next = { error("An explicit unresolved date should not need model calls") },
+            next = { commands.removeFirst() },
             search = { emptyList() }, extract = { text, _ -> draft(text) },
-            review = { _, _, _ -> IntakeVerdict("complete", "none") },
+            review = { _, _, _ -> IntakeVerdict("clarify", "time") },
         ).run("那一天提醒我还钱。").single()
         assertEquals("needs_confirmation", result.getString("aiState"))
         assertEquals("time", result.getJSONObject("intakeReview").getString("issue"))

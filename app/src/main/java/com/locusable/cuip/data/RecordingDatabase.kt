@@ -112,6 +112,10 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         return root
     }
 
+    fun saveAll(records: Map<String, JSONObject>) = writableDatabase.inTransaction {
+        records.forEach { (id, root) -> saveRecording(id, root) }
+    }
+
     fun save(id: String, root: JSONObject) = writableDatabase.inTransaction {
         saveRecording(id, root)
     }

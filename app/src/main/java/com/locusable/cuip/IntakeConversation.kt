@@ -14,12 +14,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.locusable.cuip.speech.SavedRecording
 
-internal fun clarificationQuestion(issue: String): String = appText(when (issue) {
+internal fun clarificationQuestion(issue: String): String {
+    if (issue.isNotBlank() && issue !in com.locusable.cuip.ai.IntakeReview.issues) return issue
+    return appText(when (issue) {
     "time" -> R.string.conversation_question_time
     "amount" -> R.string.conversation_question_amount
     "reference" -> R.string.conversation_question_reference
     else -> R.string.conversation_question_other
 })
+}
 
 @Composable
 internal fun IntakeConversationContent(record: SavedRecording, question: String, modifier: Modifier = Modifier) {

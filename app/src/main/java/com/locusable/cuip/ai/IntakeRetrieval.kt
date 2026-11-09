@@ -12,6 +12,9 @@ import kotlin.math.sqrt
 
 internal object IntakeRetrieval {
     suspend fun search(context: Context, query: String, excludeId: String): List<CardMemory> = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext RecordingStore.list(context)
+            .filter { it.id != excludeId && !it.archived && it.intakeComplete }.take(5)
+            .map { CardMemory(it.id, it.revision, ContentVectors.source(it).take(1200), it.category, it.createdAt) }
         val (lexical, vectorRecords) = RecordingStore.indexedSearch(context, query, excludeId)
         val vector = if (vectorRecords.isEmpty()) null else try { SymbolMatcher.embedContent(context, query) }
             catch (error: CancellationException) { throw error }
