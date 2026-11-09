@@ -1,6 +1,6 @@
 package com.locusable.cuip
 import androidx.test.platform.app.InstrumentationRegistry
-import com.locusable.cuip.speech.RecordingStore
+import com.locusable.cuip.data.RecordingStore
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject

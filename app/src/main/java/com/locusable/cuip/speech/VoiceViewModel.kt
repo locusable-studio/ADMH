@@ -1,8 +1,11 @@
 package com.locusable.cuip.speech
 
+import com.locusable.cuip.data.RecordingStore
+
 import android.Manifest
 import android.os.SystemClock
 import android.app.Application
+import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -13,6 +16,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 
@@ -33,8 +37,41 @@ sealed interface VoiceState {
     data class Failed(val message: String) : VoiceState
 }
 
-class VoiceViewModel(application: Application) : AndroidViewModel(application) {
+internal data class CapsuleRecords(
+    val cards: List<SavedRecording> = emptyList(),
+    val conversation: SavedRecording? = null,
+    val issue: String = "",
+    val loaded: Boolean = false,
+    val failed: Boolean = false,
+)
+
+class VoiceViewModel internal constructor(application: Application, private val recordsContext: Context) : AndroidViewModel(application) {
+    constructor(application: Application) : this(application, application)
+
     val models = ModelStore.get(application)
+    internal fun cachedCards() = RecordingStore.cachedList(recordsContext)
+        ?.filter { !it.archived && it.intakeComplete }
+
+    internal val recordings = RecordingStore.changes.map { RecordingStore.list(recordsContext) }
+    internal val capsuleRecords = RecordingStore.changes.map {
+        try {
+            val records = RecordingStore.list(recordsContext)
+            val conversation = records.firstOrNull { !it.archived && !it.intakeComplete }
+            CapsuleRecords(
+                records.filter { !it.archived && it.intakeComplete },
+                conversation,
+                conversation?.let { RecordingStore.conversationIssue(recordsContext, it.id) }.orEmpty(),
+                loaded = true,
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            CapsuleRecords(loaded = true, failed = true)
+        }
+    }
+
+    internal suspend fun archiveRecord(id: String) = RecordingStore.archive(recordsContext, id)
+    internal suspend fun setRecordColor(id: String, color: Int) = RecordingStore.setColor(recordsContext, id, color)
     private val mutableState = MutableStateFlow<VoiceState>(VoiceState.Idle)
     val state = mutableState.asStateFlow()
     private val mutableLevel = MutableStateFlow(0f)
@@ -70,11 +107,16 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
             var recordedSamples = FloatArray(0)
             var draft: RecordingDraft? = null
             try {
+                val conversation = RecordingStore.conversation(recordsContext)
+                if (conversation?.aiState in setOf("pending", "awaiting_model")) {
+                    mutableState.value = VoiceState.Idle
+                    return@launch
+                }
                 val session = withContext(NonCancellable) {
-                    RecordingDraft.begin(getApplication()).also { draft = it }
+                    RecordingDraft.begin(recordsContext, conversation).also { draft = it }
                 }
                 ensureActive()
-                recordedSamples = withContext(Dispatchers.IO) { capture(session) }
+                recordedSamples = withContext(Dispatchers.IO) { capture(session, conversation != null) }
                 ensureActive()
                 if (recordedSamples.isNotEmpty()) mutableState.value = VoiceState.Transcribing
                 val detector = SpeechSegmenter()
@@ -89,8 +131,9 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 ensureActive()
+                mutableDraft.value = text
                 mutableState.value = VoiceState.Saving
-                val savedId = withContext(Dispatchers.IO) { session.save(getApplication(), recordedSamples, text) }
+                val savedId = withContext(Dispatchers.IO) { session.save(recordsContext, recordedSamples, text) }
                 mutableState.value = if (savedId == null) VoiceState.Empty("未识别到文字，本次未保存。") else VoiceState.Result(text)
             } catch (error: CancellationException) {
                 throw error
@@ -126,7 +169,7 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun capture(draft: RecordingDraft): FloatArray {
+    private suspend fun capture(draft: RecordingDraft, answering: Boolean): FloatArray {
         if (ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             throw SecurityException("麦克风权限已关闭，请重新授权")
         }
@@ -141,7 +184,7 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
             val startedAt = SystemClock.elapsedRealtime()
             val samples = FloatArray((16_000 * MAX_RECORDING_MILLIS / 1000).toInt())
             val buffer = ShortArray(1_600)
-            val segmenter = SpeechSegmenter()
+            val segmenter = SpeechSegmenter(if (answering) 16_000 * 20 else 80_000)
             var offset = 0
             var lastUpdate = -50L
             while (!stopRequested.get() && offset < samples.size &&

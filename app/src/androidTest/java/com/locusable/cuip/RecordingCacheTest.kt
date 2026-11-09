@@ -2,7 +2,7 @@ package com.locusable.cuip
 
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
-import com.locusable.cuip.speech.RecordingStore
+import com.locusable.cuip.data.RecordingStore
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test

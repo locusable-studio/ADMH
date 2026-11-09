@@ -1,5 +1,7 @@
 package com.locusable.cuip
 
+import com.locusable.cuip.data.RecordingStore
+
 import android.app.Application
 import android.content.ContextWrapper
 import android.os.Handler
@@ -58,10 +60,10 @@ class RecordScaleTest {
             compose.activity.window.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper))
             listening = true
             var dismissed = false
-            val voice = VoiceViewModel(app)
+            val voice = VoiceViewModel(app, context)
             compose.setContent {
                 CompositionLocalProvider(LocalContext provides context) {
-                    CuipTheme { CapsuleAssistant(voice, { dismissed = true }, {}) }
+                    CuipTheme { CapsuleAssistant(voice, { dismissed = true }) }
                 }
             }
             compose.onNodeWithText("性能记录 9999").assertIsDisplayed()

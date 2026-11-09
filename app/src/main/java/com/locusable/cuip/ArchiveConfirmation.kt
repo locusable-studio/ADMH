@@ -13,6 +13,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
@@ -35,6 +37,7 @@ internal fun Modifier.cancelArchiveOutside(state: ArchiveConfirmation) =
 @Composable
 internal fun ConfirmArchiveButton(
     id: String, label: String, enabled: Boolean, confirmation: ArchiveConfirmation? = null,
+    iconSize: Dp = 24.dp,
     onArchive: () -> Unit
 ) {
     val state = confirmation ?: remember { ArchiveConfirmation() }
@@ -65,7 +68,11 @@ internal fun ConfirmArchiveButton(
             }
         }, colors = IconButtonDefaults.iconButtonColors(
             contentColor = if (armed) MaterialTheme.colorScheme.primary else LocalContentColor.current)) {
-            AppIcon(if (armed) R.drawable.ic_granted else R.drawable.ic_archive, if (armed) appText(if (id == "all") R.string.confirm_archive_all else R.string.confirm_archive) else label)
+            Icon(
+                painterResource(if (armed) R.drawable.ic_granted else R.drawable.ic_archive),
+                if (armed) appText(if (id == "all") R.string.confirm_archive_all else R.string.confirm_archive) else label,
+                Modifier.size(iconSize)
+            )
         }
     }
 }

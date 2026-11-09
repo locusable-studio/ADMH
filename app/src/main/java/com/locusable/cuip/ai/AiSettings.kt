@@ -7,6 +7,7 @@ import android.util.AtomicFile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import java.io.File
 import java.net.URI
@@ -48,11 +49,15 @@ private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Supervi
 init {
     scope.launch {
         for (write in writes) {
-            try {
-                save(write.context, write.config, write.profile)
-                write.done.complete(Unit)
-            } catch (error: Exception) { write.done.completeExceptionally(error) }
-                finally { pendingWrites.decrementAndGet(); changes.value += 1 }
+            val result = try {
+                Result.success(save(write.context, write.config, write.profile))
+            } catch (error: Exception) {
+                Result.failure(error)
+            } finally {
+                pendingWrites.decrementAndGet()
+                changes.update { it + 1 }
+            }
+            result.fold(write.done::complete, write.done::completeExceptionally)
         }
     }
 }
@@ -104,7 +109,7 @@ suspend fun ready(context: Context): Boolean {
             val bytes = cipher.iv + cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
             val file = AtomicFile(File(context.noBackupFilesDir, profile.fileName))
             val output = file.startWrite()
-            try { output.write(bytes); file.finishWrite(output); changes.value += 1 }
+            try { output.write(bytes); file.finishWrite(output); changes.update { it + 1 } }
             catch (error: Throwable) { file.failWrite(output); throw error }
         }
     }

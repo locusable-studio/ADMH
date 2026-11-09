@@ -1,5 +1,7 @@
 package com.locusable.cuip.speech
 
+import com.locusable.cuip.data.RecordingStore
+
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry

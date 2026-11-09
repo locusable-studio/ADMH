@@ -20,6 +20,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.locusable.cuip.speech.SavedRecording
 
@@ -30,23 +31,57 @@ internal fun capsuleColorFilter(record: SavedRecording) = CapsuleColorFilter(rec
 internal fun CapsuleToolbar(
     colors: List<CapsuleColorFilter>, selected: CapsuleColorFilter?, showFilters: Boolean,
     allExpanded: Boolean, enabled: Boolean, onToggleFilters: () -> Unit,
-    onFilter: (CapsuleColorFilter?) -> Unit, onToggleExpanded: () -> Unit, onArchiveAll: () -> Unit, archiveConfirmation: ArchiveConfirmation? = null
+    onFilter: (CapsuleColorFilter?) -> Unit, onToggleExpanded: () -> Unit, onArchiveAll: () -> Unit,
+    archiveConfirmation: ArchiveConfirmation? = null,
+    onOpenSettings: (() -> Unit)? = null,
+    settingsEnabled: Boolean = enabled,
+    settingsNeedsAction: Boolean = false,
 ) {
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 2.dp) {
-            Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconToggleButton(checked = showFilters || selected != null, onCheckedChange = { onToggleFilters() }, enabled = enabled) {
-                    Icon(painterResource(R.drawable.ic_color_filter), appText(R.string.filter_color))
+    val scheme = MaterialTheme.colorScheme
+    val ink = scheme.onSurfaceVariant
+    val shape = RoundedCornerShape(16.dp)
+
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Surface(shape = shape, color = scheme.surfaceContainerHigh, contentColor = ink, shadowElevation = 2.dp) {
+            Row(Modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (colors.isNotEmpty()) {
+                    IconToggleButton(
+                        checked = showFilters || selected != null,
+                        onCheckedChange = { onToggleFilters() },
+                        enabled = enabled,
+                        colors = IconButtonDefaults.iconToggleButtonColors(
+                            contentColor = ink,
+                            checkedContainerColor = scheme.secondaryContainer,
+                            checkedContentColor = scheme.onSecondaryContainer
+                        )
+                    ) {
+                        Icon(painterResource(R.drawable.ic_color_filter), appText(R.string.filter_color), Modifier.size(20.dp))
+                    }
+                    IconButton(onClick = onToggleExpanded, enabled = enabled, colors = IconButtonDefaults.iconButtonColors(contentColor = ink)) {
+                        Icon(painterResource(if (allExpanded) R.drawable.ic_collapse_all else R.drawable.ic_expand_all),
+                            if (allExpanded) appText(R.string.collapse_all) else appText(R.string.expand_all),
+                            Modifier.size(20.dp))
+                    }
+                    ConfirmArchiveButton("all", appText(R.string.archive_all), enabled, archiveConfirmation,
+                        iconSize = 20.dp, onArchive = onArchiveAll)
                 }
-                IconButton(onClick = onToggleExpanded, enabled = enabled) {
-                    Icon(painterResource(if (allExpanded) R.drawable.ic_collapse_all else R.drawable.ic_expand_all),
-                        if (allExpanded) appText(R.string.collapse_all) else appText(R.string.expand_all))
+                if (onOpenSettings != null) {
+                    IconButton(onClick = onOpenSettings, enabled = settingsEnabled,
+                        modifier = Modifier.semantics {
+                            if (settingsNeedsAction) stateDescription = appText(R.string.settings_needs_action)
+                        },
+                        colors = IconButtonDefaults.iconButtonColors(contentColor = ink)) {
+                        BadgedBox(badge = {
+                            if (settingsNeedsAction) SettingsAttentionDot(scheme.primary)
+                        }) {
+                            Icon(painterResource(R.drawable.ic_settings), appText(R.string.settings), Modifier.size(20.dp))
+                        }
+                    }
                 }
-                ConfirmArchiveButton("all", appText(R.string.archive_all), enabled, archiveConfirmation, onArchiveAll)
             }
         }
-        if (showFilters) {
-            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 2.dp) {
+        if (showFilters && colors.isNotEmpty()) {
+            Surface(shape = shape, color = scheme.surfaceContainerHigh, contentColor = ink, shadowElevation = 2.dp) {
                 Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(48.dp).clip(CircleShape)
                         .selectable(selected == null, enabled = enabled, role = Role.RadioButton, onClick = { onFilter(null) })
@@ -58,9 +93,9 @@ internal fun CapsuleToolbar(
                                 Color(0xFFCAB2E8), Color(0xFFF3A6B5)
                             )), CircleShape)
                             .border(if (selected == null) 2.dp else 1.dp,
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = if (selected == null) 1f else 0.3f), CircleShape),
+                                ink.copy(alpha = if (selected == null) 1f else 0.3f), CircleShape),
                             contentAlignment = Alignment.Center) {
-                            if (selected == null) Text("✓", color = Color(0xFF241F23), style = MaterialTheme.typography.labelSmall)
+                            if (selected == null) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(14.dp), tint = Color(0xFF241F23))
                         }
                     }
                     colors.forEach { color ->
@@ -71,7 +106,7 @@ internal fun CapsuleToolbar(
                             .semantics { contentDescription = appText(R.string.filter_named_color, settingLabel(label)) }, contentAlignment = Alignment.Center) {
                             Box(Modifier.size(20.dp).background(customRecordColor(color.index), CircleShape)
                                 .border(if (selected == color) 2.dp else 1.dp, foreground.copy(alpha = if (selected == color) 1f else 0.3f), CircleShape), contentAlignment = Alignment.Center) {
-                                if (selected == color) Text("✓", color = foreground, style = MaterialTheme.typography.labelSmall)
+                                if (selected == color) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(14.dp), tint = foreground)
                             }
                         }
                     }

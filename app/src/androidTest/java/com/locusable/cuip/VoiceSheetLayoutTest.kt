@@ -25,7 +25,7 @@ class VoiceSheetLayoutTest {
             CuipTheme {
                 Surface(Modifier.width(280.dp).testTag("capture")) {
                     VoiceCaptureContent(state, draft, 0f, onStop = { state = VoiceState.Transcribing },
-                        onStart = { draft = ""; state = VoiceState.Recording(0) }, onSettings = {})
+                        onStart = { draft = ""; state = VoiceState.Recording(0) })
                 }
             }
         }
@@ -44,17 +44,20 @@ class VoiceSheetLayoutTest {
         compose.onNodeWithText("正在转写").assertIsDisplayed()
         compose.runOnIdle { state = VoiceState.Result("已保存内容"); draft = "旧转写" }
         compose.onNodeWithText("旧转写").assertDoesNotExist()
+        compose.runOnIdle { state = VoiceState.Empty("未识别到有效内容，本次未保存。") }
+        compose.onNodeWithText(appText(R.string.recording_no_speech)).assertIsDisplayed().assertHasNoClickAction()
         compose.onNodeWithContentDescription("开始录音").assertIsDisplayed().performClick()
         compose.onNodeWithText("旧转写").assertDoesNotExist()
-        compose.runOnIdle { state = VoiceState.Failed("麦克风权限未开启") }
-        compose.onNodeWithText("打开应用设置").assertIsDisplayed()
+        compose.runOnIdle { state = VoiceState.Failed("麦克风权限未开启，请在应用设置中开启。") }
+        compose.onNodeWithText(appText(R.string.microphone_denied)).assertIsDisplayed().assertHasNoClickAction()
+        compose.onNodeWithText("打开应用设置").assertDoesNotExist()
     }
     @Test fun longTranscriptFollowsLatestText() {
         var draft by mutableStateOf("开始")
         compose.setContent {
             CuipTheme {
                 Box(Modifier.width(280.dp)) {
-                    VoiceCaptureContent(VoiceState.Recording(1000), draft, 0f, {}, {}, {})
+                    VoiceCaptureContent(VoiceState.Recording(1000), draft, 0f, {}, {})
                 }
             }
         }
@@ -70,7 +73,7 @@ class VoiceSheetLayoutTest {
         compose.setContent {
             CuipTheme {
                 Box(Modifier.width(280.dp)) {
-                    VoiceCaptureContent(state, "", 0f, {}, {}, {})
+                    VoiceCaptureContent(state, "", 0f, {}, {})
                 }
             }
         }
@@ -90,7 +93,7 @@ class VoiceSheetLayoutTest {
         compose.setContent {
             CuipTheme {
                 Box(Modifier.width(280.dp).clickable { dismissed = true }) {
-                    VoiceCaptureContent(state, "", 0f, { stopped = true }, {}, {})
+                    VoiceCaptureContent(state, "", 0f, { stopped = true }, {})
                 }
             }
         }

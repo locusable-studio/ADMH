@@ -62,7 +62,7 @@ class CardAppearanceTest {
             }
         }
         val visual = InstrumentationRegistry.getArguments().getString("visual") == "true"
-        compose.onAllNodesWithContentDescription("归档记录").assertCountEquals(3)
+        compose.onAllNodesWithContentDescription(appText(R.string.archive)).assertCountEquals(3)
         if (visual) Thread.sleep(20000)
         compose.runOnIdle { dark = true }
         compose.onAllNodesWithContentDescription("播放语音").assertCountEquals(3)

@@ -3,13 +3,17 @@ package com.locusable.cuip
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import com.locusable.cuip.speech.RecordingStore
+import com.locusable.cuip.data.RecordingStore
 import com.locusable.cuip.speech.VoiceViewModel
 import com.locusable.cuip.ui.theme.CuipTheme
 import kotlinx.coroutines.runBlocking
@@ -36,18 +40,67 @@ class CapsuleInteractionTest {
         val json = JSONObject().put("text", text).put("category", category)
         if (category == "item") json.put("items", JSONArray().put(JSONObject()
             .put("name", "钥匙").put("location", "玄关").put("symbol", symbol)))
-        if (category == "todo") json.put("reminderText", "取快递").put("reminderAt", 1800000000000L)
+        if (category == "todo") json.put("reminderText", "提醒用户取快递").put("reminderAt", 1800000000000L)
         File(directory, "$id.json").writeText(json.toString())
     }
 
     private fun show(onShown: () -> Unit = {}, onClose: () -> Unit = {}, presentationReady: () -> Boolean = { true }) {
         runBlocking { RecordingStore.list(context) }
-        val voice = VoiceViewModel(app)
+        val voice = VoiceViewModel(app, context)
         compose.setContent {
             CompositionLocalProvider(LocalContext provides context) {
-                CuipTheme { CapsuleAssistant(voice, onClose, {}, onShown, presentationReady = presentationReady()) }
+                CuipTheme { CapsuleAssistant(voice, onClose, onShown, presentationReady = presentationReady()) }
             }
         }
+    }
+
+    @Test fun settingsIsReachableWhenThereAreNoCards() {
+        var opened = false
+        val voice = VoiceViewModel(app, context)
+        compose.setContent {
+            CuipTheme { CapsuleAssistant(voice, {}, onOpenSettings = { opened = true }) }
+        }
+        val settings = compose.onNodeWithContentDescription(appText(R.string.settings)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(appText(R.string.archive_all)).assertDoesNotExist()
+        compose.mainClock.autoAdvance = false
+        settings.performClick()
+        compose.mainClock.advanceTimeBy(80)
+        compose.runOnIdle { assertFalse(opened) }
+        compose.mainClock.advanceTimeBy(250)
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle { assertTrue(opened) }
+    }
+
+    @Test fun longConversationLeavesCapsuleVisibleInShortWindow() {
+        seed("1700000000000-abc", "已完成的笔记")
+        val pendingId = "1700000000001-abc"
+        seed(pendingId, "这是尚未整理完的长对话。".repeat(100))
+        runBlocking {
+            RecordingStore.update(context, pendingId) {
+                it.put("aiState", "needs_confirmation")
+                it.put("intakeReview", JSONObject().put("issue", "time"))
+            }
+            RecordingStore.list(context)
+        }
+        val voice = VoiceViewModel(app, context)
+        var dismissed = false
+        compose.setContent {
+            CompositionLocalProvider(LocalContext provides context) {
+                CuipTheme {
+                    Box(Modifier.size(320.dp, 340.dp)) {
+                        CapsuleAssistant(voice, { dismissed = true }, onStartRecording = {})
+                    }
+                }
+            }
+        }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("intake-conversation").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("已完成的笔记").assertIsDisplayed()
+        compose.onNodeWithTag("intake-conversation").assertIsDisplayed()
+        compose.onNodeWithText(clarificationQuestion("time")).assertIsDisplayed()
+        compose.onNodeWithTag("intake-conversation").assertHasNoClickAction().performTouchInput { click() }
+        compose.runOnIdle { assertFalse(dismissed) }
     }
 
     @Test fun expandingNoteShowsContentOnlyOnceAndEmptySpaceDismisses() {
@@ -86,7 +139,7 @@ class CapsuleInteractionTest {
         compose.onNodeWithContentDescription("播放语音").performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun capsuleHasNoLongPressArchiveAndExpandedCardArchivesImmediately() {
+    @Test fun capsuleHasNoLongPressArchiveAndExpandedCardRequiresConfirmation() {
         val id = "1700000000000-abc"
         seed(id, "直接归档测试")
         show()
@@ -97,7 +150,9 @@ class CapsuleInteractionTest {
         val expandedWidth = compose.onNodeWithText("直接归档测试").fetchSemanticsNode().boundsInRoot.width
         assertTrue(expandedWidth > collapsedWidth)
         compose.onNodeWithContentDescription("播放语音").assertIsDisplayed()
-        compose.onNodeWithContentDescription("归档记录").performClick()
+        compose.onNodeWithContentDescription(appText(R.string.archive)).performClick()
+        assertFalse(runBlocking { RecordingStore.get(context, id)?.archived == true })
+        compose.onNodeWithContentDescription(appText(R.string.confirm_archive)).performClick()
         compose.waitUntil(timeoutMillis = 5000) { runBlocking { RecordingStore.get(context, id)?.archived == true } }
         compose.onNodeWithText("直接归档测试").assertDoesNotExist()
     }
@@ -138,6 +193,20 @@ class CapsuleInteractionTest {
         compose.onNodeWithContentDescription("全部收起").performClick()
         compose.onNodeWithText("钥匙 · 玄关").assertIsDisplayed()
         compose.onNodeWithText("笔记筛选测试").assertIsDisplayed()
+    }
+
+    @Test fun finishedConversationIsRevealedEvenUnderAnIncompatibleFilter() {
+        seed("1700000000000-abc", "已有笔记")
+        val id = "1700000000001-abc"
+        seed(id, "整理后的记录")
+        runBlocking { RecordingStore.update(context, id) { it.put("aiState", "pending").put("colorIndex", 1) } }
+        show()
+        compose.onNodeWithTag("intake-conversation").assertIsDisplayed()
+        compose.onNodeWithContentDescription("颜色筛选").performClick()
+        compose.onNodeWithContentDescription("筛选雾蓝").performClick()
+        runBlocking { RecordingStore.update(context, id) { it.put("aiState", "ready") } }
+        compose.onNodeWithTag("intake-conversation").assertDoesNotExist()
+        compose.onNodeWithText("整理后的记录").assertIsDisplayed()
     }
 
     @Test fun entryKeepsRowsAtStableHeightAndStartsOnlyAfterArrival() {

@@ -20,11 +20,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun SettingsBottomBar(page: String?, detailTitle: String?, onBack: () -> Unit, onSelect: (String?) -> Unit) {
+internal fun SettingsBottomBar(page: String?, detailTitle: String?, onBack: () -> Unit,
+    permissionsNeedAction: Boolean = false, onSelect: (String?) -> Unit) {
     val haptics = LocalHapticFeedback.current
     Surface(modifier = Modifier.widthIn(max = 560.dp), shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary, shadowElevation = 6.dp) {
@@ -44,6 +47,7 @@ internal fun SettingsBottomBar(page: String?, detailTitle: String?, onBack: () -
                 listOf(Triple(null, appText(R.string.settings), R.drawable.ic_nav_settings), Triple("权限", "权限", R.drawable.ic_nav_permission),
                     Triple("关于", "关于", R.drawable.ic_nav_profile)).forEach { (destination, title, icon) ->
                     val selected = page == destination
+                    val needsPermission = destination == "权限" && permissionsNeedAction
                     val easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
                     val fill by animateColorAsState(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent, tween(350, easing = easing), label = "tabFill")
                     val foreground by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface, tween(350, easing = easing), label = "tabForeground")
@@ -51,9 +55,15 @@ internal fun SettingsBottomBar(page: String?, detailTitle: String?, onBack: () -
                         .selectable(selected, role = Role.Tab, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onSelect(destination)
-                        }).padding(horizontal = if (selected) 18.dp else 16.dp, vertical = 12.dp),
+                        }).semantics {
+                            if (needsPermission) stateDescription = appText(R.string.settings_microphone_need_action)
+                        }.padding(horizontal = if (selected) 18.dp else 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(painterResource(icon), settingLabel(title), Modifier.size(24.dp), tint = foreground)
+                        BadgedBox(badge = {
+                            if (needsPermission) SettingsAttentionDot(foreground)
+                        }) {
+                            Icon(painterResource(icon), settingLabel(title), Modifier.size(24.dp), tint = foreground)
+                        }
                         AnimatedVisibility(selected,
                             enter = fadeIn(tween(300, easing = easing)) + expandHorizontally(tween(350, easing = easing)),
                             exit = fadeOut(tween(150, easing = easing)) + shrinkHorizontally(tween(250, easing = easing))) {
@@ -128,6 +138,7 @@ internal fun ThemeModeCard() {
                                         onClick = { com.locusable.cuip.ui.theme.ThemePreference.setMode(context, option) })
                                     .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     RadioButton(selected = mode == option, onClick = null)
+                                    Spacer(Modifier.width(8.dp))
                                     Text(if (option == com.locusable.cuip.ui.theme.ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(option.label), Modifier.weight(1f), fontWeight = FontWeight.Medium)
                                 }
                             }
@@ -136,10 +147,10 @@ internal fun ThemeModeCard() {
                     val width = (maxWidth - 8.dp) / 3
 
                     val position by animateFloatAsState(mode.ordinal.toFloat(), spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow), label = "themeSelection")
-                    Box(Modifier.offset(x = (width + 4.dp) * position).width(width).height(40.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.primary))
+                    Box(Modifier.offset(x = (width + 4.dp) * position).width(width).height(48.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.primary))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         com.locusable.cuip.ui.theme.ThemeMode.entries.forEach { option ->
-                            Box(Modifier.weight(1f).height(40.dp).selectable(mode == option, role = Role.RadioButton, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+                            Box(Modifier.weight(1f).height(48.dp).selectable(mode == option, role = Role.RadioButton, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
                                 onClick = { com.locusable.cuip.ui.theme.ThemePreference.setMode(context, option) }), contentAlignment = Alignment.Center) {
                                 Text(if (option == com.locusable.cuip.ui.theme.ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(option.label), fontWeight = FontWeight.Medium,
                                     color = if (mode == option) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)

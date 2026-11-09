@@ -12,7 +12,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
@@ -30,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,21 +43,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSettings: () -> Unit, onShown: () -> Unit = {}, onDismissing: () -> Unit = {}, presentationReady: Boolean = true, dismissRequested: Boolean = false, onStartRecording: () -> Unit = voice::start) {
+internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShown: () -> Unit = {}, onDismissing: () -> Unit = {}, presentationReady: Boolean = true, dismissRequested: Boolean = false, onStartRecording: () -> Unit = voice::start, autoListen: Boolean = true,
+    onOpenSettings: (() -> Unit)? = null, autoStartRequest: Int? = null) {
     val archiveConfirmation = remember { ArchiveConfirmation() }
-    val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state by voice.state.collectAsState()
     val model by voice.models.state.collectAsState()
     val draft by voice.draft.collectAsState()
     val level by voice.level.collectAsState()
-    var records by remember { mutableStateOf(RecordingStore.cachedList(context)?.filterNot { it.archived }.orEmpty()) }
-    var recordsLoaded by remember { mutableStateOf(RecordingStore.cachedList(context) != null) }
+    var conversation by remember { mutableStateOf<SavedRecording?>(null) }
+    val microphoneAllowed by rememberMicrophoneAllowed()
+    val settingsAttention = rememberSettingsAttention(microphoneAllowed, conversation?.aiState == "awaiting_model")
+    var question by remember { mutableStateOf("") }
+    val cached = remember(voice) { voice.cachedCards() }
+    var records by remember { mutableStateOf(cached.orEmpty()) }
+    var recordsLoaded by remember { mutableStateOf(cached != null) }
+    var intakeLoaded by remember { mutableStateOf(false) }
     var entranceComplete by rememberSaveable { mutableStateOf(false) }
 
     val latestOnShown by rememberUpdatedState(onShown)
     var expanded by remember { mutableStateOf(emptySet<String>()) }
     var colorFilter by remember { mutableStateOf<CapsuleColorFilter?>(null) }
+    var revealResultId by remember { mutableStateOf<String?>(null) }
     var showFilters by remember { mutableStateOf(false) }
     val colorOptions = remember(records) { records.map { capsuleColorFilter(it) }.distinct().sortedBy { it.index } }
     val visibleRecords = remember(records, colorFilter) { records.filter { colorFilter == null || capsuleColorFilter(it) == colorFilter } }
@@ -89,20 +94,20 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
         }
         latestOnShown()
     }
-    fun dismiss() {
+    fun dismiss(afterDismiss: () -> Unit = onClose) {
         archiveConfirmation.cancel()
         if (closing) return
         exitState = state
         exitDraft = draft
         onDismissing()
         closing = true
-        voice.cancelRecording()
+        voice.stop()
         player?.release()
         player = null
         playing = null
         scope.launch {
             visibility.animateTo(0f, tween(180, easing = androidx.compose.animation.core.FastOutLinearInEasing))
-            onClose()
+            afterDismiss()
         }
     }
     fun stopPlayback() { player?.release(); player = null; playing = null; loading = false; playbackPosition = 0 }
@@ -131,7 +136,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
         if (playing == record.id) stopPlayback()
         scope.launch {
             try {
-                RecordingStore.archive(context, record.id)
+                voice.archiveRecord(record.id)
                 expanded = expanded - record.id
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) { operationError = appText(R.string.archive_failed_period) }
@@ -148,7 +153,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
             try {
                 for (record in pending) {
                     try {
-                        RecordingStore.archive(context, record.id)
+                        voice.archiveRecord(record.id)
                         expanded = expanded - record.id
                     } catch (error: CancellationException) { throw error }
                     catch (_: Exception) { failed = true }
@@ -173,36 +178,80 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); stopPlayback() }
     }
-    LaunchedEffect(Unit) {
-        RecordingStore.changes.collect {
-            try {
-                records = RecordingStore.list(context).filterNot { it.archived }
-            } catch (error: CancellationException) { throw error }
-            catch (_: Exception) { operationError = appText(R.string.read_failed) }
-            recordsLoaded = true
+    LaunchedEffect(voice) {
+        voice.capsuleRecords.collect { data ->
+            if (closing) return@collect
+            if (data.failed) {
+                operationError = appText(R.string.read_failed)
+            } else {
+                val finished = conversation?.id?.takeIf { it != data.conversation?.id }
+                val result = data.cards.firstOrNull { it.sourceId == finished }
+                if (result != null && colorFilter != null && capsuleColorFilter(result) != colorFilter) {
+                    colorFilter = null
+                }
+                if (result != null) revealResultId = result.id
+                records = data.cards
+                conversation = data.conversation
+                question = if (data.conversation == null) "" else clarificationQuestion(data.issue)
+            }
+            recordsLoaded = data.loaded
+            intakeLoaded = data.loaded && !data.failed
         }
     }
     LaunchedEffect(state is VoiceState.Recording) { if (state is VoiceState.Recording) stopPlayback() }
+    var startedRequest by rememberSaveable { mutableStateOf<Int?>(null) }
+    LaunchedEffect(autoStartRequest, entranceComplete, closing, model, intakeLoaded) {
+        if (autoStartRequest != null && autoStartRequest != startedRequest && entranceComplete &&
+            !closing && model == ModelState.Ready && intakeLoaded) {
+            startedRequest = autoStartRequest
+            if (conversation?.aiState !in setOf("pending", "awaiting_model") &&
+                (conversation?.aiState != "needs_confirmation" || !autoListen || !microphoneAllowed)) {
+                onStartRecording()
+            }
+        }
+    }
+    LaunchedEffect(conversation?.id, conversation?.revision, entranceComplete, closing, model, autoListen, microphoneAllowed) {
+        if (autoListen && microphoneAllowed && entranceComplete && !closing && model == ModelState.Ready &&
+            conversation?.aiState == "needs_confirmation") {
+            kotlinx.coroutines.delay(250)
+            val current = voice.state.value
+            if (current is VoiceState.Recording || current == VoiceState.Transcribing || current == VoiceState.Saving) {
+                return@LaunchedEffect
+            }
+            stopPlayback()
+            onStartRecording()
+        }
+    }
     var previousIds by remember { mutableStateOf(records.map { it.id }.toSet()) }
-    LaunchedEffect(records, colorFilter) {
+    LaunchedEffect(records, colorFilter, revealResultId, entranceComplete) {
         expanded = expanded.intersect(records.map { it.id }.toSet())
         val head = visibleRecords.firstOrNull()?.id
-        if (entranceComplete && head != null && head !in previousIds) listState.animateScrollToItem(0)
+        if (entranceComplete) {
+            val resultIndex = visibleRecords.indexOfFirst { it.id == revealResultId }
+            if (resultIndex >= 0) {
+                listState.animateScrollToItem(resultIndex)
+                revealResultId = null
+            } else if (head != null && head !in previousIds) {
+                listState.animateScrollToItem(0)
+            }
+        }
         previousIds = records.map { it.id }.toSet()
     }
     LaunchedEffect(dismissRequested) { if (dismissRequested) dismiss() }
     BackHandler { dismiss() }
-    Box(Modifier.fillMaxSize().clipToBounds().cancelArchiveOutside(archiveConfirmation)) {
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().cancelArchiveOutside(archiveConfirmation)) {
+        val compact = maxHeight < 420.dp
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = visibility.value }
-            .background(Color.Black.copy(alpha = 0.32f)).then(blankAreaDismiss(::dismiss))
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.42f)).then(blankAreaDismiss { dismiss() })
             .semantics { onClick(appText(R.string.close_capsules)) { dismiss(); true } })
         Column(Modifier.align(Alignment.BottomEnd).fillMaxHeight()
             .onGloballyPositioned { laidOut = it.size.height > 0 }
             .graphicsLayer { translationX = size.width * (1f - visibility.value) }
-            .then(blankAreaDismiss(::dismiss))
-            .safeDrawingPadding().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
+            .then(blankAreaDismiss { dismiss() })
+            .safeDrawingPadding().padding(start = 16.dp, end = 16.dp,
+                top = if (compact) 8.dp else 24.dp, bottom = if (compact) 8.dp else 12.dp)
             .widthIn(max = 840.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (records.isNotEmpty()) {
+            if (records.isNotEmpty() || onOpenSettings != null) {
                 CapsuleToolbar(colorOptions, colorFilter, showFilters, allExpanded,
                     enabled = recordsLoaded && entranceComplete && !closing && !positioning && !archiving,
                     onToggleFilters = { showFilters = !showFilters },
@@ -214,87 +263,102 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onSett
                     onToggleExpanded = {
                         expanded = if (allExpanded) expanded - visibleRecords.map { it.id }.toSet()
                             else expanded + visibleRecords.map { it.id }
-                    }, onArchiveAll = ::archiveAllRecords, archiveConfirmation = archiveConfirmation)
+                    }, onArchiveAll = ::archiveAllRecords, archiveConfirmation = archiveConfirmation,
+                    settingsEnabled = entranceComplete && !closing && !archiving,
+                    settingsNeedsAction = settingsAttention.needsAction,
+                    onOpenSettings = onOpenSettings?.let { open -> { dismiss(open) } })
             }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                if (!recordsLoaded) Surface(Modifier.align(Alignment.BottomEnd), shape = RoundedCornerShape(24.dp)) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Text(appText(R.string.loading_records), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                if (visibleRecords.isEmpty() && colorFilter != null) {
-                    Surface(Modifier.align(Alignment.BottomEnd), shape = RoundedCornerShape(24.dp)) {
-                        TextButton(onClick = { colorFilter = null }) { Text(appText(R.string.no_color_records)) }
-                    }
-                }
-                val cardMaxHeight = maxHeight
-                LazyColumn(Modifier.fillMaxSize(), state = listState, reverseLayout = true, horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
-                    items(visibleRecords, key = { it.id }) { record ->
-                        var bottomOffset by remember(record.id) { mutableIntStateOf(0) }
-                        val open = record.id in expanded
-                        val container = recordContainerColor(record.category, record.colorIndex)
-                        val availableHeight = if (expanded.size > 1) cardMaxHeight else (cardMaxHeight - with(density) { bottomOffset.toDp() }).coerceAtLeast(48.dp)
-                        Surface(shape = RoundedCornerShape(24.dp), color = container,
-                            contentColor = recordForegroundColor(record.category, record.colorIndex), shadowElevation = 2.dp,
-                            border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                            modifier = Modifier.wrapContentWidth(Alignment.End)
-                                .animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = tween(120))
-                                .clip(RoundedCornerShape(24.dp))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClickLabel = if (open) appText(R.string.collapse_content) else appText(R.string.expand_content),
-                                    enabled = entranceComplete && !closing && !positioning,
-                                    onClick = {
-                                        if (open) expanded = expanded - record.id else {
-                                            positioning = true
-                                            scope.launch {
-                                                try {
-                                                    val index = visibleRecords.indexOfFirst { it.id == record.id }
-                                                    if (index < 0) return@launch
-                                                    fun available(): Int {
-                                                        val layout = listState.layoutInfo
-                                                        val offset = layout.visibleItemsInfo.firstOrNull { it.key == record.id }?.offset ?: 0
-                                                        return (layout.viewportSize.height - offset.coerceAtLeast(0)).coerceAtLeast(1)
+                val availableHeight = maxHeight
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                        if (!recordsLoaded) Surface(Modifier.align(Alignment.BottomEnd), shape = RoundedCornerShape(24.dp)) {
+                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Text(appText(R.string.loading_records), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        if (visibleRecords.isEmpty() && colorFilter != null) {
+                            Surface(Modifier.align(Alignment.BottomEnd), shape = RoundedCornerShape(24.dp)) {
+                                TextButton(onClick = { colorFilter = null }) { Text(appText(R.string.no_color_records)) }
+                            }
+                        }
+                        val cardMaxHeight = maxHeight
+                        LazyColumn(Modifier.fillMaxSize(), state = listState, reverseLayout = true, horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
+                            items(visibleRecords, key = { it.id }) { record ->
+                                var bottomOffset by remember(record.id) { mutableIntStateOf(0) }
+                                val open = record.id in expanded
+                                val container = recordContainerColor(record.category, record.colorIndex)
+                                val availableHeight = if (expanded.size > 1) cardMaxHeight else (cardMaxHeight - with(density) { bottomOffset.toDp() }).coerceAtLeast(48.dp)
+                                Surface(shape = RoundedCornerShape(24.dp), color = container,
+                                    contentColor = recordForegroundColor(record.category, record.colorIndex), shadowElevation = 2.dp,
+                                    border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                    modifier = Modifier.wrapContentWidth(Alignment.End)
+                                        .animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = tween(120))
+                                        .clip(RoundedCornerShape(24.dp))
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClickLabel = if (open) appText(R.string.collapse_content) else appText(R.string.expand_content),
+                                            enabled = entranceComplete && !closing && !positioning,
+                                            onClick = {
+                                                if (open) expanded = expanded - record.id else {
+                                                    positioning = true
+                                                    scope.launch {
+                                                        try {
+                                                            val index = visibleRecords.indexOfFirst { it.id == record.id }
+                                                            if (index < 0) return@launch
+                                                            fun available(): Int {
+                                                                val layout = listState.layoutInfo
+                                                                val offset = layout.visibleItemsInfo.firstOrNull { it.key == record.id }?.offset ?: 0
+                                                                return (layout.viewportSize.height - offset.coerceAtLeast(0)).coerceAtLeast(1)
+                                                            }
+                                                            val minimum = minOf(with(density) { 320.dp.roundToPx() }, listState.layoutInfo.viewportSize.height)
+                                                            if (available() < minimum) listState.animateScrollToItem(index)
+                                                            if (!closing) {
+                                                                bottomOffset = (listState.layoutInfo.viewportSize.height - available()).coerceAtLeast(0)
+                                                                expanded = expanded + record.id
+                                                            }
+                                                        } finally { positioning = false }
                                                     }
-                                                    val minimum = minOf(with(density) { 320.dp.roundToPx() }, listState.layoutInfo.viewportSize.height)
-                                                    if (available() < minimum) listState.animateScrollToItem(index)
-                                                    if (!closing) {
-                                                        bottomOffset = (listState.layoutInfo.viewportSize.height - available()).coerceAtLeast(0)
-                                                        expanded = expanded + record.id
-                                                    }
-                                                } finally { positioning = false }
-                                            }
-                                        }
-                                    })) {
-                            CapsuleContentTransition(open, availableHeight,
-                                summary = { CapsuleSummary(record) },
-                                content = {
-                                    RecordCardContent(record, playing, playbackPosition, loading, ::play, ::archiveRecord,
-                                        playbackEnabled = !closing && state !is VoiceState.Recording && state != VoiceState.Transcribing && state != VoiceState.Saving,
-                                        archiveEnabled = !archiving && !closing, archiveConfirmation = archiveConfirmation,
-                                        playbackError = playError == record.id, showColors = true)
-                                })
+                                                }
+                                            })) {
+                                    CapsuleContentTransition(open, availableHeight,
+                                        summary = { CapsuleSummary(record) },
+                                        content = {
+                                            RecordCardContent(record, playing, playbackPosition, loading, ::play, ::archiveRecord,
+                                                playbackEnabled = !closing && state !is VoiceState.Recording && state != VoiceState.Transcribing && state != VoiceState.Saving,
+                                                archiveEnabled = !archiving && !closing, archiveConfirmation = archiveConfirmation,
+                                                playbackError = playError == record.id, showColors = true, onSetColor = voice::setRecordColor)
+                                        })
+                                }
+                            }
                         }
                     }
-                }
-            }
-            operationError?.let { message ->
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer) {
-                    Text(message, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            if (model != ModelState.Ready) {
+                    operationError?.let { message ->
+                        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer) {
+                            Text(message, Modifier.heightIn(max = availableHeight * 0.15f).verticalScroll(rememberScrollState()).padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    conversation?.let {
+                        IntakeConversationContent(it, question, Modifier.heightIn(max = availableHeight * 0.30f))
+                    }
+                    if (model != ModelState.Ready) {
 
-                Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Column(Modifier.padding(16.dp).heightIn(max = 240.dp).verticalScroll(rememberScrollState())) { ModelDownloadCard(voice.models) }
+                        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Column(Modifier.heightIn(max = minOf(240.dp, availableHeight * if (conversation == null) 0.5f else 0.24f))
+                                .verticalScroll(rememberScrollState()).padding(16.dp)) { ModelDownloadCard(voice.models) }
+                        }
+                    } else {
+                        VoiceCaptureContent(exitState ?: state, if (closing) exitDraft else draft, level, voice::stop, { if (entranceComplete && !closing) { stopPlayback(); onStartRecording() } },
+                            processing = conversation?.aiState == "pending", canStart = conversation?.aiState != "awaiting_model",
+                            messageMaxHeight = minOf(124.dp, availableHeight * if (conversation == null) 0.30f else 0.15f),
+                            conversationVisible = conversation != null)
+                    }
                 }
-            } else {
-                VoiceCaptureContent(exitState ?: state, if (closing) exitDraft else draft, level, voice::stop, { if (entranceComplete && !closing) { stopPlayback(); onStartRecording() } }, onSettings)
             }
         }
     }
@@ -316,7 +380,7 @@ internal fun CapsuleSummary(record: SavedRecording) {
             "measurement" -> record.measurementEntry?.let { "${it.metric} · ${it.quantity}" } ?: record.text
             "ledger" -> record.ledgerEntry?.let { "${it.typeLabel} ${it.amountLabel}" } ?: record.text
             "item" -> record.items.filterNot { it.archived }.joinToString("、") { "${it.name} · ${it.location}" }.ifBlank { record.text }
-            "todo" -> record.reminderText.ifBlank { record.text }
+            "todo" -> record.reminderTitle.ifBlank { record.text }
             else -> record.text
         }
         Column(Modifier.weight(1f, fill = false)) {

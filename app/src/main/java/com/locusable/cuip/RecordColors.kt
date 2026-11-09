@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,7 +47,7 @@ internal fun RecordColorPicker(category: String, selected: Int, enabled: Boolean
                     .border(if (selected == index) 2.dp else 1.dp,
                         if (selected == index) foreground else foreground.copy(alpha = 0.25f), CircleShape),
                     contentAlignment = Alignment.Center) {
-                    if (selected == index) Text("✓", color = foreground, style = MaterialTheme.typography.labelSmall)
+                    if (selected == index) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(14.dp), tint = foreground)
                 }
             }
         }

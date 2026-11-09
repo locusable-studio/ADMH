@@ -32,9 +32,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".AssistActivity" android:exported="false"
-            android:excludeFromRecents="true" android:taskAffinity=""
-            android:theme="@style/Theme.Cuip.Assist" />
         <service android:name=".CuipVoiceService" android:exported="true"
             android:process=":assistant" android:permission="android.permission.BIND_VOICE_INTERACTION">
             <intent-filter><action android:name="android.service.voice.VoiceInteractionService" /></intent-filter>

@@ -1,5 +1,7 @@
 package com.locusable.cuip
 
+import com.locusable.cuip.data.RecordingStore
+
 import android.app.Application
 import com.locusable.cuip.reminders.ReminderManager
 import kotlinx.coroutines.*
@@ -20,10 +22,21 @@ class CuipApplication : Application() {
         AppLanguage.initialize(this)
         if (getProcessName() != packageName) return
         scope.launch {
+            com.locusable.cuip.ai.AiSettings.changes.collect {
+                if (com.locusable.cuip.ai.AiSettings.ready(this@CuipApplication)) {
+                    RecordingStore.list(this@CuipApplication).filter { !it.archived && it.aiState in setOf("pending", "awaiting_model") }.forEach { record ->
+                        if (record.aiState == "awaiting_model") RecordingStore.update(this@CuipApplication, record.id, record.revision) { it.put("aiState", "pending") }
+                        com.locusable.cuip.ai.AnalysisWorker.enqueue(this@CuipApplication, record.id)
+                    }
+                }
+            }
+        }
+        scope.launch {
             combine(RecordingStore.changes, EmbeddingModelStore.get(this@CuipApplication).state) { _, model -> model }
                 .debounce(1500)
                 .collect { model ->
-                    if (model == EmbeddingModelState.Ready) ContentVectorWorker.enqueue(this@CuipApplication)
+                    DataMigration.modelAvailable = model == EmbeddingModelState.Ready
+                    ContentVectorWorker.enqueue(this@CuipApplication)
                 }
         }
         scope.launch {

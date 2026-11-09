@@ -4,7 +4,7 @@ import kotlin.math.sqrt
 
 internal data class SpeechSegment(val start: Int, val end: Int)
 
-internal class SpeechSegmenter {
+internal class SpeechSegmenter(private val initialSilenceSamples: Int = 80_000) {
     private var processed = 0
     private var firstVoice = -1
     private var lastVoiceEnd = 0
@@ -12,7 +12,7 @@ internal class SpeechSegmenter {
     private var finished = false
 
     val shouldFinishRecording: Boolean
-        get() = if (lastVoiceEnd > 0) processed - lastVoiceEnd >= 48_000 else processed >= 80_000
+        get() = if (lastVoiceEnd > 0) processed - lastVoiceEnd >= 48_000 else processed >= initialSilenceSamples
 
     fun accept(samples: FloatArray, available: Int) {
         require(available <= samples.size && available >= processed)

@@ -21,11 +21,11 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun AiSetupGate(content: @Composable () -> Unit) {
+internal fun AiSetupGate(openSettings: Boolean = false, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("onboarding", android.content.Context.MODE_PRIVATE) }
     var complete by rememberSaveable { mutableStateOf(preferences.getBoolean("ai_setup_seen", false)) }
-    if (complete) content() else AiSetupScreen {
+    if (complete || openSettings) content() else AiSetupScreen {
         preferences.edit().putBoolean("ai_setup_seen", true).apply()
         complete = true
     }

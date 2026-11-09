@@ -1,14 +1,5 @@
 package com.locusable.cuip
 
-import android.Manifest
-import android.content.Intent
-import android.net.Uri
-import android.os.Bundle
-import android.provider.Settings
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
@@ -16,7 +7,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import kotlinx.coroutines.delay
@@ -24,8 +14,6 @@ import kotlin.math.sqrt
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,83 +21,89 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.core.content.ContextCompat
-import android.content.pm.PackageManager
-import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.Dp
 import com.locusable.cuip.speech.*
-import com.locusable.cuip.ui.theme.CuipTheme
-
-class AssistActivity : ComponentActivity() {
-    private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        startService(Intent(this, CuipVoiceService::class.java).setAction(CuipVoiceService.RESUME_AFTER_PERMISSION).putExtra("permissionDenied", !granted))
-        finish()
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) microphone.launch(Manifest.permission.RECORD_AUDIO)
-    }
-}
 
 @Composable
 internal fun VoiceCaptureContent(
     state: VoiceState, draft: String, level: Float,
-    onStop: () -> Unit, onStart: () -> Unit, onSettings: () -> Unit
+    onStop: () -> Unit, onStart: () -> Unit,
+    processing: Boolean = false, canStart: Boolean = true,
+    messageMaxHeight: Dp = 124.dp,
+    conversationVisible: Boolean = false
 ) {
-    val active = state is VoiceState.Recording || state == VoiceState.Transcribing || state == VoiceState.Saving
+    val recording = state is VoiceState.Recording
+    val active = processing || recording || state == VoiceState.Transcribing || state == VoiceState.Saving
+    val compactProgress = processing && conversationVisible && !recording
     var entered by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
     val expandedWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.5f).dp
     val width by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (active && entered) expandedWidth.coerceAtLeast(if (state is VoiceState.Recording) 144.dp else 240.dp) else 48.dp,
+        targetValue = if (active && entered && !compactProgress) expandedWidth.coerceAtLeast(
+            if (recording && !conversationVisible) 144.dp else 240.dp
+        ) else 48.dp,
         animationSpec = androidx.compose.animation.core.tween(260), label = "recordingCapsuleWidth")
     val transcriptScroll = rememberScrollState()
     LaunchedEffect(draft, transcriptScroll.maxValue) {
         transcriptScroll.animateScrollTo(transcriptScroll.maxValue)
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (active && draft.isNotBlank()) {
-            Surface(modifier = Modifier.clickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null, onClick = {}), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Text(draft, Modifier.padding(12.dp).heightIn(max = 100.dp).verticalScroll(transcriptScroll), style = MaterialTheme.typography.bodyMedium)
+        if (active && !compactProgress && draft.isNotBlank()) {
+            Surface(modifier = Modifier.keepPanelOpen(), shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Text(draft, Modifier.heightIn(max = messageMaxHeight).verticalScroll(transcriptScroll).padding(12.dp), style = MaterialTheme.typography.bodyMedium)
             }
         }
-        if (state is VoiceState.Failed) {
-            Surface(modifier = Modifier.clickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null, onClick = {}), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(localizedMessage(state.message), style = MaterialTheme.typography.bodySmall)
-                    if (state.message.contains("权限")) TextButton(onClick = onSettings) { Text(appText(R.string.open_app_settings)) }
+        val message = when (state) {
+            is VoiceState.Failed -> state.message
+            is VoiceState.Empty -> state.message
+            else -> null
+        }
+        if (!processing && message != null) {
+            Surface(modifier = Modifier.keepPanelOpen(), shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    Text(localizedMessage(message), Modifier.heightIn(max = messageMaxHeight.coerceAtLeast(36.dp))
+                        .verticalScroll(rememberScrollState()).padding(vertical = 4.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
         Surface(Modifier.width(width).height(48.dp).clickable(
             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-            indication = null, onClick = {}).then(Modifier.semantics { contentDescription = appText(R.string.recording_capsule) }),
+            indication = null, onClick = {})
+            .semantics { contentDescription = appText(R.string.recording_capsule) },
             shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, shadowElevation = 2.dp) {
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-                if (active) {
-                    Row(Modifier.weight(1f).clipToBounds().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (state is VoiceState.Recording) {
-                            CircularProgressIndicator(progress = { state.remainingFraction }, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Box(Modifier.weight(1f)) { RecordingWaveform(level) }
-                        } else {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text(if (state == VoiceState.Saving) appText(R.string.saving) else appText(R.string.transcribing),
-                                Modifier.padding(start = 10.dp), maxLines = 1, style = MaterialTheme.typography.labelMedium)
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (compactProgress) Arrangement.Center else Arrangement.End) {
+                if (compactProgress) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    if (active) {
+                        Row(Modifier.weight(1f).clipToBounds().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (state is VoiceState.Recording) {
+                                CircularProgressIndicator(progress = { state.remainingFraction }, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(10.dp))
+                                if (conversationVisible) {
+                                    Text(appText(R.string.conversation_listening), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Box(Modifier.weight(1f)) { RecordingWaveform(level) }
+                            } else {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text(if (processing) appText(R.string.conversation_processing) else if (state == VoiceState.Saving) appText(R.string.saving) else appText(R.string.transcribing),
+                                    Modifier.padding(start = 10.dp), maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
-                }
-                IconButton(enabled = !active || state is VoiceState.Recording,
-                    onClick = if (active) onStop else onStart, modifier = Modifier.size(48.dp)) {
-                    AppIcon(if (active) R.drawable.ic_stop else R.drawable.ic_mic, if (active) appText(R.string.stop_recording) else appText(R.string.start_recording))
+                    if (!active || recording) {
+                        IconButton(enabled = canStart, onClick = if (recording) onStop else onStart, modifier = Modifier.size(48.dp)) {
+                            AppIcon(if (recording) R.drawable.ic_stop else R.drawable.ic_mic,
+                                if (recording) appText(R.string.stop_recording) else appText(R.string.start_recording))
+                        }
+                    } else {
+                        Spacer(Modifier.width(12.dp))
+                    }
                 }
             }
         }
@@ -176,7 +170,8 @@ internal fun RecordingWaveform(level: Float) {
     Canvas(Modifier.fillMaxWidth().height(32.dp)
         .semantics { contentDescription = appText(R.string.waveform) }) {
         val spacing = size.width / samples.size
-        val width = 3.dp.toPx()
+        if (spacing <= 0f) return@Canvas
+        val width = minOf(3.dp.toPx(), spacing * 0.65f)
         samples.forEachIndexed { index, amplitude ->
             val height = amplitude * (size.height - width)
             val x = spacing * (index + 0.5f)

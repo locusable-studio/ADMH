@@ -3,8 +3,6 @@ package com.locusable.cuip
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
-import com.locusable.cuip.speech.RecordingStore
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.Modifier
@@ -33,21 +31,21 @@ internal fun RecordCardContent(
     playbackError: Boolean = false,
     showColors: Boolean = false,
     playbackPaused: Boolean = false,
-    archiveConfirmation: ArchiveConfirmation? = null
+    archiveConfirmation: ArchiveConfirmation? = null,
+    onSetColor: (suspend (String, Int) -> Boolean)? = null
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var savingColor by remember(record.id) { mutableStateOf(false) }
     var colorError by remember(record.id) { mutableStateOf(false) }
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (showColors && !record.archived) {
-            RecordColorPicker(record.category, record.colorIndex, !savingColor) { color ->
-                if (!savingColor) {
+            RecordColorPicker(record.category, record.colorIndex, !savingColor && onSetColor != null) { color ->
+                if (!savingColor && onSetColor != null) {
                     savingColor = true
                     colorError = false
                     scope.launch {
-                        try { colorError = !RecordingStore.setColor(context, record.id, color) }
+                        try { colorError = !onSetColor(record.id, color) }
                         catch (error: CancellationException) { throw error }
                         catch (_: Exception) { colorError = true }
                         finally { savingColor = false }

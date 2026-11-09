@@ -3,6 +3,7 @@ package com.locusable.cuip
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.locusable.cuip.speech.SavedRecording
+import com.locusable.cuip.speech.LedgerEntry
 import com.locusable.cuip.ui.theme.CuipTheme
 import org.junit.Rule
 import org.junit.Test
@@ -15,7 +16,9 @@ class LibraryLayoutTest {
             CuipTheme {
                 LibraryScreen(true, listOf(
                     SavedRecording("active", File("unused"), "未归档内容", 1),
-                    SavedRecording("archived", File("unused"), "归档内容", 2, archived = true)
+                    SavedRecording("archived", File("unused"), "归档内容", 2, archived = true),
+                    SavedRecording("ledger", File("unused"), "午餐支出", 3, category = "ledger", archived = true,
+                        ledgerEntry = LedgerEntry("35", "expense", items = listOf("咖啡")))
                 ), null, 0, false, {}, {}, {})
             }
         }
@@ -26,10 +29,16 @@ class LibraryLayoutTest {
         compose.onNodeWithText("归档记录").performScrollTo().performClick()
         compose.onNodeWithText("归档内容").assertIsDisplayed()
         compose.onNodeWithText("未归档内容").assertDoesNotExist()
-        compose.onNodeWithContentDescription("播放语音").assertIsDisplayed().assertHasClickAction()
+        compose.onAllNodesWithContentDescription("播放语音")[0].assertIsDisplayed().assertHasClickAction()
         compose.onNodeWithContentDescription("玫瑰").assertDoesNotExist()
         compose.onNodeWithText("归档内容").assertHasNoClickAction()
+        compose.onNodeWithContentDescription("搜索归档记录").performTextInput("咖啡")
+        compose.onNodeWithText("午餐支出").assertIsDisplayed()
+        compose.onNodeWithText("归档内容").assertDoesNotExist()
+        compose.onNodeWithContentDescription("搜索归档记录").performImeAction()
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
         compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithText("导出全部记录").assertIsDisplayed()
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("Cuip Assistant").assertIsDisplayed()
         compose.onNodeWithContentDescription("搜索归档记录").assertDoesNotExist()

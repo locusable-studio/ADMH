@@ -52,7 +52,7 @@ internal fun RecordContent(record: SavedRecording) {
             "todo" -> {
                 val done = record.reminderState == "done"
                 val delivered = record.reminderState == "delivered"
-                Text(record.reminderText.ifBlank { appText(R.string.task) },
+                Text(record.reminderTitle.ifBlank { appText(R.string.task) },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None,
@@ -125,7 +125,7 @@ internal fun RecordContent(record: SavedRecording) {
             Text(if (record.category == "pending") appText(R.string.classifying) else appText(R.string.organizing),
                 style = MaterialTheme.typography.bodySmall, color = accent)
         }
-        if (record.aiState == "error") Text(record.aiError.ifBlank { appText(R.string.analysis_incomplete) },
+        if (record.aiState == "error" || record.aiError.isNotBlank()) Text(record.aiError.ifBlank { appText(R.string.analysis_incomplete) },
             style = MaterialTheme.typography.bodySmall, color = accent)
     }
 }

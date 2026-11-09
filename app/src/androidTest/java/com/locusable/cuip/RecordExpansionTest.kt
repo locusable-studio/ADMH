@@ -10,21 +10,21 @@ import java.io.File
 
 class RecordExpansionTest {
     @get:Rule val compose = createComposeRule()
-    @Test fun originalIsAlwaysVisibleAndPlaybackKeepsItVisible() {
+    @Test fun reminderContentRemainsVisibleDuringPlayback() {
         var played = false
         compose.setContent {
             CuipTheme {
                 LibraryScreen(true, listOf(SavedRecording("test", File("unused"), "明天下午三点提醒我取快递。",
                     System.currentTimeMillis(), 3000, category = "todo", reminderText = "取快递", reminderState = "needs_time")),
-                    null, 0, false, { played = true }, {}, {})
+                    null, 0, false, { played = true }, {}, {}, targetRecordId = "test")
             }
         }
-        compose.onNodeWithText("明天下午三点提醒我取快递。", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("取快递", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("播放语音").performClick()
         org.junit.Assert.assertTrue(played)
-        compose.onNodeWithText("明天下午三点提醒我取快递。", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("取快递", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("更多操作").assertDoesNotExist()
         compose.onNodeWithText("设置提醒").assertDoesNotExist()
-        compose.onNodeWithContentDescription("归档记录").assertIsDisplayed()
+        compose.onNodeWithContentDescription(appText(R.string.archive)).assertIsDisplayed()
     }
 }

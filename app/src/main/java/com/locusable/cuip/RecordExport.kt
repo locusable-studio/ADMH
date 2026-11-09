@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.locusable.cuip.speech.RecordingStore
+import com.locusable.cuip.data.RecordingStore
 import kotlinx.coroutines.*
 import java.io.File
 import java.time.LocalDateTime

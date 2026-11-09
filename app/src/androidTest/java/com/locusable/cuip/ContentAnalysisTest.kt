@@ -2,7 +2,7 @@ package com.locusable.cuip
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.ai.*
-import com.locusable.cuip.speech.RecordingStore
+import com.locusable.cuip.data.RecordingStore
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -27,7 +27,8 @@ class ContentAnalysisTest {
             assertTrue(runCatching { ContentAnalysis.parseDecision("""{"answers":{"category":{"choice":"item","confidence":$value}}}""") }.isFailure)
         }
         val request = ContentAnalysis.classificationRequest(AiConfig(model = "decision"), "输入")
-        assertEquals(5, request.getJSONObject("questions").getJSONObject("category").getJSONObject("criteria").length())
+        assertEquals(setOf("note", "todo", "item", "ledger", "measurement", "other"),
+            request.getJSONObject("questions").getJSONObject("category").getJSONObject("criteria").keys().asSequence().toSet())
     }
     @Test fun ledgerDecisionPreservesCategoryAndProbabilities() {
         val decision = ContentAnalysis.parseDecision("""{"answers":{"category":{"choice":"ledger","confidence":0.9,"probabilities":{"ledger":0.9,"note":0.1}}}}""")
@@ -42,9 +43,11 @@ class ContentAnalysisTest {
     @Test fun ambiguousPastOrInventedTimeNeverSchedules() {
         val now = OffsetDateTime.parse("2026-11-07T10:00:00+08:00").toInstant().toEpochMilli()
         fun extract(due: String?, phrase: String, confirm: Boolean = false) = ContentAnalysis.parseExtraction(
-            JSONObject().put("content", "买牛奶").put("due_at", due ?: JSONObject.NULL)
+            JSONObject().put("content", "提醒用户：明天上午九点买牛奶").put("due_at", due ?: JSONObject.NULL)
                 .put("time_phrase", phrase).put("needs_confirmation", confirm).toString(), "明天上午九点提醒我买牛奶", now)
-        assertNotNull(extract("2026-11-08T09:00:00+08:00", "明天上午九点").dueAt)
+        val scheduled = extract("2026-11-08T09:00:00+08:00", "明天上午九点")
+        assertEquals("明天上午九点买牛奶", scheduled.content)
+        assertNotNull(scheduled.dueAt)
         assertNull(extract("2026-11-08T09:00:00+08:00", "今天下午").dueAt)
         assertNull(extract("2026-11-06T09:00:00+08:00", "明天上午九点").dueAt)
         assertNull(extract("2026-11-08T09:00:00", "明天上午九点").dueAt)

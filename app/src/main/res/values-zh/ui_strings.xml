@@ -9,6 +9,9 @@
     <string name="permissions">权限</string>
     <string name="about">关于</string>
     <string name="settings">设置</string>
+    <string name="settings_needs_action">有待处理事项</string>
+    <string name="settings_microphone_need_action">麦克风权限未开启</string>
+    <string name="settings_models_need_action">验证 AI 模型后可继续整理录音</string>
     <string name="speech_model">语音模型</string>
     <string name="embedding_model">向量模型</string>
     <string name="general_model">通用模型</string>
@@ -20,6 +23,8 @@
     <string name="income">收入</string>
     <string name="expense">支出</string>
     <string name="cancel">取消</string>
+    <string name="recording_no_speech">没有听清，点麦克风再说一次。</string>
+    <string name="recording_cancelled">本次录音已取消。</string>
     <string name="save">保存</string>
     <string name="remove">移除</string>
     <string name="back">返回</string>
@@ -89,7 +94,6 @@
     <string name="classifying">正在分类</string>
     <string name="organizing">正在整理</string>
     <string name="analysis_incomplete">分析未完成</string>
-    <string name="open_app_settings">打开应用设置</string>
     <string name="recording_capsule">录音胶囊</string>
     <string name="saving">正在保存</string>
     <string name="transcribing">正在转写</string>
@@ -229,4 +233,20 @@
     <string name="reminder_title">待办时间到了</string>
     <string name="reminder_channel_description">待办到期时播放提示音并振动</string>
     <string name="system_theme">跟随系统</string>
+    <string name="migration_preparing">正在准备版本数据更新</string>
+    <string name="migration_running">正在更新本地数据</string>
+    <string name="migration_waiting">更新搜索索引需要向量模型</string>
+    <string name="migration_failed">数据更新已暂停</string>
+    <string name="migration_count">%1$d / %2$d</string>
+    <string name="migration_open_models">查看模型</string>
+    <string name="migration_retry">重试</string>
+    <string name="conversation_title">本次语音对话</string>
+    <string name="conversation_listening">正在听</string>
+    <string name="conversation_processing">正在整理…</string>
+    <string name="conversation_question_time">哪一天、几点提醒你？</string>
+    <string name="conversation_question_amount">金额是多少？是付出还是收到的钱？</string>
+    <string name="conversation_question_reference">你指的是哪个人或哪件物品？</string>
+    <string name="conversation_question_other">请补充具体信息，或换一种说法。</string>
+    <string name="conversation_model_required">内容已保留，请在设置中配置通用和决策 AI 后继续。</string>
+    <string name="conversation_failed">内容已保留，你可以继续说话补充并重试。</string>
 </resources>

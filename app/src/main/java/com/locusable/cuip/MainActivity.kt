@@ -1,43 +1,47 @@
 package com.locusable.cuip
 
+import android.Manifest
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.media.MediaPlayer
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
-import com.locusable.cuip.speech.RecordingStore
 import com.locusable.cuip.speech.SavedRecording
+import com.locusable.cuip.speech.VoiceViewModel
 import android.provider.Settings
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.locusable.cuip.ui.theme.CuipTheme
 
 class MainActivity : androidx.appcompat.app.AppCompatActivity() {
+    companion object {
+        internal const val ACTION_OPEN_SETTINGS = "com.locusable.cuip.OPEN_SETTINGS"
+        private const val STATE_SETTINGS_GENERATION = "settings_generation"
+    }
+
+    private var settingsGeneration by mutableIntStateOf(0)
+    private val voice by lazy { ViewModelProvider(this)[VoiceViewModel::class.java] }
+    private fun openSettingsHome() {
+        targetRecordId = null
+        settingsGeneration++
+    }
+
     private var targetRecordId by mutableStateOf<String?>(null)
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); targetRecordId = intent.getStringExtra("recordId") }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        targetRecordId = intent.getStringExtra("recordId")
+        if (intent.action == ACTION_OPEN_SETTINGS) openSettingsHome()
+    }
     private var notificationsAllowed by mutableStateOf(false)
     private var exactAllowed by mutableStateOf(false)
     private val requestNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -76,7 +80,6 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         super.onResume()
         refreshAssistantStatus()
         refreshReminders()
-        lifecycleScope.launch { recordings = RecordingStore.list(applicationContext) }
     }
 
     override fun onStop() {
@@ -161,10 +164,12 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        settingsGeneration = savedInstanceState?.getInt(STATE_SETTINGS_GENERATION)
+            ?: if (intent.action == ACTION_OPEN_SETTINGS) 1 else 0
         targetRecordId = intent.getStringExtra("recordId")
         enableEdgeToEdge()
         lifecycleScope.launch {
-            RecordingStore.changes.collect { recordings = RecordingStore.list(applicationContext) }
+            voice.recordings.collect { recordings = it }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
@@ -176,56 +181,63 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         }
         setContent {
             CuipTheme {
-                com.locusable.cuip.ai.AiSetupGate {
-                LibraryScreen(
-                    targetRecordId = targetRecordId,
-                    onTargetHandled = { targetRecordId = null },
-                    assistantEnabled = assistantEnabled,
-                    recordings = recordings,
-                    playingId = playingId,
-                    playbackPosition = playbackPosition,
-                    playbackLoading = playbackLoading,
-                    playbackPaused = playbackPaused,
-                    onPlay = ::play,
-                    onArchive = { recording ->
-                        if (playingId == recording.id) {
-                            player?.release()
-                            player = null
-                            playingId = null
-                            playbackLoading = false
-                        }
-                        lifecycleScope.launch {
-                            try { RecordingStore.archive(applicationContext, recording.id) }
-                            catch (_: Exception) { Toast.makeText(this@MainActivity, appText(R.string.archive_failed), Toast.LENGTH_SHORT).show() }
-                        }
-                    },
-                    onSetAssistant = ::selectAssistant,
-                    notificationsAllowed = notificationsAllowed,
-                    exactAllowed = exactAllowed,
-                    onNotifications = ::openNotificationSettings,
-                    onExactAlarm = {
-                        if (android.os.Build.VERSION.SDK_INT >= 31) startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                            android.net.Uri.parse("package:$packageName")))
+                com.locusable.cuip.ai.AiSetupGate(openSettings = settingsGeneration > 0) {
+                    key(settingsGeneration) {
+                        LibraryScreen(
+                                targetRecordId = targetRecordId,
+                                onTargetHandled = { targetRecordId = null },
+                                assistantEnabled = assistantEnabled,
+                                recordings = recordings,
+                                playingId = playingId,
+                                playbackPosition = playbackPosition,
+                                playbackLoading = playbackLoading,
+                                playbackPaused = playbackPaused,
+                                onPlay = ::play,
+                                onArchive = { recording ->
+                                    if (playingId == recording.id) {
+                                        player?.release()
+                                        player = null
+                                        playingId = null
+                                        playbackLoading = false
+                                    }
+                                    lifecycleScope.launch {
+                                        try { voice.archiveRecord(recording.id) }
+                                        catch (_: Exception) { Toast.makeText(this@MainActivity, appText(R.string.archive_failed), Toast.LENGTH_SHORT).show() }
+                                    }
+                                },
+                                onSetAssistant = ::selectAssistant,
+                                notificationsAllowed = notificationsAllowed,
+                                exactAllowed = exactAllowed,
+                                onNotifications = ::openNotificationSettings,
+                                onExactAlarm = {
+                                    if (android.os.Build.VERSION.SDK_INT >= 31) startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                        android.net.Uri.parse("package:$packageName")))
+                                }
+                        )
                     }
-                )
-                if (showAssistantHelp) {
-                    AlertDialog(
-                        onDismissRequest = { showAssistantHelp = false },
-                        title = { Text(appText(R.string.not_assistant)) },
-                        text = { Text(appText(R.string.assistant_help)) },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                showAssistantHelp = false
-                                openAssistantSettings()
-                            }) { Text(appText(R.string.system_settings)) }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { showAssistantHelp = false }) { Text(appText(R.string.later)) }
-                        }
-                    )
-                }
+                    if (showAssistantHelp) {
+                        AlertDialog(
+                            onDismissRequest = { showAssistantHelp = false },
+                            title = { Text(appText(R.string.not_assistant)) },
+                            text = { Text(appText(R.string.assistant_help)) },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    showAssistantHelp = false
+                                    openAssistantSettings()
+                                }) { Text(appText(R.string.system_settings)) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showAssistantHelp = false }) { Text(appText(R.string.later)) }
+                            }
+                        )
+                    }
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt(STATE_SETTINGS_GENERATION, settingsGeneration)
+        super.onSaveInstanceState(outState)
     }
 }

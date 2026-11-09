@@ -139,7 +139,7 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabe
             if (continueReady) onContinue?.invoke() else editor.verify()
         }, enabled = enabled && complete, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             if (editor.action != null) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(Modifier.size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
             }
             Text(if (editor.loading) appText(R.string.loading_config) else editor.action ?: if (continueReady) continueLabel ?: appText(R.string.continue_action) else appText(R.string.verify))

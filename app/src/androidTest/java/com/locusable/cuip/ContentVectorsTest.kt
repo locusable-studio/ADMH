@@ -1,5 +1,7 @@
 package com.locusable.cuip
 
+import com.locusable.cuip.data.RecordingStore
+
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.speech.*
@@ -56,5 +58,9 @@ class ContentVectorsTest {
         assertNotEquals(hash, ContentVectors.fingerprint(record.copy(reminderText = "取快递")))
         assertNotEquals(hash, ContentVectors.fingerprint(record.copy(reminderAt = 123456789)))
         assertNotEquals(hash, ContentVectors.fingerprint(record.copy(items = listOf(ItemLocation("钥匙", "桌上")))))
+        val ledger = record.copy(category = "ledger", ledgerEntry = LedgerEntry("35", "expense"))
+        assertNotEquals(hash, ContentVectors.fingerprint(ledger))
+        assertNotEquals(ContentVectors.fingerprint(ledger), ContentVectors.fingerprint(ledger.copy(ledgerEntry = LedgerEntry("35", "income"))))
+        assertNotEquals(ContentVectors.fingerprint(ledger), ContentVectors.fingerprint(ledger.copy(ledgerEntry = LedgerEntry("36", "expense"))))
     }
 }

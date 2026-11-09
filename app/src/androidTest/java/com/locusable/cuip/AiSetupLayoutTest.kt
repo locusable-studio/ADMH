@@ -15,18 +15,26 @@ import com.locusable.cuip.ui.theme.CuipLightColors
 import com.locusable.cuip.ui.theme.CuipDarkColors
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 
 class AiSetupLayoutTest {
     @get:Rule val compose = createComposeRule()
+    private var original: Map<AiProfile, AiConfig> = emptyMap()
 
     private fun config(verified: Boolean) = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        original = AiProfile.entries.associateWith { AiSettings.load(context, it) }
         AiProfile.entries.forEach { profile ->
             AiSettings.persist(context, if (verified) AiConfig(profile.defaultUrl, "test-placeholder", "test-model", true)
                 else AiConfig(profile.defaultUrl, "", ""), profile).await()
         }
+    }
+
+    @After fun restoreConfiguration() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        original.forEach { (profile, config) -> AiSettings.persist(context, config, profile).await() }
     }
 
     @Test fun smallScreenLargeTextAndDarkThemeRemainScrollable() {

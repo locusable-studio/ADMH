@@ -15,7 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.locusable.cuip.MainActivity
 import com.locusable.cuip.R
-import com.locusable.cuip.speech.RecordingStore
+import com.locusable.cuip.data.RecordingStore
 import com.locusable.cuip.speech.SavedRecording
 import kotlinx.coroutines.*
 
@@ -73,7 +73,7 @@ object ReminderManager {
     fun notify(context: Context, record: SavedRecording): Boolean {
         createChannel(context)
         if (!notificationsAllowed(context)) return false
-        val content = record.reminderText.ifBlank { record.text }
+        val content = record.reminderTitle.ifBlank { record.text }
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).setData(Uri.parse("cuip://record/${record.id}")).putExtra("recordId", record.id)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(context, CHANNEL)

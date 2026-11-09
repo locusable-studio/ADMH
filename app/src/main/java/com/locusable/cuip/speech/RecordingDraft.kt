@@ -1,5 +1,7 @@
 package com.locusable.cuip.speech
 
+import com.locusable.cuip.data.RecordingStore
+
 import android.content.Context
 import android.util.AtomicFile
 import androidx.work.*
@@ -64,8 +66,11 @@ internal class RecordingDraft private constructor(private val directory: File, v
     }
 
     suspend fun save(context: Context, samples: FloatArray, text: String): String? {
-        val saved = RecordingStore.save(context, samples, text, id)
-        if (saved != null && RecordingStore.get(context, saved)?.aiState == "pending") runCatching { AnalysisWorker.enqueue(context, saved) }
+        val json = read()
+        val target = json.optString("conversationId")
+        val saved = if (target.isBlank()) RecordingStore.save(context, samples, text, id)
+            else RecordingStore.appendConversation(context, target, json.getInt("conversationRevision"), id, samples, text)
+        if (saved != null && RecordingStore.get(context, saved)?.aiState == "pending") AnalysisWorker.enqueue(context, saved)
         discard()
         return saved
     }
@@ -87,12 +92,13 @@ internal class RecordingDraft private constructor(private val directory: File, v
         private val recoveryMutex = Mutex()
         private fun root(context: Context) = File(context.noBackupFilesDir, "recording-drafts").apply { mkdirs() }
 
-        suspend fun begin(context: Context): RecordingDraft = withContext(Dispatchers.IO) {
+        suspend fun begin(context: Context, conversation: SavedRecording? = null): RecordingDraft = withContext(Dispatchers.IO) {
             val id = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
             active.add(id)
             try {
                 val draft = RecordingDraft(File(root(context), id).apply { check(mkdirs()) }, id)
-                draft.write(JSONObject().put("id", id).put("segments", JSONObject()))
+                draft.write(JSONObject().put("id", id).put("segments", JSONObject())
+                    .put("conversationId", conversation?.id ?: "").put("conversationRevision", conversation?.revision ?: 0))
                 enqueue(context, id, 20)
                 draft
             } catch (error: Throwable) { active.remove(id); throw error }
@@ -115,6 +121,7 @@ internal class RecordingDraft private constructor(private val directory: File, v
             if (!directory.isDirectory) return@withLock true
             val draft = RecordingDraft(directory, id)
             if (RecordingStore.get(context, id) != null) {
+                if (RecordingStore.get(context, id)?.aiState == "pending") AnalysisWorker.enqueue(context, id)
                 draft.discard()
                 return@withLock true
             }
