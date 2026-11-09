@@ -1,6 +1,8 @@
 package com.locusable.cuip.data
 
 import android.content.Context
+import com.locusable.cuip.appText
+import com.locusable.cuip.R
 import android.util.AtomicFile
 import com.locusable.cuip.speech.ContentVectors
 import com.locusable.cuip.speech.DataMigration
@@ -25,6 +27,12 @@ import kotlinx.coroutines.sync.withLock
 import com.locusable.cuip.reminders.ReminderManager
 
 object RecordingStore {
+    internal data class OperationNotice(val directory: String, val message: String, val at: Long = System.currentTimeMillis())
+    internal val operationNotice = kotlinx.coroutines.flow.MutableStateFlow<OperationNotice?>(null)
+    private fun notifyOperation(context: Context, message: String) {
+        operationNotice.value = OperationNotice(context.filesDir.absolutePath, message)
+    }
+
     @Volatile private var confirmationSession = UUID.randomUUID().toString()
 
     internal fun endConfirmationSession() {
@@ -36,7 +44,8 @@ object RecordingStore {
             for (id in database(context).sourceIds()) {
                 val root = metadata(context, id) ?: continue
                 val pending = root.optJSONObject("operationConfirmation") ?: continue
-                if (pending.optString("session") == confirmationSession) continue
+                if (pending.optString("session") == confirmationSession && pending.optLong("expiresAt") > System.currentTimeMillis()) continue
+                if (pending.optString("session") == confirmationSession) notifyOperation(context, appText(R.string.operation_expired))
                 root.remove("operationConfirmation")
                 root.remove("intakeReview")
                 root.put("aiState", "ready").put("archived", true).put("revision", root.optInt("revision") + 1)
@@ -117,6 +126,13 @@ object RecordingStore {
         mutex.withLock { metadata(context, id)?.optJSONObject("intakeReview")?.let { it.optString("question").ifBlank { it.optString("issue", "other") } } ?: "other" }
     }
 
+    internal suspend fun confirmationDetails(context: Context, id: String): String = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            metadata(context, id)?.takeIf { it.has("operationConfirmation") }
+                ?.optJSONObject("intakeReview")?.optString("details").orEmpty()
+        }
+    }
+
     internal suspend fun appendConversation(context: Context, id: String, expectedRevision: Int, turnId: String,
         samples: FloatArray, text: String): String? = withContext(Dispatchers.IO) {
         if (!hasTranscriptContent(text)) return@withContext null
@@ -146,21 +162,22 @@ object RecordingStore {
             val pending = root.optJSONObject("operationConfirmation")
             if (pending == null) root.put("confirmationSession", confirmationSession)
             if (pending != null) {
-                val answer = text.trim().trimEnd('。', '！', '!', '.', '，', ',').trim()
+                val answer = text.lowercase(java.util.Locale.ROOT).trim().trimEnd('。', '！', '!', '.', '，', ',').trim()
                 when (answer) {
-                    "确认", "确认执行", "确认归档", "确认完成", "确定" -> {
+                    "确认", "确认执行", "确认归档", "确认完成", "确定", "confirm", "yes" -> {
                         if (pending.optString("session") == confirmationSession && pending.getLong("expiresAt") > System.currentTimeMillis()) {
                             root.put("text", pending.getString("source"))
                             pending.put("approved", true)
                         } else {
                             root.remove("operationConfirmation")
                             root.put("aiState", "needs_confirmation").put("intakeReview", JSONObject()
-                                .put("question", "确认已过期，请重新说出要执行的操作。"))
+                                .put("question", appText(R.string.operation_expired)))
                         }
                     }
-                    "取消", "取消操作", "不确认", "不要", "算了" -> {
+                    "取消", "取消操作", "不确认", "不要", "算了", "cancel", "no" -> {
                         root.remove("operationConfirmation")
                         root.put("aiState", "ready").put("archived", true)
+                        notifyOperation(context, appText(R.string.operation_cancelled))
                     }
                     else -> {
                         root.remove("operationConfirmation")
@@ -178,6 +195,10 @@ object RecordingStore {
     }
 
     private fun org.json.JSONArray.joinUserText() = (0 until length()).joinToString("\n") { getJSONObject(it).getString("text") }
+
+    internal suspend fun confirmationDeadline(context: Context, id: String): Long? = withContext(Dispatchers.IO) {
+        mutex.withLock { metadata(context, id)?.optJSONObject("operationConfirmation")?.optLong("expiresAt") }
+    }
 
     internal suspend fun confirmedOperations(context: Context, id: String): List<JSONObject>? = withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -388,7 +409,7 @@ object RecordingStore {
     }
 
     internal suspend fun commitIntake(context: Context, expected: SavedRecording, drafts: List<JSONObject>): Boolean = withContext(Dispatchers.IO) {
-        require(drafts.isNotEmpty() && drafts.size <= 12)
+        require(drafts.isNotEmpty())
         require(drafts.joinToString("") { it.getString("text") }.trimEnd() == expected.text.trimEnd())
         val needsConfirmation = drafts.any { it.optString("aiState") == "needs_confirmation" }
         if (needsConfirmation) require(drafts.size == 1 && drafts.single().getString("category") == "note" &&
@@ -403,13 +424,15 @@ object RecordingStore {
                     "引用的历史卡片已变化，原文已保留，请重试录入"
                 }
             }
+            val manual = metadata(context, expected.id)?.optBoolean("manualOperation") == true
+            require(manual || drafts.size <= 12)
             if (!needsConfirmation && drafts.any { it.optString("operation", "create") != "create" }) {
                 val memories = drafts.mapNotNull { it.optJSONObject("memoryReference") }.associate { reference ->
                     val record = checkNotNull(read(context, reference.getString("id")))
                     record.id to com.locusable.cuip.ai.CardMemory(record.id, record.revision, record.text, record.category, record.createdAt,
                         record.items.map { it.name }, record.ledgerEntry?.people.orEmpty(), record.ledgerEntry?.items.orEmpty())
                 }
-                com.locusable.cuip.ai.IntakeReview.validate(expected.text, drafts, memories)
+                com.locusable.cuip.ai.IntakeReview.validate(expected.text, drafts, memories, if (manual) drafts.size else 12)
             }
             val root = metadata(context, expected.id) ?: return@withLock false
             val operations = drafts.filter { it.optString("operation", "create") != "create" }
@@ -432,16 +455,29 @@ object RecordingStore {
                 }
                 val descriptions = operations.map { draft ->
                     val target = checkNotNull(read(context, draft.getJSONObject("memoryReference").getString("id")))
-                    val verb = when (draft.getString("operation")) { "archive" -> "归档"; "complete" -> "完成"; else -> "修改" }
-                    "$verb「${target.reminderTitle.ifBlank { target.text }.take(60)}」"
-                }.joinToString("、")
-                val warning = if (futureReminders.isEmpty()) "" else "，并取消 ${futureReminders.size} 个未来提醒"
+                    val verb = appText(when (draft.getString("operation")) { "archive" -> R.string.archive; "complete" -> R.string.operation_complete; else -> R.string.operation_update })
+                    val patch = draft.getJSONObject("patch")
+                    val changes = patch.keys().asSequence().filter { it != "reminderState" }.map { field ->
+                        fun time(value: Long) = java.time.Instant.ofEpochMilli(value).atZone(java.time.ZoneId.of(target.zoneId))
+                            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                        val before = when (field) { "text" -> target.text; "reminderText" -> target.reminderTitle; else -> target.reminderAt?.let(::time).orEmpty() }
+                        val after = if (field == "reminderAt") time(patch.getLong(field)) else patch.getString(field)
+                        "$before → $after"
+                    }.joinToString("\n")
+                    listOf("$verb「${target.reminderTitle.ifBlank { target.text }.take(60)}」", changes).filter { it.isNotBlank() }.joinToString("\n")
+                }.joinToString("\n\n")
+                val names = operations.map { draft -> appText(when (draft.getString("operation")) {
+                    "archive" -> R.string.archive
+                    "complete" -> R.string.operation_complete
+                    else -> R.string.operation_update
+                }) }.distinct().joinToString(" / ")
+                val warning = if (futureReminders.isEmpty()) "" else "\n" + appText(R.string.operation_reminders, futureReminders.size)
                 root.put("operationConfirmation", JSONObject().put("drafts", org.json.JSONArray(drafts))
                     .put("source", expected.text).put("fingerprint", fingerprint).put("session", confirmationSession)
                     .put("expiresAt", System.currentTimeMillis() + 300_000).put("approved", false))
                     .put("aiState", "needs_confirmation").put("category", "pending")
                     .put("revision", current.revision + 1)
-                    .put("intakeReview", JSONObject().put("question", "将$descriptions$warning。请说“确认执行”或“取消”。"))
+                    .put("intakeReview", JSONObject().put("question", names).put("details", descriptions + warning))
                 val confirmations = linkedMapOf(expected.id to root)
                 for (id in database(context).sourceIds()) {
                     if (id == expected.id) continue
@@ -501,6 +537,11 @@ object RecordingStore {
                 markChanged(context, id)
                 read(context, id)?.let { ReminderManager.schedule(context, it) }
             }
+            if (operations.isNotEmpty()) notifyOperation(context, operations.map { appText(when (it.getString("operation")) {
+                "archive" -> R.string.operation_archived
+                "complete" -> R.string.operation_completed
+                else -> R.string.operation_updated
+            }) }.distinct().joinToString(" · "))
             markChanged(context, expected.id)
             readCards(context, expected.id).forEach { ReminderManager.schedule(context, it) }
             true
@@ -541,6 +582,29 @@ object RecordingStore {
                     it.put("revision", it.optInt("revision") + 1)
                 }
             }
+        }
+    }
+
+    internal suspend fun requestArchive(context: Context, records: List<SavedRecording>) = withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+        require(records.isNotEmpty())
+        val fragments = records.map { appText(R.string.archive) + "「" + it.reminderTitle.ifBlank { it.text } + "」\n" }
+        val source = fragments.joinToString("").trimEnd()
+        val id = checkNotNull(save(context, floatArrayOf(0f), source))
+        update(context, id) { it.put("aiState", "pending").put("manualOperation", true) }
+        val record = checkNotNull(get(context, id))
+        var offset = 0
+        val drafts = records.mapIndexed { index, target ->
+            val text = if (index == records.lastIndex) fragments[index].trimEnd() else fragments[index]
+            JSONObject().put("text", text).put("category", "note").put("operation", "archive").put("patch", JSONObject())
+                .put("sourceStart", offset).put("sourceEnd", offset + text.length)
+                .put("memoryReference", JSONObject().put("id", target.id).put("revision", target.revision))
+                .also { offset += text.length }
+        }
+        try {
+            check(commitIntake(context, record, drafts)) { appText(R.string.operation_changed) }
+        } catch (error: Exception) {
+            update(context, id) { it.put("aiState", "ready").put("archived", true).remove("operationConfirmation") }
+            throw error
         }
     }
 

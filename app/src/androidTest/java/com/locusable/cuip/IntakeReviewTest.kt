@@ -13,6 +13,20 @@ class IntakeReviewTest {
     private val finish = """{"tool":"finish"}"""
     private fun note(text: String) = JSONObject().put("text", text).put("category", "note")
 
+    @Test fun failedExtractionCannotBecomeACompletedCard() = runBlocking {
+        val commands = ArrayDeque(listOf(stage("原文"), stage("原文"), finish))
+        var extractions = 0
+        val result = IntakeAgent(next = { commands.removeFirst() }, search = { emptyList() }, extract = { text, _ ->
+            note(text).apply { if (extractions++ == 0) put("aiError", "internal failure") }
+        }, review = { _, drafts, _ ->
+            assertTrue(drafts.all { it.optString("aiError").isBlank() })
+            IntakeVerdict("complete", "none")
+        }).run("原文")
+        assertEquals(2, extractions)
+        assertEquals(1, result.size)
+        assertEquals("原文", result.single().getString("text"))
+    }
+
     @Test fun malformedReviewCanBeRetriedWithoutRejectingUnchangedDraft() = runBlocking {
         val commands = ArrayDeque(listOf(stage("原文"), finish, finish))
         var reviews = 0
@@ -107,7 +121,8 @@ class IntakeReviewTest {
         var drafts = 0
         var reviews = 0
         val result = IntakeAgent(next = { if (calls++ % 2 == 0) stage("原文") else finish }, search = { emptyList() },
-            extract = { text, _ -> note(text).put("aiError", "修正${drafts++}") },
+            extract = { text, _ -> note(text).put("category", "todo").put("reminderText", "事项${drafts++}")
+                .put("reminderState", "scheduled").put("reminderAt", 1900000000000L) },
             review = { _, _, _ -> reviews++; IntakeVerdict("continue", "facts") }).run("原文")
         assertEquals(3, reviews)
         assertEquals(8, calls)

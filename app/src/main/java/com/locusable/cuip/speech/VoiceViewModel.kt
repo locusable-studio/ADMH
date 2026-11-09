@@ -41,6 +41,7 @@ internal data class CapsuleRecords(
     val cards: List<SavedRecording> = emptyList(),
     val conversation: SavedRecording? = null,
     val issue: String = "",
+    val confirmationDetails: String = "",
     val loaded: Boolean = false,
     val failed: Boolean = false,
 )
@@ -67,6 +68,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
                 records.filter { !it.archived && it.intakeComplete },
                 conversation,
                 conversation?.let { RecordingStore.conversationIssue(recordsContext, it.id) }.orEmpty(),
+                confirmationDetails = conversation?.let { RecordingStore.confirmationDetails(recordsContext, it.id) }.orEmpty(),
                 loaded = true,
             )
         } catch (error: CancellationException) {
@@ -76,7 +78,11 @@ class VoiceViewModel internal constructor(application: Application, private val 
         }
     }
 
-    internal suspend fun archiveRecord(id: String) = RecordingStore.archive(recordsContext, id)
+    internal val operationNotice = RecordingStore.operationNotice.map { notice -> notice?.takeIf { it.directory == recordsContext.filesDir.absolutePath } }
+    internal suspend fun confirmationDeadline(id: String) = RecordingStore.confirmationDeadline(recordsContext, id)
+    internal suspend fun expireConfirmations() = RecordingStore.discardClosedConfirmations(recordsContext)
+    internal suspend fun archiveRecords(records: List<SavedRecording>) = RecordingStore.requestArchive(recordsContext, records)
+    internal suspend fun archiveRecord(id: String) { RecordingStore.get(recordsContext, id)?.let { archiveRecords(listOf(it)) } }
     internal suspend fun setRecordColor(id: String, color: Int) = RecordingStore.setColor(recordsContext, id, color)
     private val mutableState = MutableStateFlow<VoiceState>(VoiceState.Idle)
     val state = mutableState.asStateFlow()

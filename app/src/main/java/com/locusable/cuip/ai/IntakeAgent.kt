@@ -8,9 +8,10 @@ import kotlinx.coroutines.CancellationException
 internal class IntakeAgent(
     private val next: suspend (JSONArray) -> String,
     private val search: suspend (String) -> List<CardMemory>,
-    private val extract: suspend (String, CardMemory?) -> JSONObject,
+    private val extract: suspend (String, CardMemory?) -> JSONObject = { _, _ -> error("请使用 submit 并提供完整草稿") },
     private val review: suspend (String, List<JSONObject>, List<CardMemory>) -> IntakeVerdict,
     private val repair: suspend (String, String, CardMemory?) -> JSONObject = { text, _, memory -> extract(text, memory) },
+    private val prepare: suspend (String, JSONObject, CardMemory?) -> JSONObject = { _, draft, _ -> draft },
 ) {
     suspend fun run(source: String): List<JSONObject> {
         val history = JSONArray().put(JSONObject().put("role", "user").put("content", source))
@@ -23,11 +24,52 @@ internal class IntakeAgent(
         var reviewCount = 0
         val reviewed = mutableSetOf<String>()
         val failedCommands = mutableMapOf<String, Int>()
+        suspend fun stage(command: JSONObject): JSONObject {
+            require(drafts.size < 12) { "最多拆分12项" }
+            val text = command.getString("text")
+            require(text.isNotBlank() && source.startsWith(text, offset)) { "text 必须是尚未处理原文开头的连续片段，不得遗漏、改写或重复" }
+            val cardId = command.optString("memoryId")
+            val quote = command.optString("reference").trim()
+            val memory = if (cardId.isBlank()) null else {
+                require(quote.isNotBlank() && quote.length <= 100 && text.contains(quote)) { "引用卡片时需要提供该事项中指向旧记录的原话" }
+                requireNotNull(memories[cardId]) { "只能引用已检索到的卡片" }
+            }
+            val operation = command.optString("operation", "create")
+            val draft = if (operation == "create") command.optJSONObject("draft")?.let { prepare(text, it, memory) } ?: feedback?.let { repair(text, it, memory) } ?: extract(text, memory)
+            else {
+                requireNotNull(memory) { "操作已有卡片必须先检索并指定对象" }
+                require(operation in setOf("update", "complete", "archive"))
+                JSONObject().put("category", "note").put("operation", operation)
+                    .put("patch", command.optJSONObject("patch") ?: JSONObject())
+            }
+            if (memory != null) draft.put("memoryReference", JSONObject().put("id", memory.id)
+                .put("quote", quote).put("revision", memory.revision))
+            draft.put("text", text).put("sourceStart", offset).put("sourceEnd", offset + text.length)
+            IntakeReview.validate(source.substring(0, offset + text.length), drafts + draft, memories)
+            drafts.add(draft)
+            offset += text.length
+            return JSONObject().put("draft", draft).put("remaining", source.substring(offset))
+        }
         repeat(24) {
             val raw = next(history)
             history.put(JSONObject().put("role", "assistant").put("content", raw))
             val result = try {
-                val command = JSONObject(raw)
+                var command = JSONObject(raw)
+                if (command.getString("tool") == "submit") {
+                    val entries = command.getJSONArray("entries")
+                    require(entries.length() in 1..12) { "一次提交必须包含1到12项" }
+                    drafts.clear()
+                    offset = 0
+                    try {
+                        for (index in 0 until entries.length()) stage(entries.getJSONObject(index))
+                        require(source.substring(offset).isBlank()) { "提交遗漏了原文，请完整重新提交" }
+                    } catch (error: Exception) {
+                        drafts.clear()
+                        offset = 0
+                        throw error
+                    }
+                    command = JSONObject().put("tool", "finish")
+                }
                 when (command.getString("tool")) {
                     "search" -> {
                         require(++searches <= 3) { "检索次数已用完，请继续录入" }
@@ -40,30 +82,7 @@ internal class IntakeAgent(
                         JSONObject().put("candidates", JSONArray(candidates.map(CardMemory::toJson)))
                     }
                     "stage" -> {
-                        require(drafts.size < 12) { "最多拆分12项" }
-                        val text = command.getString("text")
-                        require(text.isNotBlank() && source.startsWith(text, offset)) { "text 必须是尚未处理原文开头的连续片段，不得遗漏、改写或重复" }
-                        val cardId = command.optString("memoryId")
-                        val quote = command.optString("reference").trim()
-                        val memory = if (cardId.isBlank()) null else {
-                            require(quote.isNotBlank() && quote.length <= 100 && text.contains(quote)) { "引用卡片时需要提供该事项中指向旧记录的原话" }
-                            requireNotNull(memories[cardId]) { "只能引用已检索到的卡片" }
-                        }
-                        val operation = command.optString("operation", "create")
-                        val draft = if (operation == "create") feedback?.let { repair(text, it, memory) } ?: extract(text, memory)
-                        else {
-                            requireNotNull(memory) { "操作已有卡片必须先检索并指定对象" }
-                            require(operation in setOf("update", "complete", "archive"))
-                            JSONObject().put("category", "note").put("operation", operation)
-                                .put("patch", command.optJSONObject("patch") ?: JSONObject())
-                        }
-                        if (memory != null) draft.put("memoryReference", JSONObject().put("id", memory.id)
-                            .put("quote", quote).put("revision", memory.revision))
-                        draft.put("text", text).put("sourceStart", offset).put("sourceEnd", offset + text.length)
-                        IntakeReview.validate(source.substring(0, offset + text.length), drafts + draft, memories)
-                        drafts.add(draft)
-                        offset += text.length
-                        JSONObject().put("draft", draft).put("remaining", source.substring(offset))
+                        stage(command)
                     }
                     "finish" -> {
                         require(drafts.isNotEmpty() && source.substring(offset).isBlank()) { "还有原文未录入，请继续 stage" }
@@ -84,7 +103,7 @@ internal class IntakeAgent(
                             "continue" -> {
                                 feedback = verdict.feedback
                                 val result = JSONObject().put("review", verdict.toJson()).put("rejectedDrafts", JSONArray(drafts))
-                                    .put("action", "草稿未保存，已重置；依据验收反馈从原文开头重新 stage，修复后再次 finish")
+                                    .put("action", "草稿未保存，已重置；依据验收反馈从原文开头重新 submit 完整草稿")
                                     .put("remaining", source)
                                 drafts.clear()
                                 offset = 0
@@ -93,7 +112,7 @@ internal class IntakeAgent(
                             else -> error("未知验收状态")
                         }
                     }
-                    else -> error("未知工具，只支持 search、stage、finish")
+                    else -> error("未知工具，只支持 search、submit")
                 }
             } catch (error: CancellationException) { throw error }
             catch (error: AiHttpException) { throw error }

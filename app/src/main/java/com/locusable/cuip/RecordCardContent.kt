@@ -31,7 +31,6 @@ internal fun RecordCardContent(
     playbackError: Boolean = false,
     showColors: Boolean = false,
     playbackPaused: Boolean = false,
-    archiveConfirmation: ArchiveConfirmation? = null,
     onSetColor: (suspend (String, Int) -> Boolean)? = null
 ) {
     val scope = rememberCoroutineScope()
@@ -39,6 +38,7 @@ internal fun RecordCardContent(
     var colorError by remember(record.id) { mutableStateOf(false) }
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        RecordContent(record)
         if (showColors && !record.archived) {
             RecordColorPicker(record.category, record.colorIndex, !savingColor && onSetColor != null) { color ->
                 if (!savingColor && onSetColor != null) {
@@ -55,12 +55,13 @@ internal fun RecordCardContent(
             HorizontalDivider(color = recordForegroundColor(record.category, record.colorIndex).copy(alpha = 0.2f))
             if (colorError) Text(appText(R.string.color_save_failed), style = MaterialTheme.typography.bodySmall)
         }
-        RecordContent(record)
         FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             PlaybackButton(record, playingId, playbackPosition, playbackLoading, onPlay, playbackEnabled, playbackPaused)
-            if (!record.archived) ConfirmArchiveButton(record.id, appText(R.string.archive), archiveEnabled, archiveConfirmation) { onArchive(record) }
+            if (!record.archived) IconButton(onClick = { onArchive(record) }, enabled = archiveEnabled) {
+                Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_archive), appText(R.string.archive))
+            }
         }
         if (playbackError) Text(appText(R.string.playback_failed), style = MaterialTheme.typography.bodySmall)
     }

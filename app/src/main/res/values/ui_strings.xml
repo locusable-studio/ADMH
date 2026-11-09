@@ -249,4 +249,16 @@
     <string name="conversation_question_other">Please add the missing details or say it another way.</string>
     <string name="conversation_model_required">Your input is saved. Configure both AI services in settings to continue.</string>
     <string name="conversation_failed">Your input is saved. Speak again to add details and retry.</string>
+    <string name="more_actions">More actions</string>
+    <string name="operation_updated">Updated</string>
+    <string name="operation_completed">Completed</string>
+    <string name="operation_archived">Archived</string>
+    <string name="operation_cancelled">Cancelled</string>
+    <string name="operation_expired">Confirmation expired. Please repeat the operation.</string>
+    <string name="operation_changed">The card changed. Please repeat the operation.</string>
+    <string name="operation_confirm">Say “confirm” to proceed, or “cancel” to stop.</string>
+    <string name="operation_reminders">This cancels %1$d upcoming reminders.</string>
+    <string name="operation_update">Update</string>
+    <string name="operation_complete">Complete</string>
+    <string name="intake_retrying">The AI connection timed out. Retrying automatically…</string>
 </resources>

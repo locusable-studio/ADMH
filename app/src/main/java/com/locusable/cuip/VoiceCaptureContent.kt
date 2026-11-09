@@ -48,7 +48,7 @@ internal fun VoiceCaptureContent(
         transcriptScroll.animateScrollTo(transcriptScroll.maxValue)
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (active && !compactProgress && draft.isNotBlank()) {
+        if (active && !compactProgress && !conversationVisible && draft.isNotBlank()) {
             Surface(modifier = Modifier.keepPanelOpen(), shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Text(draft, Modifier.heightIn(max = messageMaxHeight).verticalScroll(transcriptScroll).padding(12.dp), style = MaterialTheme.typography.bodyMedium)
@@ -59,7 +59,7 @@ internal fun VoiceCaptureContent(
             is VoiceState.Empty -> state.message
             else -> null
         }
-        if (!processing && message != null) {
+        if (!processing && !conversationVisible && message != null) {
             Surface(modifier = Modifier.keepPanelOpen(), shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -73,7 +73,9 @@ internal fun VoiceCaptureContent(
             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
             indication = null, onClick = {})
             .semantics { contentDescription = appText(R.string.recording_capsule) },
-            shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, shadowElevation = 2.dp) {
+            shape = CircleShape,
+            color = if (compactProgress) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.primaryContainer,
+            shadowElevation = if (compactProgress) 0.dp else 2.dp) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (compactProgress) Arrangement.Center else Arrangement.End) {
                 if (compactProgress) {
@@ -111,7 +113,7 @@ internal fun VoiceCaptureContent(
 }
 
 @Composable
-internal fun ModelDownloadCard(store: ModelStore, standalone: Boolean = false) {
+internal fun ModelDownloadCard(store: ModelStore, standalone: Boolean = false, compact: Boolean = false) {
     val state by store.state.collectAsState()
 var confirmRemoval by remember { mutableStateOf(false) }
 if (confirmRemoval) AlertDialog(onDismissRequest = { confirmRemoval = false },
@@ -132,14 +134,16 @@ if (state == ModelState.Ready) {
     return
 }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(if (standalone) "SenseVoice Small" else appText(R.string.speech_model), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        Text(if (standalone) "240 MB" else "SenseVoice Small · 240 MB", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!compact) {
+            Text(if (standalone) "SenseVoice Small" else appText(R.string.speech_model), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(if (standalone) "240 MB" else "SenseVoice Small · 240 MB", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         when (val current = state) {
             is ModelState.Downloading -> {
                 LinearProgressIndicator(progress = { current.bytes.toFloat() / ModelStore.SIZE },
                     modifier = Modifier.fillMaxWidth())
                 Text(appText(R.string.download_progress, current.bytes / 1_000_000, 240), style = MaterialTheme.typography.bodySmall)
-                Text(appText(R.string.keep_open), style = MaterialTheme.typography.bodySmall)
+                if (!compact) Text(appText(R.string.keep_open), style = MaterialTheme.typography.bodySmall)
             }
             ModelState.Verifying -> {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())

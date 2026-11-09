@@ -10,6 +10,36 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CardOperationTest {
+    @Test fun manualBatchUsesOneVoiceConfirmationAndExpires() = runBlocking {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = java.nio.file.Files.createTempDirectory(base.cacheDir.toPath(), "manual-confirm-").toFile()
+        val context = object : ContextWrapper(base) { override fun getFilesDir() = folder }
+        try {
+            val targets = (1..14).map { index ->
+                val id = RecordingStore.save(context, floatArrayOf(0f), "记录$index")!!
+                RecordingStore.update(context, id) { it.put("aiState", "ready") }
+                RecordingStore.get(context, id)!!
+            }
+            RecordingStore.requestArchive(context, targets)
+            val waiting = RecordingStore.conversation(context)!!
+            assertEquals("needs_confirmation", waiting.aiState)
+            assertTrue(targets.all { !RecordingStore.get(context, it.id)!!.archived })
+            RecordingStore.update(context, waiting.id) { it.getJSONObject("operationConfirmation").put("expiresAt", 0L) }
+            RecordingStore.discardClosedConfirmations(context)
+            assertNull(RecordingStore.conversation(context))
+            assertTrue(targets.all { !RecordingStore.get(context, it.id)!!.archived })
+            RecordingStore.requestArchive(context, targets)
+            val pending = RecordingStore.conversation(context)!!
+            RecordingStore.appendConversation(context, pending.id, pending.revision,
+                "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}", floatArrayOf(0f), "confirm")
+            assertTrue(RecordingStore.commitIntake(context, RecordingStore.get(context, pending.id)!!,
+                RecordingStore.confirmedOperations(context, pending.id)!!))
+            assertTrue(targets.all { RecordingStore.get(context, it.id)!!.archived })
+            assertTrue(runCatching { RecordingStore.requestArchive(context, targets) }.isFailure)
+            assertNull(RecordingStore.conversation(context))
+        } finally { folder.deleteRecursively() }
+    }
+
     @Test fun newestConfirmationRevokesPreviousApproval() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val folder = java.nio.file.Files.createTempDirectory(base.cacheDir.toPath(), "confirmations-").toFile()

@@ -121,11 +121,5 @@ internal fun RecordContent(record: SavedRecording) {
                     color = foreground)
             }
         }
-        if (record.aiState == "pending" && record.category != "todo" && record.category != "item") {
-            Text(if (record.category == "pending") appText(R.string.classifying) else appText(R.string.organizing),
-                style = MaterialTheme.typography.bodySmall, color = accent)
-        }
-        if (record.aiState == "error" || record.aiError.isNotBlank()) Text(record.aiError.ifBlank { appText(R.string.analysis_incomplete) },
-            style = MaterialTheme.typography.bodySmall, color = accent)
     }
 }

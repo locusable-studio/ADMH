@@ -10,7 +10,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,7 +32,6 @@ internal fun CapsuleToolbar(
     colors: List<CapsuleColorFilter>, selected: CapsuleColorFilter?, showFilters: Boolean,
     allExpanded: Boolean, enabled: Boolean, onToggleFilters: () -> Unit,
     onFilter: (CapsuleColorFilter?) -> Unit, onToggleExpanded: () -> Unit, onArchiveAll: () -> Unit,
-    archiveConfirmation: ArchiveConfirmation? = null,
     onOpenSettings: (() -> Unit)? = null,
     settingsEnabled: Boolean = enabled,
     settingsNeedsAction: Boolean = false,
@@ -59,11 +58,11 @@ internal fun CapsuleToolbar(
                     }
                     IconButton(onClick = onToggleExpanded, enabled = enabled, colors = IconButtonDefaults.iconButtonColors(contentColor = ink)) {
                         Icon(painterResource(if (allExpanded) R.drawable.ic_collapse_all else R.drawable.ic_expand_all),
-                            if (allExpanded) appText(R.string.collapse_all) else appText(R.string.expand_all),
-                            Modifier.size(20.dp))
+                            appText(if (allExpanded) R.string.collapse_all else R.string.expand_all), Modifier.size(20.dp))
                     }
-                    ConfirmArchiveButton("all", appText(R.string.archive_all), enabled, archiveConfirmation,
-                        iconSize = 20.dp, onArchive = onArchiveAll)
+                    IconButton(onClick = onArchiveAll, enabled = enabled, colors = IconButtonDefaults.iconButtonColors(contentColor = ink)) {
+                        Icon(painterResource(R.drawable.ic_archive), appText(R.string.archive_all), Modifier.size(20.dp))
+                    }
                 }
                 if (onOpenSettings != null) {
                     IconButton(onClick = onOpenSettings, enabled = settingsEnabled,

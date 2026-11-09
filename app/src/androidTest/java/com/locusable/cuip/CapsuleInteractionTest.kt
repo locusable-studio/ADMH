@@ -101,6 +101,10 @@ class CapsuleInteractionTest {
         compose.onNodeWithText(clarificationQuestion("time")).assertIsDisplayed()
         compose.onNodeWithTag("intake-conversation").assertHasNoClickAction().performTouchInput { click() }
         compose.runOnIdle { assertFalse(dismissed) }
+        val bitmap = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        File(app.externalCacheDir, "capsule-unified.png").outputStream().use {
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
     }
 
     @Test fun expandingNoteShowsContentOnlyOnceAndEmptySpaceDismisses() {
@@ -139,7 +143,7 @@ class CapsuleInteractionTest {
         compose.onNodeWithContentDescription(appText(R.string.play)).performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun capsuleHasNoLongPressArchiveAndExpandedCardRequiresConfirmation() {
+    @Test fun ordinaryCardArchivesWithoutExtraConfirmation() {
         val id = "1700000000000-abc"
         seed(id, "直接归档测试")
         show()
@@ -151,8 +155,7 @@ class CapsuleInteractionTest {
         assertTrue(expandedWidth > collapsedWidth)
         compose.onNodeWithContentDescription(appText(R.string.play)).assertIsDisplayed()
         compose.onNodeWithContentDescription(appText(R.string.archive)).performClick()
-        assertFalse(runBlocking { RecordingStore.get(context, id)?.archived == true })
-        compose.onNodeWithContentDescription(appText(R.string.confirm_archive)).performClick()
+
         compose.waitUntil(timeoutMillis = 5000) { runBlocking { RecordingStore.get(context, id)?.archived == true } }
         compose.onNodeWithText("直接归档测试").assertDoesNotExist()
     }
@@ -189,7 +192,7 @@ class CapsuleInteractionTest {
         compose.onNodeWithContentDescription(appText(R.string.all_colors)).performClick()
         compose.onNodeWithText("钥匙 · 玄关").assertIsDisplayed()
         compose.onNodeWithContentDescription(appText(R.string.expand_all)).performClick()
-        compose.onNodeWithContentDescription(appText(R.string.collapse_all)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(appText(R.string.archive_all)).assertIsDisplayed()
         compose.onNodeWithContentDescription(appText(R.string.collapse_all)).performClick()
         compose.onNodeWithText("钥匙 · 玄关").assertIsDisplayed()
         compose.onNodeWithText("笔记筛选测试").assertIsDisplayed()

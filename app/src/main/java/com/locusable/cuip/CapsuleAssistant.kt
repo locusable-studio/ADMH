@@ -45,7 +45,6 @@ import kotlinx.coroutines.CancellationException
 @Composable
 internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShown: () -> Unit = {}, onDismissing: () -> Unit = {}, presentationReady: Boolean = true, dismissRequested: Boolean = false, onStartRecording: () -> Unit = voice::start, autoListen: Boolean = true,
     onOpenSettings: (() -> Unit)? = null, autoStartRequest: Int? = null) {
-    val archiveConfirmation = remember { ArchiveConfirmation() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state by voice.state.collectAsState()
     val model by voice.models.state.collectAsState()
@@ -55,6 +54,22 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
     val microphoneAllowed by rememberMicrophoneAllowed()
     val settingsAttention = rememberSettingsAttention(microphoneAllowed, conversation?.aiState == "awaiting_model")
     var question by remember { mutableStateOf("") }
+    var confirmationDetails by remember { mutableStateOf("") }
+    var operationResult by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(voice) {
+        voice.operationNotice.collect { notice ->
+            if (notice != null && System.currentTimeMillis() - notice.at < 4000) operationResult = notice.message
+        }
+    }
+    LaunchedEffect(operationResult) {
+        if (operationResult != null) { kotlinx.coroutines.delay(3500); operationResult = null }
+    }
+    LaunchedEffect(conversation?.id, conversation?.revision) {
+        val id = conversation?.id ?: return@LaunchedEffect
+        val deadline = voice.confirmationDeadline(id) ?: return@LaunchedEffect
+        kotlinx.coroutines.delay((deadline - System.currentTimeMillis()).coerceAtLeast(0))
+        voice.expireConfirmations()
+    }
     val cached = remember(voice) { voice.cachedCards() }
     var records by remember { mutableStateOf(cached.orEmpty()) }
     var recordsLoaded by remember { mutableStateOf(cached != null) }
@@ -95,7 +110,6 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
         latestOnShown()
     }
     fun dismiss(afterDismiss: () -> Unit = onClose) {
-        archiveConfirmation.cancel()
         if (closing) return
         exitState = state
         exitDraft = draft
@@ -152,13 +166,9 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
         scope.launch {
             var failed = false
             try {
-                for (record in pending) {
-                    try {
-                        voice.archiveRecord(record.id)
-                        expanded = expanded - record.id
-                    } catch (error: CancellationException) { throw error }
-                    catch (_: Exception) { failed = true }
-                }
+                try { voice.archiveRecords(pending) }
+                catch (error: CancellationException) { throw error }
+                catch (_: Exception) { failed = true }
                 if (failed) operationError = appText(R.string.archive_partial)
                 colorFilter = null
                 showFilters = false
@@ -192,6 +202,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                 }
                 if (result != null) revealResultId = result.id
                 records = data.cards
+                confirmationDetails = data.confirmationDetails
                 conversation = data.conversation
                 question = if (data.conversation == null) "" else clarificationQuestion(data.issue)
             }
@@ -240,7 +251,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
     }
     LaunchedEffect(dismissRequested) { if (dismissRequested) dismiss() }
     BackHandler { dismiss() }
-    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().cancelArchiveOutside(archiveConfirmation)) {
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         val compact = maxHeight < 420.dp
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = visibility.value }
             .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.42f)).then(blankAreaDismiss { dismiss() })
@@ -264,7 +275,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                     onToggleExpanded = {
                         expanded = if (allExpanded) expanded - visibleRecords.map { it.id }.toSet()
                             else expanded + visibleRecords.map { it.id }
-                    }, onArchiveAll = ::archiveAllRecords, archiveConfirmation = archiveConfirmation,
+                    }, onArchiveAll = ::archiveAllRecords,
                     settingsEnabled = entranceComplete && !closing && !archiving,
                     settingsNeedsAction = settingsAttention.needsAction,
                     onOpenSettings = onOpenSettings?.let { open -> { dismiss(open) } })
@@ -331,33 +342,34 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                                         content = {
                                             RecordCardContent(record, playing, playbackPosition, loading, ::play, ::archiveRecord,
                                                 playbackEnabled = !closing && state !is VoiceState.Recording && state != VoiceState.Transcribing && state != VoiceState.Saving,
-                                                archiveEnabled = !archiving && !closing, archiveConfirmation = archiveConfirmation,
+                                                archiveEnabled = !archiving && !closing,
                                                 playbackError = playError == record.id, showColors = true, onSetColor = voice::setRecordColor)
                                         })
                                 }
                             }
                         }
                     }
-                    operationError?.let { message ->
-                        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer) {
-                            Text(message, Modifier.heightIn(max = availableHeight * 0.15f).verticalScroll(rememberScrollState()).padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                    val message = operationError ?: operationResult
+                    Surface(Modifier.fillMaxWidth().heightIn(max = (availableHeight * 0.45f).coerceAtLeast(160.dp).coerceAtMost(availableHeight * 0.65f)).keepPanelOpen(),
+                        shape = RoundedCornerShape(24.dp), color = if (conversation == null && message == null && model == ModelState.Ready) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (conversation != null) {
+                                IntakeConversationContent(conversation!!, question, Modifier.weight(1f, fill = false).heightIn(max = availableHeight * 0.30f), confirmationDetails)
+                            } else if (message != null) {
+                                Text(message, Modifier.padding(8.dp).heightIn(max = availableHeight * 0.20f).verticalScroll(rememberScrollState()),
+                                    style = MaterialTheme.typography.bodyMedium, color = if (operationError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                            }
+                            if (model != ModelState.Ready) {
+                                Column(Modifier.heightIn(max = if (conversation == null) minOf(240.dp, availableHeight * 0.35f) else 64.dp)
+                                    .verticalScroll(rememberScrollState()).padding(8.dp)) { ModelDownloadCard(voice.models, compact = conversation != null) }
+                            } else {
+                                VoiceCaptureContent(exitState ?: state, if (closing) exitDraft else draft, level, voice::stop,
+                                    { if (entranceComplete && !closing) { stopPlayback(); onStartRecording() } },
+                                    processing = conversation?.aiState == "pending", canStart = conversation?.aiState != "awaiting_model",
+                                    messageMaxHeight = minOf(124.dp, availableHeight * 0.20f),
+                                    conversationVisible = conversation != null || message != null)
+                            }
                         }
-                    }
-                    conversation?.let {
-                        IntakeConversationContent(it, question, Modifier.heightIn(max = availableHeight * 0.30f))
-                    }
-                    if (model != ModelState.Ready) {
-
-                        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                            Column(Modifier.heightIn(max = minOf(240.dp, availableHeight * if (conversation == null) 0.5f else 0.24f))
-                                .verticalScroll(rememberScrollState()).padding(16.dp)) { ModelDownloadCard(voice.models) }
-                        }
-                    } else {
-                        VoiceCaptureContent(exitState ?: state, if (closing) exitDraft else draft, level, voice::stop, { if (entranceComplete && !closing) { stopPlayback(); onStartRecording() } },
-                            processing = conversation?.aiState == "pending", canStart = conversation?.aiState != "awaiting_model",
-                            messageMaxHeight = minOf(124.dp, availableHeight * if (conversation == null) 0.30f else 0.15f),
-                            conversationVisible = conversation != null)
                     }
                 }
             }

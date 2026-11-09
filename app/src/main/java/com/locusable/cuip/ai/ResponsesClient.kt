@@ -2,11 +2,10 @@ package com.locusable.cuip.ai
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import kotlin.coroutines.coroutineContext
 
 internal class AiHttpException(val status: Int, message: String) : IllegalStateException(message)
 
@@ -40,46 +39,54 @@ object ResponsesClient {
         validate(request(config, profile, request))
     }
 
-    internal suspend fun request(config: AiConfig, profile: AiProfile, request: JSONObject): String = withContext(Dispatchers.IO) {
+    internal suspend fun request(config: AiConfig, profile: AiProfile, request: JSONObject): String = suspendCancellableCoroutine { continuation ->
         config.validate(profile)
         val connection = URL(config.endpoint(profile)).openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "POST"
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 45_000
-            connection.doOutput = true
-            connection.setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.setRequestProperty("Accept", "application/json")
-            val bytes = request.toString().toByteArray(Charsets.UTF_8)
-            connection.setFixedLengthStreamingMode(bytes.size)
-            connection.outputStream.use { it.write(bytes) }
-            coroutineContext.ensureActive()
-            val status = connection.responseCode
-            if (status !in 200..299) throw AiHttpException(status,
-                when (status) {
-                    401, 403 -> "鉴权失败，请检查 API 密钥和模型权限"
-                    404 -> "接口不存在，请检查服务地址和模型名称"
-                    429 -> "请求受限，请检查额度或稍后重试"
-                    in 300..399 -> "接口发生重定向，请直接填写目标服务地址"
-                    else -> "请求失败（HTTP $status），请确认服务支持 ${profile.endpointPath} 接口"
+        continuation.invokeOnCancellation {
+            Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable { connection.disconnect() })
+        }
+        Dispatchers.IO.dispatch(continuation.context, Runnable {
+            try {
+                continuation.context.ensureActive()
+                connection.requestMethod = "POST"
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 15_000
+                connection.readTimeout = 45_000
+                connection.doOutput = true
+                connection.setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.setRequestProperty("Accept", "application/json")
+                val bytes = request.toString().toByteArray(Charsets.UTF_8)
+                connection.setFixedLengthStreamingMode(bytes.size)
+                connection.outputStream.use { it.write(bytes) }
+                continuation.context.ensureActive()
+                val status = connection.responseCode
+                if (status !in 200..299) throw AiHttpException(status,
+                    when (status) {
+                        401, 403 -> "鉴权失败，请检查 API 密钥和模型权限"
+                        404 -> "接口不存在，请检查服务地址和模型名称"
+                        429 -> "请求受限，请检查额度或稍后重试"
+                        in 300..399 -> "接口发生重定向，请直接填写目标服务地址"
+                        else -> "请求失败（HTTP $status），请确认服务支持 ${profile.endpointPath} 接口"
+                    }
+                )
+                val body = connection.inputStream.use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        continuation.context.ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        check(output.size() + count <= 1_048_576) { "接口响应过大" }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toString("UTF-8")
                 }
-            )
-            val body = connection.inputStream.use { input ->
-                val output = java.io.ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                while (true) {
-                    coroutineContext.ensureActive()
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    check(output.size() + count <= 1_048_576) { "接口响应过大" }
-                    output.write(buffer, 0, count)
-                }
-                output.toString("UTF-8")
-            }
-            body
-        } finally { connection.disconnect() }
+                continuation.resumeWith(Result.success(body))
+            } catch (error: Throwable) {
+                continuation.resumeWith(Result.failure(error))
+            } finally { connection.disconnect() }
+        })
     }
 
     fun userMessage(error: Exception): String = when (error) {
