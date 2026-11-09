@@ -109,7 +109,7 @@ class CapsuleInteractionTest {
         show(onClose = { closed = true })
         compose.onNodeWithText("短笔记").performClick()
         compose.onAllNodesWithText("短笔记").assertCountEquals(1)
-        compose.onNodeWithContentDescription("播放语音").assertIsDisplayed()
+        compose.onNodeWithContentDescription(appText(R.string.play)).assertIsDisplayed()
         compose.onNodeWithText("短笔记").performClick()
         val bounds = compose.onNodeWithText("短笔记").fetchSemanticsNode().boundsInRoot
         compose.onRoot().performTouchInput { click(Offset(bounds.left - 40f, bounds.center.y)) }
@@ -135,8 +135,8 @@ class CapsuleInteractionTest {
         seed("1700000000002-abc", "更新的笔记二")
         show()
         compose.onNodeWithText(text).performClick()
-        compose.onNodeWithText("笔记", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("播放语音").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.note), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription(appText(R.string.play)).performScrollTo().assertIsDisplayed()
     }
 
     @Test fun capsuleHasNoLongPressArchiveAndExpandedCardRequiresConfirmation() {
@@ -149,7 +149,7 @@ class CapsuleInteractionTest {
         pill.performClick()
         val expandedWidth = compose.onNodeWithText("直接归档测试").fetchSemanticsNode().boundsInRoot.width
         assertTrue(expandedWidth > collapsedWidth)
-        compose.onNodeWithContentDescription("播放语音").assertIsDisplayed()
+        compose.onNodeWithContentDescription(appText(R.string.play)).assertIsDisplayed()
         compose.onNodeWithContentDescription(appText(R.string.archive)).performClick()
         assertFalse(runBlocking { RecordingStore.get(context, id)?.archived == true })
         compose.onNodeWithContentDescription(appText(R.string.confirm_archive)).performClick()
@@ -162,35 +162,35 @@ class CapsuleInteractionTest {
         seed(id, "颜色测试")
         show()
         compose.onNodeWithText("颜色测试").performClick()
-        compose.onNodeWithContentDescription("雾蓝").performScrollTo().performClick()
+        compose.onNodeWithContentDescription(appText(R.string.color_5)).performScrollTo().performClick()
         compose.waitUntil(5000) { runBlocking { RecordingStore.get(context, id)?.colorIndex == 6 } }
-        compose.onNodeWithContentDescription("雾蓝").assertIsSelected()
+        compose.onNodeWithContentDescription(appText(R.string.color_5)).assertIsSelected()
         if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("visual") == "true") Thread.sleep(30000)
         assertEquals(0, runBlocking { RecordingStore.get(context, id)!!.revision })
         runBlocking { assertTrue(RecordingStore.update(context, id, 0) { it.put("aiState", "ready") }) }
         assertEquals(6, runBlocking { RecordingStore.get(context, id)!!.colorIndex })
-        compose.onNodeWithContentDescription("玫瑰").performScrollTo().performClick()
+        compose.onNodeWithContentDescription(appText(R.string.color_0)).performScrollTo().performClick()
         compose.waitUntil(5000) { runBlocking { RecordingStore.get(context, id)?.colorIndex == 1 } }
-        compose.onNodeWithContentDescription("玫瑰").assertIsSelected()
+        compose.onNodeWithContentDescription(appText(R.string.color_0)).assertIsSelected()
     }
 
     @Test fun toolbarFiltersAndExpandsVisibleCardsIndependently() {
         seed("1700000000000-abc", "笔记筛选测试")
         seed("1700000000001-abc", "物品筛选测试", "item")
         show()
-        compose.onNodeWithContentDescription("颜色筛选").performClick()
-        compose.onNodeWithContentDescription("筛选雾蓝").performClick()
+        compose.onNodeWithContentDescription(appText(R.string.filter_color)).performClick()
+        compose.onNodeWithContentDescription(appText(R.string.filter_named_color, appText(R.string.color_5))).performClick()
         compose.onNodeWithText("钥匙 · 玄关").assertDoesNotExist()
         compose.onNodeWithText("笔记筛选测试").assertIsDisplayed()
-        compose.onNodeWithContentDescription("全部展开").performClick()
-        compose.onNodeWithContentDescription("播放语音").assertIsDisplayed()
-        compose.onNodeWithContentDescription("全部收起").performClick()
-        compose.onNodeWithContentDescription("播放语音").assertDoesNotExist()
-        compose.onNodeWithContentDescription("全部颜色").performClick()
+        compose.onNodeWithContentDescription(appText(R.string.expand_all)).performClick()
+        compose.onNodeWithContentDescription(appText(R.string.play)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(appText(R.string.collapse_all)).performClick()
+        compose.onNodeWithContentDescription(appText(R.string.play)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(appText(R.string.all_colors)).performClick()
         compose.onNodeWithText("钥匙 · 玄关").assertIsDisplayed()
-        compose.onNodeWithContentDescription("全部展开").performClick()
-        compose.onNodeWithContentDescription("全部收起").assertIsDisplayed()
-        compose.onNodeWithContentDescription("全部收起").performClick()
+        compose.onNodeWithContentDescription(appText(R.string.expand_all)).performClick()
+        compose.onNodeWithContentDescription(appText(R.string.collapse_all)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(appText(R.string.collapse_all)).performClick()
         compose.onNodeWithText("钥匙 · 玄关").assertIsDisplayed()
         compose.onNodeWithText("笔记筛选测试").assertIsDisplayed()
     }
@@ -202,8 +202,8 @@ class CapsuleInteractionTest {
         runBlocking { RecordingStore.update(context, id) { it.put("aiState", "pending").put("colorIndex", 1) } }
         show()
         compose.onNodeWithTag("intake-conversation").assertIsDisplayed()
-        compose.onNodeWithContentDescription("颜色筛选").performClick()
-        compose.onNodeWithContentDescription("筛选雾蓝").performClick()
+        compose.onNodeWithContentDescription(appText(R.string.filter_color)).performClick()
+        compose.onNodeWithContentDescription(appText(R.string.filter_named_color, appText(R.string.color_5))).performClick()
         runBlocking { RecordingStore.update(context, id) { it.put("aiState", "ready") } }
         compose.onNodeWithTag("intake-conversation").assertDoesNotExist()
         compose.onNodeWithText("整理后的记录").assertIsDisplayed()

@@ -29,24 +29,24 @@ class VoiceSheetLayoutTest {
                 }
             }
         }
-        val idleBounds = compose.onNodeWithContentDescription("录音胶囊").fetchSemanticsNode().boundsInRoot
+        val idleBounds = compose.onNodeWithContentDescription(appText(R.string.recording_capsule)).fetchSemanticsNode().boundsInRoot
         assertEquals(idleBounds.height, idleBounds.width, 1f)
-        compose.onNodeWithContentDescription("开始录音").assertIsDisplayed().performClick()
-        val activeBounds = compose.onNodeWithContentDescription("录音胶囊").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithContentDescription(appText(R.string.start_recording)).assertIsDisplayed().performClick()
+        val activeBounds = compose.onNodeWithContentDescription(appText(R.string.recording_capsule)).fetchSemanticsNode().boundsInRoot
         assertTrue(activeBounds.width > idleBounds.width)
         assertEquals(idleBounds.height, activeBounds.height, 1f)
         assertEquals(idleBounds.right, activeBounds.right, 1f)
-        compose.onNodeWithContentDescription("结束录音").assertIsDisplayed()
+        compose.onNodeWithContentDescription(appText(R.string.stop_recording)).assertIsDisplayed()
         compose.onNodeWithText("30").assertDoesNotExist()
         compose.runOnIdle { draft = "正在识别的内容" }
         compose.onNodeWithText("正在识别的内容").assertIsDisplayed()
-        compose.onNodeWithContentDescription("结束录音").performClick()
-        compose.onNodeWithText("正在转写").assertIsDisplayed()
+        compose.onNodeWithContentDescription(appText(R.string.stop_recording)).performClick()
+        compose.onNodeWithText(appText(R.string.transcribing)).assertIsDisplayed()
         compose.runOnIdle { state = VoiceState.Result("已保存内容"); draft = "旧转写" }
         compose.onNodeWithText("旧转写").assertDoesNotExist()
         compose.runOnIdle { state = VoiceState.Empty("未识别到有效内容，本次未保存。") }
         compose.onNodeWithText(appText(R.string.recording_no_speech)).assertIsDisplayed().assertHasNoClickAction()
-        compose.onNodeWithContentDescription("开始录音").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription(appText(R.string.start_recording)).assertIsDisplayed().performClick()
         compose.onNodeWithText("旧转写").assertDoesNotExist()
         compose.runOnIdle { state = VoiceState.Failed("麦克风权限未开启，请在应用设置中开启。") }
         compose.onNodeWithText(appText(R.string.microphone_denied)).assertIsDisplayed().assertHasNoClickAction()
@@ -77,11 +77,11 @@ class VoiceSheetLayoutTest {
                 }
             }
         }
-        val right = compose.onNodeWithContentDescription("结束录音").fetchSemanticsNode().boundsInRoot.right
+        val right = compose.onNodeWithContentDescription(appText(R.string.stop_recording)).fetchSemanticsNode().boundsInRoot.right
         compose.mainClock.autoAdvance = false
         compose.runOnIdle { state = VoiceState.Empty("无内容") }
         compose.mainClock.advanceTimeBy(96)
-        val during = compose.onNodeWithContentDescription("开始录音").fetchSemanticsNode().boundsInRoot.right
+        val during = compose.onNodeWithContentDescription(appText(R.string.start_recording)).fetchSemanticsNode().boundsInRoot.right
         assertEquals(right, during, 1f)
         compose.mainClock.autoAdvance = true
     }
@@ -97,13 +97,13 @@ class VoiceSheetLayoutTest {
                 }
             }
         }
-        compose.onNodeWithContentDescription("录音胶囊").performTouchInput {
+        compose.onNodeWithContentDescription(appText(R.string.recording_capsule)).performTouchInput {
             click(Offset(width * 0.2f, center.y))
         }
         assertFalse(dismissed)
         assertFalse(stopped)
         compose.runOnIdle { state = VoiceState.Transcribing }
-        compose.onNodeWithContentDescription("录音胶囊").performTouchInput {
+        compose.onNodeWithContentDescription(appText(R.string.recording_capsule)).performTouchInput {
             click(Offset(width * 0.2f, center.y))
         }
         assertFalse(dismissed)
