@@ -165,16 +165,18 @@ class CapsuleInteractionTest {
         seed(id, "颜色测试")
         show()
         compose.onNodeWithText("颜色测试").performClick()
+        compose.onNodeWithTag("record-color-toggle").performClick()
         compose.onNodeWithContentDescription(appText(R.string.color_5)).performScrollTo().performClick()
         compose.waitUntil(5000) { runBlocking { RecordingStore.get(context, id)?.colorIndex == 6 } }
-        compose.onNodeWithContentDescription(appText(R.string.color_5)).assertIsSelected()
+        compose.onNodeWithContentDescription(appText(R.string.color_5)).assertDoesNotExist()
         if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("visual") == "true") Thread.sleep(30000)
         assertEquals(0, runBlocking { RecordingStore.get(context, id)!!.revision })
         runBlocking { assertTrue(RecordingStore.update(context, id, 0) { it.put("aiState", "ready") }) }
         assertEquals(6, runBlocking { RecordingStore.get(context, id)!!.colorIndex })
+        compose.onNodeWithTag("record-color-toggle").performClick()
         compose.onNodeWithContentDescription(appText(R.string.color_0)).performScrollTo().performClick()
         compose.waitUntil(5000) { runBlocking { RecordingStore.get(context, id)?.colorIndex == 1 } }
-        compose.onNodeWithContentDescription(appText(R.string.color_0)).assertIsSelected()
+        compose.onNodeWithContentDescription(appText(R.string.color_0)).assertDoesNotExist()
     }
 
     @Test fun toolbarFiltersAndExpandsVisibleCardsIndependently() {

@@ -38,9 +38,8 @@ internal fun RecordCardContent(
     var colorError by remember(record.id) { mutableStateOf(false) }
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        RecordContent(record)
-        if (showColors && !record.archived) {
-            RecordColorPicker(record.category, record.colorIndex, !savingColor && onSetColor != null) { color ->
+        RecordContent(record, colorControl = if (showColors && !record.archived) ({
+            RecordColorControl(record.category, record.colorIndex, !savingColor && onSetColor != null) { color ->
                 if (!savingColor && onSetColor != null) {
                     savingColor = true
                     colorError = false
@@ -52,9 +51,8 @@ internal fun RecordCardContent(
                     }
                 }
             }
-            HorizontalDivider(color = recordForegroundColor(record.category, record.colorIndex).copy(alpha = 0.2f))
-            if (colorError) Text(appText(R.string.color_save_failed), style = MaterialTheme.typography.bodySmall)
-        }
+        }) else null)
+        if (colorError) Text(appText(R.string.color_save_failed), style = MaterialTheme.typography.bodySmall)
         FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(4.dp)) {

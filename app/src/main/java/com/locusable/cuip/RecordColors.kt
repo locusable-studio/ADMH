@@ -9,9 +9,10 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -48,6 +49,32 @@ internal fun RecordColorPicker(category: String, selected: Int, enabled: Boolean
                         if (selected == index) foreground else foreground.copy(alpha = 0.25f), CircleShape),
                     contentAlignment = Alignment.Center) {
                     if (selected == index) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(14.dp), tint = foreground)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RecordColorControl(category: String, selected: Int, enabled: Boolean, onSelect: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxWidth().requiredHeight(48.dp), contentAlignment = Alignment.CenterEnd) {
+        val width by androidx.compose.animation.core.animateDpAsState(
+            if (expanded) maxWidth else 40.dp,
+            animationSpec = androidx.compose.animation.core.tween(180), label = "cardColorWidth")
+        Surface(Modifier.width(width).height(48.dp), shape = MaterialTheme.shapes.extraLarge,
+            color = if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (expanded) Box(Modifier.weight(1f)) {
+                    RecordColorPicker(category, selected, enabled) {
+                        expanded = false
+                        onSelect(it)
+                    }
+                } else Spacer(Modifier.weight(1f))
+                IconButton(onClick = { expanded = !expanded }, enabled = enabled, modifier = Modifier.width(40.dp).testTag("record-color-toggle")) {
+                    Box(Modifier.size(20.dp).background(recordContainerColor(category, selected), CircleShape)
+                        .border(1.dp, recordForegroundColor(category, selected).copy(alpha = 0.5f), CircleShape)
+                        .semantics { contentDescription = appText(R.string.change_card_color, settingLabel(recordColorNames[selected.coerceIn(1, recordColorNames.size) - 1])) })
                 }
             }
         }

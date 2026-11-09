@@ -255,4 +255,5 @@
     <string name="operation_update">Update</string>
     <string name="operation_complete">Complete</string>
     <string name="intake_retrying">The AI connection timed out. Retrying automatically…</string>
+    <string name="change_card_color">Change color: %1$s</string>
 </resources>

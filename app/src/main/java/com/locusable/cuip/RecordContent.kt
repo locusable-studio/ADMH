@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -22,7 +23,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun RecordContent(record: SavedRecording) {
+internal fun RecordContent(record: SavedRecording, colorControl: (@Composable () -> Unit)? = null) {
 
     val label = when (record.category) { "todo" -> appText(R.string.todo); "item" -> appText(R.string.item); "ledger" -> appText(R.string.ledger); "measurement" -> appText(R.string.measurement); "note" -> appText(R.string.note); else -> appText(R.string.records) }
     val icon = when (record.category) { "todo" -> if (record.archived) R.drawable.ic_archive else R.drawable.ic_reminder; "item" -> R.drawable.ic_inventory; "ledger" -> R.drawable.ic_ledger; "measurement" -> R.drawable.ic_measurement; else -> R.drawable.ic_note }
@@ -30,13 +31,16 @@ internal fun RecordContent(record: SavedRecording) {
     val accent = foreground.copy(alpha = 0.8f)
     val insetColor = foreground.copy(alpha = 0.06f).compositeOver(recordContainerColor(record.category, record.colorIndex))
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (record.aiState == "pending" && !record.archived) ClassificationIndicator(size = 16.dp, color = accent)
-            else Icon(painterResource(icon), null, Modifier.size(16.dp), tint = accent)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = accent)
-            Spacer(Modifier.weight(1f))
-            Text(record.timeLabel, style = MaterialTheme.typography.labelMedium, color = accent)
+        Box(Modifier.fillMaxWidth().zIndex(1f)) {
+            Row(Modifier.fillMaxWidth().padding(end = if (colorControl != null) 40.dp else 0.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (record.aiState == "pending" && !record.archived) ClassificationIndicator(size = 16.dp, color = accent)
+                else Icon(painterResource(icon), null, Modifier.size(16.dp), tint = accent)
+                Text(label, style = MaterialTheme.typography.labelMedium, color = accent)
+                Spacer(Modifier.weight(1f))
+                Text(record.timeLabel, style = MaterialTheme.typography.labelMedium, color = accent)
+            }
+            if (colorControl != null) Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) { colorControl() }
         }
         when (record.category) {
             "ledger" -> LedgerCardContent(record)

@@ -255,4 +255,5 @@
     <string name="operation_update">修改</string>
     <string name="operation_complete">完成</string>
     <string name="intake_retrying">AI 连接超时，正在自动重试…</string>
+    <string name="change_card_color">更改颜色：%1$s</string>
 </resources>
