@@ -144,7 +144,7 @@ internal fun CapsuleToolbar(
                                     Box(Modifier.size(32.dp).background(
                                         if (active) scheme.secondaryContainer else Color.Transparent, CircleShape),
                                         contentAlignment = Alignment.Center) {
-                                        Icon(painterResource(type?.icon ?: R.drawable.ic_check), null,
+                                        Icon(painterResource(type?.icon ?: R.drawable.ic_all_types), null,
                                             Modifier.size(20.dp), tint = if (active) scheme.onSecondaryContainer else ink)
                                     }
                                 }
