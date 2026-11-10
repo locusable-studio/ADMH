@@ -31,6 +31,107 @@ class IntakeConversationTest {
         try { block(context) } finally { root.deleteRecursively() }
     }
 
+    @Test fun cancellingAClarificationEndsIntakeWithoutPublishingOrChangingCards() = runBlocking {
+        isolated { context ->
+            val kept = CardRepository.save(context, FloatArray(160), "保留的笔记")!!
+            CardRepository.update(context, kept) { it.put("aiState", "ready").put("category", "note") }
+            val id = CardRepository.save(context, FloatArray(160), "明天取快递")!!
+            CardRepository.update(context, id) {
+                it.put("aiState", "needs_confirmation").put("intakeReview",
+                    JSONObject().put("question", "明天几点？"))
+            }
+            val waiting = CardRepository.get(context, id)!!
+            ConversationCoordinator.appendConversation(context, id, waiting.revision,
+                "${System.currentTimeMillis()}-${UUID.randomUUID()}", FloatArray(160), "算了，不记了")
+            val record = CardRepository.get(context, id)!!
+            val result = IntakeAgent(
+                next = { """{"tool":"cancel","quote":"算了，不记了"}""" },
+                search = { error("Cancellation cannot change cards") },
+                review = { _, _, _ -> error("Cancellation needs no extraction") },
+            ).run(record.text, ConversationCoordinator.modelMessages(context, record), allowReply = false)
+            assertTrue(IntakeCommitter.commitIntake(context, record, result))
+            assertFalse(IntakeCommitter.commitIntake(context, record, result))
+            assertNull(ConversationCoordinator.conversation(context))
+            assertEquals(listOf(kept), CardRepository.list(context).map { it.id })
+            assertEquals(appText(R.string.operation_cancelled), ConversationCoordinator.messages(context).last().text)
+        }
+    }
+
+    @Test fun mixedCreateAndUpdatePublishOneCompleteResultAndCannotReplay() = runBlocking {
+        isolated { context ->
+            val target = CardRepository.save(context, FloatArray(160), "旧正文")!!
+            CardRepository.update(context, target) { it.put("aiState", "ready").put("category", "note") }
+            val old = CardRepository.get(context, target)!!
+            val updateText = "把旧笔记改成新正文。"
+            val createText = "另外保存新的笔记。"
+            val id = CardRepository.save(context, FloatArray(160), updateText + createText)!!
+            val record = CardRepository.get(context, id)!!
+            val update = JSONObject().put("text", updateText).put("category", "note")
+                .put("sourceStart", 0).put("sourceEnd", updateText.length).put("operation", "update")
+                .put("patch", JSONObject().put("text", "新正文"))
+                .put("memoryReference", JSONObject().put("id", target).put("revision", old.revision))
+            val create = JSONObject().put("text", createText).put("category", "note").put("noteText", "新的笔记")
+                .put("sourceStart", updateText.length).put("sourceEnd", record.text.length)
+            assertTrue(IntakeCommitter.commitIntake(context, record, listOf(update, create)))
+            val messages = ConversationCoordinator.messages(context)
+            assertEquals(2, messages.size)
+            val result = messages.last().text
+            assertTrue(result.contains("旧正文") && result.contains("新正文") && result.contains("新的笔记"))
+            assertEquals(2, result.lines().size)
+            assertFalse(IntakeCommitter.commitIntake(context, record, listOf(update, create)))
+            assertEquals(messages, ConversationCoordinator.messages(context))
+        }
+    }
+
+    @Test fun completedContextKeepsRolesAndReplyDoesNotCreateCard() = runBlocking {
+        isolated { context ->
+            val first = JSONObject().put("id", "first").put("createdAt", System.currentTimeMillis())
+                .put("text", "明天下午三点取快递")
+            ConversationCoordinator.rememberResult(context, first, "已保存：明天下午三点取快递")
+            val history = ConversationCoordinator.history(context)
+            assertEquals(2, history.length())
+            val id = CardRepository.save(context, FloatArray(160), "是的",
+                conversationHistory = history.toString())!!
+            val record = CardRepository.get(context, id)!!
+            val messages = ConversationCoordinator.modelMessages(context, record)
+            assertEquals(3, messages.length())
+            assertEquals("assistant", messages.getJSONObject(1).getString("role"))
+            assertEquals("是的", messages.getJSONObject(2).getString("content"))
+            val agent = IntakeAgent(
+                next = { input ->
+                    assertEquals(messages.toString(), input.toString())
+                    """{"tool":"reply","message":"好的。"}"""
+                },
+                search = { error("Acknowledgement must not recall or mutate") },
+                review = { _, _, _ -> error("No card to review") },
+            )
+            val drafts = agent.run(record.text, messages)
+            assertTrue(IntakeCommitter.commitIntake(context, record, drafts))
+            assertTrue(CardRepository.get(context, id)!!.archived)
+            assertFalse(CardRepository.list(context).any { it.id == id })
+            assertEquals("好的。", ConversationCoordinator.operationNotice.value?.message)
+            ConversationCoordinator.closeConversation(context)
+            assertEquals(0, ConversationCoordinator.history(context).length())
+        }
+    }
+
+    @Test fun replyCannotDropAnUnfinishedClarification() = runBlocking {
+        isolated { context ->
+            val id = CardRepository.save(context, FloatArray(160), "明天取快递")!!
+            CardRepository.update(context, id) {
+                it.put("conversationTurns", JSONArray().put(JSONObject()
+                    .put("text", "明天取快递").put("at", System.currentTimeMillis())))
+            }
+            val record = CardRepository.get(context, id)!!
+            try {
+                IntakeCommitter.commitIntake(context, record, listOf(JSONObject()
+                    .put("text", record.text).put("conversationReply", "好的")))
+                fail("Unfinished intake must not be discarded")
+            } catch (_: IllegalStateException) { }
+            assertFalse(CardRepository.get(context, id)!!.archived)
+        }
+    }
+
     @Test fun existingConversationTableMigratesWithoutLosingAnswers() = runBlocking {
         isolated { context ->
             val path = File(context.filesDir, "cuip.db")

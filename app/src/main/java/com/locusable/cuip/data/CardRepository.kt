@@ -56,7 +56,7 @@ internal object CardRepository {
         mutex.withLock { refreshIndex(context) }
     }
 
-    suspend fun save(context: Context, samples: FloatArray, text: String, stableId: String? = null, aiReady: Boolean = true): String? = withContext(Dispatchers.IO) {
+    suspend fun save(context: Context, samples: FloatArray, text: String, stableId: String? = null, aiReady: Boolean = true, conversationHistory: String? = null): String? = withContext(Dispatchers.IO) {
         mutex.withLock {
         if (!hasTranscriptContent(text)) return@withLock null
         require(samples.isNotEmpty()) { "录音为空" }
@@ -71,7 +71,7 @@ internal object CardRepository {
         samples.forEach { buffer.putShort((it * 32768f).toInt().coerceIn(-32768, 32767).toShort()) }
         write(File(directory(context), "$id.wav"), buffer.array())
         try {
-            saveText(context, id, text.trim(), aiReady)
+            saveText(context, id, text.trim(), aiReady, conversationHistory)
         } catch (error: Throwable) {
             File(directory(context), "$id.wav").delete()
             throw error
@@ -80,7 +80,7 @@ internal object CardRepository {
         }
     }
 
-    private suspend fun saveText(context: Context, id: String, text: String, aiReady: Boolean) = withContext(Dispatchers.IO) {
+    private suspend fun saveText(context: Context, id: String, text: String, aiReady: Boolean, conversationHistory: String?) = withContext(Dispatchers.IO) {
         val audio = File(directory(context), "$id.wav")
         check(audio.isFile) { "录音文件不存在" }
         val record = JSONObject().put("id", id).put("text", text).put("audio", audio.name)
@@ -88,6 +88,7 @@ internal object CardRepository {
             .put("durationMillis", (audio.length() - 44).coerceAtLeast(0) / 32)
             .put("schemaVersion", 1).put("confirmationSession", ConfirmationSession.current).put("vectorEligible", true).put("category", "pending").put("aiState", if (aiReady) "pending" else "awaiting_model")
             .put("colorIndex", 6).put("automaticColor", true).put("revision", 0).put("zoneId", java.time.ZoneId.systemDefault().id)
+        if (conversationHistory != null) record.put("conversationHistory", org.json.JSONArray(conversationHistory))
         persist(context, id, record)
         markChanged(context, id)
     }

@@ -11,5 +11,6 @@ internal data class AssistantContentState(
     val confirmationDetails: String = "",
     val loaded: Boolean = false,
     val failed: Boolean = false,
+    val completedMessages: List<ConversationMessage> = emptyList(),
     val conversationMessages: List<ConversationMessage> = emptyList(),
 )

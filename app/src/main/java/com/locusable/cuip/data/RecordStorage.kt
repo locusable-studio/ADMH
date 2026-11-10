@@ -103,6 +103,7 @@ internal object RecordStorage {
 
     internal fun readCards(context: Context, id: String): List<CardRecord> {
         val root = metadata(context, id)
+        if (root?.optBoolean("conversationOnly") == true) return emptyList()
         val cards = root?.optJSONArray("cards") ?: return listOfNotNull(read(context, id, root))
         return (0 until cards.length()).mapNotNull { read(context, cards.getJSONObject(it).getString("id"), root) }
     }

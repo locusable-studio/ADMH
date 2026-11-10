@@ -58,12 +58,17 @@ class VoiceViewModel internal constructor(application: Application, private val 
         closeConfirmationSession()
     }
 
+    internal fun startNewConversation() {
+        cancelRecording()
+        closeAssistant()
+    }
+
     val models = SpeechModelStore.get(application)
     internal fun cachedCards() = CardRepository.cachedList(recordsContext)
         ?.filter { !it.archived && it.intakeComplete }
 
     internal val recordings = CardRepository.changes.map { CardRepository.list(recordsContext) }
-    internal val capsuleRecords = kotlinx.coroutines.flow.combine(CardRepository.changes, ConversationCoordinator.confirmationSessions) { _, _ ->
+    internal val capsuleRecords = kotlinx.coroutines.flow.combine(CardRepository.changes, ConversationCoordinator.confirmationSessions, ConversationCoordinator.sessionChanges) { _, _, _ ->
         try {
             ConversationCoordinator.discardClosedConfirmations(recordsContext)
             val records = CardRepository.list(recordsContext)
@@ -74,6 +79,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
                 conversation?.let { ConversationCoordinator.conversationIssue(recordsContext, it.id) }.orEmpty(),
                 confirmationDetails = conversation?.let { ConversationCoordinator.confirmationDetails(recordsContext, it.id) }.orEmpty(),
                 loaded = true,
+                completedMessages = ConversationCoordinator.messages(recordsContext).map { ConversationMessage(it.text, it.fromUser) },
                 conversationMessages = conversation?.let { record ->
                     buildList {
                         ConversationCoordinator.turns(recordsContext, record).forEach { turn ->
@@ -90,7 +96,6 @@ class VoiceViewModel internal constructor(application: Application, private val 
         }
     }
 
-    internal val operationNotice = ConversationCoordinator.operationNotice.map { notice -> notice?.takeIf { it.directory == recordsContext.filesDir.absolutePath } }
     internal suspend fun confirmationDeadline(id: String) = ConversationCoordinator.confirmationDeadline(recordsContext, id)
     internal suspend fun expireConfirmations() = ConversationCoordinator.discardClosedConfirmations(recordsContext)
     internal suspend fun archiveRecord(id: String) = CardRepository.archive(recordsContext, id)

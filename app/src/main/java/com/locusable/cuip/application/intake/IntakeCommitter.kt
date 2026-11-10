@@ -4,6 +4,7 @@ import android.content.Context
 import com.locusable.cuip.R
 import com.locusable.cuip.agent.IntakeReview
 import com.locusable.cuip.appText
+import com.locusable.cuip.application.conversation.ConversationCoordinator
 import com.locusable.cuip.application.conversation.ConversationCoordinator.confirmationSession
 import com.locusable.cuip.application.conversation.ConversationCoordinator.notifyOperation
 import com.locusable.cuip.data.CardRepository.save
@@ -38,6 +39,36 @@ internal object IntakeCommitter {
         mutex.withLock {
             val current = read(context, expected.id) ?: return@withLock false
             if (current.archived || current.revision != expected.revision || current.aiState != "pending") return@withLock false
+            if (drafts.size == 1 && drafts.single().optBoolean("cancelIntake")) {
+                val root = metadata(context, expected.id) ?: return@withLock false
+                val turns = root.optJSONArray("conversationTurns")
+                val latest = if (turns != null && turns.length() > 0) turns.getJSONObject(turns.length() - 1).getString("text") else expected.text
+                val quote = drafts.single().getString("cancelQuote")
+                require(quote.isNotBlank() && latest.contains(quote))
+                root.remove("operationConfirmation")
+                root.remove("proposedDrafts")
+                root.remove("intakeReview")
+                root.put("aiState", "ready").put("archived", true).put("vectorEligible", false)
+                    .put("conversationOnly", true).put("authorizationCancelled", true)
+                    .put("revision", current.revision + 1)
+                persist(context, expected.id, root)
+                notifyOperation(context, root, appText(R.string.operation_cancelled))
+                markChanged(context, expected.id)
+                return@withLock true
+            }
+            if (drafts.size == 1 && drafts.single().has("conversationReply")) {
+                val root = metadata(context, expected.id) ?: return@withLock false
+                check(!root.has("operationConfirmation") && !root.has("conversationTurns")) { "待处理录入不能以普通回复结束" }
+                val reply = drafts.single().getString("conversationReply")
+                require(reply.isNotBlank() && reply.length <= 300)
+                root.put("aiState", "ready").put("archived", true).put("vectorEligible", false)
+                    .put("conversationOnly", true)
+                    .put("revision", current.revision + 1)
+                persist(context, expected.id, root)
+                notifyOperation(context, root, reply)
+                markChanged(context, expected.id)
+                return@withLock true
+            }
             for (draft in drafts) {
                 val reference = draft.optJSONObject("memoryReference") ?: continue
                 val memory = read(context, reference.getString("id"))
@@ -127,7 +158,7 @@ internal object IntakeCommitter {
                 when (operation) {
                     "update" -> {
                         val patch = draft.getJSONObject("patch")
-                        operationResults += CardPatchApplier.apply(target, patch).map { OperationFeedback.describe(it) }
+                        operationResults += OperationFeedback.describeAll(CardPatchApplier.apply(target, patch))
                     }
                     "complete" -> target.put("reminderState", "completed").put("reminderAt", 0).put("archived", true)
                     "archive" -> target.put("archived", true)
@@ -156,10 +187,16 @@ internal object IntakeCommitter {
                 markChanged(context, id)
                 read(context, id)?.let { ReminderManager.schedule(context, it) }
             }
-            if (!manual && operations.isNotEmpty()) {
+            if (!manual && !needsConfirmation) {
                 operationResults += operations.filter { it.getString("operation") != "update" }.map {
                     appText(if (it.getString("operation") == "archive") R.string.operation_archived else R.string.operation_completed)
                 }.distinct()
+                operationResults += cards.filter { it.optString("operation", "create") == "create" }.map { card ->
+                    val text = card.optString("reminderText").ifBlank {
+                        card.optString("noteText").ifBlank { card.optString("text") }
+                    }
+                    appText(R.string.saved_card_result, text.take(text.offsetByCodePoints(0, minOf(100, text.codePointCount(0, text.length)))))
+                }
                 notifyOperation(context, root, operationResults.joinToString("\n"))
             }
             markChanged(context, expected.id)

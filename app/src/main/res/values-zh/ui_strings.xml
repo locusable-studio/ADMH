@@ -267,4 +267,5 @@
     <string name="expand_conversation">展开本次对话</string>
     <string name="collapse_conversation">收起本次对话</string>
     <string name="saved_card_result">已保存：%1$s</string>
+    <string name="new_conversation">新对话</string>
 </resources>

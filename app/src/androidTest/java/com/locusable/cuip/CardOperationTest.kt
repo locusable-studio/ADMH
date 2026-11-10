@@ -153,7 +153,7 @@ class CardOperationTest {
                         continue
                     }
                     val turnId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
-                    ConversationCoordinator.appendConversation(context, commandId, waiting.revision, turnId, floatArrayOf(0.1f), "确认执行")
+                    ConversationCoordinator.appendConversation(context, commandId, waiting.revision, turnId, floatArrayOf(0.1f), "是的")
                     val confirmed = CardRepository.get(context, commandId)!!
                     val approved = ConversationCoordinator.confirmedOperations(context, commandId)!!
                     assertTrue(IntakeCommitter.commitIntake(context, confirmed, approved))

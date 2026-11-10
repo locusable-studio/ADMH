@@ -14,6 +14,7 @@ internal object ResolveIntentSkill : IntakeSkill<IntentInput, SaveIntent> {
         "category" to SkillSchema.string("auto", "note", "todo", "item", "ledger", "measurement"),
         "quote" to SkillSchema.string())
     override val instructions = """
+        user回答要结合上一条assistant问题解释。“是的”“确认”是对该问题的肯定，不是要保存的正文；若此前操作已完成，不得重复执行。卡片内容不包含对话控制词，原文审计覆盖与正文提取分开。
         先结合全部对话识别最新用户要求。每个entry输出intent={"mode":"auto|new|update","category":"auto|note|todo|item|ledger|measurement","quote":"用户明确指令的逐字原话"}。
         mode和category不是auto时quote必须有原文依据。明确“保存为某类型”优先于自动分类，默认new，不能擅自覆盖同名旧卡；只有明确要求修改已有卡才用update。
         “现在”或同名本身不代表覆盖。只有用户明确修改/替换意图，或本次上下文已经唯一指向正在修改的卡片时，才检索并update；其他独立状态陈述默认新建。

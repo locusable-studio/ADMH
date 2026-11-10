@@ -1,6 +1,7 @@
 package com.locusable.cuip
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
@@ -44,6 +45,26 @@ class ConversationBubblesTest {
         compose.onNodeWithTag("bubbles").performClick()
         compose.onNodeWithText("明天提醒我取快递").assertDoesNotExist()
         assertEquals(compact, compose.onNodeWithTag("bubbles").fetchSemanticsNode().boundsInRoot.height, 0.5f)
+    }
+
+    @Test fun expansionSurvivesTurnReplacementAndNewConversationIsAlwaysReachable() {
+        val expansion = mutableStateOf(false)
+        val session = mutableStateOf("first")
+        var resets = 0
+        compose.setContent {
+            CuipTheme {
+                ConversationBubbles(listOf(ConversationMessage("语音 " + session.value, true),
+                    ConversationMessage("回复", false)), Modifier.testTag("bubbles"), 320.dp,
+                    session.value, expansion) { resets++ }
+            }
+        }
+        compose.onNodeWithContentDescription(appText(R.string.new_conversation)).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, resets); assertFalse(expansion.value) }
+        compose.onNodeWithTag("bubbles").performClick()
+        compose.runOnIdle { session.value = "second" }
+        compose.onNodeWithTag("bubbles").assertHeightIsEqualTo(320.dp)
+        compose.onNodeWithContentDescription(appText(R.string.new_conversation)).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(2, resets); assertTrue(expansion.value) }
     }
 
     private fun screenshot(name: String) {

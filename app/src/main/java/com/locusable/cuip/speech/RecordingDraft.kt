@@ -70,7 +70,7 @@ internal class RecordingDraft private constructor(private val directory: File, v
     suspend fun save(context: Context, samples: FloatArray, text: String): String? {
         val json = read()
         val target = json.optString("conversationId")
-        val saved = if (target.isBlank()) CardRepository.save(context, samples, text, id, AiSettings.ready(context))
+        val saved = if (target.isBlank()) CardRepository.save(context, samples, text, id, AiSettings.ready(context), json.optString("conversationHistory").takeIf { it.isNotBlank() })
             else ConversationCoordinator.appendConversation(context, target, json.getInt("conversationRevision"), id, samples, text)
         if (saved != null && CardRepository.get(context, saved)?.aiState == "pending") IntakeWorker.enqueue(context, saved)
         discard()
@@ -100,7 +100,8 @@ internal class RecordingDraft private constructor(private val directory: File, v
             try {
                 val draft = RecordingDraft(File(root(context), id).apply { check(mkdirs()) }, id)
                 draft.write(JSONObject().put("id", id).put("segments", JSONObject())
-                    .put("conversationId", conversation?.id ?: "").put("conversationRevision", conversation?.revision ?: 0))
+                    .put("conversationId", conversation?.id ?: "").put("conversationRevision", conversation?.revision ?: 0)
+                    .put("conversationHistory", ConversationCoordinator.history(context).toString()))
                 enqueue(context, id, 20)
                 draft
             } catch (error: Throwable) { active.remove(id); throw error }

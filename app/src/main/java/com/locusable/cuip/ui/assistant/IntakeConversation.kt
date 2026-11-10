@@ -32,7 +32,8 @@ internal fun clarificationQuestion(issue: String): String {
 @Composable
 internal fun IntakeConversationContent(record: CardRecord, question: String, modifier: Modifier = Modifier,
     confirmationDetails: String = "", messages: List<ConversationMessage> = emptyList(),
-    expandedHeight: androidx.compose.ui.unit.Dp = 320.dp) {
+    expandedHeight: androidx.compose.ui.unit.Dp = 320.dp,
+    expansion: MutableState<Boolean>? = null, onNewConversation: (() -> Unit)? = null) {
     val showingAuthorization = record.aiState == "needs_confirmation" && confirmationDetails.isNotBlank()
     val response = if (showingAuthorization) listOf(question, confirmationDetails, appText(R.string.operation_confirm)).joinToString("\n")
         else when (record.aiState) {
@@ -44,13 +45,15 @@ internal fun IntakeConversationContent(record: CardRecord, question: String, mod
         }
     ConversationBubbles(messages.ifEmpty { listOf(ConversationMessage(record.text, true)) } +
         ConversationMessage(response, false),
-        modifier.testTag("intake-conversation"), expandedHeight, record.id)
+        modifier.testTag("intake-conversation"), expandedHeight, record.id, expansion, onNewConversation)
 }
 
 @Composable
 internal fun ConversationBubbles(messages: List<ConversationMessage>,
-    modifier: Modifier = Modifier, expandedHeight: androidx.compose.ui.unit.Dp = 320.dp, sessionId: String = "") {
-    var expanded by remember(sessionId) { mutableStateOf(false) }
+    modifier: Modifier = Modifier, expandedHeight: androidx.compose.ui.unit.Dp = 320.dp, sessionId: String = "",
+    expansion: MutableState<Boolean>? = null, onNewConversation: (() -> Unit)? = null) {
+    val localExpansion = remember(sessionId) { mutableStateOf(false) }
+    var expanded by expansion ?: localExpansion
     val scroll = rememberScrollState()
     val visible = if (expanded) messages else {
         val latestUser = messages.indexOfLast { it.fromUser }
@@ -62,8 +65,16 @@ internal fun ConversationBubbles(messages: List<ConversationMessage>,
     Surface(modifier.fillMaxWidth().keepPanelOpen()
         .clickable(onClickLabel = appText(if (expanded) R.string.collapse_conversation else R.string.expand_conversation)) { expanded = !expanded },
         shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column((if (expanded) Modifier.height(expandedHeight) else Modifier.heightIn(max = expandedHeight))
-            .verticalScroll(scroll).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(if (expanded) Modifier.height(expandedHeight) else Modifier.heightIn(max = expandedHeight)) {
+            if (onNewConversation != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    IconButton(onClick = onNewConversation, modifier = Modifier.size(48.dp)) {
+                        com.locusable.cuip.ui.common.AppIcon(R.drawable.ic_new_conversation, appText(R.string.new_conversation))
+                    }
+                }
+            }
+            Column(Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
             visible.forEach { message ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start) {
                     Surface(Modifier.widthIn(max = 480.dp).fillMaxWidth(0.88f),
@@ -75,6 +86,7 @@ internal fun ConversationBubbles(messages: List<ConversationMessage>,
                             style = MaterialTheme.typography.bodyMedium)
                     }
                 }
+            }
             }
         }
     }

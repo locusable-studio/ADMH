@@ -70,6 +70,41 @@ class CapsuleInteractionTest {
         }
     }
 
+    @Test fun newConversationClearsHistoryAndWaitsForMicrophoneBeforeListeningOnce() {
+        val voice = VoiceViewModel(app, context)
+        @Suppress("UNCHECKED_CAST")
+        val model = voice.models.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
+            .get(voice.models) as kotlinx.coroutines.flow.MutableStateFlow<ModelState>
+        @Suppress("UNCHECKED_CAST")
+        val busy = voice.javaClass.getDeclaredField("mutableBusy").apply { isAccessible = true }
+            .get(voice) as kotlinx.coroutines.flow.MutableStateFlow<Boolean>
+        val previousModel = model.value
+        var starts = 0
+        val source = JSONObject().put("id", "completed").put("createdAt", System.currentTimeMillis()).put("text", "上次语音")
+        ConversationCoordinator.notifyOperation(context, source, "上次回复")
+        try {
+            model.value = ModelState.Ready
+            busy.value = true
+            compose.setContent {
+                CompositionLocalProvider(LocalContext provides context) {
+                    CuipTheme { CapsuleAssistant(voice, {}, autoListen = false, onStartRecording = { starts++ }) }
+                }
+            }
+            compose.waitUntil(5000) { compose.onAllNodesWithContentDescription(appText(R.string.new_conversation)).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription(appText(R.string.new_conversation)).performClick()
+            compose.runOnIdle {
+                assertEquals(0, starts)
+                assertTrue(ConversationCoordinator.messages(context).isEmpty())
+                busy.value = false
+            }
+            compose.waitUntil(5000) { starts == 1 }
+            compose.onNodeWithText("上次回复").assertDoesNotExist()
+            compose.runOnIdle { busy.value = true }
+            compose.runOnIdle { busy.value = false }
+            compose.runOnIdle { assertEquals(1, starts) }
+        } finally { compose.runOnIdle { model.value = previousModel } }
+    }
+
     private fun seed(id: String, text: String, category: String = "note", symbol: String = "key") {
         val directory = File(root, "recordings").apply { mkdirs() }
         File(directory, "$id.wav").writeBytes(ByteArray(76))

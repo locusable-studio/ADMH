@@ -24,8 +24,9 @@ internal class IntakeAgent(
     private val repair: suspend (String, String, CardMemory?) -> JSONObject = { text, _, memory -> extract(text, memory) },
     private val prepare: suspend (String, JSONObject, CardMemory?) -> JSONObject = { _, draft, _ -> draft },
 ) {
-    suspend fun run(source: String): List<JSONObject> {
-        val history = JSONArray().put(JSONObject().put("role", "user").put("content", source))
+    suspend fun run(source: String, messages: JSONArray? = null, allowReply: Boolean = true): List<JSONObject> {
+        val history = messages?.let { JSONArray(it.toString()) }
+            ?: JSONArray().put(JSONObject().put("role", "user").put("content", source))
         val drafts = mutableListOf<JSONObject>()
         var offset = 0
         var searches = 0
@@ -90,6 +91,18 @@ internal class IntakeAgent(
                     command = JSONObject().put("tool", "finish")
                 }
                 when (command.getString("tool")) {
+                    "cancel" -> {
+                        val quote = command.getString("quote").trim()
+                        val latest = messages?.let { it.getJSONObject(it.length() - 1).getString("content") } ?: source
+                        require(quote.isNotBlank() && latest.contains(quote)) { "取消必须引用最新用户发言，不能引用历史取消指令" }
+                        return listOf(JSONObject().put("text", source).put("cancelIntake", true).put("cancelQuote", quote))
+                    }
+                    "reply" -> {
+                        require(allowReply && drafts.isEmpty()) { "当前录入尚未完成，请继续处理或澄清，不能仅回复后丢弃" }
+                        val message = command.getString("message").trim()
+                        require(message.isNotBlank() && message.length <= 300)
+                        return listOf(JSONObject().put("text", source).put("conversationReply", message))
+                    }
                     "clarify" -> {
                         val verdict = ReviewCompletionSkill.clarification(JSONObject().put("question", command.opt("question"))
                             .put("issue", command.opt("issue")))

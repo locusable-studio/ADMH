@@ -31,6 +31,9 @@ internal object DraftPreparer {
             }
         }
         val noteParts = if (category == "note") draft.optJSONObject("data")?.optJSONArray("contentParts") else null
+        require(category != "note" || conversation == null || noteParts != null) {
+            "多轮笔记必须用contentParts选择要保存的正文，不能将确认回答和保存指令拼进正文"
+        }
         val noteText = noteParts?.let { parts ->
             require(parts.length() in 1..50)
             var end = 0

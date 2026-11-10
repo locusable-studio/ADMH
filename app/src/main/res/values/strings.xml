@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name" translatable="false">Cuip</string>
+    <string name="new_conversation">New conversation</string>
 </resources>

@@ -28,9 +28,51 @@ import org.json.JSONObject
 
 internal object ConversationCoordinator {
     internal data class OperationNotice(val directory: String, val message: String, val at: Long = System.currentTimeMillis())
+    internal val sessionChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    internal data class Message(val text: String, val fromUser: Boolean)
+
+    internal fun messages(context: Context): List<Message> {
+        val history = history(context)
+        return (0 until history.length()).map {
+            val message = history.getJSONObject(it)
+            Message(message.getString("content"), message.getString("role") == "user")
+        }
+    }
+
+    private val sessionHistory = mutableMapOf<String, LinkedHashMap<String, org.json.JSONArray>>()
+
+    internal fun history(context: Context): org.json.JSONArray = synchronized(sessionHistory) {
+        org.json.JSONArray().also { result ->
+            sessionHistory[context.filesDir.absolutePath]?.values?.toList()?.takeLast(12)?.forEach { turns ->
+                for (index in 0 until turns.length()) result.put(JSONObject(turns.getJSONObject(index).toString()))
+            }
+        }
+    }
+
+    internal fun rememberResult(context: Context, source: JSONObject, message: String) {
+        if (source.optLong("createdAt") <= closedConversationAt(context)) return
+        val messages = org.json.JSONArray()
+        val turns = source.optJSONArray("conversationTurns")
+        if (turns == null) messages.put(JSONObject().put("role", "user").put("content", source.getString("text")))
+        else for (index in 0 until turns.length()) {
+            val turn = turns.getJSONObject(index)
+            if (turn.optString("replyTo").isNotBlank()) messages.put(JSONObject().put("role", "assistant").put("content", turn.getString("replyTo")))
+            messages.put(JSONObject().put("role", "user").put("content", turn.getString("text")))
+        }
+        messages.put(JSONObject().put("role", "assistant").put("content", message))
+        synchronized(sessionHistory) {
+            if (source.optLong("createdAt") <= closedConversationAt(context)) return
+            val history = sessionHistory.getOrPut(context.filesDir.absolutePath) { linkedMapOf() }
+            history[source.getString("id")] = messages
+            while (history.size > 12) history.remove(history.keys.first())
+            sessionChanges.value += 1
+        }
+    }
+
     internal val operationNotice = kotlinx.coroutines.flow.MutableStateFlow<OperationNotice?>(null)
     internal fun notifyOperation(context: Context, source: JSONObject, message: String) {
         if (source.optLong("createdAt") <= closedConversationAt(context)) return
+        rememberResult(context, source, message)
         operationNotice.value = OperationNotice(context.filesDir.absolutePath, message)
     }
 
@@ -58,6 +100,10 @@ internal object ConversationCoordinator {
     internal fun closeConversation(context: Context) {
         context.getSharedPreferences("conversation_visibility", Context.MODE_PRIVATE).edit()
             .putLong(context.filesDir.absolutePath, System.currentTimeMillis()).apply()
+        synchronized(sessionHistory) {
+            sessionHistory.remove(context.filesDir.absolutePath)
+            sessionChanges.value += 1
+        }
         operationNotice.value = null
         RecordStorage.invalidate()
     }
@@ -128,7 +174,7 @@ internal object ConversationCoordinator {
             if (pending != null) {
                 val answer = text.lowercase(java.util.Locale.ROOT).trim().trimEnd('。', '！', '!', '.', '，', ',').trim()
                 when (answer) {
-                    "确认", "确认执行", "确认归档", "确认完成", "确定", "confirm", "yes" -> {
+                    "确认", "确认执行", "确认归档", "确认完成", "确定", "是的", "对", "对的", "confirm", "yes" -> {
                         if (pending.optString("session") == confirmationSession && pending.getLong("expiresAt") > System.currentTimeMillis()) {
                             root.put("text", pending.getString("source"))
                             pending.put("approved", true)
@@ -181,6 +227,21 @@ internal object ConversationCoordinator {
                 val turn = turns.getJSONObject(index)
                 ConversationTurn(turn.getString("text"), turn.optString("replyTo"))
             }
+        }
+    }
+
+    internal suspend fun modelMessages(context: Context, record: CardRecord): org.json.JSONArray = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val root = metadata(context, record.id)
+            val messages = org.json.JSONArray(root?.optJSONArray("conversationHistory")?.toString() ?: "[]")
+            val turns = root?.optJSONArray("conversationTurns")
+            if (turns == null) messages.put(JSONObject().put("role", "user").put("content", record.text))
+            else for (index in 0 until turns.length()) {
+                val turn = turns.getJSONObject(index)
+                if (turn.optString("replyTo").isNotBlank()) messages.put(JSONObject().put("role", "assistant").put("content", turn.getString("replyTo")))
+                messages.put(JSONObject().put("role", "user").put("content", turn.getString("text")))
+            }
+            messages
         }
     }
 

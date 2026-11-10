@@ -9,6 +9,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 internal object OperationFeedback {
+    fun describeAll(changes: List<CardChange>): List<String> = changes.map { describe(it) }.distinct()
+
     fun describe(change: CardChange, applied: Boolean = true): String = appText(
         if (applied) R.string.operation_changed_detail else R.string.operation_change_preview,
         change.label ?: appText(R.string.note), value(change.before), value(change.after))

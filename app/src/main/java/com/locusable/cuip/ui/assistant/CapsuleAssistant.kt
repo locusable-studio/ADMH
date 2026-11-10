@@ -69,15 +69,21 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
     val microphoneAllowed by rememberMicrophoneAllowed()
     val settingsAttention = rememberSettingsAttention(microphoneAllowed, conversation?.aiState == "awaiting_model")
     var completedMessages by remember { mutableStateOf<List<ConversationMessage>>(emptyList()) }
-    var conversationSessionId by remember { mutableStateOf<String?>(null) }
+
     var conversationMessages by remember { mutableStateOf<List<ConversationMessage>>(emptyList()) }
     var question by remember { mutableStateOf("") }
     var confirmationDetails by remember { mutableStateOf("") }
-    var operationResult by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(voice) {
-        voice.operationNotice.collect { notice ->
-            if (notice != null && System.currentTimeMillis() - notice.at < 4000) operationResult = notice.message
-        }
+    var freshConversationRequested by remember { mutableStateOf(false) }
+    val conversationExpansion = remember { mutableStateOf(false) }
+    fun newConversation() {
+        voice.startNewConversation()
+        completedMessages = emptyList()
+        conversationMessages = emptyList()
+        freshConversationRequested = true
+        conversation = null
+        question = ""
+        confirmationDetails = ""
+        conversationExpansion.value = false
     }
     LaunchedEffect(conversation?.id, conversation?.revision) {
         val id = conversation?.id ?: return@LaunchedEffect
@@ -214,18 +220,11 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                 if (result != null && typeFilter != null && capsuleTypeFilter(result) != typeFilter) typeFilter = null
                 if (result != null) {
                     revealResultId = result.id
-                    operationResult = appText(R.string.saved_card_result, result.reminderTitle.ifBlank { result.text }.let { text -> text.take(text.offsetByCodePoints(0, minOf(100, text.codePointCount(0, text.length)))) })
                 }
                 records = data.cards
                 confirmationDetails = data.confirmationDetails
-                if (data.conversation != null) {
-                    if (conversationSessionId != null && conversationSessionId != data.conversation.id && operationResult != null) {
-                        completedMessages = completedMessages + conversationMessages + ConversationMessage(operationResult!!, false)
-                    }
-                    conversationSessionId = data.conversation.id
-                    conversationMessages = data.conversationMessages
-                    operationResult = null
-                }
+                completedMessages = data.completedMessages
+                conversationMessages = data.conversationMessages
                 conversation = data.conversation
                 question = if (data.conversation == null) "" else clarificationQuestion(data.issue)
             }
@@ -243,6 +242,15 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                 startedRequest = autoStartRequest
                 onStartRecording()
             }
+        }
+    }
+    LaunchedEffect(freshConversationRequested, busy, model, microphoneAllowed, entranceComplete, closing) {
+        if (freshConversationRequested && !busy && entranceComplete && !closing &&
+            model == ModelState.Ready && microphoneAllowed) {
+            freshConversationRequested = false
+            startedRequest = autoStartRequest
+            stopPlayback()
+            onStartRecording()
         }
     }
     var followedUp by remember { mutableStateOf<Pair<String, Int>?>(null) }
@@ -369,16 +377,18 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                             }
                         }
                     }
-                    val message = operationResult
+                    val message = completedMessages.lastOrNull()?.text
                     Surface(Modifier.fillMaxWidth().heightIn(max = availableHeight * 0.65f).keepPanelOpen(),
                         shape = RoundedCornerShape(24.dp), color = if (conversation == null && message == null && model == ModelState.Ready) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (conversation != null) {
                                 IntakeConversationContent(conversation!!, question, Modifier.weight(1f, fill = false), confirmationDetails,
-                                    completedMessages + conversationMessages, expandedHeight = availableHeight * 0.5f)
+                                    completedMessages + conversationMessages, expandedHeight = availableHeight * 0.5f,
+                                    expansion = conversationExpansion, onNewConversation = ::newConversation)
                             } else if (message != null) {
-                                ConversationBubbles(completedMessages + conversationMessages + ConversationMessage(message, false),
-                                    Modifier.weight(1f, fill = false), expandedHeight = availableHeight * 0.5f)
+                                ConversationBubbles(completedMessages,
+                                    Modifier.weight(1f, fill = false), expandedHeight = availableHeight * 0.5f,
+                                    expansion = conversationExpansion, onNewConversation = ::newConversation)
                             }
                             if (model != ModelState.Ready) {
                                 Column(Modifier.heightIn(max = if (conversation == null) minOf(240.dp, availableHeight * 0.35f) else 64.dp)
