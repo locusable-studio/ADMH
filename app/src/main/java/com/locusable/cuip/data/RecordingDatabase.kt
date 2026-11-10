@@ -123,6 +123,12 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         saveRecording(id, root)
     }
 
+    fun saveConversationCheckpoint(id: String, root: JSONObject) {
+        writableDatabase.update("recording", ContentValues().apply {
+            put("details", root.values(sourceFields).getAsString("details"))
+        }, "id = ? AND revision = ?", arrayOf(id, root.getInt("revision").toString()))
+    }
+
     private fun SQLiteDatabase.saveRecording(id: String, root: JSONObject) {
         val record = root.values(sourceFields).apply { put("id", id) }
         if (update("recording", record, "id = ?", arrayOf(id)) == 0) {

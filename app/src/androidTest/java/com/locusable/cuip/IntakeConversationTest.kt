@@ -44,10 +44,9 @@ class IntakeConversationTest {
             ConversationCoordinator.appendConversation(context, id, waiting.revision,
                 "${System.currentTimeMillis()}-${UUID.randomUUID()}", FloatArray(160), "算了，不记了")
             val record = CardRepository.get(context, id)!!
-            val routed = ConversationCoordinator.routeTask(context, record, com.locusable.cuip.agent.CardTask.CANCEL)
-            val result = listOf(JSONObject().put("text", routed.text).put("cancelIntake", true).put("cancelQuote", "算了，不记了"))
-            assertTrue(IntakeCommitter.commitIntake(context, routed, result))
-            assertFalse(IntakeCommitter.commitIntake(context, routed, result))
+            val result = listOf(JSONObject().put("text", record.text).put("cancelIntake", true).put("cancelQuote", "算了，不记了"))
+            assertTrue(IntakeCommitter.commitIntake(context, record, result))
+            assertFalse(IntakeCommitter.commitIntake(context, record, result))
             assertNull(ConversationCoordinator.conversation(context))
             assertEquals(listOf(kept), CardRepository.list(context).map { it.id })
             assertEquals(appText(R.string.operation_cancelled), ConversationCoordinator.messages(context).last().text)
@@ -94,9 +93,8 @@ class IntakeConversationTest {
             assertEquals(3, messages.length())
             assertEquals("assistant", messages.getJSONObject(1).getString("role"))
             assertEquals("是的", messages.getJSONObject(2).getString("content"))
-            val routed = ConversationCoordinator.routeTask(context, record, com.locusable.cuip.agent.CardTask.ACKNOWLEDGE)
-            val drafts = listOf(JSONObject().put("text", routed.text).put("acknowledge", true))
-            assertTrue(IntakeCommitter.commitIntake(context, routed, drafts))
+            val drafts = listOf(JSONObject().put("text", record.text).put("acknowledge", true))
+            assertTrue(IntakeCommitter.commitIntake(context, record, drafts))
             assertTrue(CardRepository.get(context, id)!!.archived)
             assertFalse(CardRepository.list(context).any { it.id == id })
             assertEquals(appText(R.string.card_task_acknowledged), ConversationCoordinator.operationNotice.value?.message)
@@ -248,16 +246,16 @@ class IntakeConversationTest {
         }
     }
 
-    @Test fun reminderWithoutTimeCannotPassEvenIfModelApproves() = runBlocking {
+    @Test fun modelChoosesClarificationForMissingReminderTime() = runBlocking {
         var calls = 0
         val result = IntakeAgent(next = {
             if (calls++ % 2 == 0) JSONObject().put("tool", "stage").put("text", "那天提醒我还钱").toString()
             else JSONObject().put("tool", "finish").toString()
         }, search = { emptyList() },
             extract = { _, _ -> JSONObject().put("category", "todo").put("reminderText", "还钱").put("reminderAt", 0).put("reminderState", "needs_time") },
-            review = { _, _, _ -> IntakeVerdict("complete", "none") }).run("那天提醒我还钱")
-        assertEquals("error", result.single().getString("aiState"))
-        assertEquals("continue", result.single().getJSONObject("intakeReview").getString("completion"))
-        assertEquals(4, calls)
+            review = { _, _, _ -> IntakeVerdict("clarify", "time", question = "哪一天几点还钱？") }).run("那天提醒我还钱")
+        assertEquals("needs_confirmation", result.single().getString("aiState"))
+        assertEquals("clarify", result.single().getJSONObject("intakeReview").getString("completion"))
+        assertEquals(2, calls)
     }
 }

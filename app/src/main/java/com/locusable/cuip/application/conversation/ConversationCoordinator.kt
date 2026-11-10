@@ -1,7 +1,6 @@
 package com.locusable.cuip.application.conversation
 
 import android.content.Context
-import com.locusable.cuip.agent.CardTask
 import com.locusable.cuip.R
 import com.locusable.cuip.appText
 import com.locusable.cuip.data.RecordStorage
@@ -40,6 +39,7 @@ internal object ConversationCoordinator {
         }
     }
 
+    private val sessionTraces = mutableMapOf<String, LinkedHashMap<String, org.json.JSONArray>>()
     private val sessionHistory = mutableMapOf<String, LinkedHashMap<String, org.json.JSONArray>>()
 
     internal fun history(context: Context): org.json.JSONArray = synchronized(sessionHistory) {
@@ -47,6 +47,23 @@ internal object ConversationCoordinator {
             sessionHistory[context.filesDir.absolutePath]?.values?.toList()?.takeLast(12)?.forEach { turns ->
                 for (index in 0 until turns.length()) result.put(JSONObject(turns.getJSONObject(index).toString()))
             }
+        }
+    }
+
+    internal fun modelHistory(context: Context): org.json.JSONArray = synchronized(sessionHistory) {
+        org.json.JSONArray().also { result ->
+            sessionHistory[context.filesDir.absolutePath]?.forEach { (id, visible) ->
+                val trace = sessionTraces[context.filesDir.absolutePath]?.get(id) ?: visible
+                for (index in 0 until trace.length()) result.put(JSONObject(trace.getJSONObject(index).toString()))
+            }
+        }
+    }
+
+    internal suspend fun publishExecution(context: Context, expected: CardRecord, message: String) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val root = metadata(context, expected.id) ?: return@withLock
+            if (root.optInt("revision") != expected.revision) return@withLock
+            notifyOperation(context, root, message)
         }
     }
 
@@ -64,7 +81,17 @@ internal object ConversationCoordinator {
         synchronized(sessionHistory) {
             if (source.optLong("createdAt") <= closedConversationAt(context)) return
             val history = sessionHistory.getOrPut(context.filesDir.absolutePath) { linkedMapOf() }
-            history[source.getString("id")] = messages
+            val id = source.getString("id")
+            history[id] = messages
+            source.optJSONArray("agentMessages")?.let { events ->
+                val trace = org.json.JSONArray()
+                val start = source.optJSONArray("conversationHistory")?.length() ?: 0
+                for (index in start until events.length()) trace.put(JSONObject(events.getJSONObject(index).toString()))
+                trace.put(JSONObject().put("role", "assistant").put("content", message))
+                val traces = sessionTraces.getOrPut(context.filesDir.absolutePath) { linkedMapOf() }
+                traces[id] = trace
+                while (traces.size > 12) traces.remove(traces.keys.first())
+            }
             while (history.size > 12) history.remove(history.keys.first())
             sessionChanges.value += 1
         }
@@ -103,6 +130,7 @@ internal object ConversationCoordinator {
             .putLong(context.filesDir.absolutePath, System.currentTimeMillis()).apply()
         synchronized(sessionHistory) {
             sessionHistory.remove(context.filesDir.absolutePath)
+            sessionTraces.remove(context.filesDir.absolutePath)
             sessionChanges.value += 1
         }
         operationNotice.value = null
@@ -120,31 +148,15 @@ internal object ConversationCoordinator {
 
     internal suspend fun conversation(context: Context): CardRecord? = visibleConversation(context, list(context))
 
-    internal suspend fun routeTask(context: Context, expected: CardRecord, task: CardTask): CardRecord =
+    internal suspend fun checkpoint(context: Context, expected: CardRecord, messages: org.json.JSONArray) =
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                val current = checkNotNull(read(context, expected.id))
-                check(current.revision == expected.revision && current.aiState == "pending" && !current.archived)
-                val root = checkNotNull(metadata(context, expected.id))
-                val turns = root.optJSONArray("conversationTurns")
-                if (task in setOf(CardTask.RECORD, CardTask.OPERATE, CardTask.QUERY) &&
-                    turns != null && turns.length() > 0) {
-                    root.put("activeSourceStart", turns.length() - 1)
-                        .put("text", turns.getJSONObject(turns.length() - 1).getString("text"))
-                    root.remove("proposedDrafts")
-                }
-                val effective = if (task == CardTask.CONTINUE)
-                    root.optString("taskRoute").takeIf { it in setOf("RECORD", "OPERATE", "QUERY") } ?: task.name else task.name
-                root.put("taskRoute", effective).put("revision", current.revision + 1)
-                persist(context, expected.id, root)
-                markChanged(context, expected.id)
-                checkNotNull(read(context, expected.id))
+                val root = metadata(context, expected.id) ?: return@withLock
+                if (root.optInt("revision") != expected.revision || root.optBoolean("authorizationCancelled")) return@withLock
+                root.put("agentMessages", org.json.JSONArray(messages.toString()))
+                    .put("agentTurnCount", root.optJSONArray("conversationTurns")?.length() ?: 1)
+                database(context).saveConversationCheckpoint(expected.id, root)
             }
-        }
-
-    internal suspend fun routedTask(context: Context, id: String): CardTask =
-        withContext(Dispatchers.IO) {
-            mutex.withLock { CardTask.valueOf(checkNotNull(metadata(context, id)).getString("taskRoute")) }
         }
 
     internal suspend fun conversationIssue(context: Context, id: String): String = withContext(Dispatchers.IO) {
@@ -194,35 +206,12 @@ internal object ConversationCoordinator {
             turns.put(JSONObject().put("id", turnId).put("text", text.trim()).put("at", turnId.substringBefore('-').toLong())
                 .put("replyTo", root.optJSONObject("intakeReview")?.optString("question").orEmpty()))
             root.put("conversationTurns", turns).put("conversationAudio", turnId)
-                .put("text", turns.joinUserText(root.optInt("activeSourceStart", 0))).put("aiState", "pending").put("aiError", "")
+                .put("text", turns.joinUserText(0)).put("aiState", "pending").put("aiError", "")
                 .put("category", "pending").put("revision", current.revision + 1)
                 .put("reminderAt", 0).put("reminderState", "none")
             val pending = root.optJSONObject("operationConfirmation")
+            pending?.put("approved", false)
             if (pending == null) root.put("confirmationSession", confirmationSession)
-            if (pending != null) {
-                val answer = text.lowercase(java.util.Locale.ROOT).trim().trimEnd('。', '！', '!', '.', '，', ',').trim()
-                when (answer) {
-                    "确认", "确认执行", "确认归档", "确认完成", "确定", "是的", "对", "对的", "confirm", "yes" -> {
-                        if (pending.optString("session") == confirmationSession && pending.getLong("expiresAt") > System.currentTimeMillis()) {
-                            root.put("text", pending.getString("source"))
-                            pending.put("approved", true)
-                        } else {
-                            root.remove("operationConfirmation")
-                            root.put("aiState", "needs_confirmation").put("intakeReview", JSONObject()
-                                .put("question", appText(R.string.operation_expired)))
-                        }
-                    }
-                    "取消", "取消操作", "不确认", "不要", "算了", "cancel", "no" -> {
-                        root.remove("operationConfirmation")
-                        root.put("aiState", "ready").put("archived", true)
-                        if (!root.optBoolean("manualOperation")) notifyOperation(context, root, appText(R.string.operation_cancelled))
-                    }
-                    else -> {
-                        root.remove("operationConfirmation")
-                        root.put("confirmationSession", confirmationSession)
-                    }
-                }
-            }
             root.remove("proposedDrafts")
             if (root.optString("aiState") == "pending") root.remove("intakeReview")
             persist(context, id, root)
@@ -236,6 +225,34 @@ internal object ConversationCoordinator {
 
     internal suspend fun confirmationDeadline(context: Context, id: String): Long? = withContext(Dispatchers.IO) {
         mutex.withLock { metadata(context, id)?.optJSONObject("operationConfirmation")?.optLong("expiresAt") }
+    }
+
+    internal suspend fun pendingAuthorization(context: Context, expected: CardRecord): JSONObject? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val root = metadata(context, expected.id) ?: return@withLock null
+            if (root.optInt("revision") != expected.revision || root.optString("aiState") != "pending" || root.optBoolean("archived")) return@withLock null
+            root.optJSONObject("operationConfirmation")?.let { JSONObject(it.toString()) }
+        }
+    }
+
+    internal suspend fun resolveAuthorization(context: Context, expected: CardRecord, approve: Boolean): CardRecord = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val root = checkNotNull(metadata(context, expected.id))
+            check(root.optInt("revision") == expected.revision && root.optString("aiState") == "pending" && !root.optBoolean("archived")) { "授权会话已变化" }
+            val pending = checkNotNull(root.optJSONObject("operationConfirmation"))
+            check(pending.optString("session") == confirmationSession && pending.optLong("expiresAt") > System.currentTimeMillis()) { "授权已失效" }
+            if (approve) {
+                root.put("text", pending.getString("source"))
+                pending.put("approved", true)
+            } else {
+                root.remove("operationConfirmation")
+                root.put("confirmationSession", confirmationSession)
+            }
+            root.put("revision", expected.revision + 1)
+            persist(context, expected.id, root)
+            markChanged(context, expected.id)
+            checkNotNull(read(context, expected.id))
+        }
     }
 
     internal suspend fun confirmedOperations(context: Context, id: String): List<JSONObject>? = withContext(Dispatchers.IO) {
@@ -261,12 +278,17 @@ internal object ConversationCoordinator {
     internal suspend fun modelMessages(context: Context, record: CardRecord): org.json.JSONArray = withContext(Dispatchers.IO) {
         mutex.withLock {
             val root = metadata(context, record.id)
-            val messages = org.json.JSONArray(root?.optJSONArray("conversationHistory")?.toString() ?: "[]")
+            val saved = root?.optJSONArray("agentMessages")
+            val messages = org.json.JSONArray((saved ?: root?.optJSONArray("conversationHistory"))?.toString() ?: "[]")
             val turns = root?.optJSONArray("conversationTurns")
-            if (turns == null) messages.put(JSONObject().put("role", "user").put("content", record.text))
-            else for (index in 0 until turns.length()) {
+            val consumed = if (saved == null) 0 else root.optInt("agentTurnCount", 0)
+            if (turns == null) {
+                if (consumed == 0) messages.put(JSONObject().put("role", "user").put("content", record.text))
+            } else for (index in consumed until turns.length()) {
                 val turn = turns.getJSONObject(index)
-                if (turn.optString("replyTo").isNotBlank()) messages.put(JSONObject().put("role", "assistant").put("content", turn.getString("replyTo")))
+                if (turn.optString("replyTo").isNotBlank() &&
+                    messages.optJSONObject(messages.length() - 1)?.optString("content") != turn.getString("replyTo"))
+                    messages.put(JSONObject().put("role", "assistant").put("content", turn.getString("replyTo")))
                 messages.put(JSONObject().put("role", "user").put("content", turn.getString("text")))
             }
             messages
@@ -278,7 +300,7 @@ internal object ConversationCoordinator {
             val root = metadata(context, id) ?: return@withLock null
             val turns = root.optJSONArray("conversationTurns") ?: return@withLock null
             org.json.JSONArray().apply {
-                for (index in root.optInt("activeSourceStart", 0) until turns.length()) put(turns.getJSONObject(index))
+                for (index in 0 until turns.length()) put(turns.getJSONObject(index))
             }.toString()
         }
     }

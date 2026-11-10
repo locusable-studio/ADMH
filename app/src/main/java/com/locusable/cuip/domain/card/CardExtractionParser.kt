@@ -38,8 +38,7 @@ internal object CardExtractionParser {
             require(name.isNotBlank() && name.length <= 200 &&
                 (original.contains(name) || name in memory?.itemNames.orEmpty())) { "物品名称缺少原文或引用依据" }
             require(location.length <= 400 && (location.isEmpty() || original.contains(location))) { "存放位置缺少原文依据" }
-            val canonical = memory?.itemNames?.singleOrNull()?.takeIf { name.length >= 2 && it.contains(name) }
-            ItemLocation(canonical ?: name, location)
+            ItemLocation(name, location)
         }.distinct()
     }
 

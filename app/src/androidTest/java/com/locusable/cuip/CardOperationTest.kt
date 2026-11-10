@@ -15,6 +15,44 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CardOperationTest {
+    @Test fun voiceWordsDoNotAuthorizeUntilModelDecisionAndStaleDecisionsAreRejected() = runBlocking {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = java.nio.file.Files.createTempDirectory(base.cacheDir.toPath(), "semantic-authorization-").toFile()
+        val context = object : ContextWrapper(base) { override fun getFilesDir() = folder }
+        try {
+            val targets = (1..2).map {
+                val id = CardRepository.save(context, floatArrayOf(0f), "笔记$it")!!
+                CardRepository.update(context, id) { root -> root.put("aiState", "ready") }
+                CardRepository.get(context, id)!!
+            }
+            IntakeCommitter.requestArchive(context, targets)
+            val pending = ConversationCoordinator.conversation(context)!!
+            ConversationCoordinator.appendConversation(context, pending.id, pending.revision,
+                "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}", floatArrayOf(0f), "确认")
+            val current = CardRepository.get(context, pending.id)!!
+            assertNull(ConversationCoordinator.confirmedOperations(context, pending.id))
+            val proposal = ConversationCoordinator.pendingAuthorization(context, current)!!
+            val messages = ConversationCoordinator.modelMessages(context, current)
+            val request = AuthorizationReviewProtocol.request(AiConfig(), proposal, messages)
+            assertTrue(request.getString("state").contains("确认"))
+            assertTrue(request.getString("state").contains(targets.first().id))
+            val revise = AuthorizationReviewProtocol.parse("""{"answers":{"authorization":{"type":"choice","choice":"revise"}}}""")
+            assertEquals(com.locusable.cuip.domain.authorization.AuthorizationOutcome.REVISE, revise)
+            ConversationCoordinator.resolveAuthorization(context, current, false)
+            assertNull(ConversationCoordinator.confirmedOperations(context, pending.id))
+            assertTrue(targets.none { CardRepository.get(context, it.id)!!.archived })
+            assertTrue(runCatching { ConversationCoordinator.resolveAuthorization(context, current, true) }.isFailure)
+            IntakeCommitter.requestArchive(context, targets)
+            val next = ConversationCoordinator.conversation(context)!!
+            ConversationCoordinator.appendConversation(context, next.id, next.revision,
+                "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}", floatArrayOf(0f), "按你列出的那样办")
+            val waiting = CardRepository.get(context, next.id)!!
+            ConversationCoordinator.endConfirmationSession()
+            assertTrue(runCatching { ConversationCoordinator.resolveAuthorization(context, waiting, true) }.isFailure)
+            assertTrue(targets.none { CardRepository.get(context, it.id)!!.archived })
+        } finally { folder.deleteRecursively() }
+    }
+
     @Test fun closedAuthorizationRejectsLateReplyAndDelayedManualRequest() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val folder = java.nio.file.Files.createTempDirectory(base.cacheDir.toPath(), "closed-auth-").toFile()
@@ -62,6 +100,8 @@ class CardOperationTest {
             val pending = ConversationCoordinator.conversation(context)!!
             ConversationCoordinator.appendConversation(context, pending.id, pending.revision,
                 "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}", floatArrayOf(0f), "confirm")
+            assertNull(ConversationCoordinator.confirmedOperations(context, pending.id))
+            ConversationCoordinator.resolveAuthorization(context, CardRepository.get(context, pending.id)!!, true)
             assertTrue(IntakeCommitter.commitIntake(context, CardRepository.get(context, pending.id)!!,
                 ConversationCoordinator.confirmedOperations(context, pending.id)!!))
             assertTrue(targets.all { CardRepository.get(context, it.id)!!.archived })
@@ -95,7 +135,7 @@ class CardOperationTest {
             val waiting = CardRepository.get(context, first)!!
             ConversationCoordinator.appendConversation(context, first, waiting.revision,
                 "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}", floatArrayOf(0.1f), "确认执行")
-            val approvedRecord = CardRepository.get(context, first)!!
+            val approvedRecord = ConversationCoordinator.resolveAuthorization(context, CardRepository.get(context, first)!!, true)
             val approvedDrafts = ConversationCoordinator.confirmedOperations(context, first)!!
             val second = propose()
             assertTrue(CardRepository.get(context, first)!!.archived)
@@ -154,7 +194,7 @@ class CardOperationTest {
                     }
                     val turnId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
                     ConversationCoordinator.appendConversation(context, commandId, waiting.revision, turnId, floatArrayOf(0.1f), "是的")
-                    val confirmed = CardRepository.get(context, commandId)!!
+                    val confirmed = ConversationCoordinator.resolveAuthorization(context, CardRepository.get(context, commandId)!!, true)
                     val approved = ConversationCoordinator.confirmedOperations(context, commandId)!!
                     assertTrue(IntakeCommitter.commitIntake(context, confirmed, approved))
                     assertNull(ConversationCoordinator.confirmedOperations(context, commandId))

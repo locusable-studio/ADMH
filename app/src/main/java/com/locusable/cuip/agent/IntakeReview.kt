@@ -28,11 +28,6 @@ internal object IntakeReview {
         "other" to "信息仍不明确，需要补充说明",
     )
 
-    fun enforceRequiredTime(verdict: IntakeVerdict, drafts: List<JSONObject>): IntakeVerdict =
-        if (verdict.completion == "complete" && drafts.any {
-            it.optString("category") == "todo" && it.optString("reminderState") == "needs_time"
-        }) IntakeVerdict("continue", "time", "验收结论与草稿矛盾：时间尚未成功提取。先检查全部对话并修复草稿；仅原文确实缺少必要时间信息才澄清") else verdict
-
     fun validate(source: String, drafts: List<JSONObject>, memories: Map<String, CardMemory> = emptyMap(), maxDrafts: Int = 12) {
         require(drafts.isNotEmpty() && drafts.size <= maxDrafts)
         val targets = mutableSetOf<String>()

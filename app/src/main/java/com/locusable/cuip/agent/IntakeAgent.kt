@@ -18,27 +18,27 @@ import org.json.JSONObject
 /** The model selects tools; only validated drafts can leave this runtime. */
 internal class IntakeAgent(
     private val next: suspend (JSONArray) -> String,
+    private val execute: (suspend (List<JSONObject>) -> AgentToolResult)? = null,
+    private val complete: (suspend (List<JSONObject>) -> Unit)? = null,
+    private val checkpoint: suspend (JSONArray) -> Unit = {},
     private val search: suspend (String) -> List<CardMemory>,
     private val extract: suspend (String, CardMemory?) -> JSONObject = { _, _ -> error("请使用 submit 并提供完整草稿") },
     private val review: suspend (String, List<JSONObject>, List<CardMemory>) -> IntakeVerdict,
     private val repair: suspend (String, String, CardMemory?) -> JSONObject = { text, _, memory -> extract(text, memory) },
     private val prepare: suspend (String, JSONObject, CardMemory?) -> JSONObject = { _, draft, _ -> draft },
 ) {
-    suspend fun run(source: String, messages: JSONArray? = null, task: CardTask = CardTask.CONTINUE): List<JSONObject> {
+    suspend fun run(source: String, messages: JSONArray? = null, authorized: List<JSONObject>? = null): List<JSONObject> {
         val history = messages?.let { JSONArray(it.toString()) }
             ?: JSONArray().put(JSONObject().put("role", "user").put("content", source))
         val drafts = mutableListOf<JSONObject>()
         var offset = 0
         var searches = 0
-        val searchCache = mutableMapOf<String, List<CardMemory>>()
         val memories = linkedMapOf<String, CardMemory>()
         var feedback: String? = null
         var reviewCount = 0
-        val reviewed = mutableSetOf<String>()
-        val failedCommands = mutableMapOf<String, Int>()
+        var executed: List<JSONObject>? = null
+        var committed = false
         suspend fun stage(command: JSONObject): JSONObject {
-            require(task != CardTask.RECORD || command.optString("operation", "create") == "create") { "新录入不能修改旧卡片" }
-            require(task != CardTask.OPERATE || command.optString("operation", "create") != "create" || command.has("intent")) { "操作不能以普通新建代替" }
             require(drafts.size < 12) { "最多拆分12项" }
             val entry = PlannedEntry.decode(command, source)
             val text = entry.sourceText
@@ -67,13 +67,23 @@ internal class IntakeAgent(
             offset += text.length
             return JSONObject().put("draft", draft).put("remaining", source.substring(offset))
         }
+        if (authorized != null) {
+            val outcome = checkNotNull(execute).invoke(authorized)
+            executed = authorized
+            committed = outcome.committed
+            history.put(AgentTranscript.toolResult(java.util.UUID.randomUUID().toString(), "authorized_submit", outcome.output))
+            checkpoint(history)
+            if (outcome.concluded) return authorized
+        }
         repeat(24) {
             val raw = next(history)
-            history.put(JSONObject().put("role", "assistant").put("content", raw))
+            val callId = java.util.UUID.randomUUID().toString()
+            history.put(JSONObject().put("role", "assistant").put("callId", callId).put("content", raw))
+            checkpoint(history)
             val result = try {
                 var command = JSONObject(raw)
-                require(command.getString("tool") in task.allowedTools()) { "当前卡片任务不允许此工具，不能自由问答或将查询写成笔记" }
                 if (command.getString("tool") == "submit") {
+                    check(!committed) { "本轮整批写入已完成，不能重复写入；请依据工具结果完成回复或继续检索" }
                     val entries = command.getJSONArray("entries")
                     ClassifyAndExtractSkill.validateBatch(source, entries)
                     drafts.clear()
@@ -94,9 +104,18 @@ internal class IntakeAgent(
                     command = JSONObject().put("tool", "finish")
                 }
                 when (command.getString("tool")) {
+                    "complete" -> {
+                        val completed = checkNotNull(executed) { "尚无执行结果，不能宣称完成；请先调用工具或澄清" }
+                        complete?.invoke(completed)
+                        history.put(AgentTranscript.toolResult(callId, "complete", JSONObject().put("status", "completed")))
+                        checkpoint(history)
+                        return completed
+                    }
+                    "cancel" -> return listOf(JSONObject().put("text", source).put("cancelIntake", true))
+                    "acknowledge" -> return listOf(JSONObject().put("text", source).put("acknowledge", true))
                     "show_cards" -> {
                         val ids = command.getJSONArray("ids")
-                        require(ids.length() in 1..5) { "没有匹配卡片时用clarify/reference澄清，不生成答案" }
+                        require(ids.length() in 0..5) { "最多展示5张卡片" }
                         require(searches > 0) { "查询必须先检索卡片" }
                         val selected = (0 until ids.length()).map { ids.getString(it) }
                         require(selected.distinct().size == selected.size)
@@ -104,7 +123,11 @@ internal class IntakeAgent(
                             val memory = requireNotNull(memories[id]) { "只能展示本轮检索到的卡片" }
                             JSONObject().put("id", id).put("revision", memory.revision)
                         }
-                        return listOf(JSONObject().put("text", source).put("queryCards", JSONArray(references)))
+                        val queryDrafts = listOf(JSONObject().put("text", source).put("queryCards", JSONArray(references)))
+                        if (execute == null) return queryDrafts
+                        val outcome = execute.invoke(queryDrafts)
+                        executed = queryDrafts
+                        outcome.output
                     }
                     "clarify" -> {
                         val verdict = ReviewCompletionSkill.clarification(JSONObject().put("question", command.opt("question"))
@@ -115,30 +138,40 @@ internal class IntakeAgent(
                         require(++searches <= 3) { "检索次数已用完，请继续录入" }
                         val query = command.getString("query").trim()
                         require(query.length <= 300)
-                        val key = query.replace(Regex("""\s+"""), " ").lowercase(java.util.Locale.ROOT)
-                        val candidates = searchCache[key] ?: search(query).take(5).map { candidate ->
-                            memories.getOrPut(candidate.id) { candidate }
-                        }.also { searchCache[key] = it }
+                        val candidates = search(query).take(5).onEach { memories[it.id] = it }
                         JSONObject().put("candidates", JSONArray(candidates.map(CardMemory::toJson)))
                     }
                     "stage" -> {
+                        check(!committed) { "本轮写入已完成，不能重复写入" }
                         stage(command)
                     }
                     "finish" -> {
+                        check(!committed) { "本轮写入已完成，使用complete结束" }
                         require(drafts.isNotEmpty() && source.substring(offset).isBlank()) { "还有原文未录入，请继续 stage" }
-                        require(task != CardTask.OPERATE || drafts.any { it.optString("operation", "create") != "create" }) { "已有卡片操作不能用新建代替" }
                         IntakeReview.validate(source, drafts, memories)
-                        val fingerprint = IntakeReview.fingerprint(drafts) + memories.keys.joinToString()
-                        if (fingerprint in reviewed || reviewCount >= 3) return IntakeReview.unresolved(source, drafts,
+                        if (reviewCount >= 3) return IntakeReview.unresolved(source, drafts,
                             IntakeVerdict("continue", "other"), "自动整理未完成，原文已保留，请稍后重试")
                         reviewCount++
                         val verdict = runIntakeSkill(ReviewCompletionSkill, CompletionInput(source, drafts, memories.values.toList(), review))
-                        reviewed.add(fingerprint)
                         when (verdict.completion) {
                             "complete" -> {
-                                return drafts.map { it.put("intakeReview", verdict.toJson()) }
+                                val approved = drafts.map { it.put("intakeReview", verdict.toJson()) }
+                                if (execute == null) return approved
+                                val outcome = execute.invoke(approved)
+                                executed = approved
+                                committed = outcome.committed
+                                if (outcome.concluded) {
+                                    history.put(AgentTranscript.toolResult(callId, "submit", outcome.output))
+                                    checkpoint(history)
+                                    return approved
+                                }
+                                outcome.output
                             }
-                            "clarify" -> return IntakeReview.unresolved(source, drafts, verdict)
+                            "clarify" -> {
+                                history.put(JSONObject().put("role", "assistant").put("content", verdict.question))
+                                checkpoint(history)
+                                return IntakeReview.unresolved(source, drafts, verdict)
+                            }
                             "continue" -> {
                                 feedback = verdict.feedback
                                 val result = JSONObject().put("review", verdict.toJson()).put("rejectedDrafts", JSONArray(drafts))
@@ -160,13 +193,9 @@ internal class IntakeAgent(
             catch (error: IllegalArgumentException) { JSONObject().put("error", error.message) }
             catch (error: IllegalStateException) { JSONObject().put("error", error.message) }
             catch (error: org.json.JSONException) { JSONObject().put("error", "命令必须为合法 JSON，参数类型必须正确") }
-            if (result.has("error")) {
-                val key = "$offset:${raw.trim()}:${result.optString("error")}"
-                val attempts = (failedCommands[key] ?: 0) + 1
-                failedCommands[key] = attempts
-                check(attempts < 3) { "录入连续遇到相同错误，原文已保留" }
-            }
-            history.put(JSONObject().put("role", "user").put("content", JSONObject().put("tool_result", result).toString()))
+            val tool = runCatching { JSONObject(raw).optString("tool", "invalid") }.getOrDefault("invalid")
+            history.put(AgentTranscript.toolResult(callId, tool, result))
+            checkpoint(history)
         }
         error("录入处理超出步骤限制，原文已保留")
     }

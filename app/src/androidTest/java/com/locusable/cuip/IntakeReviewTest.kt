@@ -75,15 +75,13 @@ class IntakeReviewTest {
         assertTrue(result.all { it.getJSONObject("intakeReview").getString("completion") == "complete" })
     }
 
-    @Test fun unchangedRejectedDraftStopsWithoutAnotherReview() = runBlocking {
+    @Test fun unchangedDraftCanBeReassessedByModel() = runBlocking {
         val commands = ArrayDeque(listOf(stage("原文"), finish, stage("原文"), finish))
         var reviews = 0
         val result = IntakeAgent(next = { commands.removeFirst() }, search = { emptyList() }, extract = { text, _ -> note(text) },
-            review = { _, _, _ -> reviews++; IntakeVerdict("continue", "category") }).run("原文")
-        assertEquals(1, reviews)
-        assertEquals("error", result.single().getString("aiState"))
-        assertEquals("原文", result.single().getString("text"))
-        assertTrue(result.single().getString("aiError").contains("自动整理"))
+            review = { _, _, _ -> reviews++; if (reviews == 1) IntakeVerdict("continue", "category") else IntakeVerdict("complete", "none") }).run("原文")
+        assertEquals(2, reviews)
+        assertEquals("complete", result.single().getJSONObject("intakeReview").getString("completion"))
     }
 
     @Test fun clarificationStopsAndPersistsOnlyAnInactiveNote() = runBlocking {
@@ -135,15 +133,18 @@ class IntakeReviewTest {
         assertEquals("error", result.single().getString("aiState"))
     }
 
-    @Test fun missingExtractionIsRepairedInsteadOfBlamingUser() {
-        val draft = note("提醒我明天取快递").put("category", "todo").put("reminderState", "needs_time")
-        val verdict = IntakeReview.enforceRequiredTime(IntakeVerdict("complete", "none"), listOf(draft))
-        assertEquals("continue", verdict.completion)
-        assertEquals("time", verdict.issue)
-        val specific = IntakeVerdict("clarify", "time", question = "明天几点取快递？")
-        assertEquals(specific, IntakeReview.enforceRequiredTime(specific, listOf(draft)))
-        draft.put("reminderState", "scheduled")
-        assertEquals("complete", IntakeReview.enforceRequiredTime(IntakeVerdict("complete", "none"), listOf(draft)).completion)
+    @Test fun explicitNoteStillRequiresModelReview() = runBlocking {
+        var reviewed = false
+        val draft = note("保存为笔记：想法").put("noteText", "想法")
+            .put("intent", JSONObject().put("mode", "new").put("category", "note").put("quote", "保存为笔记"))
+            .put("sourceStart", 0).put("sourceEnd", "保存为笔记：想法".length)
+        val verdict = com.locusable.cuip.agent.skill.ReviewCompletionSkill.execute(
+            com.locusable.cuip.agent.skill.CompletionInput("保存为笔记：想法", listOf(draft), emptyList()) { _, _, _ ->
+                reviewed = true
+                IntakeVerdict("clarify", "reference", question = "要保留哪段内容？")
+            })
+        assertTrue(reviewed)
+        assertEquals("clarify", verdict.completion)
     }
 
     @Test fun inconsistentOrUnknownReviewNeverPasses() {

@@ -23,8 +23,7 @@ internal object ReviewCompletionSkill : IntakeSkill<CompletionInput, IntakeVerdi
 
     override suspend fun execute(input: CompletionInput): IntakeVerdict {
         IntakeReview.validate(input.source, input.drafts, input.memories.associateBy { it.id })
-        val verdict = if (input.drafts.all(IntakeSkillRegistry::directNote)) IntakeVerdict("complete", "none")
-            else IntakeReview.enforceRequiredTime(input.review(input.source, input.drafts, input.memories), input.drafts)
+        val verdict = input.review(input.source, input.drafts, input.memories)
         validate(verdict)
         return verdict
     }

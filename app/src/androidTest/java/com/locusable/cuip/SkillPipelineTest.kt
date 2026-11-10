@@ -52,7 +52,7 @@ class SkillPipelineTest {
         val result = IntakeAgent(next = { history ->
             if (calls > 0) {
                 val failure = JSONObject(history.getJSONObject(history.length() - 1).getString("content"))
-                    .getJSONObject("tool_result").getJSONObject("error")
+                    .getJSONObject("error")
                 assertEquals("classify_extract", failure.getString("skill"))
                 assertEquals("entries[0].draft.data.entry.value", failure.getString("field"))
             }

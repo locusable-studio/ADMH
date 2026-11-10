@@ -110,7 +110,7 @@ class IntakeAgentTest {
         var calls = 0
         val result = runCatching { IntakeAgent(review = { _, _, _ -> IntakeVerdict("complete", "none") }, next = { calls++; "not JSON" }, search = { emptyList() }, extract = { text, _ -> draft(text) }).run("原文") }
         assertTrue(result.isFailure)
-        assertEquals(3, calls)
+        assertEquals(24, calls)
     }
 
     @Test fun ambiguousReminderAsksForDateBeforeItCanBecomeANote() = runBlocking {

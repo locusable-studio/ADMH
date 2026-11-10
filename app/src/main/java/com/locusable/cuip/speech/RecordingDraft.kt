@@ -101,7 +101,7 @@ internal class RecordingDraft private constructor(private val directory: File, v
                 val draft = RecordingDraft(File(root(context), id).apply { check(mkdirs()) }, id)
                 draft.write(JSONObject().put("id", id).put("segments", JSONObject())
                     .put("conversationId", conversation?.id ?: "").put("conversationRevision", conversation?.revision ?: 0)
-                    .put("conversationHistory", ConversationCoordinator.history(context).toString()))
+                    .put("conversationHistory", ConversationCoordinator.modelHistory(context).toString()))
                 enqueue(context, id, 20)
                 draft
             } catch (error: Throwable) { active.remove(id); throw error }

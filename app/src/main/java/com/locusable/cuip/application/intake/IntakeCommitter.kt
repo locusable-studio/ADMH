@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal object IntakeCommitter {
-    internal suspend fun commitIntake(context: Context, expected: CardRecord, drafts: List<JSONObject>): Boolean = withContext(Dispatchers.IO) {
+    internal suspend fun commitIntake(context: Context, expected: CardRecord, drafts: List<JSONObject>, publishResult: Boolean = true): Boolean = withContext(Dispatchers.IO) {
         require(drafts.isNotEmpty())
         require(drafts.joinToString("") { it.getString("text") }.trimEnd() == expected.text.trimEnd())
         val needsConfirmation = drafts.any { it.optString("aiState") in setOf("needs_confirmation", "error") }
@@ -41,19 +41,15 @@ internal object IntakeCommitter {
             if (current.archived || current.revision != expected.revision || current.aiState != "pending") return@withLock false
             if (drafts.size == 1 && drafts.single().optBoolean("cancelIntake")) {
                 val root = metadata(context, expected.id) ?: return@withLock false
-                check(root.optString("taskRoute") == "CANCEL") { "取消必须经过卡片任务判断" }
-                val turns = root.optJSONArray("conversationTurns")
-                val latest = if (turns != null && turns.length() > 0) turns.getJSONObject(turns.length() - 1).getString("text") else expected.text
-                val quote = drafts.single().getString("cancelQuote")
-                require(quote.isNotBlank() && latest.contains(quote))
                 root.remove("operationConfirmation")
                 root.remove("proposedDrafts")
                 root.remove("intakeReview")
                 root.put("aiState", "ready").put("archived", true).put("vectorEligible", false)
                     .put("conversationOnly", true).put("authorizationCancelled", true)
                     .put("revision", current.revision + 1)
+                root.put("executionResult", appText(R.string.operation_cancelled))
                 persist(context, expected.id, root)
-                notifyOperation(context, root, appText(R.string.operation_cancelled))
+                if (publishResult) notifyOperation(context, root, appText(R.string.operation_cancelled))
                 markChanged(context, expected.id)
                 return@withLock true
             }
@@ -63,10 +59,8 @@ internal object IntakeCommitter {
                 check(!root.has("operationConfirmation"))
                 val draft = drafts.single()
                 val reply = if (draft.optBoolean("acknowledge")) {
-                    check(root.optString("taskRoute") == "ACKNOWLEDGE")
                     appText(R.string.card_task_acknowledged)
                 } else {
-                    check(root.optString("taskRoute") == "QUERY")
                     val references = draft.getJSONArray("queryCards")
                     require(references.length() in 0..5)
                     val records = (0 until references.length()).map { index ->
@@ -81,8 +75,9 @@ internal object IntakeCommitter {
                 root.remove("intakeReview")
                 root.put("aiState", "ready").put("archived", true).put("vectorEligible", false)
                     .put("conversationOnly", true).put("revision", current.revision + 1)
+                root.put("executionResult", reply)
                 persist(context, expected.id, root)
-                notifyOperation(context, root, reply)
+                if (publishResult) notifyOperation(context, root, reply)
                 markChanged(context, expected.id)
                 return@withLock true
             }
@@ -104,7 +99,6 @@ internal object IntakeCommitter {
                 IntakeReview.validate(expected.text, drafts, memories, if (manual) drafts.size else 12)
             }
             val root = metadata(context, expected.id) ?: return@withLock false
-            check(needsConfirmation || root.optString("taskRoute") !in setOf("QUERY", "ACKNOWLEDGE", "CANCEL", "CLARIFY")) { "非写入任务不能保存或修改卡片" }
             val operations = drafts.filter { it.optString("operation", "create") != "create" }
             val futureReminders = operations.filter { it.optString("operation") in setOf("complete", "archive") }
                 .mapNotNull { read(context, it.getJSONObject("memoryReference").getString("id")) }
@@ -199,12 +193,6 @@ internal object IntakeCommitter {
             root.put("aiState", if (needsConfirmation) drafts.single().getString("aiState") else "ready").put("aiError", if (cards.size == 1) cards.single().optString("aiError") else "").put("revision", current.revision + 1)
                 .put("schemaVersion", 2).put("intakeVersion", 2).put("vectorEligible", !needsConfirmation)
             cards.forEach { it.put("vectorEligible", !needsConfirmation) }
-            changedRoots[expected.id] = root
-            database(context).saveAll(changedRoots)
-            changedTargets.forEach { id ->
-                markChanged(context, id)
-                read(context, id)?.let { ReminderManager.schedule(context, it) }
-            }
             if (!manual && !needsConfirmation) {
                 operationResults += operations.filter { it.getString("operation") != "update" }.map {
                     appText(if (it.getString("operation") == "archive") R.string.operation_archived else R.string.operation_completed)
@@ -215,8 +203,15 @@ internal object IntakeCommitter {
                     }
                     appText(R.string.saved_card_result, text.take(text.offsetByCodePoints(0, minOf(100, text.codePointCount(0, text.length)))))
                 }
-                notifyOperation(context, root, operationResults.joinToString("\n"))
+                root.put("executionResult", operationResults.joinToString("\n"))
             }
+            changedRoots[expected.id] = root
+            database(context).saveAll(changedRoots)
+            changedTargets.forEach { id ->
+                markChanged(context, id)
+                read(context, id)?.let { ReminderManager.schedule(context, it) }
+            }
+            if (publishResult && !manual && !needsConfirmation) notifyOperation(context, root, root.optString("executionResult"))
             markChanged(context, expected.id)
             readCards(context, expected.id).forEach { ReminderManager.schedule(context, it) }
             true
