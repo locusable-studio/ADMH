@@ -1,6 +1,7 @@
 package com.locusable.cuip.ui.assistant
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -8,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -62,9 +64,14 @@ internal fun ConversationBubbles(messages: List<ConversationMessage>,
     LaunchedEffect(messages, expanded, scroll.maxValue) {
         scroll.scrollTo(if (expanded) scroll.maxValue else 0)
     }
-    Surface(modifier.fillMaxWidth().keepPanelOpen()
-        .clickable(onClickLabel = appText(if (expanded) R.string.collapse_conversation else R.string.expand_conversation)) { expanded = !expanded },
-        shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    val shape = RoundedCornerShape(20.dp)
+    Surface(modifier.fillMaxWidth().keepPanelOpen().clip(shape)
+        .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClickLabel = appText(if (expanded) R.string.collapse_conversation else R.string.expand_conversation)
+        ) { expanded = !expanded },
+        shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(if (expanded) Modifier.height(expandedHeight) else Modifier.heightIn(max = expandedHeight)) {
             if (onNewConversation != null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
