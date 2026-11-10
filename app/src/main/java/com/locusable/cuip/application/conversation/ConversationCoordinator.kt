@@ -1,6 +1,7 @@
 package com.locusable.cuip.application.conversation
 
 import android.content.Context
+import com.locusable.cuip.agent.CardTask
 import com.locusable.cuip.R
 import com.locusable.cuip.appText
 import com.locusable.cuip.data.RecordStorage
@@ -119,6 +120,33 @@ internal object ConversationCoordinator {
 
     internal suspend fun conversation(context: Context): CardRecord? = visibleConversation(context, list(context))
 
+    internal suspend fun routeTask(context: Context, expected: CardRecord, task: CardTask): CardRecord =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val current = checkNotNull(read(context, expected.id))
+                check(current.revision == expected.revision && current.aiState == "pending" && !current.archived)
+                val root = checkNotNull(metadata(context, expected.id))
+                val turns = root.optJSONArray("conversationTurns")
+                if (task in setOf(CardTask.RECORD, CardTask.OPERATE, CardTask.QUERY) &&
+                    turns != null && turns.length() > 0) {
+                    root.put("activeSourceStart", turns.length() - 1)
+                        .put("text", turns.getJSONObject(turns.length() - 1).getString("text"))
+                    root.remove("proposedDrafts")
+                }
+                val effective = if (task == CardTask.CONTINUE)
+                    root.optString("taskRoute").takeIf { it in setOf("RECORD", "OPERATE", "QUERY") } ?: task.name else task.name
+                root.put("taskRoute", effective).put("revision", current.revision + 1)
+                persist(context, expected.id, root)
+                markChanged(context, expected.id)
+                checkNotNull(read(context, expected.id))
+            }
+        }
+
+    internal suspend fun routedTask(context: Context, id: String): CardTask =
+        withContext(Dispatchers.IO) {
+            mutex.withLock { CardTask.valueOf(checkNotNull(metadata(context, id)).getString("taskRoute")) }
+        }
+
     internal suspend fun conversationIssue(context: Context, id: String): String = withContext(Dispatchers.IO) {
         mutex.withLock { metadata(context, id)?.optJSONObject("intakeReview")?.let { it.optString("question").ifBlank { it.optString("issue", "other") } } ?: "other" }
     }
@@ -166,7 +194,7 @@ internal object ConversationCoordinator {
             turns.put(JSONObject().put("id", turnId).put("text", text.trim()).put("at", turnId.substringBefore('-').toLong())
                 .put("replyTo", root.optJSONObject("intakeReview")?.optString("question").orEmpty()))
             root.put("conversationTurns", turns).put("conversationAudio", turnId)
-                .put("text", turns.joinUserText()).put("aiState", "pending").put("aiError", "")
+                .put("text", turns.joinUserText(root.optInt("activeSourceStart", 0))).put("aiState", "pending").put("aiError", "")
                 .put("category", "pending").put("revision", current.revision + 1)
                 .put("reminderAt", 0).put("reminderState", "none")
             val pending = root.optJSONObject("operationConfirmation")
@@ -204,7 +232,7 @@ internal object ConversationCoordinator {
         }
     }
 
-    private fun org.json.JSONArray.joinUserText() = (0 until length()).joinToString("\n") { getJSONObject(it).getString("text") }
+    private fun org.json.JSONArray.joinUserText(start: Int) = (start until length()).joinToString("\n") { getJSONObject(it).getString("text") }
 
     internal suspend fun confirmationDeadline(context: Context, id: String): Long? = withContext(Dispatchers.IO) {
         mutex.withLock { metadata(context, id)?.optJSONObject("operationConfirmation")?.optLong("expiresAt") }
@@ -246,7 +274,13 @@ internal object ConversationCoordinator {
     }
 
     internal suspend fun conversationContext(context: Context, id: String): String? = withContext(Dispatchers.IO) {
-        mutex.withLock { metadata(context, id)?.optJSONArray("conversationTurns")?.toString() }
+        mutex.withLock {
+            val root = metadata(context, id) ?: return@withLock null
+            val turns = root.optJSONArray("conversationTurns") ?: return@withLock null
+            org.json.JSONArray().apply {
+                for (index in root.optInt("activeSourceStart", 0) until turns.length()) put(turns.getJSONObject(index))
+            }.toString()
+        }
     }
 
 }

@@ -268,4 +268,7 @@
     <string name="collapse_conversation">收起本次对话</string>
     <string name="saved_card_result">已保存：%1$s</string>
     <string name="new_conversation">新对话</string>
+    <string name="card_task_acknowledged">本次卡片操作已结束。</string>
+    <string name="card_task_clarify">你想记录什么内容，还是操作已有卡片？</string>
+    <string name="card_query_empty">没有找到匹配的未归档卡片，你指的是哪条记录？</string>
 </resources>

@@ -41,6 +41,7 @@ internal object IntakeCommitter {
             if (current.archived || current.revision != expected.revision || current.aiState != "pending") return@withLock false
             if (drafts.size == 1 && drafts.single().optBoolean("cancelIntake")) {
                 val root = metadata(context, expected.id) ?: return@withLock false
+                check(root.optString("taskRoute") == "CANCEL") { "取消必须经过卡片任务判断" }
                 val turns = root.optJSONArray("conversationTurns")
                 val latest = if (turns != null && turns.length() > 0) turns.getJSONObject(turns.length() - 1).getString("text") else expected.text
                 val quote = drafts.single().getString("cancelQuote")
@@ -56,14 +57,30 @@ internal object IntakeCommitter {
                 markChanged(context, expected.id)
                 return@withLock true
             }
-            if (drafts.size == 1 && drafts.single().has("conversationReply")) {
+            require(drafts.none { it.has("conversationReply") }) { "不允许无卡片依据的自由回复" }
+            if (drafts.size == 1 && (drafts.single().optBoolean("acknowledge") || drafts.single().has("queryCards"))) {
                 val root = metadata(context, expected.id) ?: return@withLock false
-                check(!root.has("operationConfirmation") && !root.has("conversationTurns")) { "待处理录入不能以普通回复结束" }
-                val reply = drafts.single().getString("conversationReply")
-                require(reply.isNotBlank() && reply.length <= 300)
+                check(!root.has("operationConfirmation"))
+                val draft = drafts.single()
+                val reply = if (draft.optBoolean("acknowledge")) {
+                    check(root.optString("taskRoute") == "ACKNOWLEDGE")
+                    appText(R.string.card_task_acknowledged)
+                } else {
+                    check(root.optString("taskRoute") == "QUERY")
+                    val references = draft.getJSONArray("queryCards")
+                    require(references.length() in 0..5)
+                    val records = (0 until references.length()).map { index ->
+                        val reference = references.getJSONObject(index)
+                        val card = checkNotNull(read(context, reference.getString("id")))
+                        check(!card.archived && card.intakeComplete && card.revision == reference.getInt("revision")) { "查询卡片已变化，请重试" }
+                        card
+                    }
+                    if (records.isEmpty()) appText(R.string.card_query_empty)
+                    else records.joinToString("\n\n") { CardQueryResult.describe(it) }
+                }
+                root.remove("intakeReview")
                 root.put("aiState", "ready").put("archived", true).put("vectorEligible", false)
-                    .put("conversationOnly", true)
-                    .put("revision", current.revision + 1)
+                    .put("conversationOnly", true).put("revision", current.revision + 1)
                 persist(context, expected.id, root)
                 notifyOperation(context, root, reply)
                 markChanged(context, expected.id)
@@ -87,6 +104,7 @@ internal object IntakeCommitter {
                 IntakeReview.validate(expected.text, drafts, memories, if (manual) drafts.size else 12)
             }
             val root = metadata(context, expected.id) ?: return@withLock false
+            check(needsConfirmation || root.optString("taskRoute") !in setOf("QUERY", "ACKNOWLEDGE", "CANCEL", "CLARIFY")) { "非写入任务不能保存或修改卡片" }
             val operations = drafts.filter { it.optString("operation", "create") != "create" }
             val futureReminders = operations.filter { it.optString("operation") in setOf("complete", "archive") }
                 .mapNotNull { read(context, it.getJSONObject("memoryReference").getString("id")) }

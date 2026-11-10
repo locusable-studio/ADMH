@@ -24,7 +24,7 @@ internal class IntakeAgent(
     private val repair: suspend (String, String, CardMemory?) -> JSONObject = { text, _, memory -> extract(text, memory) },
     private val prepare: suspend (String, JSONObject, CardMemory?) -> JSONObject = { _, draft, _ -> draft },
 ) {
-    suspend fun run(source: String, messages: JSONArray? = null, allowReply: Boolean = true): List<JSONObject> {
+    suspend fun run(source: String, messages: JSONArray? = null, task: CardTask = CardTask.CONTINUE): List<JSONObject> {
         val history = messages?.let { JSONArray(it.toString()) }
             ?: JSONArray().put(JSONObject().put("role", "user").put("content", source))
         val drafts = mutableListOf<JSONObject>()
@@ -37,6 +37,8 @@ internal class IntakeAgent(
         val reviewed = mutableSetOf<String>()
         val failedCommands = mutableMapOf<String, Int>()
         suspend fun stage(command: JSONObject): JSONObject {
+            require(task != CardTask.RECORD || command.optString("operation", "create") == "create") { "新录入不能修改旧卡片" }
+            require(task != CardTask.OPERATE || command.optString("operation", "create") != "create" || command.has("intent")) { "操作不能以普通新建代替" }
             require(drafts.size < 12) { "最多拆分12项" }
             val entry = PlannedEntry.decode(command, source)
             val text = entry.sourceText
@@ -70,6 +72,7 @@ internal class IntakeAgent(
             history.put(JSONObject().put("role", "assistant").put("content", raw))
             val result = try {
                 var command = JSONObject(raw)
+                require(command.getString("tool") in task.allowedTools()) { "当前卡片任务不允许此工具，不能自由问答或将查询写成笔记" }
                 if (command.getString("tool") == "submit") {
                     val entries = command.getJSONArray("entries")
                     ClassifyAndExtractSkill.validateBatch(source, entries)
@@ -91,17 +94,17 @@ internal class IntakeAgent(
                     command = JSONObject().put("tool", "finish")
                 }
                 when (command.getString("tool")) {
-                    "cancel" -> {
-                        val quote = command.getString("quote").trim()
-                        val latest = messages?.let { it.getJSONObject(it.length() - 1).getString("content") } ?: source
-                        require(quote.isNotBlank() && latest.contains(quote)) { "取消必须引用最新用户发言，不能引用历史取消指令" }
-                        return listOf(JSONObject().put("text", source).put("cancelIntake", true).put("cancelQuote", quote))
-                    }
-                    "reply" -> {
-                        require(allowReply && drafts.isEmpty()) { "当前录入尚未完成，请继续处理或澄清，不能仅回复后丢弃" }
-                        val message = command.getString("message").trim()
-                        require(message.isNotBlank() && message.length <= 300)
-                        return listOf(JSONObject().put("text", source).put("conversationReply", message))
+                    "show_cards" -> {
+                        val ids = command.getJSONArray("ids")
+                        require(ids.length() in 1..5) { "没有匹配卡片时用clarify/reference澄清，不生成答案" }
+                        require(searches > 0) { "查询必须先检索卡片" }
+                        val selected = (0 until ids.length()).map { ids.getString(it) }
+                        require(selected.distinct().size == selected.size)
+                        val references = selected.map { id ->
+                            val memory = requireNotNull(memories[id]) { "只能展示本轮检索到的卡片" }
+                            JSONObject().put("id", id).put("revision", memory.revision)
+                        }
+                        return listOf(JSONObject().put("text", source).put("queryCards", JSONArray(references)))
                     }
                     "clarify" -> {
                         val verdict = ReviewCompletionSkill.clarification(JSONObject().put("question", command.opt("question"))
@@ -123,6 +126,7 @@ internal class IntakeAgent(
                     }
                     "finish" -> {
                         require(drafts.isNotEmpty() && source.substring(offset).isBlank()) { "还有原文未录入，请继续 stage" }
+                        require(task != CardTask.OPERATE || drafts.any { it.optString("operation", "create") != "create" }) { "已有卡片操作不能用新建代替" }
                         IntakeReview.validate(source, drafts, memories)
                         val fingerprint = IntakeReview.fingerprint(drafts) + memories.keys.joinToString()
                         if (fingerprint in reviewed || reviewCount >= 3) return IntakeReview.unresolved(source, drafts,
@@ -147,7 +151,7 @@ internal class IntakeAgent(
                             else -> error("未知验收状态")
                         }
                     }
-                    else -> error("未知工具，只支持 search、submit、clarify")
+                    else -> error("未知工具，只支持当前任务声明的工具")
                 }
             } catch (error: CancellationException) { throw error }
             catch (error: ModelCallException) { throw error }

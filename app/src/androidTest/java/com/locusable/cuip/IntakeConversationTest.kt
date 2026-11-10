@@ -44,13 +44,10 @@ class IntakeConversationTest {
             ConversationCoordinator.appendConversation(context, id, waiting.revision,
                 "${System.currentTimeMillis()}-${UUID.randomUUID()}", FloatArray(160), "算了，不记了")
             val record = CardRepository.get(context, id)!!
-            val result = IntakeAgent(
-                next = { """{"tool":"cancel","quote":"算了，不记了"}""" },
-                search = { error("Cancellation cannot change cards") },
-                review = { _, _, _ -> error("Cancellation needs no extraction") },
-            ).run(record.text, ConversationCoordinator.modelMessages(context, record), allowReply = false)
-            assertTrue(IntakeCommitter.commitIntake(context, record, result))
-            assertFalse(IntakeCommitter.commitIntake(context, record, result))
+            val routed = ConversationCoordinator.routeTask(context, record, com.locusable.cuip.agent.CardTask.CANCEL)
+            val result = listOf(JSONObject().put("text", routed.text).put("cancelIntake", true).put("cancelQuote", "算了，不记了"))
+            assertTrue(IntakeCommitter.commitIntake(context, routed, result))
+            assertFalse(IntakeCommitter.commitIntake(context, routed, result))
             assertNull(ConversationCoordinator.conversation(context))
             assertEquals(listOf(kept), CardRepository.list(context).map { it.id })
             assertEquals(appText(R.string.operation_cancelled), ConversationCoordinator.messages(context).last().text)
@@ -97,19 +94,12 @@ class IntakeConversationTest {
             assertEquals(3, messages.length())
             assertEquals("assistant", messages.getJSONObject(1).getString("role"))
             assertEquals("是的", messages.getJSONObject(2).getString("content"))
-            val agent = IntakeAgent(
-                next = { input ->
-                    assertEquals(messages.toString(), input.toString())
-                    """{"tool":"reply","message":"好的。"}"""
-                },
-                search = { error("Acknowledgement must not recall or mutate") },
-                review = { _, _, _ -> error("No card to review") },
-            )
-            val drafts = agent.run(record.text, messages)
-            assertTrue(IntakeCommitter.commitIntake(context, record, drafts))
+            val routed = ConversationCoordinator.routeTask(context, record, com.locusable.cuip.agent.CardTask.ACKNOWLEDGE)
+            val drafts = listOf(JSONObject().put("text", routed.text).put("acknowledge", true))
+            assertTrue(IntakeCommitter.commitIntake(context, routed, drafts))
             assertTrue(CardRepository.get(context, id)!!.archived)
             assertFalse(CardRepository.list(context).any { it.id == id })
-            assertEquals("好的。", ConversationCoordinator.operationNotice.value?.message)
+            assertEquals(appText(R.string.card_task_acknowledged), ConversationCoordinator.operationNotice.value?.message)
             ConversationCoordinator.closeConversation(context)
             assertEquals(0, ConversationCoordinator.history(context).length())
         }
@@ -127,7 +117,7 @@ class IntakeConversationTest {
                 IntakeCommitter.commitIntake(context, record, listOf(JSONObject()
                     .put("text", record.text).put("conversationReply", "好的")))
                 fail("Unfinished intake must not be discarded")
-            } catch (_: IllegalStateException) { }
+            } catch (_: IllegalArgumentException) { }
             assertFalse(CardRepository.get(context, id)!!.archived)
         }
     }

@@ -17,6 +17,7 @@ internal data class IntakeVerdict(val completion: String, val issue: String, val
 internal object IntakeReview {
     val issues = linkedMapOf(
         "none" to "无问题",
+        "intent" to "尚未明确卡片任务，需要澄清记录或操作目的",
         "missing" to "存在未正确表达的信息，请重新检查原文和各事项",
         "split" to "事项拆分或合并不合理，请调整拆分并保留必要上下文",
         "category" to "事项类别或操作意图不正确，请重新判断",

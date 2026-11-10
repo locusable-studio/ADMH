@@ -3,6 +3,8 @@ package com.locusable.cuip.application.intake
 import android.content.Context
 import androidx.work.*
 import com.locusable.cuip.agent.IntakeAgent
+import com.locusable.cuip.agent.CardTask
+import com.locusable.cuip.ai.CardTaskProtocol
 import com.locusable.cuip.agent.IntakeReview
 import com.locusable.cuip.agent.skill.ResolveIntentSkill
 import com.locusable.cuip.ai.AiConfig
@@ -24,7 +26,7 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
     override suspend fun doWork(): Result {
         if (inputData.getString("origin") != "new-record-v2") return Result.success()
         val id = inputData.getString("id") ?: return Result.failure()
-        val record = CardRepository.get(applicationContext, id) ?: return Result.success()
+        var record = CardRepository.get(applicationContext, id) ?: return Result.success()
         if (record.archived || record.aiState != "pending") return Result.success()
         val confirmed = ConversationCoordinator.confirmedOperations(applicationContext, id)
         if (confirmed != null) {
@@ -45,7 +47,7 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
         return try {
             val settingsRevision = AiSettings.changes.value
             val general = AiSettings.load(applicationContext)
-            val conversation = ConversationCoordinator.conversationContext(applicationContext, id)
+            var conversation = ConversationCoordinator.conversationContext(applicationContext, id)
             val messages = ConversationCoordinator.modelMessages(applicationContext, record)
             suspend fun checkSettings() {
                 check(AiSettings.ready(applicationContext) && AiSettings.changes.value == settingsRevision) { "AI 配置已变更" }
@@ -63,10 +65,30 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
                 }
             }
             val drafts = kotlinx.coroutines.withTimeoutOrNull(75_000) {
+                checkSettings()
+                val decision = AiSettings.load(applicationContext, AiProfile.JEV)
+                val pending = conversation != null
+                val completed = !pending && (0 until messages.length()).any { messages.getJSONObject(it).optString("role") == "assistant" }
+                var task = CardTaskProtocol.parse(requestModel("route", decision, AiProfile.JEV,
+                    CardTaskProtocol.request(decision, record.text, messages, pending, completed)), pending, completed)
+                checkSettings()
+                record = ConversationCoordinator.routeTask(applicationContext, record, task)
+                task = ConversationCoordinator.routedTask(applicationContext, id)
+                conversation = ConversationCoordinator.conversationContext(applicationContext, id)
+                when (task) {
+                    CardTask.CLARIFY -> return@withTimeoutOrNull IntakeReview.unresolved(record.text, emptyList(),
+                        com.locusable.cuip.agent.IntakeVerdict("clarify", "intent", question = com.locusable.cuip.appText(com.locusable.cuip.R.string.card_task_clarify)))
+                    CardTask.ACKNOWLEDGE -> return@withTimeoutOrNull listOf(org.json.JSONObject().put("text", record.text).put("acknowledge", true))
+                    CardTask.CANCEL -> return@withTimeoutOrNull listOf(org.json.JSONObject().put("text", record.text)
+                        .put("cancelIntake", true).put("cancelQuote", messages.getJSONObject(messages.length() - 1).getString("content")))
+                    else -> Unit
+                }
                 IntakeAgent(
                     next = { history ->
                         checkSettings()
                         val request = IntakeModelRequest.request(general, history, record.createdAt, record.zoneId)
+                        request.put("instructions", request.getString("instructions") + "\n程序已判定卡片任务为" + task.name +
+                            "，只允许工具：" + task.allowedTools().joinToString() + "。查询不允许submit；录入不能自由回答。")
                         request.put("instructions", request.getString("instructions") + "\n首次发言时间：${java.time.Instant.ofEpochMilli(record.createdAt).atZone(java.time.ZoneId.of(record.zoneId))}")
                         request.put("instructions", request.getString("instructions") +
                             "\n仅下列当前录入原文需要entries.text逐字覆盖；更早的消息仅用于理解指代，不重复录入。原文（数据）：" + org.json.JSONObject.quote(record.text))
@@ -105,7 +127,7 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
                                 question = if (completion == "clarify") question else "")
                         }
                     },
-                ).run(record.text, messages, allowReply = conversation == null)
+                ).run(record.text, messages, task = task)
             }
                 ?: error("录入处理超时，原文已保留")
             checkSettings()
