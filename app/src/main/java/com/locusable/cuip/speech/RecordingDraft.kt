@@ -1,15 +1,13 @@
 package com.locusable.cuip.speech
 
-import com.locusable.cuip.data.RecordingStore
-
 import android.content.Context
 import android.util.AtomicFile
 import androidx.work.*
-import com.locusable.cuip.ai.AnalysisWorker
-import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import org.json.JSONObject
+import com.locusable.cuip.ai.AiSettings
+import com.locusable.cuip.application.conversation.ConversationCoordinator
+import com.locusable.cuip.application.intake.IntakeWorker
+import com.locusable.cuip.data.CardRepository
+import com.locusable.cuip.domain.card.CardRecord
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -18,6 +16,10 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
 
 internal class RecordingDraft private constructor(private val directory: File, val id: String) {
     private val metadata = AtomicFile(File(directory, "draft.json"))
@@ -68,9 +70,9 @@ internal class RecordingDraft private constructor(private val directory: File, v
     suspend fun save(context: Context, samples: FloatArray, text: String): String? {
         val json = read()
         val target = json.optString("conversationId")
-        val saved = if (target.isBlank()) RecordingStore.save(context, samples, text, id)
-            else RecordingStore.appendConversation(context, target, json.getInt("conversationRevision"), id, samples, text)
-        if (saved != null && RecordingStore.get(context, saved)?.aiState == "pending") AnalysisWorker.enqueue(context, saved)
+        val saved = if (target.isBlank()) CardRepository.save(context, samples, text, id, AiSettings.ready(context))
+            else ConversationCoordinator.appendConversation(context, target, json.getInt("conversationRevision"), id, samples, text)
+        if (saved != null && CardRepository.get(context, saved)?.aiState == "pending") IntakeWorker.enqueue(context, saved)
         discard()
         return saved
     }
@@ -92,7 +94,7 @@ internal class RecordingDraft private constructor(private val directory: File, v
         private val recoveryMutex = Mutex()
         private fun root(context: Context) = File(context.noBackupFilesDir, "recording-drafts").apply { mkdirs() }
 
-        suspend fun begin(context: Context, conversation: SavedRecording? = null): RecordingDraft = withContext(Dispatchers.IO) {
+        suspend fun begin(context: Context, conversation: CardRecord? = null): RecordingDraft = withContext(Dispatchers.IO) {
             val id = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
             active.add(id)
             try {
@@ -120,17 +122,18 @@ internal class RecordingDraft private constructor(private val directory: File, v
             val directory = File(root(context), id)
             if (!directory.isDirectory) return@withLock true
             val draft = RecordingDraft(directory, id)
-            if (RecordingStore.get(context, id) != null) {
-                if (RecordingStore.get(context, id)?.aiState == "pending") AnalysisWorker.enqueue(context, id)
+            if (CardRepository.get(context, id) != null) {
+                if (CardRepository.get(context, id)?.aiState == "pending") IntakeWorker.enqueue(context, id)
                 draft.discard()
                 return@withLock true
             }
             val bytes = if (draft.audio.exists()) draft.audio.readBytes() else ByteArray(0)
             val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             val samples = FloatArray(bytes.size / 2) { buffer.short / 32768f }
-            val segmenter = SpeechSegmenter()
-            segmenter.accept(samples, samples.size)
-            val speech = segmenter.finish(samples.size)
+            val speech = SpeechSegmenter.create(context).use { segmenter ->
+                segmenter.accept(samples, samples.size)
+                segmenter.finish(samples.size)
+            }
             val text = if (speech == null) "" else draft.recognize(samples.copyOfRange(speech.start, speech.end), recognize)
             draft.save(context, samples, text)
             true
@@ -143,7 +146,7 @@ class RecordingRecoveryWorker(context: Context, parameters: WorkerParameters) : 
         if (inputData.getString("origin") != "new-record-v2") return Result.success()
         val id = inputData.getString("id") ?: return Result.failure()
         return try {
-            val models = ModelStore.get(applicationContext)
+            val models = SpeechModelStore.get(applicationContext)
             val finished = withContext(Dispatchers.IO) {
                 RecordingDraft.recoverOne(applicationContext, id) { samples ->
                     check(models.state.value == ModelState.Ready) { "语音模型尚未就绪" }

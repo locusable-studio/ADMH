@@ -1,36 +1,65 @@
 package com.locusable.cuip.speech
 
-import kotlin.math.sqrt
+import android.content.Context
+import com.k2fsa.sherpa.onnx.SileroVadModelConfig
+import com.k2fsa.sherpa.onnx.Vad
+import com.k2fsa.sherpa.onnx.VadModelConfig
 
 internal data class SpeechSegment(val start: Int, val end: Int)
 
-internal class SpeechSegmenter(private val initialSilenceSamples: Int = 80_000) {
+internal class SpeechSegmenter(
+    private val probability: (FloatArray) -> Float,
+    private val initialSilenceSamples: Int = 80_000,
+    private val release: () -> Unit = {},
+) : java.io.Closeable {
     private var processed = 0
+    private var availableSamples = 0
     private var firstVoice = -1
     private var lastVoiceEnd = 0
-    private var voicedSamples = 0
+    private var speechRun = 0
+    private var active = false
     private var finished = false
+    private var closed = false
 
     val shouldFinishRecording: Boolean
-        get() = if (lastVoiceEnd > 0) processed - lastVoiceEnd >= 48_000 else processed >= initialSilenceSamples
+        get() = if (lastVoiceEnd > 0) availableSamples - lastVoiceEnd >= 19_200
+            else availableSamples >= initialSilenceSamples
 
     fun accept(samples: FloatArray, available: Int) {
-        require(available <= samples.size && available >= processed)
-        while (processed + 320 <= available) {
-            var energy = 0.0
-            for (i in processed until processed + 320) energy += samples[i] * samples[i]
-            if (sqrt(energy / 320) >= 0.0035) {
-                if (firstVoice < 0) firstVoice = maxOf(0, processed - 3200)
-                lastVoiceEnd = processed + 320
-                voicedSamples += 320
+        check(!closed && !finished)
+        require(available <= samples.size && available >= availableSamples)
+        availableSamples = available
+        while (processed + 512 <= available) {
+            val score = probability(samples.copyOfRange(processed, processed + 512))
+            active = score >= if (active) 0.35f else 0.5f
+            speechRun = if (active) speechRun + 512 else 0
+            if (speechRun >= 2560) {
+                if (firstVoice < 0) firstVoice = maxOf(0, processed + 512 - speechRun - 3200)
+                lastVoiceEnd = processed + 512
             }
-            processed += 320
+            processed += 512
         }
     }
 
     fun finish(available: Int): SpeechSegment? {
-        if (finished || voicedSamples < 3200) return null
+        if (finished) return null
         finished = true
-        return SpeechSegment(firstVoice, minOf(available, lastVoiceEnd + 2400))
+        return if (firstVoice < 0) null else SpeechSegment(firstVoice, minOf(available, lastVoiceEnd + 3200))
+    }
+
+    override fun close() {
+        if (!closed) {
+            closed = true
+            release()
+        }
+    }
+
+    companion object {
+        fun create(context: Context, initialSilenceSamples: Int = 80_000): SpeechSegmenter {
+            val vad = Vad(context.assets, VadModelConfig(
+                sileroVadModelConfig = SileroVadModelConfig(model = "silero_vad.onnx", windowSize = 512),
+                sampleRate = 16_000, numThreads = 1, provider = "cpu"))
+            return SpeechSegmenter(vad::compute, initialSilenceSamples, vad::release)
+        }
     }
 }

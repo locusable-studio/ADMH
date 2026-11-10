@@ -1,6 +1,6 @@
 package com.locusable.cuip
 
-import com.locusable.cuip.speech.MeasurementEntry
+import com.locusable.cuip.domain.card.MeasurementEntry
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

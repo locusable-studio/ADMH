@@ -1,17 +1,16 @@
 package com.locusable.cuip.speech
 
-import com.locusable.cuip.data.RecordingStore
-
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
+import com.locusable.cuip.data.CardRepository
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.File
 
 class RecordingDraftTest {
     private suspend fun isolated(test: suspend (Context) -> Unit) {
@@ -34,21 +33,21 @@ class RecordingDraftTest {
     @Test fun recognizesWholeDraftOnceAndReusesWholeUtteranceCache() = runBlocking {
         isolated { context ->
             val draft = RecordingDraft.begin(context)
-            val pcm = ShortArray(28_801) { if (it < 8000 || it >= 20800) 3276 else 0 }
+            val pcm = speechFixture().map { (it * 32768f).toInt().toShort() }.toShortArray()
             draft.append(pcm, pcm.size)
             draft.finishAudio()
             val samples = FloatArray(pcm.size) { pcm[it] / 32768f }
-            val segmenter = SpeechSegmenter()
+            val segmenter = SpeechSegmenter.create(context)
             segmenter.accept(samples, samples.size)
-            val speech = segmenter.finish(samples.size)!!
+            val speech = segmenter.use { it.finish(samples.size)!! }
             draft.recognize(samples.copyOfRange(speech.start, speech.end)) { "完整的一段话" }
             RecordingDraft.release(draft.id)
             assertTrue(RecordingDraft.recoverOne(context, draft.id) { error("must reuse whole utterance") })
-            val saved = RecordingStore.get(context, draft.id)!!
+            val saved = CardRepository.get(context, draft.id)!!
             assertEquals("完整的一段话", saved.text)
             assertEquals(44L + pcm.size * 2, saved.audio.length())
             assertTrue(RecordingDraft.recoverOne(context, draft.id) { error("already recovered") })
-            assertEquals(1, RecordingStore.list(context).size)
+            assertEquals(1, CardRepository.list(context).size)
         }
     }
 
@@ -58,10 +57,10 @@ class RecordingDraftTest {
             val pcm = ShortArray(8000) { 327 }
             draft.append(pcm, pcm.size)
             draft.finishAudio()
-            RecordingStore.save(context, FloatArray(pcm.size) { pcm[it] / 32768f }, "原始记录", draft.id)
+            CardRepository.save(context, FloatArray(pcm.size) { pcm[it] / 32768f }, "原始记录", draft.id)
             RecordingDraft.release(draft.id)
             assertTrue(RecordingDraft.recoverOne(context, draft.id) { error("must not decode committed record") })
-            val saved = RecordingStore.list(context)
+            val saved = CardRepository.list(context)
             assertEquals(1, saved.size)
             assertEquals(draft.id, saved.single().id)
             assertEquals("原始记录", saved.single().text)
@@ -76,7 +75,7 @@ class RecordingDraftTest {
             assertFalse(RecordingDraft.recoverOne(context, draft.id) { error("active capture") })
             RecordingDraft.release(draft.id)
             assertTrue(RecordingDraft.recoverOne(context, draft.id) { error("silence must not decode") })
-            assertTrue(RecordingStore.list(context).isEmpty())
+            assertTrue(CardRepository.list(context).isEmpty())
             assertFalse(File(context.noBackupFilesDir, "recording-drafts/${draft.id}").exists())
         }
     }
@@ -89,7 +88,7 @@ class RecordingDraftTest {
             draft.finishAudio()
             RecordingDraft.release(draft.id)
             assertTrue(RecordingDraft.recoverOne(context, draft.id) { "有效的短句" })
-            assertEquals("有效的短句", RecordingStore.get(context, draft.id)!!.text)
+            assertEquals("有效的短句", CardRepository.get(context, draft.id)!!.text)
         }
     }
 }

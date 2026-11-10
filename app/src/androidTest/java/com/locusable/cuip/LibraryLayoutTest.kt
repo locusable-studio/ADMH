@@ -2,22 +2,24 @@ package com.locusable.cuip
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import com.locusable.cuip.speech.SavedRecording
-import com.locusable.cuip.speech.LedgerEntry
+import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.domain.card.LedgerEntry
+import com.locusable.cuip.ui.AppContent
 import com.locusable.cuip.ui.theme.CuipTheme
+import com.locusable.cuip.ui.theme.ThemePreference
+import java.io.File
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class LibraryLayoutTest {
     @get:Rule val compose = createComposeRule()
     @Test fun opensSettingsAndArchiveReturnsToSettings() {
         compose.setContent {
             CuipTheme {
-                LibraryScreen(true, listOf(
-                    SavedRecording("active", File("unused"), "未归档内容", 1),
-                    SavedRecording("archived", File("unused"), "归档内容", 2, archived = true),
-                    SavedRecording("ledger", File("unused"), "午餐支出", 3, category = "ledger", archived = true,
+                AppContent(true, listOf(
+                    CardRecord("active", File("unused"), "未归档内容", 1),
+                    CardRecord("archived", File("unused"), "归档内容", 2, archived = true),
+                    CardRecord("ledger", File("unused"), "午餐支出", 3, category = "ledger", archived = true,
                         ledgerEntry = LedgerEntry("35", "expense", items = listOf("咖啡")))
                 ), null, 0, false, {}, {}, {})
             }
@@ -47,7 +49,7 @@ class LibraryLayoutTest {
     @Test fun reminderTargetOpensArchivedRecord() {
         compose.setContent {
             CuipTheme {
-                LibraryScreen(true, listOf(SavedRecording("reminder", File("unused"), "提醒内容", 1, archived = true)),
+                AppContent(true, listOf(CardRecord("reminder", File("unused"), "提醒内容", 1, archived = true)),
                     null, 0, false, {}, {}, {}, targetRecordId = "reminder")
             }
         }
@@ -60,7 +62,7 @@ class LibraryLayoutTest {
         val target = androidx.compose.runtime.mutableStateOf<String?>("active")
         compose.setContent {
             CuipTheme {
-                LibraryScreen(true, listOf(SavedRecording("active", File("unused"), "提醒原文", 1,
+                AppContent(true, listOf(CardRecord("active", File("unused"), "提醒原文", 1,
                     category = "todo", reminderText = "买牛奶", reminderState = "delivered")),
                     null, 0, false, {}, {}, {}, targetRecordId = target.value, onTargetHandled = { target.value = null })
             }
@@ -74,12 +76,12 @@ class LibraryLayoutTest {
 
     @Test fun dynamicColorRowIsLabeledAndTogglesFromItsTitle() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
-        val previous = com.locusable.cuip.ui.theme.ThemePreference.state(context).value
+        val previous = ThemePreference.state(context).value
         try {
-            com.locusable.cuip.ui.theme.ThemePreference.setDynamic(context, false)
-            compose.setContent { CuipTheme { LibraryScreen(true, emptyList(), null, 0, false, {}, {}, {}) } }
+            ThemePreference.setDynamic(context, false)
+            compose.setContent { CuipTheme { AppContent(true, emptyList(), null, 0, false, {}, {}, {}) } }
             compose.onNodeWithText("外观").performClick()
             compose.onNodeWithText("动态配色").assertIsOff().performClick().assertIsOn()
-        } finally { com.locusable.cuip.ui.theme.ThemePreference.setDynamic(context, previous) }
+        } finally { ThemePreference.setDynamic(context, previous) }
     }
 }

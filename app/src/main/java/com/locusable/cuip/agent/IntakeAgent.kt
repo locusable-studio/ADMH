@@ -1,0 +1,156 @@
+package com.locusable.cuip.agent
+
+import com.locusable.cuip.agent.skill.CardMutationSkill
+import com.locusable.cuip.agent.skill.ClassifyAndExtractSkill
+import com.locusable.cuip.agent.skill.CompletionInput
+import com.locusable.cuip.agent.skill.ExtractionInput
+import com.locusable.cuip.agent.skill.IntakeSkillRegistry
+import com.locusable.cuip.agent.skill.MutationInput
+import com.locusable.cuip.agent.skill.ResolveIntentSkill
+import com.locusable.cuip.agent.skill.ReviewCompletionSkill
+import com.locusable.cuip.agent.skill.SkillFailure
+import com.locusable.cuip.agent.skill.runIntakeSkill
+import com.locusable.cuip.domain.memory.CardMemory
+import kotlinx.coroutines.CancellationException
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** The model selects tools; only validated drafts can leave this runtime. */
+internal class IntakeAgent(
+    private val next: suspend (JSONArray) -> String,
+    private val search: suspend (String) -> List<CardMemory>,
+    private val extract: suspend (String, CardMemory?) -> JSONObject = { _, _ -> error("请使用 submit 并提供完整草稿") },
+    private val review: suspend (String, List<JSONObject>, List<CardMemory>) -> IntakeVerdict,
+    private val repair: suspend (String, String, CardMemory?) -> JSONObject = { text, _, memory -> extract(text, memory) },
+    private val prepare: suspend (String, JSONObject, CardMemory?) -> JSONObject = { _, draft, _ -> draft },
+) {
+    suspend fun run(source: String): List<JSONObject> {
+        val history = JSONArray().put(JSONObject().put("role", "user").put("content", source))
+        val drafts = mutableListOf<JSONObject>()
+        var offset = 0
+        var searches = 0
+        val searchCache = mutableMapOf<String, List<CardMemory>>()
+        val memories = linkedMapOf<String, CardMemory>()
+        var feedback: String? = null
+        var reviewCount = 0
+        val reviewed = mutableSetOf<String>()
+        val failedCommands = mutableMapOf<String, Int>()
+        suspend fun stage(command: JSONObject): JSONObject {
+            require(drafts.size < 12) { "最多拆分12项" }
+            val entry = PlannedEntry.decode(command, source)
+            val text = entry.sourceText
+            require(text.isNotBlank() && source.startsWith(text, offset)) { "text 必须是尚未处理原文开头的连续片段，不得遗漏、改写或重复" }
+            val cardId = entry.memoryId
+            val quote = entry.reference
+            val memory = if (cardId.isBlank()) null else {
+                require(quote.isNotBlank() && quote.length <= 100 && text.contains(quote)) { "引用卡片时需要提供该事项中指向旧记录的原话" }
+                requireNotNull(memories[cardId]) { "只能引用已检索到的卡片" }
+            }
+            val intent = entry.intent
+            val operation = entry.operation
+
+            val draft = if (operation == CardOperation.CREATE) entry.draft?.let {
+                runIntakeSkill(ClassifyAndExtractSkill, ExtractionInput(text, it, memory, prepare))
+            } ?: feedback?.let { repair(text, it, memory) } ?: extract(text, memory)
+            else runIntakeSkill(CardMutationSkill, MutationInput(text, operation.value, entry.patch, memory))
+            intent?.let { draft.put("intent", it.toJson()) }
+            ResolveIntentSkill.validateDraft(draft)
+            if (IntakeSkillRegistry.directNote(draft)) require(draft.optString("noteText").isNotBlank()) { "明确保存笔记时提供data.contentParts，仅引用需保存内容，去掉保存指令" }
+            if (memory != null) draft.put("memoryReference", JSONObject().put("id", memory.id)
+                .put("quote", quote).put("revision", memory.revision))
+            draft.put("text", text).put("sourceStart", offset).put("sourceEnd", offset + text.length)
+            IntakeReview.validate(source.substring(0, offset + text.length), drafts + draft, memories)
+            drafts.add(draft)
+            offset += text.length
+            return JSONObject().put("draft", draft).put("remaining", source.substring(offset))
+        }
+        repeat(24) {
+            val raw = next(history)
+            history.put(JSONObject().put("role", "assistant").put("content", raw))
+            val result = try {
+                var command = JSONObject(raw)
+                if (command.getString("tool") == "submit") {
+                    val entries = command.getJSONArray("entries")
+                    ClassifyAndExtractSkill.validateBatch(source, entries)
+                    drafts.clear()
+                    offset = 0
+                    try {
+                        for (index in 0 until entries.length()) try {
+                            stage(entries.getJSONObject(index))
+                        } catch (error: SkillFailure) {
+                            val field = if (error.field == "$") "entries[$index]" else "entries[$index].${error.field}"
+                            throw SkillFailure(error.skill, field, error.message ?: "事项校验失败")
+                        }
+                        require(source.substring(offset).isBlank()) { "提交遗漏了原文，请完整重新提交" }
+                    } catch (error: Exception) {
+                        drafts.clear()
+                        offset = 0
+                        throw error
+                    }
+                    command = JSONObject().put("tool", "finish")
+                }
+                when (command.getString("tool")) {
+                    "clarify" -> {
+                        val verdict = ReviewCompletionSkill.clarification(JSONObject().put("question", command.opt("question"))
+                            .put("issue", command.opt("issue")))
+                        return IntakeReview.unresolved(source, drafts, verdict)
+                    }
+                    "search" -> {
+                        require(++searches <= 3) { "检索次数已用完，请继续录入" }
+                        val query = command.getString("query").trim()
+                        require(query.length <= 300)
+                        val key = query.replace(Regex("""\s+"""), " ").lowercase(java.util.Locale.ROOT)
+                        val candidates = searchCache[key] ?: search(query).take(5).map { candidate ->
+                            memories.getOrPut(candidate.id) { candidate }
+                        }.also { searchCache[key] = it }
+                        JSONObject().put("candidates", JSONArray(candidates.map(CardMemory::toJson)))
+                    }
+                    "stage" -> {
+                        stage(command)
+                    }
+                    "finish" -> {
+                        require(drafts.isNotEmpty() && source.substring(offset).isBlank()) { "还有原文未录入，请继续 stage" }
+                        IntakeReview.validate(source, drafts, memories)
+                        val fingerprint = IntakeReview.fingerprint(drafts) + memories.keys.joinToString()
+                        if (fingerprint in reviewed || reviewCount >= 3) return IntakeReview.unresolved(source, drafts,
+                            IntakeVerdict("continue", "other"), "自动整理未完成，原文已保留，请稍后重试")
+                        reviewCount++
+                        val verdict = runIntakeSkill(ReviewCompletionSkill, CompletionInput(source, drafts, memories.values.toList(), review))
+                        reviewed.add(fingerprint)
+                        when (verdict.completion) {
+                            "complete" -> {
+                                return drafts.map { it.put("intakeReview", verdict.toJson()) }
+                            }
+                            "clarify" -> return IntakeReview.unresolved(source, drafts, verdict)
+                            "continue" -> {
+                                feedback = verdict.feedback
+                                val result = JSONObject().put("review", verdict.toJson()).put("rejectedDrafts", JSONArray(drafts))
+                                    .put("action", "草稿未保存，已重置；依据验收反馈从原文开头重新 submit 完整草稿")
+                                    .put("remaining", source)
+                                drafts.clear()
+                                offset = 0
+                                result
+                            }
+                            else -> error("未知验收状态")
+                        }
+                    }
+                    else -> error("未知工具，只支持 search、submit、clarify")
+                }
+            } catch (error: CancellationException) { throw error }
+            catch (error: ModelCallException) { throw error }
+            catch (error: java.io.IOException) { throw error }
+            catch (error: SkillFailure) { JSONObject().put("error", error.toJson()) }
+            catch (error: IllegalArgumentException) { JSONObject().put("error", error.message) }
+            catch (error: IllegalStateException) { JSONObject().put("error", error.message) }
+            catch (error: org.json.JSONException) { JSONObject().put("error", "命令必须为合法 JSON，参数类型必须正确") }
+            if (result.has("error")) {
+                val key = "$offset:${raw.trim()}:${result.optString("error")}"
+                val attempts = (failedCommands[key] ?: 0) + 1
+                failedCommands[key] = attempts
+                check(attempts < 3) { "录入连续遇到相同错误，原文已保留" }
+            }
+            history.put(JSONObject().put("role", "user").put("content", JSONObject().put("tool_result", result).toString()))
+        }
+        error("录入处理超出步骤限制，原文已保留")
+    }
+}

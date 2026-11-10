@@ -8,11 +8,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.domain.card.ItemLocation
 import com.locusable.cuip.speech.*
+import com.locusable.cuip.ui.cards.RecordContent
 import com.locusable.cuip.ui.theme.CuipTheme
+import java.io.File
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class RecordCardTest {
     @get:Rule val compose = createComposeRule()
@@ -22,11 +25,11 @@ class RecordCardTest {
                 Surface {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         listOf(
-                            SavedRecording("item", File("unused"), "护照放在卧室床头柜第二层抽屉。", 0, category = "item",
+                            CardRecord("item", File("unused"), "护照放在卧室床头柜第二层抽屉。", 0, category = "item",
                                 items = listOf(ItemLocation("护照", "卧室床头柜第二层抽屉"))),
-                            SavedRecording("todo", File("unused"), "明天下午三点提醒我取快递。", 0, category = "todo",
+                            CardRecord("todo", File("unused"), "明天下午三点提醒我取快递。", 0, category = "todo",
                                 reminderText = "取快递", reminderAt = System.currentTimeMillis() + 86_400_000, reminderState = "scheduled"),
-                            SavedRecording("note", File("unused"), "让灵感先留下来，之后再慢慢整理。", 0)
+                            CardRecord("note", File("unused"), "让灵感先留下来，之后再慢慢整理。", 0)
                         ).forEach { record ->
                             Card { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 RecordContent(record)

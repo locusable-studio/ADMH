@@ -4,11 +4,11 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.ai.*
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.File
-import java.util.UUID
 
 class AiVerificationTest {
     @Test fun verificationPersistsAndEveryEditClearsIt() = runBlocking {

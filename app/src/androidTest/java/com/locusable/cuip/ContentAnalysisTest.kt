@@ -2,12 +2,13 @@ package com.locusable.cuip
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.ai.*
-import com.locusable.cuip.data.RecordingStore
+import com.locusable.cuip.data.CardRepository
+import com.locusable.cuip.domain.card.CardExtractionParser
+import java.time.OffsetDateTime
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import java.time.OffsetDateTime
 
 class ContentAnalysisTest {
     @Test fun onlySupportedCategoriesAreAccepted() {
@@ -37,12 +38,12 @@ class ContentAnalysisTest {
         assertEquals("ledger", decision.toJson().getString("choice"))
         val request = ContentAnalysis.classificationRequest(AiConfig(model = "decision"), "午饭花了30元")
         assertTrue(request.getJSONObject("questions").getJSONObject("category").getJSONObject("criteria").has("ledger"))
-        assertEquals(3, com.locusable.cuip.speech.resolvedRecordColor(0, "ledger"))
-        assertEquals(8, com.locusable.cuip.speech.resolvedRecordColor(8, "ledger"))
+        assertEquals(3, com.locusable.cuip.domain.card.resolvedRecordColor(0, "ledger"))
+        assertEquals(8, com.locusable.cuip.domain.card.resolvedRecordColor(8, "ledger"))
     }
     @Test fun ambiguousPastOrInventedTimeNeverSchedules() {
         val now = OffsetDateTime.parse("2026-11-07T10:00:00+08:00").toInstant().toEpochMilli()
-        fun extract(due: String?, phrase: String, confirm: Boolean = false) = ContentAnalysis.parseExtraction(
+        fun extract(due: String?, phrase: String, confirm: Boolean = false) = CardExtractionParser.parseExtraction(
             JSONObject().put("content", "提醒用户：明天上午九点买牛奶").put("due_at", due ?: JSONObject.NULL)
                 .put("time_phrase", phrase).put("time_complete", true).put("needs_confirmation", confirm).toString(), "明天上午九点提醒我买牛奶", now)
         val scheduled = extract("2026-11-08T09:00:00+08:00", "明天上午九点")
@@ -61,14 +62,14 @@ class ContentAnalysisTest {
         val data = JSONObject().put("content", "取快递").put("due_at", "2026-11-10T15:00:00+08:00")
             .put("time_evidence", evidence).put("time_complete", true).put("needs_confirmation", false)
         for (source in listOf("明天提醒我取快递\n下午三点", "下午三点提醒我取快递\n明天")) {
-            assertNotNull(ContentAnalysis.parseExtraction(data.toString(), source, now).dueAt)
+            assertNotNull(CardExtractionParser.parseExtraction(data.toString(), source, now).dueAt)
         }
-        val invalid = ContentAnalysis.parseExtraction(data.toString(), "明天取快递", now)
+        val invalid = CardExtractionParser.parseExtraction(data.toString(), "明天取快递", now)
         assertNull(invalid.dueAt)
         assertTrue(invalid.repairIssue.isNotBlank())
         evidence.put("time", org.json.JSONArray())
         data.put("time_complete", false).put("needs_confirmation", true)
-        val missing = ContentAnalysis.parseExtraction(data.toString(), "明天取快递", now)
+        val missing = CardExtractionParser.parseExtraction(data.toString(), "明天取快递", now)
         assertNull(missing.dueAt)
         assertEquals("", missing.repairIssue)
     }
@@ -78,24 +79,24 @@ class ContentAnalysisTest {
         for ((source, phrase) in listOf("明天提醒我开车" to "明天", "下午三点提醒我开车" to "下午三点", "提醒我开车" to "")) {
             val body = JSONObject().put("content", "开车").put("due_at", "2026-11-08T12:00:00+08:00")
                 .put("time_phrase", phrase).put("time_complete", false).put("needs_confirmation", false)
-            val result = ContentAnalysis.parseExtraction(body.toString(), source, now)
+            val result = CardExtractionParser.parseExtraction(body.toString(), source, now)
             assertNull(result.dueAt)
             assertTrue(result.needsConfirmation)
             body.remove("time_complete")
-            assertNull(ContentAnalysis.parseExtraction(body.toString(), source, now).dueAt)
+            assertNull(CardExtractionParser.parseExtraction(body.toString(), source, now).dueAt)
         }
     }
 
     @Test fun itemExtractionRequiresSourceEvidenceAndPreservesUnknownLocation()
  {
         val original = "护照放在床头柜，钥匙的位置没说。"
-        val parsed = ContentAnalysis.parseItems("""{"items":[{"name":"护照","location":"床头柜"},{"name":"钥匙","location":""}]}""", original)
+        val parsed = CardExtractionParser.parseItems("""{"items":[{"name":"护照","location":"床头柜"},{"name":"钥匙","location":""}]}""", original)
         assertEquals(2, parsed.size)
         assertEquals("", parsed[1].location)
-        assertTrue(ContentAnalysis.parseItems("""{"items":[]}""", original).isEmpty())
+        assertTrue(CardExtractionParser.parseItems("""{"items":[]}""", original).isEmpty())
         for (bad in listOf("""{"items":[{"name":"护照","location":"保险箱"}]}""",
             """{"items":[{"name":true,"location":"床头柜"}]}""")) {
-            assertTrue(runCatching { ContentAnalysis.parseItems(bad, original) }.isFailure)
+            assertTrue(runCatching { CardExtractionParser.parseItems(bad, original) }.isFailure)
         }
         assertEquals("item", ContentAnalysis.parseCategory("""{"answers":{"category":{"choice":"item"}}}"""))
     }
@@ -105,7 +106,7 @@ class ContentAnalysisTest {
         for ((phrase, due) in listOf("明天下午三点" to "2026-11-08T15:00:00+08:00", "十分钟后" to "2026-11-07T10:10:00+08:00")) {
             val body = JSONObject().put("content", "开车").put("due_at", due).put("time_phrase", phrase)
                 .put("time_complete", true).put("needs_confirmation", false)
-            val result = ContentAnalysis.parseExtraction(body.toString(), "${phrase}提醒我开车", now)
+            val result = CardExtractionParser.parseExtraction(body.toString(), "${phrase}提醒我开车", now)
             assertEquals(OffsetDateTime.parse(due).toInstant().toEpochMilli(), result.dueAt)
             assertFalse(result.needsConfirmation)
         }
@@ -118,14 +119,14 @@ class ContentAnalysisTest {
     }
     @Test fun staleAnalysisCannotOverwriteManualEditOrResurrectDeletedRecord() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val id = RecordingStore.save(context, floatArrayOf(0.1f), "并发保存测试")!!
+        val id = CardRepository.save(context, floatArrayOf(0.1f), "并发保存测试")!!
         try {
-            assertTrue(RecordingStore.update(context, id, 0) { it.put("category", "todo").put("aiState", "ready").put("reminderState", "needs_time") })
-            assertFalse(RecordingStore.update(context, id, 0) { it.put("category", "note") })
-            assertEquals("todo", RecordingStore.get(context, id)!!.category)
-            RecordingStore.delete(context, id)
-            assertFalse(RecordingStore.update(context, id) { it.put("category", "todo") })
-            assertNull(RecordingStore.get(context, id))
-        } finally { RecordingStore.delete(context, id) }
+            assertTrue(CardRepository.update(context, id, 0) { it.put("category", "todo").put("aiState", "ready").put("reminderState", "needs_time") })
+            assertFalse(CardRepository.update(context, id, 0) { it.put("category", "note") })
+            assertEquals("todo", CardRepository.get(context, id)!!.category)
+            CardRepository.delete(context, id)
+            assertFalse(CardRepository.update(context, id) { it.put("category", "todo") })
+            assertNull(CardRepository.get(context, id))
+        } finally { CardRepository.delete(context, id) }
     }
 }

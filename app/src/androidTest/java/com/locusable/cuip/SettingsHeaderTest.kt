@@ -9,6 +9,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.locusable.cuip.ui.settings.SettingsPageTitle
 import com.locusable.cuip.ui.theme.CuipTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule

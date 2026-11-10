@@ -9,12 +9,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
-import com.locusable.cuip.speech.SavedRecording
+import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.ui.assistant.CapsuleContentTransition
+import com.locusable.cuip.ui.assistant.CapsuleSummary
+import com.locusable.cuip.ui.cards.RecordCardContent
 import com.locusable.cuip.ui.theme.CuipTheme
+import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class CapsuleMotionTest {
     @get:Rule val compose = createComposeRule()
@@ -39,7 +42,7 @@ class CapsuleMotionTest {
 
     @Test fun expansionAndCollapseInterpolateBothDimensionsWithFixedRightEdge() {
         var expanded by mutableStateOf(false)
-        val record = SavedRecording("test", File("unused"), "短笔记", 0, 3000)
+        val record = CardRecord("test", File("unused"), "短笔记", 0, 3000)
         compose.setContent {
             CuipTheme {
                 Box(Modifier.width(360.dp).height(600.dp), contentAlignment = Alignment.BottomEnd) {

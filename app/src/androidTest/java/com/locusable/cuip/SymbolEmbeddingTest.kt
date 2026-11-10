@@ -6,15 +6,17 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.ai.AiConfig
 import com.locusable.cuip.ai.ContentAnalysis
+import com.locusable.cuip.domain.card.CardExtractionParser
 import com.locusable.cuip.symbols.*
-import kotlinx.coroutines.runBlocking
-import org.json.JSONArray
-import org.junit.Assert.*
-import org.junit.Test
+import com.locusable.cuip.ui.cards.ItemSymbols
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.junit.Assert.*
+import org.junit.Test
 
 class SymbolEmbeddingTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -38,7 +40,7 @@ assertEquals(EmbeddingModelState.Missing, store.state.value)
         assertEquals(listOf("inventory_2", "inventory_2"), SymbolMatcher.match(context, listOf("眼镜", "钥匙"), store))
         val request = ContentAnalysis.itemRequest(AiConfig(model = "test"), "眼镜在桌上")
         assertFalse(request.getString("instructions").contains("symbol"))
-        val result = ContentAnalysis.parseItems("""{"items":[{"name":"眼镜","location":"桌上","symbol":"eyeglasses"}]}""", "眼镜在桌上")
+        val result = CardExtractionParser.parseItems("""{"items":[{"name":"眼镜","location":"桌上","symbol":"eyeglasses"}]}""", "眼镜在桌上")
         assertEquals("inventory_2", result.single().symbol)
     }
 

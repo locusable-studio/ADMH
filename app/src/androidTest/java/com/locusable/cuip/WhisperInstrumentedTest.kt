@@ -1,20 +1,15 @@
 package com.locusable.cuip
 
 import android.util.Log
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.flow.first
-import com.locusable.cuip.speech.ModelState
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.locusable.cuip.speech.ModelStore
 import com.locusable.cuip.speech.WhisperNative
-import org.junit.Assert.*
-import org.junit.Test
-import org.junit.runner.RunWith
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class WhisperInstrumentedTest {

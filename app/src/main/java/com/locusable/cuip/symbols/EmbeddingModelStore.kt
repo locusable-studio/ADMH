@@ -1,13 +1,13 @@
 package com.locusable.cuip.symbols
 
 import android.content.Context
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 internal sealed interface EmbeddingModelState {
     data object Missing : EmbeddingModelState

@@ -4,12 +4,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.ai.*
-import com.locusable.cuip.data.RecordingStore
+import com.locusable.cuip.data.CardRepository
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.File
-import java.util.UUID
 
 class AiFallbackTest {
     @Test fun onlyTwoVerifiedProfilesEnableAnalysisForNewRecords() = runBlocking {
@@ -20,20 +20,20 @@ class AiFallbackTest {
             override fun getFilesDir() = File(directory, "files").apply { mkdirs() }
             override fun getApplicationContext(): Context = this
         }
-        suspend fun save() = RecordingStore.save(context, floatArrayOf(0.1f), "测试记录")!!
+        suspend fun save() = CardRepository.save(context, floatArrayOf(0.1f), "测试记录", aiReady = AiSettings.ready(context))!!
         try {
             val first = save()
-            assertEquals("note", RecordingStore.get(context, first)!!.category)
+            assertEquals("awaiting_model", CardRepository.get(context, first)!!.aiState)
             val verified = AiConfig("https://example.com/v1", "test-key", "test-model", true)
             AiSettings.save(context, verified, AiProfile.GENERAL)
-            assertEquals("note", RecordingStore.get(context, save())!!.category)
+            assertEquals("pending", CardRepository.get(context, save())!!.category)
             AiSettings.save(context, verified, AiProfile.JEV)
-            assertEquals("pending", RecordingStore.get(context, save())!!.category)
+            assertEquals("pending", CardRepository.get(context, save())!!.category)
             AiSettings.save(context, AiConfig("https://example.com/v1", "test-key", "changed"), AiProfile.JEV)
-            val last = RecordingStore.get(context, save())!!
-            assertEquals("note", last.category)
-            assertEquals("ready", last.aiState)
-            assertEquals("note", RecordingStore.get(context, first)!!.category)
+            val last = CardRepository.get(context, save())!!
+            assertEquals("pending", last.category)
+            assertEquals("awaiting_model", last.aiState)
+            assertEquals("pending", CardRepository.get(context, first)!!.category)
         } finally { directory.deleteRecursively() }
     }
 }

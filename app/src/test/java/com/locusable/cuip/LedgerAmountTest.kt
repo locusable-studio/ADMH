@@ -1,10 +1,10 @@
 package com.locusable.cuip
 
-import com.locusable.cuip.ai.ledgerAmountFromText
-import com.locusable.cuip.speech.LedgerEntry
+import com.locusable.cuip.domain.card.LedgerEntry
+import com.locusable.cuip.domain.card.ledgerAmountFromText
+import java.math.BigDecimal
 import org.junit.Assert.*
 import org.junit.Test
-import java.math.BigDecimal
 
 class LedgerAmountTest {
     @Test fun decimalAndSpokenAmountsRemainExact() {
@@ -27,10 +27,10 @@ class LedgerAmountTest {
 
     @Test fun evidenceRequiresWholeAmountAndAllowsSentencePunctuation() {
         for ((original, evidence) in listOf("花了130元" to "30元", "花了1,230元" to "230元", "花了30.50元" to "50元", "花了三百元" to "百元", "花了30万元" to "30", "花了30元五角" to "30元")) {
-            assertFalse(original, com.locusable.cuip.ai.hasCompleteAmountEvidence(original, evidence))
+            assertFalse(original, com.locusable.cuip.domain.card.hasCompleteAmountEvidence(original, evidence))
         }
         for ((original, evidence) in listOf("花了30元，买了书" to "30元", "收入130元，另收入30元。" to "30元", "花了三十五元。" to "三十五元")) {
-            assertTrue(original, com.locusable.cuip.ai.hasCompleteAmountEvidence(original, evidence))
+            assertTrue(original, com.locusable.cuip.domain.card.hasCompleteAmountEvidence(original, evidence))
         }
     }
 }

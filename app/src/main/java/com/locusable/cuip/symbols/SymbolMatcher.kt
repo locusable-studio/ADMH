@@ -2,12 +2,12 @@ package com.locusable.cuip.symbols
 
 import android.content.Context
 import com.locusable.cuip.speech.SenseVoiceEngine
-import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.io.FileInputStream
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal object EmbeddingNative {
     init {

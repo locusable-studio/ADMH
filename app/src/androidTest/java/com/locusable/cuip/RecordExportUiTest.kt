@@ -1,18 +1,24 @@
 package com.locusable.cuip
 
-import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import com.locusable.cuip.ui.library.ExportPhase
+import com.locusable.cuip.ui.library.ExportStatus
+import com.locusable.cuip.ui.library.RecordExportAction
+import com.locusable.cuip.ui.library.RecordExportRow
+import com.locusable.cuip.ui.settings.SettingsGroup
+import com.locusable.cuip.ui.settings.SettingsRow
 import com.locusable.cuip.ui.theme.CuipTheme
+import java.io.File
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.Assert.*
-import java.io.File
 
 class RecordExportUiTest {
     @get:Rule val compose = createComposeRule()

@@ -6,17 +6,29 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.domain.card.ItemLocation
+import com.locusable.cuip.domain.card.LedgerEntry
+import com.locusable.cuip.domain.card.MeasurementEntry
 import com.locusable.cuip.speech.*
+import com.locusable.cuip.ui.AppContent
+import com.locusable.cuip.ui.assistant.CapsuleColorFilter
+import com.locusable.cuip.ui.assistant.CapsuleToolbar
+import com.locusable.cuip.ui.assistant.VoiceCaptureContent
+import com.locusable.cuip.ui.assistant.VoiceState
+import com.locusable.cuip.ui.cards.RecordCardContent
+import com.locusable.cuip.ui.cards.recordContainerColor
+import com.locusable.cuip.ui.cards.recordForegroundColor
 import com.locusable.cuip.ui.theme.*
+import java.io.File
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class AllPagesLayoutTest {
     @get:Rule val compose = createComposeRule()
@@ -46,7 +58,7 @@ class AllPagesLayoutTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
                 MaterialTheme(colorScheme = if (dark) CuipDarkColors else CuipLightColors, typography = Typography) {
                     Box(Modifier.width(320.dp).height(600.dp)) {
-                        LibraryScreen(false, emptyList(), null, 0, false, {}, {}, {}, notificationsAllowed = false, exactAllowed = false)
+                        AppContent(false, emptyList(), null, 0, false, {}, {}, {}, notificationsAllowed = false, exactAllowed = false)
                     }
                 }
             }
@@ -106,13 +118,13 @@ class AllPagesLayoutTest {
 
     @Test fun everyRecordTypeAndVoiceStateRemainReachable() {
         val records = listOf(
-            SavedRecording("note", File("unused"), "笔记正文", 0),
-            SavedRecording("todo", File("unused"), "提醒原文", 0, category = "todo", reminderText = "提醒内容", reminderState = "needs_time"),
-            SavedRecording("item", File("unused"), "物品原文", 0, category = "item", items = listOf(ItemLocation("物品名称", "存放位置"))),
-            SavedRecording("ledger", File("unused"), "账本原文", 0, category = "ledger", ledgerEntry = LedgerEntry("12345678.90", "income", people = listOf("关联人"), items = listOf("关联物品"))),
-            SavedRecording("measurement", File("unused"), "今天体重65.5公斤", 0, category = "measurement", measurementEntry = MeasurementEntry("体重", "65.5", "公斤")),
-            SavedRecording("pending", File("unused"), "待处理原文", 0, category = "pending", aiState = "pending"),
-            SavedRecording("failed", File("unused"), "失败原文", 0, aiState = "error", aiError = "分析失败")
+            CardRecord("note", File("unused"), "笔记正文", 0),
+            CardRecord("todo", File("unused"), "提醒原文", 0, category = "todo", reminderText = "提醒内容", reminderState = "needs_time"),
+            CardRecord("item", File("unused"), "物品原文", 0, category = "item", items = listOf(ItemLocation("物品名称", "存放位置"))),
+            CardRecord("ledger", File("unused"), "账本原文", 0, category = "ledger", ledgerEntry = LedgerEntry("12345678.90", "income", people = listOf("关联人"), items = listOf("关联物品"))),
+            CardRecord("measurement", File("unused"), "今天体重65.5公斤", 0, category = "measurement", measurementEntry = MeasurementEntry("体重", "65.5", "公斤")),
+            CardRecord("pending", File("unused"), "待处理原文", 0, category = "pending", aiState = "pending"),
+            CardRecord("failed", File("unused"), "失败原文", 0, aiState = "error", aiError = "分析失败")
         )
         var dark by mutableStateOf(false)
         compose.setContent {

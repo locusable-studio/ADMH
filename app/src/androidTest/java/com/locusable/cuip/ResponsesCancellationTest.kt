@@ -3,14 +3,14 @@ package com.locusable.cuip
 import com.locusable.cuip.ai.AiConfig
 import com.locusable.cuip.ai.AiProfile
 import com.locusable.cuip.ai.ResponsesClient
+import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import java.net.ServerSocket
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 class ResponsesCancellationTest {
     @Test fun blockedHandshakeDoesNotDelayAgentDeadline() = runBlocking {

@@ -1,13 +1,14 @@
 package com.locusable.cuip.ai
 
+import com.locusable.cuip.agent.ModelCallException
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 
-internal class AiHttpException(val status: Int, message: String) : IllegalStateException(message)
+internal class AiHttpException(val status: Int, message: String) : ModelCallException(message)
 
 object ResponsesClient {
     internal fun testRequest(config: AiConfig): JSONObject = JSONObject()
@@ -88,7 +89,9 @@ object ResponsesClient {
                         check(output.size() + count <= 1_048_576) { "接口响应过大" }
                         output.write(buffer, 0, count)
                     }
-                    output.toString("UTF-8")
+                    Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                        .decode(java.nio.ByteBuffer.wrap(output.toByteArray())).toString()
                 }
                 continuation.resumeWith(Result.success(body))
             } catch (error: Throwable) {

@@ -17,7 +17,11 @@ import androidx.lifecycle.*
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.locusable.cuip.data.settings.AssistantPreferences
 import com.locusable.cuip.speech.*
+import com.locusable.cuip.ui.assistant.CapsuleAssistant
+import com.locusable.cuip.ui.assistant.VoiceState
+import com.locusable.cuip.ui.assistant.VoiceViewModel
 import com.locusable.cuip.ui.theme.CuipTheme
 
 class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),

@@ -8,12 +8,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
-import com.locusable.cuip.speech.SavedRecording
+import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.ui.cards.RecordCardContent
 import com.locusable.cuip.ui.theme.CuipTheme
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class CardColorOverlayTest {
     @get:Rule val compose = createComposeRule()
@@ -23,7 +24,7 @@ class CardColorOverlayTest {
         compose.setContent {
             CuipTheme {
                 Surface(Modifier.width(300.dp).testTag("card")) {
-                    RecordCardContent(SavedRecording("color-test", File("unused"), "测试正文", 0, colorIndex = color),
+                    RecordCardContent(CardRecord("color-test", File("unused"), "测试正文", 0, colorIndex = color),
                         null, 0, false, {}, {}, showColors = true, onSetColor = { _, selected -> color = selected; true })
                 }
             }

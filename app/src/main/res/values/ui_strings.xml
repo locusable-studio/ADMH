@@ -256,4 +256,15 @@
     <string name="intake_retrying">The AI connection timed out. Retrying automatically…</string>
     <string name="change_card_color">Change color: %1$s</string>
     <string name="settings_permissions_need_action">Required permissions need attention</string>
+    <string name="filter_cards">Filter cards</string>
+    <string name="all_card_types">All card types</string>
+    <string name="filter_card_type">Filter by %1$s</string>
+    <string name="no_filtered_records">No matching cards · Clear filters</string>
+    <string name="filter_measurement">Measurements</string>
+    <string name="operation_changed_detail">%1$s: %2$s → %3$s</string>
+    <string name="operation_value_unset">Not set</string>
+    <string name="operation_change_preview">%1$s: %2$s → %3$s</string>
+    <string name="expand_conversation">Expand conversation</string>
+    <string name="collapse_conversation">Collapse conversation</string>
+    <string name="saved_card_result">Saved: %1$s</string>
 </resources>

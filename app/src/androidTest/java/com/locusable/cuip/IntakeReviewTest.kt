@@ -1,8 +1,14 @@
 package com.locusable.cuip
 
 import androidx.test.platform.app.InstrumentationRegistry
+import com.locusable.cuip.agent.IntakeAgent
+import com.locusable.cuip.agent.IntakeReview
+import com.locusable.cuip.agent.IntakeVerdict
 import com.locusable.cuip.ai.*
-import com.locusable.cuip.data.RecordingStore
+import com.locusable.cuip.application.intake.IntakeCommitter
+import com.locusable.cuip.data.CardRepository
+import com.locusable.cuip.data.RecordingDatabase
+import com.locusable.cuip.data.memory.CardMemoryRepository
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -32,7 +38,7 @@ class IntakeReviewTest {
         var reviews = 0
         val result = IntakeAgent(next = { commands.removeFirst() }, search = { emptyList() }, extract = { text, _ -> note(text) },
             review = { _, _, _ ->
-                if (reviews++ == 0) IntakeReview.parse("{}") else IntakeVerdict("complete", "none")
+                if (reviews++ == 0) IntakeReviewProtocol.parse("{}") else IntakeVerdict("complete", "none")
             }).run("原文")
         assertEquals(2, reviews)
         assertEquals("complete", result.single().getJSONObject("intakeReview").getString("completion"))
@@ -87,22 +93,22 @@ class IntakeReviewTest {
         val draft = note(source).put("category", "todo").put("reminderText", "还钱")
             .put("reminderState", "needs_time").put("reminderAt", 0)
         val result = IntakeAgent(next = { commands.removeFirst() }, search = { emptyList() }, extract = { _, _ -> draft },
-            review = { _, _, _ -> IntakeVerdict("clarify", "time") }).run(source)
-        val id = RecordingStore.save(context, floatArrayOf(0.1f), source)!!
+            review = { _, _, _ -> IntakeVerdict("clarify", "time", question = "哪一天几点？") }).run(source)
+        val id = CardRepository.save(context, floatArrayOf(0.1f), source)!!
         try {
-            RecordingStore.update(context, id) { it.put("aiState", "pending") }
-            assertTrue(RecordingStore.commitIntake(context, RecordingStore.get(context, id)!!, result))
-            val record = RecordingStore.get(context, id)!!
+            CardRepository.update(context, id) { it.put("aiState", "pending") }
+            assertTrue(IntakeCommitter.commitIntake(context, CardRepository.get(context, id)!!, result))
+            val record = CardRepository.get(context, id)!!
             assertEquals("needs_confirmation", record.aiState)
             assertEquals("note", record.category)
             assertEquals("none", record.reminderState)
             assertNull(record.reminderAt)
             assertFalse(record.vectorEligible)
             assertTrue(record.aiError.contains("时间"))
-            val root = com.locusable.cuip.data.RecordingDatabase.get(context).read(id)!!
+            val root = RecordingDatabase.get(context).read(id)!!
             assertEquals(1, root.getJSONArray("proposedDrafts").length())
-            assertFalse(IntakeRetrieval.search(context, source, "exclude-nothing").toString().contains(id))
-        } finally { RecordingStore.delete(context, id) }
+            assertFalse(CardMemoryRepository.search(context, source, "exclude-nothing").toString().contains(id))
+        } finally { CardRepository.delete(context, id) }
     }
 
     @Test fun hardValidationPreventsReviewingIncompleteOrInvalidDrafts() = runBlocking {
@@ -142,11 +148,11 @@ class IntakeReviewTest {
 
     @Test fun inconsistentOrUnknownReviewNeverPasses() {
         fun body(completion: String, issue: String) = """{"answers":{"completion":{"choice":"$completion"},"issue":{"choice":"$issue"}}}"""
-        assertEquals("complete", IntakeReview.parse(body("complete", "none")).completion)
-        assertTrue(runCatching { IntakeReview.parse(body("complete", "facts")) }.isFailure)
-        assertTrue(runCatching { IntakeReview.parse(body("continue", "none")) }.isFailure)
-        assertTrue(runCatching { IntakeReview.parse(body("unknown", "other")) }.isFailure)
-        assertTrue(runCatching { IntakeReview.parse(body("clarify", "unknown")) }.isFailure)
+        assertEquals("complete", IntakeReviewProtocol.parse(body("complete", "none")).completion)
+        assertTrue(runCatching { IntakeReviewProtocol.parse(body("complete", "facts")) }.isFailure)
+        assertTrue(runCatching { IntakeReviewProtocol.parse(body("continue", "none")) }.isFailure)
+        assertTrue(runCatching { IntakeReviewProtocol.parse(body("unknown", "other")) }.isFailure)
+        assertTrue(runCatching { IntakeReviewProtocol.parse(body("clarify", "unknown")) }.isFailure)
     }
 
     @Test fun confidenceAndJsonKeyOrderDoNotBypassDuplicateGuard() {

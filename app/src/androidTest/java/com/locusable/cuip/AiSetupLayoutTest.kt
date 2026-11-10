@@ -11,11 +11,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.ai.*
-import com.locusable.cuip.ui.theme.CuipLightColors
+import com.locusable.cuip.ui.settings.AiSetupScreen
 import com.locusable.cuip.ui.theme.CuipDarkColors
+import com.locusable.cuip.ui.theme.CuipLightColors
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertFalse
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 

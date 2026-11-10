@@ -1,20 +1,20 @@
 package com.locusable.cuip
 
 import android.util.Log
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.flow.first
-import com.locusable.cuip.speech.ModelState
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.locusable.cuip.speech.ModelStore
-import com.locusable.cuip.speech.WhisperNative
+import com.locusable.cuip.speech.ModelState
+import com.locusable.cuip.speech.SenseVoiceEngine
+import com.locusable.cuip.speech.SpeechModelStore
+import com.locusable.cuip.speech.SpeechSegmenter
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.util.concurrent.atomic.AtomicBoolean
 
 @RunWith(AndroidJUnit4::class)
 class LiveSpeechInstrumentedTest {
@@ -41,7 +41,7 @@ class LiveSpeechInstrumentedTest {
             offset += 8 + length + length % 2
         }
         assertTrue(pcm.isNotEmpty())
-        val store = ModelStore.get(instrumentation.targetContext)
+        val store = SpeechModelStore.get(instrumentation.targetContext)
         if (store.state.value != ModelState.Ready) {
             store.download()
             val result = runBlocking { withTimeout(300_000) {
@@ -51,12 +51,12 @@ class LiveSpeechInstrumentedTest {
         }
         runBlocking {
             withTimeout(60_000) {
-                com.locusable.cuip.speech.SenseVoiceEngine.prepare(store)
+                SenseVoiceEngine.prepare(store)
                 val all = pcm + FloatArray(16_000) + pcm
-                val detector = com.locusable.cuip.speech.SpeechSegmenter()
+                val detector = SpeechSegmenter.create(instrumentation.targetContext)
                 detector.accept(all, all.size)
-                val speech = detector.finish(all.size)!!
-                val final = com.locusable.cuip.speech.SenseVoiceEngine.transcribe(store, all.copyOfRange(speech.start, speech.end))
+                val speech = detector.use { it.finish(all.size)!! }
+                val final = SenseVoiceEngine.transcribe(store, all.copyOfRange(speech.start, speech.end))
                 assertTrue(final.contains("欢迎大家"))
                 assertEquals(2, Regex("语音识别模型").findAll(final).count())
                 Log.i("CuipSpeechTest", "Whole utterance recognized with both sentences")

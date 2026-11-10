@@ -2,7 +2,8 @@ package com.locusable.cuip
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.ai.*
-import com.locusable.cuip.data.RecordingStore
+import com.locusable.cuip.application.intake.IntakeWorker
+import com.locusable.cuip.data.CardRepository
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -30,12 +31,12 @@ class LiveAnalysisTest {
             Triple("明天我要把护照放到卧室抽屉。", "todo", false),
             Triple("车停在A区412。", "item", false),
             Triple("我的车在地下二层B区108号车位。", "item", false))) {
-            val id = RecordingStore.save(context, FloatArray(160) { 0.1f }, text)!!
+            val id = CardRepository.save(context, FloatArray(160) { 0.1f }, text)!!
             try {
-                AnalysisWorker.enqueue(context, id)
+                IntakeWorker.enqueue(context, id)
                 val record = withTimeout(150_000) {
-                    var saved = RecordingStore.get(context, id)!!
-                    while (saved.aiState == "pending") { delay(500); saved = RecordingStore.get(context, id)!! }
+                    var saved = CardRepository.get(context, id)!!
+                    while (saved.aiState == "pending") { delay(500); saved = CardRepository.get(context, id)!! }
                     saved
                 }
                 assertEquals("Input: $text; category: ${record.category}; AI processing: ${record.aiError}", "ready", record.aiState)
@@ -59,7 +60,7 @@ class LiveAnalysisTest {
                     if (timed) assertTrue(kotlin.math.abs(record.reminderAt!! - record.createdAt - 600_000) < 2000)
                     else assertNull(record.reminderAt)
                 }
-            } finally { RecordingStore.delete(context, id) }
+            } finally { CardRepository.delete(context, id) }
         }
     }
 }

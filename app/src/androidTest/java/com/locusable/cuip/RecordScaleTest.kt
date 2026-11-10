@@ -1,7 +1,5 @@
 package com.locusable.cuip
 
-import com.locusable.cuip.data.RecordingStore
-
 import android.app.Application
 import android.content.ContextWrapper
 import android.os.Handler
@@ -12,20 +10,23 @@ import android.view.FrameMetrics
 import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
+import com.locusable.cuip.data.CardRepository
 import com.locusable.cuip.speech.*
+import com.locusable.cuip.ui.assistant.CapsuleAssistant
+import com.locusable.cuip.ui.assistant.VoiceViewModel
 import com.locusable.cuip.ui.theme.CuipTheme
+import java.io.File
+import java.util.Collections
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.util.Collections
 
 class RecordScaleTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -46,12 +47,12 @@ class RecordScaleTest {
                     File(folder, "$id.json").writeText(JSONObject().put("text", "性能记录 $index").put("category", "note").toString())
                 }
                 val begin = SystemClock.elapsedRealtimeNanos()
-                val records = RecordingStore.list(context)
+                val records = CardRepository.list(context)
                 val cold = (SystemClock.elapsedRealtimeNanos() - begin) / 1_000_000.0
                 assertEquals(10000, records.size)
-                RecordingStore.setColor(context, records.first().id, 12)
+                CardRepository.setColor(context, records.first().id, 12)
                 val update = SystemClock.elapsedRealtimeNanos()
-                val changed = RecordingStore.list(context)
+                val changed = CardRepository.list(context)
                 val warm = (SystemClock.elapsedRealtimeNanos() - update) / 1_000_000.0
                 assertEquals(12, changed.first().colorIndex)
                 assertSame(records.last(), changed.last())

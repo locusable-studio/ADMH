@@ -8,9 +8,13 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.speech.RecognitionService
 import android.speech.SpeechRecognizer
+import com.locusable.cuip.domain.text.hasTranscriptContent
 import com.locusable.cuip.speech.*
-import kotlinx.coroutines.*
+import com.locusable.cuip.speech.ModelState
+import com.locusable.cuip.speech.SpeechModelStore
+import com.locusable.cuip.speech.MAX_RECORDING_MILLIS
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.*
 
 class CuipRecognitionService : RecognitionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -19,7 +23,7 @@ class CuipRecognitionService : RecognitionService() {
 
     override fun onStartListening(intent: Intent?, listener: Callback) {
         if (job?.isCompleted == false) { listener.error(SpeechRecognizer.ERROR_RECOGNIZER_BUSY); return }
-        val models = ModelStore.get(this)
+        val models = SpeechModelStore.get(this)
         if (models.state.value != ModelState.Ready) { listener.error(if (android.os.Build.VERSION.SDK_INT >= 31) SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE else SpeechRecognizer.ERROR_CLIENT); return }
         stopped.set(false)
         job = scope.launch {
@@ -50,21 +54,22 @@ class CuipRecognitionService : RecognitionService() {
             check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
             val samples = FloatArray((16 * MAX_RECORDING_MILLIS).toInt())
             val buffer = ShortArray(1600)
-            val detector = SpeechSegmenter()
-            val start = SystemClock.elapsedRealtime()
-            var count = 0
-            while (!stopped.get() && count < samples.size && SystemClock.elapsedRealtime() - start < MAX_RECORDING_MILLIS) {
-                currentCoroutineContext().ensureActive()
-                val read = recorder.read(buffer, 0, minOf(buffer.size, samples.size - count), AudioRecord.READ_NON_BLOCKING)
-                check(read >= 0)
-                for (index in 0 until read) samples[count + index] = buffer[index] / 32768f
-                count += read
-                detector.accept(samples, count)
-                if (detector.shouldFinishRecording) break
-                if (read == 0) delay(10)
+            SpeechSegmenter.create(this).use { detector ->
+                val start = SystemClock.elapsedRealtime()
+                var count = 0
+                while (!stopped.get() && count < samples.size && SystemClock.elapsedRealtime() - start < MAX_RECORDING_MILLIS) {
+                    currentCoroutineContext().ensureActive()
+                    val read = recorder.read(buffer, 0, minOf(buffer.size, samples.size - count), AudioRecord.READ_NON_BLOCKING)
+                    check(read >= 0)
+                    for (index in 0 until read) samples[count + index] = buffer[index] / 32768f
+                    count += read
+                    detector.accept(samples, count)
+                    if (detector.shouldFinishRecording) break
+                    if (read == 0) delay(10)
+                }
+                val speech = detector.finish(count)
+                return if (speech != null) samples.copyOfRange(speech.start, speech.end) else FloatArray(0)
             }
-            val speech = detector.finish(count)
-            return if (speech != null) samples.copyOfRange(speech.start, speech.end) else FloatArray(0)
         } finally {
             runCatching { recorder.stop() }
             recorder.release()

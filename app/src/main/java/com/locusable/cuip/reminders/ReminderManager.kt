@@ -1,7 +1,5 @@
 package com.locusable.cuip.reminders
 
-import com.locusable.cuip.appText
-
 import android.Manifest
 import android.app.*
 import android.content.*
@@ -15,8 +13,10 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.locusable.cuip.MainActivity
 import com.locusable.cuip.R
-import com.locusable.cuip.data.RecordingStore
-import com.locusable.cuip.speech.SavedRecording
+import com.locusable.cuip.appText
+import com.locusable.cuip.application.reminders.ReminderDelivery
+import com.locusable.cuip.data.CardRepository
+import com.locusable.cuip.domain.card.CardRecord
 import kotlinx.coroutines.*
 
 object ReminderManager {
@@ -43,7 +43,7 @@ object ReminderManager {
         Intent(context, ReminderReceiver::class.java).setAction(action).setData(Uri.parse("cuip://reminder/$id/$action"))
             .putExtra("id", id).putExtra("at", at), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-    fun schedule(context: Context, record: SavedRecording) {
+    fun schedule(context: Context, record: CardRecord) {
         if (record.archived) {
             context.getSystemService(AlarmManager::class.java).cancel(intent(context, record.id, "ALARM"))
             NotificationManagerCompat.from(context).cancel(record.id, 1)
@@ -70,7 +70,7 @@ object ReminderManager {
         context.getSystemService(AlarmManager::class.java).cancel(intent(context, id, "ALARM"))
         NotificationManagerCompat.from(context).cancel(id, 1)
     }
-    fun notify(context: Context, record: SavedRecording): Boolean {
+    fun notify(context: Context, record: CardRecord): Boolean {
         createChannel(context)
         if (!notificationsAllowed(context)) return false
         val content = record.reminderTitle.ifBlank { record.text }
@@ -88,8 +88,8 @@ object ReminderManager {
     }
     suspend fun recover(context: Context) {
         createChannel(context)
-        RecordingStore.list(context).forEach {
-            RecordingStore.reconcileReminder(context, it.id)
+        CardRepository.list(context).forEach {
+            ReminderDelivery.reconcile(context, it.id)
         }
     }
 }
@@ -101,7 +101,7 @@ class ReminderReceiver : BroadcastReceiver() {
             try {
                 val id = intent.getStringExtra("id") ?: return@launch
                 val at = intent.getLongExtra("at", 0)
-                if (intent.action == "ALARM") RecordingStore.deliverReminder(context, id, at)
+                if (intent.action == "ALARM") ReminderDelivery.deliver(context, id, at)
             } finally { pending.finish() }
         }
     }

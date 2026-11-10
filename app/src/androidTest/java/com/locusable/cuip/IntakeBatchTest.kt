@@ -1,23 +1,27 @@
 package com.locusable.cuip
 
 import androidx.test.platform.app.InstrumentationRegistry
+import com.locusable.cuip.agent.IntakeAgent
+import com.locusable.cuip.agent.IntakeVerdict
 import com.locusable.cuip.ai.*
-import com.locusable.cuip.speech.SavedRecording
+import com.locusable.cuip.application.intake.DraftPreparer
+import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.domain.memory.CardMemory
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.File
 
 class IntakeBatchTest {
     private fun entry(text: String, category: String = "note", data: JSONObject = JSONObject()) =
         JSONObject().put("text", text).put("draft", JSONObject().put("category", category).put("data", data))
     private fun submit(vararg entries: JSONObject) = JSONObject().put("tool", "submit")
-        .put("entries", JSONArray(entries.toList())).toString()
+        .put("entries", JSONArray(entries.map { it.put("intent", JSONObject().put("mode", "auto").put("category", "auto").put("quote", "")) })).toString()
     private suspend fun prepare(text: String, draft: JSONObject, memory: CardMemory?): JSONObject =
-        IntakeExtraction.prepare(InstrumentationRegistry.getInstrumentation().targetContext,
-            SavedRecording("test", File("unused"), text, 1794225600000L, zoneId = "Asia/Shanghai"), draft, memory = memory)
+        DraftPreparer.prepare(InstrumentationRegistry.getInstrumentation().targetContext,
+            CardRecord("test", File("unused"), text, 1794225600000L, zoneId = "Asia/Shanghai"), draft, memory = memory)
 
     @Test fun malformedTimeMetadataIsRepairedBeforeReview() = runBlocking {
         val source = "明天提醒我取快递"
@@ -80,7 +84,7 @@ class IntakeBatchTest {
             generations++
             submit(entry("记下这个想法。"), entry("体重68公斤。", "measurement", JSONObject()
                 .put("entry", JSONObject().put("metric", "体重").put("value", "68").put("unit", "公斤"))))
-        }, search = { error("无需检索") }, prepare = ::prepare,
+        }, search = { error("独立记录无需检索") }, prepare = ::prepare,
             review = { _, drafts, _ -> reviews++; assertEquals(2, drafts.size); IntakeVerdict("complete", "none") }
         ).run("记下这个想法。体重68公斤。")
         assertEquals(1, generations)

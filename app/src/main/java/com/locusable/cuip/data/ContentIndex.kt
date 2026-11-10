@@ -3,9 +3,9 @@ package com.locusable.cuip.data
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
-import com.locusable.cuip.speech.ContentVectors
-import com.locusable.cuip.speech.DataMigration
-import com.locusable.cuip.speech.SavedRecording
+import com.locusable.cuip.data.index.ContentVectors
+import com.locusable.cuip.data.migration.DataMigration
+import com.locusable.cuip.domain.card.CardRecord
 import java.io.File
 import java.util.Locale
 
@@ -28,7 +28,7 @@ internal object ContentIndex {
         }
     }
 
-    fun refresh(context: Context, readCards: (String) -> List<SavedRecording>): IndexProgress {
+    fun refresh(context: Context, readCards: (String) -> List<CardRecord>): IndexProgress {
         val db = RecordingDatabase.get(context).writableDatabase
         val version = "$VERSION:${DataMigration.version(context)}"
         val result = db.inTransaction {

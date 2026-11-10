@@ -13,24 +13,30 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import androidx.test.platform.app.InstrumentationRegistry
+import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.domain.card.ItemLocation
 import com.locusable.cuip.speech.*
-import com.locusable.cuip.ui.theme.CuipLightColors
+import com.locusable.cuip.ui.cards.RecordCardContent
+import com.locusable.cuip.ui.cards.recordColorNames
+import com.locusable.cuip.ui.cards.recordContainerColor
+import com.locusable.cuip.ui.cards.recordForegroundColor
 import com.locusable.cuip.ui.theme.CuipDarkColors
+import com.locusable.cuip.ui.theme.CuipLightColors
 import com.locusable.cuip.ui.theme.Typography
+import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class CardAppearanceTest {
     @get:Rule val compose = createComposeRule()
     @Test fun cardsRemainReadableAndActionableInLightAndDarkThemes() {
         var dark by mutableStateOf(false)
         val records = listOf(
-            SavedRecording("note", File("unused"), "下次旅行，带一本书。", 0, 3000),
-            SavedRecording("todo", File("unused"), "明天下午三点取快递。", 0, 5000,
+            CardRecord("note", File("unused"), "下次旅行，带一本书。", 0, 3000),
+            CardRecord("todo", File("unused"), "明天下午三点取快递。", 0, 5000,
                 category = "todo", reminderText = "取快递", reminderAt = System.currentTimeMillis() + 86400000),
-            SavedRecording("item", File("unused"), "钥匙放在玄关抽屉。", 0, 4000,
+            CardRecord("item", File("unused"), "钥匙放在玄关抽屉。", 0, 4000,
                 category = "item", items = listOf(ItemLocation("钥匙", "玄关抽屉", symbol = "key")))
         )
         compose.setContent {

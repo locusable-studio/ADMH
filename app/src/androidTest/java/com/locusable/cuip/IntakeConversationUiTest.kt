@@ -12,12 +12,16 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
-import com.locusable.cuip.speech.SavedRecording
-import com.locusable.cuip.speech.VoiceState
+import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.ui.assistant.IntakeConversationContent
+import com.locusable.cuip.ui.assistant.VoiceCaptureContent
+import com.locusable.cuip.ui.assistant.VoiceState
+import com.locusable.cuip.ui.assistant.clarificationQuestion
+import com.locusable.cuip.ui.cards.recordContainerColor
 import com.locusable.cuip.ui.theme.*
+import java.io.File
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class IntakeConversationUiTest {
     @get:Rule val compose = createComposeRule()
@@ -34,7 +38,7 @@ class IntakeConversationUiTest {
                             Text("护照放在书房抽屉", Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
                         }
                         Spacer(Modifier.weight(1f))
-                        IntakeConversationContent(SavedRecording("1-a", File("unused"), "那天提醒我还钱", 0, aiState = state),
+                        IntakeConversationContent(CardRecord("1-a", File("unused"), "那天提醒我还钱", 0, aiState = state),
                             clarificationQuestion("time"))
                         VoiceCaptureContent(if (state == "needs_confirmation") VoiceState.Recording(1000) else VoiceState.Result(""),
                             if (state == "pending") "已进入对话的转写" else "", .3f, {}, {},

@@ -1,9 +1,10 @@
 package com.locusable.cuip
 
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import com.locusable.cuip.ui.cards.formatReminderTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Test
 
 class ReminderTimeLabelTest {
     private fun time(value: String) = OffsetDateTime.parse(value).toInstant().toEpochMilli()

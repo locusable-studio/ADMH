@@ -2,22 +2,26 @@ package com.locusable.cuip
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
-import androidx.compose.ui.test.*
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
-import com.locusable.cuip.speech.SavedRecording
+import com.locusable.cuip.data.settings.AssistantPreferences
+import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.ui.assistant.CapsuleSummary
+import com.locusable.cuip.ui.cards.RecordContent
+import com.locusable.cuip.ui.settings.VoiceOptions
 import com.locusable.cuip.ui.theme.CuipTheme
+import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class AssistantImprovementsTest {
     @get:Rule val compose = createComposeRule()
     @Test fun classificationMarkerDisappearsAndArchivedReminderHasNoTimeBadge() {
         var pending by mutableStateOf(true)
-        val record = SavedRecording("preview", File("unused"), "测试记录", 0, category = "pending", aiState = "pending")
+        val record = CardRecord("preview", File("unused"), "测试记录", 0, category = "pending", aiState = "pending")
         compose.setContent { CuipTheme { Column {
             CapsuleSummary(if (pending) record else record.copy(category = "note", aiState = "ready"))
             RecordContent(record.copy(category = "todo", aiState = "ready", archived = true,

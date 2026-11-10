@@ -5,22 +5,24 @@ import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Bundle
 import android.media.MediaPlayer
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.launch
-import com.locusable.cuip.speech.SavedRecording
-import com.locusable.cuip.speech.VoiceViewModel
+import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import android.widget.Toast
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.reminders.ReminderManager
+import com.locusable.cuip.ui.AppContent
+import com.locusable.cuip.ui.assistant.VoiceViewModel
 import com.locusable.cuip.ui.theme.CuipTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     companion object {
@@ -48,9 +50,9 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         refreshReminders()
     }
     private fun refreshReminders() {
-        notificationsAllowed = com.locusable.cuip.reminders.ReminderManager.notificationsAllowed(this)
-        exactAllowed = com.locusable.cuip.reminders.ReminderManager.exactAllowed(this)
-        lifecycleScope.launch { com.locusable.cuip.reminders.ReminderManager.recover(applicationContext) }
+        notificationsAllowed = ReminderManager.notificationsAllowed(this)
+        exactAllowed = ReminderManager.exactAllowed(this)
+        lifecycleScope.launch { ReminderManager.recover(applicationContext) }
     }
     private fun openNotificationSettings() {
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
@@ -59,9 +61,9 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
             requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         } else startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-            .putExtra(Settings.EXTRA_CHANNEL_ID, com.locusable.cuip.reminders.ReminderManager.CHANNEL))
+            .putExtra(Settings.EXTRA_CHANNEL_ID, ReminderManager.CHANNEL))
     }
-    private var recordings by mutableStateOf<List<SavedRecording>>(emptyList())
+    private var recordings by mutableStateOf<List<CardRecord>>(emptyList())
     private var player: MediaPlayer? = null
     private var playingId by mutableStateOf<String?>(null)
     private var playbackPosition by mutableStateOf(0)
@@ -90,7 +92,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         super.onStop()
     }
 
-    private fun play(recording: SavedRecording) {
+    private fun play(recording: CardRecord) {
         if (playingId == recording.id) {
             if (playbackLoading) return
             player?.let {
@@ -181,7 +183,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         }
         setContent {
             CuipTheme {
-                com.locusable.cuip.ai.AiSetupGate(
+                com.locusable.cuip.ui.settings.AiSetupGate(
                     notificationsAllowed = notificationsAllowed, exactAllowed = exactAllowed,
                     assistantEnabled = assistantEnabled, onNotifications = ::openNotificationSettings,
                     onSetAssistant = ::selectAssistant,
@@ -190,7 +192,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                             android.net.Uri.parse("package:$packageName")))
                     }) {
                     key(settingsGeneration) {
-                        LibraryScreen(
+                        AppContent(
                                 targetRecordId = targetRecordId,
                                 onTargetHandled = { targetRecordId = null },
                                 assistantEnabled = assistantEnabled,

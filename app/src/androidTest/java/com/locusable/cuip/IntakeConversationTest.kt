@@ -1,19 +1,24 @@
 package com.locusable.cuip
 
-import com.locusable.cuip.data.RecordingStore
-
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
+import com.locusable.cuip.agent.IntakeAgent
+import com.locusable.cuip.agent.IntakeReview
+import com.locusable.cuip.agent.IntakeVerdict
 import com.locusable.cuip.ai.*
+import com.locusable.cuip.application.conversation.ConversationCoordinator
+import com.locusable.cuip.application.intake.IntakeCommitter
+import com.locusable.cuip.data.CardRepository
+import com.locusable.cuip.data.RecordingDatabase
 import com.locusable.cuip.speech.*
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.File
-import java.util.UUID
 
 class IntakeConversationTest {
     private suspend fun isolated(block: suspend (Context) -> Unit) {
@@ -34,7 +39,7 @@ class IntakeConversationTest {
                 db.execSQL("INSERT INTO conversation_turn VALUES (?, ?, ?, ?, ?)", arrayOf("old", 0, "turn", "明天", 1))
                 db.version = 2
             }
-            val db = com.locusable.cuip.data.RecordingDatabase.get(context).readableDatabase
+            val db = RecordingDatabase.get(context).readableDatabase
             assertEquals(3, db.version)
             db.rawQuery("SELECT text, replyTo FROM conversation_turn", null).use {
                 assertTrue(it.moveToFirst())
@@ -46,12 +51,12 @@ class IntakeConversationTest {
 
     @Test fun exhaustedRepairIsAnErrorNotAQuestionOrPublishedCard() = runBlocking {
         isolated { context ->
-            val id = RecordingStore.save(context, FloatArray(160), "明天取快递")!!
-            RecordingStore.update(context, id) { it.put("aiState", "pending") }
-            val pending = RecordingStore.get(context, id)!!
+            val id = CardRepository.save(context, FloatArray(160), "明天取快递")!!
+            CardRepository.update(context, id) { it.put("aiState", "pending") }
+            val pending = CardRepository.get(context, id)!!
             val result = IntakeReview.unresolved(pending.text, emptyList(), IntakeVerdict("continue", "time"))
-            assertTrue(RecordingStore.commitIntake(context, pending, result))
-            val failed = RecordingStore.get(context, id)!!
+            assertTrue(IntakeCommitter.commitIntake(context, pending, result))
+            val failed = CardRepository.get(context, id)!!
             assertEquals("error", failed.aiState)
             assertFalse(failed.intakeComplete)
         }
@@ -59,91 +64,91 @@ class IntakeConversationTest {
 
     @Test fun dismissedConversationStaysHiddenAndNextRecordingStartsFresh() = runBlocking {
         isolated { context ->
-            val id = RecordingStore.save(context, FloatArray(160), "明天取快递")!!
-            RecordingStore.update(context, id) { it.put("aiState", "needs_confirmation") }
-            assertEquals(id, RecordingStore.conversation(context)?.id)
-            RecordingStore.closeConversation(context)
-            assertNull(RecordingStore.conversation(context))
-            RecordingStore.update(context, id) { it.put("aiState", "pending") }
-            assertNull(RecordingStore.conversation(context))
+            val id = CardRepository.save(context, FloatArray(160), "明天取快递")!!
+            CardRepository.update(context, id) { it.put("aiState", "needs_confirmation") }
+            assertEquals(id, ConversationCoordinator.conversation(context)?.id)
+            ConversationCoordinator.closeConversation(context)
+            assertNull(ConversationCoordinator.conversation(context))
+            CardRepository.update(context, id) { it.put("aiState", "pending") }
+            assertNull(ConversationCoordinator.conversation(context))
             val nextId = "${System.currentTimeMillis() + 1000}-${UUID.randomUUID()}"
-            RecordingStore.save(context, FloatArray(160), "钥匙在桌上", nextId)
-            RecordingStore.update(context, nextId) { it.put("aiState", "pending") }
-            assertEquals(nextId, RecordingStore.conversation(context)?.id)
-            assertEquals("明天取快递", RecordingStore.get(context, id)?.text)
-            RecordingStore.update(context, id) { it.put("aiState", "ready") }
-            assertTrue(RecordingStore.list(context).any { it.id == id && it.intakeComplete && !it.archived })
+            CardRepository.save(context, FloatArray(160), "钥匙在桌上", nextId)
+            CardRepository.update(context, nextId) { it.put("aiState", "pending") }
+            assertEquals(nextId, ConversationCoordinator.conversation(context)?.id)
+            assertEquals("明天取快递", CardRepository.get(context, id)?.text)
+            CardRepository.update(context, id) { it.put("aiState", "ready") }
+            assertTrue(CardRepository.list(context).any { it.id == id && it.intakeComplete && !it.archived })
         }
     }
 
     @Test fun clarifiedConversationPublishesOnlyAfterAcceptanceAndKeepsAllAudio() = runBlocking {
         isolated { context ->
-            val id = RecordingStore.save(context, FloatArray(160) { 0.1f }, "那天提醒我还钱")!!
-            RecordingStore.update(context, id) { it.put("aiState", "pending") }
-            val first = RecordingStore.get(context, id)!!
+            val id = CardRepository.save(context, FloatArray(160) { 0.1f }, "那天提醒我还钱")!!
+            CardRepository.update(context, id) { it.put("aiState", "pending") }
+            val first = CardRepository.get(context, id)!!
             val deferred = IntakeReview.unresolved(first.text, emptyList(), IntakeVerdict("clarify", "time", question = "哪一天几点还钱？"))
-            assertTrue(RecordingStore.commitIntake(context, first, deferred))
-            val waiting = RecordingStore.conversation(context)!!
+            assertTrue(IntakeCommitter.commitIntake(context, first, deferred))
+            val waiting = ConversationCoordinator.conversation(context)!!
             assertFalse(waiting.intakeComplete)
-            assertEquals("哪一天几点还钱？", RecordingStore.conversationIssue(context, id))
-            assertTrue(RecordingStore.indexedSearch(context, "还钱", "").first.isEmpty())
+            assertEquals("哪一天几点还钱？", ConversationCoordinator.conversationIssue(context, id))
+            assertTrue(CardRepository.indexedSearch(context, "还钱", "").first.isEmpty())
             val turn = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
-            assertEquals(id, RecordingStore.appendConversation(context, id, waiting.revision, turn, FloatArray(320) { 0.2f }, "明天下午三点"))
-            val turns = JSONArray(RecordingStore.conversationContext(context, id))
+            assertEquals(id, ConversationCoordinator.appendConversation(context, id, waiting.revision, turn, FloatArray(320) { 0.2f }, "明天下午三点"))
+            val turns = JSONArray(ConversationCoordinator.conversationContext(context, id))
             assertEquals("哪一天几点还钱？", turns.getJSONObject(1).getString("replyTo"))
-            val combined = RecordingStore.get(context, id)!!
+            val combined = CardRepository.get(context, id)!!
             assertEquals("那天提醒我还钱\n明天下午三点", combined.text)
             assertEquals(44L + 480 * 2, combined.audio.length())
-            assertEquals(1, RecordingStore.list(context).size)
+            assertEquals(1, CardRepository.list(context).size)
             assertFalse(combined.intakeComplete)
-            assertEquals(id, RecordingStore.appendConversation(context, id, waiting.revision, turn, FloatArray(320), "明天下午三点"))
-            assertEquals(combined.revision, RecordingStore.get(context, id)!!.revision)
-            assertEquals(combined.audio.length(), RecordingStore.get(context, id)!!.audio.length())
+            assertEquals(id, ConversationCoordinator.appendConversation(context, id, waiting.revision, turn, FloatArray(320), "明天下午三点"))
+            assertEquals(combined.revision, CardRepository.get(context, id)!!.revision)
+            assertEquals(combined.audio.length(), CardRepository.get(context, id)!!.audio.length())
             val commands = ArrayDeque(listOf(JSONObject().put("tool", "stage").put("text", combined.text).toString(), "{\"tool\":\"finish\"}"))
             val accepted = IntakeAgent(next = { commands.removeFirst() }, search = { emptyList() },
                 extract = { _, _ -> JSONObject().put("category", "todo").put("reminderText", "还钱")
                     .put("reminderAt", System.currentTimeMillis() + 86400000).put("reminderState", "scheduled") },
                 review = { _, _, _ -> IntakeVerdict("complete", "none") }).run(combined.text)
-            assertTrue(RecordingStore.commitIntake(context, combined, accepted))
-            assertNull(RecordingStore.conversation(context))
-            assertTrue(RecordingStore.get(context, id)!!.intakeComplete)
-            assertEquals(2, JSONArray(RecordingStore.conversationContext(context, id)).length())
-            assertEquals(id, RecordingStore.indexedSearch(context, "还钱", "").first.single().id)
-            RecordingStore.delete(context, id)
+            assertTrue(IntakeCommitter.commitIntake(context, combined, accepted))
+            assertNull(ConversationCoordinator.conversation(context))
+            assertTrue(CardRepository.get(context, id)!!.intakeComplete)
+            assertEquals(2, JSONArray(ConversationCoordinator.conversationContext(context, id)).length())
+            assertEquals(id, CardRepository.indexedSearch(context, "还钱", "").first.single().id)
+            CardRepository.delete(context, id)
             assertFalse(combined.audio.exists())
         }
     }
 
     @Test fun staleReplyDoesNotModifyAcceptedConversation() = runBlocking {
         isolated { context ->
-            val id = RecordingStore.save(context, floatArrayOf(.1f), "原文")!!
-            RecordingStore.update(context, id) { it.put("aiState", "needs_confirmation") }
-            val waiting = RecordingStore.get(context, id)!!
-            RecordingStore.update(context, id) { it.put("aiState", "ready") }
-            assertTrue(runCatching { RecordingStore.appendConversation(context, id, waiting.revision,
+            val id = CardRepository.save(context, floatArrayOf(.1f), "原文")!!
+            CardRepository.update(context, id) { it.put("aiState", "needs_confirmation") }
+            val waiting = CardRepository.get(context, id)!!
+            CardRepository.update(context, id) { it.put("aiState", "ready") }
+            assertTrue(runCatching { ConversationCoordinator.appendConversation(context, id, waiting.revision,
                 "${System.currentTimeMillis()}-${UUID.randomUUID()}", floatArrayOf(.2f), "补充") }.isFailure)
-            assertEquals("原文", RecordingStore.get(context, id)!!.text)
+            assertEquals("原文", CardRepository.get(context, id)!!.text)
         }
     }
 
     @Test fun recoveryReusesPersistedConversationBindingWithoutDuplicatingReply() = runBlocking {
         isolated { context ->
-            val id = RecordingStore.save(context, FloatArray(8000) { .1f }, "那天提醒我还钱")!!
-            RecordingStore.update(context, id) { it.put("aiState", "needs_confirmation") }
-            val waiting = RecordingStore.get(context, id)!!
+            val id = CardRepository.save(context, FloatArray(8000) { .1f }, "那天提醒我还钱")!!
+            CardRepository.update(context, id) { it.put("aiState", "needs_confirmation") }
+            val waiting = CardRepository.get(context, id)!!
             val draft = RecordingDraft.begin(context, waiting)
             try {
                 val pcm = ShortArray(8000) { 3276 }
                 val samples = FloatArray(pcm.size) { pcm[it] / 32768f }
                 draft.append(pcm, pcm.size); draft.finishAudio()
                 draft.recognize(samples) { "明天下午三点" }
-                RecordingStore.appendConversation(context, id, waiting.revision, draft.id, samples, "明天下午三点")
-                val length = RecordingStore.get(context, id)!!.audio.length()
+                ConversationCoordinator.appendConversation(context, id, waiting.revision, draft.id, samples, "明天下午三点")
+                val length = CardRepository.get(context, id)!!.audio.length()
                 RecordingDraft.release(draft.id)
                 assertTrue(RecordingDraft.recoverOne(context, draft.id) { error("must reuse persisted transcript") })
-                assertEquals(length, RecordingStore.get(context, id)!!.audio.length())
-                assertEquals(1, RecordingStore.list(context).size)
-                assertEquals(2, JSONArray(RecordingStore.conversationContext(context, id)).length())
+                assertEquals(length, CardRepository.get(context, id)!!.audio.length())
+                assertEquals(1, CardRepository.list(context).size)
+                assertEquals(2, JSONArray(ConversationCoordinator.conversationContext(context, id)).length())
             } finally {
                 RecordingDraft.release(draft.id)
                 androidx.work.WorkManager.getInstance(context).cancelUniqueWork("recover-recording-${draft.id}")

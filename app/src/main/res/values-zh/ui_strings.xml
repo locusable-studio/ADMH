@@ -256,4 +256,15 @@
     <string name="intake_retrying">AI 连接超时，正在自动重试…</string>
     <string name="change_card_color">更改颜色：%1$s</string>
     <string name="settings_permissions_need_action">必要权限尚未全部开启</string>
+    <string name="filter_cards">筛选卡片</string>
+    <string name="all_card_types">全部类型</string>
+    <string name="filter_card_type">筛选%1$s</string>
+    <string name="no_filtered_records">没有匹配的卡片 · 清除筛选</string>
+    <string name="filter_measurement">测量</string>
+    <string name="operation_changed_detail">%1$s：已从「%2$s」修改为「%3$s」</string>
+    <string name="operation_value_unset">未设置</string>
+    <string name="operation_change_preview">%1$s: %2$s → %3$s</string>
+    <string name="expand_conversation">展开本次对话</string>
+    <string name="collapse_conversation">收起本次对话</string>
+    <string name="saved_card_result">已保存：%1$s</string>
 </resources>

@@ -3,10 +3,12 @@ package com.locusable.cuip
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.ai.*
+import com.locusable.cuip.ui.settings.aiUrlWithSuffix
+import com.locusable.cuip.ui.settings.editableAiBaseUrl
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.File
 
 class AiConnectionTest {
     @Test fun fixedSuffixPreservesRootAndVersionedEndpoints() {

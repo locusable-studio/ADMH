@@ -1,5 +1,6 @@
 package com.locusable.cuip.speech
 
+import com.locusable.cuip.domain.text.hasTranscriptContent
 import org.junit.Assert.*
 import org.junit.Test
 

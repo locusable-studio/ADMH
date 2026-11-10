@@ -6,17 +6,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
-import com.locusable.cuip.speech.LedgerEntry
-import com.locusable.cuip.speech.SavedRecording
+import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.domain.card.LedgerEntry
+import com.locusable.cuip.ui.cards.RecordContent
+import com.locusable.cuip.ui.cards.recordContainerColor
+import com.locusable.cuip.ui.cards.recordForegroundColor
+import java.io.File
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class LedgerCardTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun cardShowsAmountsDirectionsAndOptionalAssociations() {
-        val record = SavedRecording("ledger-test", File("unused"), "给小王买书花了30元", 0,
+        val record = CardRecord("ledger-test", File("unused"), "给小王买书花了30元", 0,
             category = "ledger", colorIndex = 3,
             ledgerEntry = LedgerEntry("30", "expense", people = listOf("小王"), items = listOf("书")))
         compose.setContent {

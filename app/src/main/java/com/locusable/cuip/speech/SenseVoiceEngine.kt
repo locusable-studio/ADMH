@@ -13,9 +13,9 @@ object SenseVoiceEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var recognizer: OfflineRecognizer? = null
     private var releaseJob: Job? = null
-    private var warmModels: ModelStore? = null
+    private var warmModels: SpeechModelStore? = null
 
-    suspend fun setWarmModels(models: ModelStore?) = withContext(Dispatchers.Default) {
+    suspend fun setWarmModels(models: SpeechModelStore?) = withContext(Dispatchers.Default) {
         mutex.withLock {
             warmModels = models
             releaseJob?.cancel()
@@ -34,14 +34,14 @@ object SenseVoiceEngine {
         }
     }
 
-    suspend fun prepare(models: ModelStore) = withContext(Dispatchers.Default) {
+    suspend fun prepare(models: SpeechModelStore) = withContext(Dispatchers.Default) {
         mutex.withLock {
             load(models)
             scheduleRelease()
         }
     }
 
-    suspend fun transcribe(models: ModelStore, samples: FloatArray): String = withContext(Dispatchers.Default) {
+    suspend fun transcribe(models: SpeechModelStore, samples: FloatArray): String = withContext(Dispatchers.Default) {
         mutex.withLock {
             ensureActive()
             releaseJob?.cancel()
@@ -82,7 +82,7 @@ suspend fun <T> withRecognizerReleased(restoreWarm: Boolean = false, block: () -
     }
 }
 
-private fun load(models: ModelStore): OfflineRecognizer {
+private fun load(models: SpeechModelStore): OfflineRecognizer {
         return recognizer ?: OfflineRecognizer(config = OfflineRecognizerConfig(
             modelConfig = OfflineModelConfig(
                 senseVoice = OfflineSenseVoiceModelConfig(model = models.model.absolutePath,

@@ -1,7 +1,6 @@
 package com.locusable.cuip
 
 import android.app.Application
-import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -9,13 +8,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import com.locusable.cuip.data.RecordingStore
-import com.locusable.cuip.speech.VoiceViewModel
+import com.locusable.cuip.application.conversation.ConversationCoordinator
+import com.locusable.cuip.data.CardRepository
+import com.locusable.cuip.speech.ModelState
+import com.locusable.cuip.ui.assistant.CapsuleAssistant
+import com.locusable.cuip.ui.assistant.VoiceViewModel
+import com.locusable.cuip.ui.assistant.clarificationQuestion
 import com.locusable.cuip.ui.theme.CuipTheme
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,7 +28,6 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class CapsuleInteractionTest {
     @get:Rule val compose = createComposeRule()
@@ -38,14 +42,14 @@ class CapsuleInteractionTest {
         val voice = VoiceViewModel(app, context)
         @Suppress("UNCHECKED_CAST")
         val model = voice.models.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
-            .get(voice.models) as kotlinx.coroutines.flow.MutableStateFlow<com.locusable.cuip.speech.ModelState>
+            .get(voice.models) as kotlinx.coroutines.flow.MutableStateFlow<ModelState>
         @Suppress("UNCHECKED_CAST")
         val busy = voice.javaClass.getDeclaredField("mutableBusy").apply { isAccessible = true }
             .get(voice) as kotlinx.coroutines.flow.MutableStateFlow<Boolean>
         val previousModel = model.value
         var starts = 0
         try {
-            model.value = com.locusable.cuip.speech.ModelState.Ready
+            model.value = ModelState.Ready
             busy.value = true
             compose.setContent {
                 CompositionLocalProvider(LocalContext provides context) {
@@ -77,7 +81,7 @@ class CapsuleInteractionTest {
     }
 
     private fun show(onShown: () -> Unit = {}, onClose: () -> Unit = {}, presentationReady: () -> Boolean = { true }) {
-        runBlocking { RecordingStore.list(context) }
+        runBlocking { CardRepository.list(context) }
         val voice = VoiceViewModel(app, context)
         compose.setContent {
             CompositionLocalProvider(LocalContext provides context) {
@@ -111,11 +115,11 @@ class CapsuleInteractionTest {
         val pendingId = "1700000000001-abc"
         seed(pendingId, "这是尚未整理完的长对话。".repeat(100))
         runBlocking {
-            RecordingStore.update(context, pendingId) {
+            CardRepository.update(context, pendingId) {
                 it.put("aiState", "needs_confirmation")
                 it.put("intakeReview", JSONObject().put("issue", "time"))
             }
-            RecordingStore.list(context)
+            CardRepository.list(context)
         }
         val voice = VoiceViewModel(app, context)
         var dismissed = false
@@ -134,7 +138,8 @@ class CapsuleInteractionTest {
         compose.onNodeWithText("已完成的笔记").assertIsDisplayed()
         compose.onNodeWithTag("intake-conversation").assertIsDisplayed()
         compose.onNodeWithText(clarificationQuestion("time")).assertIsDisplayed()
-        compose.onNodeWithTag("intake-conversation").assertHasNoClickAction().performTouchInput { click() }
+        compose.onNodeWithTag("intake-conversation").assertHasClickAction().performClick()
+        compose.onNodeWithText("已完成的笔记").assertIsDisplayed()
         compose.runOnIdle { assertFalse(dismissed) }
         val bitmap = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         File(app.externalCacheDir, "capsule-unified.png").outputStream().use {
@@ -192,32 +197,32 @@ class CapsuleInteractionTest {
         compose.onNodeWithContentDescription(appText(R.string.play)).assertIsDisplayed()
         compose.onNodeWithContentDescription(appText(R.string.archive)).performClick()
 
-        compose.waitUntil(timeoutMillis = 5000) { runBlocking { RecordingStore.get(context, id)?.archived == true } }
+        compose.waitUntil(timeoutMillis = 5000) { runBlocking { CardRepository.get(context, id)?.archived == true } }
         compose.onNodeWithText("直接归档测试").assertDoesNotExist()
         compose.onNodeWithTag("intake-conversation").assertDoesNotExist()
-        assertEquals(1, runBlocking { RecordingStore.list(context).size })
+        assertEquals(1, runBlocking { CardRepository.list(context).size })
     }
 
     @Test fun manualArchiveOfFutureReminderNeverCreatesConversation() {
         val id = "1700000000000-abc"
         seed(id, "归档提醒测试", category = "todo")
         runBlocking {
-            RecordingStore.update(context, id) {
+            CardRepository.update(context, id) {
                 it.put("reminderAt", System.currentTimeMillis() + 86400000)
                     .put("reminderState", "scheduled").put("reminderText", "归档提醒测试")
             }
-            RecordingStore.operationNotice.value = null
+            ConversationCoordinator.operationNotice.value = null
         }
         show()
         compose.waitUntil(5000) { runCatching { compose.onAllNodesWithText("归档提醒测试").fetchSemanticsNodes().size == 1 }.getOrDefault(false) }
         compose.onNodeWithText("归档提醒测试").performClick()
         compose.onNodeWithContentDescription(appText(R.string.archive)).performClick()
-        compose.waitUntil(5000) { runBlocking { RecordingStore.get(context, id)?.archived == true } }
+        compose.waitUntil(5000) { runBlocking { CardRepository.get(context, id)?.archived == true } }
         compose.onNodeWithTag("intake-conversation").assertDoesNotExist()
         runBlocking {
-            assertEquals(1, RecordingStore.list(context).size)
-            assertNull(RecordingStore.conversation(context))
-            assertNull(RecordingStore.operationNotice.value)
+            assertEquals(1, CardRepository.list(context).size)
+            assertNull(ConversationCoordinator.conversation(context))
+            assertNull(ConversationCoordinator.operationNotice.value)
         }
     }
 
@@ -228,15 +233,15 @@ class CapsuleInteractionTest {
         compose.onNodeWithText("颜色测试").performClick()
         compose.onNodeWithTag("record-color-toggle").performClick()
         compose.onNodeWithContentDescription(appText(R.string.color_5)).performScrollTo().performClick()
-        compose.waitUntil(5000) { runBlocking { RecordingStore.get(context, id)?.colorIndex == 6 } }
+        compose.waitUntil(5000) { runBlocking { CardRepository.get(context, id)?.colorIndex == 6 } }
         compose.onNodeWithContentDescription(appText(R.string.color_5)).assertDoesNotExist()
         if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("visual") == "true") Thread.sleep(30000)
-        assertEquals(0, runBlocking { RecordingStore.get(context, id)!!.revision })
-        runBlocking { assertTrue(RecordingStore.update(context, id, 0) { it.put("aiState", "ready") }) }
-        assertEquals(6, runBlocking { RecordingStore.get(context, id)!!.colorIndex })
+        assertEquals(0, runBlocking { CardRepository.get(context, id)!!.revision })
+        runBlocking { assertTrue(CardRepository.update(context, id, 0) { it.put("aiState", "ready") }) }
+        assertEquals(6, runBlocking { CardRepository.get(context, id)!!.colorIndex })
         compose.onNodeWithTag("record-color-toggle").performClick()
         compose.onNodeWithContentDescription(appText(R.string.color_0)).performScrollTo().performClick()
-        compose.waitUntil(5000) { runBlocking { RecordingStore.get(context, id)?.colorIndex == 1 } }
+        compose.waitUntil(5000) { runBlocking { CardRepository.get(context, id)?.colorIndex == 1 } }
         compose.onNodeWithContentDescription(appText(R.string.color_0)).assertDoesNotExist()
     }
 
@@ -244,10 +249,17 @@ class CapsuleInteractionTest {
         seed("1700000000000-abc", "笔记筛选测试")
         seed("1700000000001-abc", "物品筛选测试", "item")
         show()
-        compose.onNodeWithContentDescription(appText(R.string.filter_color)).performClick()
+        compose.onNodeWithContentDescription(appText(R.string.filter_cards)).performClick()
         compose.onNodeWithContentDescription(appText(R.string.filter_named_color, appText(R.string.color_5))).performClick()
         compose.onNodeWithText("钥匙 · 玄关").assertDoesNotExist()
         compose.onNodeWithText("笔记筛选测试").assertIsDisplayed()
+        compose.onNodeWithContentDescription(appText(R.string.filter_card_type, appText(R.string.item))).performClick()
+        compose.onNodeWithText(appText(R.string.no_filtered_records)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(appText(R.string.all_colors)).performClick()
+        compose.onNodeWithText("钥匙 · 玄关").assertIsDisplayed()
+        compose.onNodeWithText("笔记筛选测试").assertDoesNotExist()
+        compose.onNodeWithContentDescription(appText(R.string.all_card_types)).performClick()
+        compose.onNodeWithContentDescription(appText(R.string.filter_named_color, appText(R.string.color_5))).performClick()
         compose.onNodeWithContentDescription(appText(R.string.expand_all)).performClick()
         compose.onNodeWithContentDescription(appText(R.string.play)).assertIsDisplayed()
         compose.onNodeWithContentDescription(appText(R.string.collapse_all)).performClick()
@@ -265,14 +277,16 @@ class CapsuleInteractionTest {
         seed("1700000000000-abc", "已有笔记")
         val id = "1700000000001-abc"
         seed(id, "整理后的记录")
-        runBlocking { RecordingStore.update(context, id) { it.put("aiState", "pending").put("colorIndex", 1) } }
+        runBlocking { CardRepository.update(context, id) { it.put("aiState", "pending").put("colorIndex", 1) } }
         show()
         compose.onNodeWithTag("intake-conversation").assertIsDisplayed()
-        compose.onNodeWithContentDescription(appText(R.string.filter_color)).performClick()
+        compose.onNodeWithContentDescription(appText(R.string.filter_cards)).performClick()
         compose.onNodeWithContentDescription(appText(R.string.filter_named_color, appText(R.string.color_5))).performClick()
-        runBlocking { RecordingStore.update(context, id) { it.put("aiState", "ready") } }
+        runBlocking { CardRepository.update(context, id) { it.put("aiState", "ready") } }
         compose.onNodeWithTag("intake-conversation").assertDoesNotExist()
-        compose.onNodeWithText("整理后的记录").assertIsDisplayed()
+        compose.onNode(hasText("整理后的记录") and SemanticsMatcher("胶囊展开操作") {
+            it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label == appText(R.string.expand_content)
+        }).assertIsDisplayed()
     }
 
     @Test fun entryKeepsRowsAtStableHeightAndStartsOnlyAfterArrival() {
