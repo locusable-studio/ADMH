@@ -8,6 +8,8 @@ import com.locusable.cuip.application.conversation.ConversationCoordinator
 import com.locusable.cuip.application.intake.IntakeWorker
 import com.locusable.cuip.data.CardRepository
 import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.domain.conversation.ConversationLimit
+import com.locusable.cuip.domain.conversation.ConversationLimitReached
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -28,6 +30,8 @@ internal class RecordingDraft private constructor(private val directory: File, v
     private var output: FileOutputStream? = null
     private var lastSync = 0
     private var written = 0
+
+    val isFollowup: Boolean get() = read().optString("conversationId").isNotBlank()
 
     fun append(samples: ShortArray, count: Int) {
         if (count <= 0) return
@@ -70,8 +74,21 @@ internal class RecordingDraft private constructor(private val directory: File, v
     suspend fun save(context: Context, samples: FloatArray, text: String): String? {
         val json = read()
         val target = json.optString("conversationId")
-        val saved = if (target.isBlank()) CardRepository.save(context, samples, text, id, AiSettings.ready(context), json.optString("conversationHistory").takeIf { it.isNotBlank() })
-            else ConversationCoordinator.appendConversation(context, target, json.getInt("conversationRevision"), id, samples, text)
+        var history = json.optString("conversationHistory").takeIf { it.isNotBlank() }
+        suspend fun saveNew() = CardRepository.save(context, samples, text, id, AiSettings.ready(context), history)
+        val saved = if (target.isBlank()) {
+            if (ConversationLimit.userTurns(history?.let { org.json.JSONArray(it) }) >= ConversationLimit.MAX_TURNS) {
+                ConversationCoordinator.prepareNextTurn(context, null, id.substringBefore('-').toLong())
+                history = null
+            }
+            saveNew()
+        } else try {
+            ConversationCoordinator.appendConversation(context, target, json.getInt("conversationRevision"), id, samples, text)
+        } catch (_: ConversationLimitReached) {
+            ConversationCoordinator.prepareNextTurn(context, CardRepository.get(context, target), id.substringBefore('-').toLong())
+            history = null
+            saveNew()
+        }
         if (saved != null && CardRepository.get(context, saved)?.aiState == "pending") IntakeWorker.enqueue(context, saved)
         discard()
         return saved
@@ -95,12 +112,13 @@ internal class RecordingDraft private constructor(private val directory: File, v
         private fun root(context: Context) = File(context.noBackupFilesDir, "recording-drafts").apply { mkdirs() }
 
         suspend fun begin(context: Context, conversation: CardRecord? = null): RecordingDraft = withContext(Dispatchers.IO) {
+            val target = ConversationCoordinator.prepareNextTurn(context, conversation)
             val id = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
             active.add(id)
             try {
                 val draft = RecordingDraft(File(root(context), id).apply { check(mkdirs()) }, id)
                 draft.write(JSONObject().put("id", id).put("segments", JSONObject())
-                    .put("conversationId", conversation?.id ?: "").put("conversationRevision", conversation?.revision ?: 0)
+                    .put("conversationId", target?.id ?: "").put("conversationRevision", target?.revision ?: 0)
                     .put("conversationHistory", ConversationCoordinator.modelHistory(context).toString()))
                 enqueue(context, id, 20)
                 draft

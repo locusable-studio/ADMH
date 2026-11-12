@@ -149,7 +149,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
                     RecordingDraft.begin(recordsContext, conversation).also { draft = it }
                 }
                 ensureActive()
-                recordedSamples = withContext(Dispatchers.IO) { MicrophoneCapture.capture(getApplication(), session, conversation != null, stopRequested,
+                recordedSamples = withContext(Dispatchers.IO) { MicrophoneCapture.capture(getApplication(), session, session.isFollowup, stopRequested,
                     onLevel = { if (currentPresentation == presentation) mutableLevel.value = it },
                     onElapsed = { if (!stopRequested.get() && currentPresentation == presentation) mutableState.value = VoiceState.Recording(it) }) }
                 ensureActive()

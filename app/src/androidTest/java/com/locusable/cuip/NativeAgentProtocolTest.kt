@@ -45,6 +45,14 @@ class NativeAgentProtocolTest {
         assertTrue(tool.getJSONObject("parameters").getJSONObject("properties").has("entries"))
     }
 
+    @Test fun thinkingRequestsDoNotForceToolSelection() {
+        for (url in listOf("https://api.deepseek.com/responses", "https://api.openai.com/v1/responses")) {
+            val config = AiConfig(baseUrl = url, thinkingEnabled = true)
+            assertEquals("auto", IntakeModelRequest.request(config, JSONArray(), 0, "UTC").getString("tool_choice"))
+            assertEquals("auto", ResponsesClient.testRequest(config).getString("tool_choice"))
+        }
+    }
+
     @Test fun knownCardCanBeReadWithoutSearchAndAnswerUsesItsRevision() = runBlocking {
         val commands = ArrayDeque(listOf("""{"tool":"read","id":"car"}""",
             """{"tool":"show_cards","ids":["car"],"answer":"车停在负三层。"}"""))
@@ -65,4 +73,52 @@ class NativeAgentProtocolTest {
         assertEquals(5, calls)
         assertEquals("card-34", result.single().getJSONArray("queryCards").getJSONObject(0).getString("id"))
     }
+private fun textResponse(text: String) = AgentOutputFormat.readCommand(JSONObject().put("status", "completed")
+    .put("output", JSONArray().put(JSONObject().put("type", "message").put("role", "assistant")
+        .put("content", JSONArray().put(JSONObject().put("type", "output_text").put("text", text))))).toString())
+
+@Test fun naturalFinalResponseSettlesOnlyAnObservedToolResult() = runBlocking {
+    val commands = ArrayDeque(listOf("""{"tool":"search","query":"车"}""",
+        """{"tool":"show_cards","ids":["car"],"answer":"负三层"}""", textResponse("车在负三层。")))
+    var settled = 0
+    var checkpoint = JSONArray()
+    IntakeAgent(next = { commands.removeFirst() },
+        search = { listOf(CardMemory("car", 1, "负三层", "note", 0)) },
+        execute = { AgentToolResult(JSONObject().put("status", "observed")) },
+        complete = { settled++ }, checkpoint = { checkpoint = JSONArray(it.toString()) }).run("车在哪")
+    assertEquals(1, settled)
+    val input = AgentTranscript.modelInput(checkpoint)
+    assertEquals("message", input.getJSONObject(input.length() - 1).getString("type"))
+    assertFalse(input.toString().contains("_response"))
+}
+
+@Test fun textWithoutExecutionReturnsToModelAndDoesNotBecomeACard() = runBlocking {
+    var calls = 0
+    val result = IntakeAgent(next = { history ->
+        if (calls++ == 0) textResponse("已经修改") else {
+            assertEquals("system", history.getJSONObject(history.length() - 1).getString("role"))
+            assertEquals(1, com.locusable.cuip.domain.conversation.ConversationLimit.userTurns(history))
+            """{"tool":"clarify","issue":"reference","question":"要修改哪一张卡片？"}"""
+        }
+    }, search = { emptyList() }).run("改一下")
+    assertEquals("needs_confirmation", result.single().getString("aiState"))
+    assertEquals(2, calls)
+}
+
+@Test fun parallelCallsReceiveMatchingFailuresWithoutPartialExecution() = runBlocking {
+    val items = JSONArray().put(JSONObject().put("type", "function_call").put("call_id", "a").put("name", "search").put("arguments", "{}"))
+        .put(JSONObject().put("type", "function_call").put("call_id", "b").put("name", "read").put("arguments", "{}"))
+    var calls = 0
+    IntakeAgent(next = { history ->
+        if (calls++ == 0) AgentOutputFormat.readCommand(JSONObject().put("status", "completed").put("output", items).toString()) else {
+            val projected = AgentTranscript.modelInput(history)
+            val outputs = (0 until projected.length()).map { projected.getJSONObject(it) }.filter { it.optString("type") == "function_call_output" }
+            assertEquals(listOf("a", "b"), outputs.map { it.getString("call_id") })
+            assertTrue(outputs.all { JSONObject(it.getString("output")).has("error") })
+            """{"tool":"acknowledge"}"""
+        }
+    }, search = { error("must not execute rejected batch") }, read = { error("must not execute rejected batch") }).run("好的")
+    assertEquals(2, calls)
+}
+
 }

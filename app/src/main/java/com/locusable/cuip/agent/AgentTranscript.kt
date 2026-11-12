@@ -10,31 +10,36 @@ internal object AgentTranscript {
 
     fun modelInput(events: JSONArray): JSONArray = JSONArray().apply {
         val calls = mutableSetOf<String>()
+        fun appendCall(item: JSONObject, index: Int) {
+            put(item)
+            val id = item.getString("call_id")
+            calls.add(id)
+            val hasResult = (index + 1 until events.length()).any {
+                val next = events.getJSONObject(it)
+                next.optString("role") == "tool" && next.optString("callId") == id
+            }
+            if (!hasResult) put(JSONObject().put("type", "function_call_output").put("call_id", id)
+                .put("output", JSONObject().put("status", "interrupted")
+                    .put("instruction", "此调用没有已记录结果；读取卡片现状后继续，不假设执行成功。").toString()))
+        }
         for (index in 0 until events.length()) {
             val event = events.getJSONObject(index)
             val command = if (event.optString("role") == "assistant" && event.has("callId"))
                 runCatching { JSONObject(event.getString("content")) }.getOrNull()?.takeIf { it.has("tool") } else null
-            if (command != null) {
+            val responseItems = event.optJSONArray("responseItems") ?: command?.optJSONArray("_responseItems")
+            if (responseItems != null) {
+                for (itemIndex in 0 until responseItems.length()) {
+                    val item = responseItems.getJSONObject(itemIndex)
+                    if (item.optString("type") == "function_call") appendCall(item, index) else put(item)
+                }
+            } else if (command != null) {
                 val id = event.getString("callId")
                 val name = command.getString("tool")
                 command.remove("tool")
                 command.remove("_callId")
                 command.remove("_argumentError")
-                val responseItems = command.remove("_responseItems") as? JSONArray
-                if (responseItems != null) {
-                    for (item in 0 until responseItems.length()) put(responseItems.getJSONObject(item))
-                } else put(JSONObject().put("type", "function_call").put("call_id", id)
-                    .put("name", name).put("arguments", command.toString()))
-                calls.add(id)
-                val hasResult = (index + 1 until events.length()).any {
-                    val next = events.getJSONObject(it)
-                    next.optString("role") == "tool" && next.optString("callId") == id
-                }
-                if (!hasResult) {
-                    put(JSONObject().put("type", "function_call_output").put("call_id", id)
-                        .put("output", JSONObject().put("status", "interrupted")
-                            .put("instruction", "此调用没有已记录结果；读取卡片现状后继续，不假设执行成功。").toString()))
-                }
+                appendCall(JSONObject().put("type", "function_call").put("call_id", id)
+                    .put("name", name).put("arguments", command.toString()), index)
             } else if (event.optString("role") == "tool") {
                 val id = event.getString("callId")
                 if (id !in calls) {

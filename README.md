@@ -8,7 +8,7 @@ This is a private development repository owned by **locusable-studio**.
 
 - **Voice capture:** Transcribe speech locally and use AI to organize it. One recording can produce multiple cards.
 - **Typed cards:** Notes, tasks and reminders, item locations, ledger entries, and measurements, each with an appropriate presentation.
-- **Multi-turn conversations:** Ask for missing information, retain context within a conversation, and start a new conversation when needed.
+- **Multi-turn conversations:** Ask for missing information and retain context for up to 10 user turns. The next recording starts a fresh conversation automatically and cancels pending authorization from the previous conversation. Tool calls do not count as user turns.
 - **Card operations:** Create, update, complete, archive, and query cards through voice.
 - **Card memory:** Combine keyword and vector retrieval over active cards. Archived cards are excluded from memory recall.
 - **App-enforced confirmation:** Intercept operations that require authorization, retain only the latest pending request, and cancel it when the assistant closes.

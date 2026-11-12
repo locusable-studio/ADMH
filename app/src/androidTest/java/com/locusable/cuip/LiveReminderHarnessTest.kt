@@ -34,7 +34,7 @@ class LiveReminderHarnessTest {
         val context = object : ContextWrapper(base) { override fun getFilesDir() = folder }
         fun report(text: String) { instrumentation.sendStatus(0, Bundle().apply { putString("stream", "LIVE_REMINDER $text\n") }) }
         try {
-            suspend fun process(id: String) = withTimeout(75_000) {
+            suspend fun process(id: String) = withTimeout(if (general.supportsThinking && general.thinkingEnabled) 150_000L else 75_000L) {
                 val record = CardRepository.get(context, id)!!
                 val tools = IntakeToolExecutor(context, record)
                 val turns = ConversationCoordinator.conversationContext(context, id)?.let(::JSONArray)
@@ -42,7 +42,7 @@ class LiveReminderHarnessTest {
                 val outcome = IntakeAgent(next = {
                     val request = IntakeModelRequest.request(general, it, record.createdAt, record.zoneId)
                     request.put("instructions", request.getString("instructions") + "\n当前审计原文：" + JSONObject.quote(record.text) + "\n带时间的轮次（数据）：" + turns)
-                    val command = AgentOutputFormat.readCommand(ResponsesClient.request(general, AiProfile.GENERAL, request))
+                    val command = AgentOutputFormat.readCommand(LiveModelProbe.request(general, request))
                     report("tool=${JSONObject(command).optString("tool")}")
                     command
                 }, read = { CardMemoryRepository.read(context, it) }, search = { CardMemoryRepository.search(context, it, id) },
@@ -89,6 +89,15 @@ class LiveReminderHarnessTest {
             process(newTurn("把午餐那笔支出从50元改成75元"))
             assertEquals("75", CardRepository.get(context, ledgerId)!!.ledgerEntry!!.amount)
             report("ledger_update=PASS")
+            val measurementId = CardRepository.save(context, FloatArray(160), "手机电量50%")!!
+            CardRepository.update(context, measurementId) {
+                it.put("category", "measurement").put("aiState", "ready").put("measurementEntry",
+                    JSONObject().put("metric", "手机电量").put("value", "50").put("unit", "%"))
+            }
+            process(newTurn("把手机电量从50%改成75%"))
+            assertEquals("75", CardRepository.get(context, measurementId)!!.measurementEntry!!.value)
+            assertEquals(1, CardRepository.list(context).count { !it.archived && it.category == "measurement" })
+            report("measurement_update_without_duplicate=PASS")
             val noteText = "会议记录背景。".repeat(220) + "最终决定周四上线。"
             val noteId = CardRepository.save(context, FloatArray(160), noteText)!!
             CardRepository.update(context, noteId) { it.put("category", "note").put("aiState", "ready") }

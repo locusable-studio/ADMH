@@ -269,4 +269,6 @@
     <string name="card_query_empty">No matching active cards found. Which record do you mean?</string>
     <string name="ai_thinking">Thinking mode</string>
     <string name="ai_thinking_hint">Requires a compatible model. Responses may take longer.</string>
+    <string name="conversation_turn_count">%1$d / %2$d turns</string>
+    <string name="conversation_turn_limit">%1$d / %2$d · Next recording starts a new chat</string>
 </resources>

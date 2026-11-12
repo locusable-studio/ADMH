@@ -80,8 +80,8 @@ internal fun VoiceCaptureContent(
             indication = null, onClick = {})
             .semantics { contentDescription = appText(R.string.recording_capsule) },
             shape = CircleShape,
-            color = if (compactProgress) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.primaryContainer,
-            shadowElevation = if (compactProgress) 0.dp else 2.dp) {
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shadowElevation = 2.dp) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (compactProgress) Arrangement.Center else Arrangement.End) {
                 if (compactProgress) {

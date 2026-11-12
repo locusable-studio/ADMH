@@ -270,4 +270,6 @@
     <string name="card_query_empty">没有找到匹配的未归档卡片，你指的是哪条记录？</string>
     <string name="ai_thinking">思考模式</string>
     <string name="ai_thinking_hint">需要模型支持，开启后回复可能更慢。</string>
+    <string name="conversation_turn_count">%1$d / %2$d 轮</string>
+    <string name="conversation_turn_limit">%1$d / %2$d 轮 · 下次录音开启新会话</string>
 </resources>

@@ -16,6 +16,7 @@ import com.locusable.cuip.data.RecordStorage.write
 import com.locusable.cuip.data.index.ContentVectors
 import com.locusable.cuip.domain.authorization.ConfirmationSession
 import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.domain.conversation.ConversationLimit
 import com.locusable.cuip.domain.card.RECORD_COLOR_COUNT
 import com.locusable.cuip.domain.card.resolvedRecordColor
 import com.locusable.cuip.domain.text.hasTranscriptContent
@@ -63,6 +64,7 @@ internal object CardRepository {
         val id = stableId ?: "${System.currentTimeMillis()}-${UUID.randomUUID()}"
         require(validId(id))
         if (read(context, id) != null) return@withLock id
+        ConversationLimit.requireRoom(ConversationLimit.userTurns(conversationHistory?.let { org.json.JSONArray(it) }))
         val buffer = ByteBuffer.allocate(44 + samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         buffer.put("RIFF".toByteArray()).putInt(36 + samples.size * 2)
         buffer.put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)

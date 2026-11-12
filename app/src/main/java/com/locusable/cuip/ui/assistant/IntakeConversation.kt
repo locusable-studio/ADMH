@@ -19,6 +19,7 @@ import com.locusable.cuip.R
 import com.locusable.cuip.agent.IntakeReview
 import com.locusable.cuip.appText
 import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.domain.conversation.ConversationLimit
 import com.locusable.cuip.localizedMessage
 
 internal fun clarificationQuestion(issue: String): String {
@@ -74,7 +75,12 @@ internal fun ConversationBubbles(messages: List<ConversationMessage>,
         shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(if (expanded) Modifier.height(expandedHeight) else Modifier.heightIn(max = expandedHeight)) {
             if (onNewConversation != null) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp), horizontalArrangement = Arrangement.End,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    val rounds = messages.count { it.fromUser }
+                    Text(appText(if (rounds >= ConversationLimit.MAX_TURNS) R.string.conversation_turn_limit else R.string.conversation_turn_count,
+                        rounds, ConversationLimit.MAX_TURNS), Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     IconButton(onClick = onNewConversation, modifier = Modifier.size(48.dp)) {
                         com.locusable.cuip.ui.common.AppIcon(R.drawable.ic_new_conversation, appText(R.string.new_conversation))
                     }

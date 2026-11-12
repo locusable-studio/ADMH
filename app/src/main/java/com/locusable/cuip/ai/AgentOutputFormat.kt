@@ -38,7 +38,7 @@ internal object AgentOutputFormat {
                 .put("strict", false)
         }))
         .put("parallel_tool_calls", false)
-        .put("tool_choice", "required")
+        .put("tool_choice", if (config.supportsThinking && config.thinkingEnabled) "auto" else "required")
         .put("include", JSONArray().put("reasoning.encrypted_content"))
 
     fun readCommand(body: String): String {
@@ -46,7 +46,8 @@ internal object AgentOutputFormat {
         require(response.optString("status") == "completed") { "模型输出未完成，不能执行截断的工具参数" }
         val output = response.getJSONArray("output")
         val calls = (0 until output.length()).map { output.getJSONObject(it) }.filter { it.optString("type") == "function_call" }
-        require(calls.size == 1) { "本步骤需要一个原生工具调用，请确认服务支持 Responses tools" }
+        if (calls.size != 1) return JSONObject().put("tool", if (calls.isEmpty()) "_response" else "_parallel")
+            .put("_responseItems", output).toString()
         val call = calls.single()
         val name = call.getString("name")
         val arguments = runCatching { JSONObject(call.getString("arguments")) }.getOrElse {

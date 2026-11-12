@@ -67,6 +67,27 @@ class ConversationBubblesTest {
         compose.runOnIdle { assertEquals(2, resets); assertTrue(expansion.value) }
     }
 
+@Test fun tenTurnHintFitsBesideNewChatInBothThemes() {
+    var dark by mutableStateOf(false)
+    compose.setContent {
+        androidx.compose.material3.MaterialTheme(colorScheme = if (dark) com.locusable.cuip.ui.theme.CuipDarkColors else com.locusable.cuip.ui.theme.CuipLightColors) {
+            Box(Modifier.width(320.dp).height(640.dp)) {
+                ConversationBubbles((1..10).flatMap { listOf(ConversationMessage("第${it}轮语音", true), ConversationMessage("已处理第${it}轮", false)) },
+                    Modifier.testTag("bubbles"), 320.dp, onNewConversation = {})
+            }
+        }
+    }
+    for (night in listOf(false, true)) {
+        compose.runOnIdle { dark = night }
+        compose.onNodeWithText(appText(R.string.conversation_turn_limit, 10, 10)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(appText(R.string.new_conversation)).assertIsDisplayed()
+        screenshot(if (night) "conversation-limit-dark.png" else "conversation-limit-light.png")
+    }
+    compose.onNodeWithTag("bubbles").performClick()
+    compose.onNodeWithTag("bubbles").assertHeightIsEqualTo(320.dp)
+    compose.onNodeWithText(appText(R.string.conversation_turn_limit, 10, 10)).assertIsDisplayed()
+}
+
     private fun screenshot(name: String) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val bitmap = instrumentation.uiAutomation.takeScreenshot()

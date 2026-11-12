@@ -17,6 +17,7 @@ import com.locusable.cuip.data.RecordStorage.validId
 import com.locusable.cuip.data.RecordStorage.write
 import com.locusable.cuip.domain.authorization.ConfirmationSession
 import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.domain.conversation.ConversationLimit
 import com.locusable.cuip.domain.text.hasTranscriptContent
 import java.io.File
 import java.nio.ByteBuffer
@@ -125,9 +126,9 @@ internal object ConversationCoordinator {
         }
     }
 
-    internal fun closeConversation(context: Context) {
+    internal fun closeConversation(context: Context, beforeTurnAt: Long? = null) {
         context.getSharedPreferences("conversation_visibility", Context.MODE_PRIVATE).edit()
-            .putLong(context.filesDir.absolutePath, System.currentTimeMillis()).apply()
+            .putLong(context.filesDir.absolutePath, maxOf(closedConversationAt(context), beforeTurnAt?.minus(1) ?: System.currentTimeMillis())).apply()
         synchronized(sessionHistory) {
             sessionHistory.remove(context.filesDir.absolutePath)
             sessionTraces.remove(context.filesDir.absolutePath)
@@ -135,6 +136,17 @@ internal object ConversationCoordinator {
         }
         operationNotice.value = null
         RecordStorage.invalidate()
+    }
+
+    internal suspend fun prepareNextTurn(context: Context, current: CardRecord?, beforeTurnAt: Long? = null): CardRecord? {
+        val count = if (current == null) ConversationLimit.userTurns(modelHistory(context)) else withContext(Dispatchers.IO) {
+            mutex.withLock { metadata(context, current.id)?.let(ConversationLimit::turns) ?: 0 }
+        }
+        if (count < ConversationLimit.MAX_TURNS) return current
+        endConfirmationSession()
+        closeConversation(context, beforeTurnAt)
+        discardClosedConfirmations(context)
+        return null
     }
 
     private fun closedConversationAt(context: Context): Long =
@@ -192,6 +204,7 @@ internal object ConversationCoordinator {
             val turns = root.optJSONArray("conversationTurns") ?: org.json.JSONArray()
                 .put(JSONObject().put("text", current.text).put("at", current.createdAt))
             if ((0 until turns.length()).any { turns.getJSONObject(it).optString("id") == turnId }) return@withLock id
+            ConversationLimit.requireRoom(ConversationLimit.turns(root))
             check(!current.archived && current.revision == expectedRevision &&
                 current.aiState in setOf("needs_confirmation", "error", "awaiting_model")) { "对话已更新，补充录音已保留" }
             val previous = current.audio.readBytes()

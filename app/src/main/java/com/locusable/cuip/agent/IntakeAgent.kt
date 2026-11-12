@@ -10,6 +10,7 @@ import com.locusable.cuip.agent.skill.ClarificationSkill
 import com.locusable.cuip.agent.skill.SkillFailure
 import com.locusable.cuip.agent.skill.runIntakeSkill
 import com.locusable.cuip.domain.memory.CardMemory
+import com.locusable.cuip.domain.conversation.ConversationLimit
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,6 +29,7 @@ internal class IntakeAgent(
     suspend fun run(source: String, messages: JSONArray? = null, authorized: List<JSONObject>? = null): List<JSONObject> {
         val history = messages?.let { JSONArray(it.toString()) }
             ?: JSONArray().put(JSONObject().put("role", "user").put("content", source))
+        require(ConversationLimit.userTurns(history) <= ConversationLimit.MAX_TURNS) { "会话超过10轮，请开启新会话" }
         val drafts = mutableListOf<JSONObject>()
         var searches = 0
         val memories = linkedMapOf<String, CardMemory>()
@@ -71,6 +73,30 @@ internal class IntakeAgent(
         }
         repeat(24) {
             val raw = next(history)
+            val response = runCatching { JSONObject(raw) }.getOrNull()
+            if (response != null && !response.has("_callId") && response.optString("tool") in setOf("_response", "_parallel")) {
+                val items = response.getJSONArray("_responseItems")
+                history.put(JSONObject().put("role", "assistant").put("content", "").put("responseItems", items))
+                if (response.getString("tool") == "_response") {
+                    val completed = executed
+                    if (completed != null) {
+                        complete?.invoke(completed)
+                        checkpoint(history)
+                        return completed
+                    }
+                    history.put(JSONObject().put("role", "system").put("content",
+                        "本轮还没有卡片工具的执行结果，文字不能代替执行或澄清。请继续调用工具；需要补充用clarify，结束无操作的确认用acknowledge，放弃用cancel。"))
+                } else {
+                    for (index in 0 until items.length()) {
+                        val call = items.getJSONObject(index)
+                        if (call.optString("type") == "function_call") history.put(AgentTranscript.toolResult(
+                            call.getString("call_id"), call.getString("name"), JSONObject().put("error",
+                                "这一批工具均未执行。每步调用一个工具并观察结果；多个写入事项合并到一次submit。")))
+                    }
+                }
+                checkpoint(history)
+                return@repeat
+            }
             val callId = runCatching { JSONObject(raw).optString("_callId") }.getOrNull().orEmpty().ifBlank { java.util.UUID.randomUUID().toString() }
             history.put(JSONObject().put("role", "assistant").put("callId", callId).put("content", raw))
             checkpoint(history)

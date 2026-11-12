@@ -36,7 +36,7 @@ class LiveAgentHarnessTest {
             val targetId = CardRepository.save(context, FloatArray(160), "车停在负一层")!!
             CardRepository.update(context, targetId) { it.put("category", "item").put("aiState", "ready")
                 .put("items", JSONArray().put(JSONObject().put("name", "车").put("location", "负一层"))) }
-            suspend fun turn(text: String) = withTimeout(75_000) {
+            suspend fun turn(text: String) = withTimeout(if (general.supportsThinking && general.thinkingEnabled) 150_000L else 75_000L) {
                 val id = CardRepository.save(context, FloatArray(160), text,
                     conversationHistory = ConversationCoordinator.modelHistory(context).toString())!!
                 val record = CardRepository.get(context, id)!!
@@ -47,7 +47,7 @@ class LiveAgentHarnessTest {
                     calls++
                     val request = IntakeModelRequest.request(general, history, record.createdAt, record.zoneId)
                     request.put("instructions", request.getString("instructions") + "\n当前任务的用户原始证据：" + JSONObject.quote(record.text))
-                    AgentOutputFormat.readCommand(ResponsesClient.request(general, AiProfile.GENERAL, request))
+                    AgentOutputFormat.readCommand(LiveModelProbe.request(general, request))
                 }, search = { query -> CardMemoryRepository.search(context, query, id) },
                     read = { CardMemoryRepository.read(context, it) },
                     prepare = { source, draft, memory -> DraftPreparer.prepare(context, record.copy(text = source), draft, memory = memory) },
@@ -64,6 +64,19 @@ class LiveAgentHarnessTest {
             assertEquals("负三层", CardRepository.get(context, targetId)!!.items.single().location)
             assertEquals(listOf(targetId), CardRepository.list(context).filter { !it.archived }.map { it.id })
             report("recall_and_context_update=PASS")
+
+            turn("是的")
+            turn("确认")
+            assertEquals(listOf(targetId), CardRepository.list(context).filter { !it.archived }.map { it.id })
+            assertEquals("负三层", CardRepository.get(context, targetId)!!.items.single().location)
+            report("short_acknowledgements_do_not_create_cards=PASS")
+            CardRepository.archive(context, targetId)
+            val archivedQuery = turn("我的车现在停哪了？")
+            assertTrue(CardRepository.get(context, targetId)!!.archived)
+            assertFalse(CardRepository.list(context).any { !it.archived && it.intakeComplete })
+            assertTrue(archivedQuery.all { it.optString("aiState") == "needs_confirmation" ||
+                (it.has("queryCards") && it.getJSONArray("queryCards").length() == 0) })
+            report("archived_card_not_recalled=PASS")
 
             val proposal = JSONObject().put("source", "归档这两张笔记").put("drafts", JSONArray().put(JSONObject().put("operation", "archive")))
             for ((answer, expected) in listOf("按刚才列出的办" to AuthorizationOutcome.APPROVE,
