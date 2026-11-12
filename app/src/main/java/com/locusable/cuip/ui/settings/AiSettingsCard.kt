@@ -14,6 +14,7 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import com.locusable.cuip.R
+import com.locusable.cuip.ai.AiConfig
 import com.locusable.cuip.ai.AiProfile
 import com.locusable.cuip.appText
 
@@ -43,6 +44,14 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabe
     val continueReady = editor.verified && onContinue != null
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
 
+        if (profile == AiProfile.GENERAL) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(onClick = { editor.edit(url = "https://api.deepseek.com") },
+                    label = { Text("DeepSeek") }, enabled = enabled)
+                AssistChip(onClick = { editor.edit(url = "https://api.openai.com/v1") },
+                    label = { Text("OpenAI") }, enabled = enabled)
+            }
+        }
         OutlinedTextField(value = editor.baseUrl, onValueChange = { editor.edit(url = it) },
             label = { Text(appText(R.string.base_url)) }, singleLine = true, enabled = enabled,
             shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
@@ -62,6 +71,17 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabe
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
             modifier = Modifier.fillMaxWidth())
+        if (profile == AiProfile.GENERAL && AiConfig(editor.baseUrl).supportsThinking) {
+            ListItem(
+                headlineContent = { Text(appText(R.string.ai_thinking)) },
+                supportingContent = { Text(appText(R.string.ai_thinking_hint)) },
+                trailingContent = {
+                    Switch(checked = editor.thinkingEnabled,
+                        onCheckedChange = { editor.edit(thinking = it) }, enabled = enabled,
+                        modifier = Modifier.semantics { contentDescription = appText(R.string.ai_thinking) })
+                },
+                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface))
+        }
         val status = editor.action ?: editor.message ?: if (editor.verified) appText(R.string.verified) else appText(R.string.unverified)
         Surface(shape = MaterialTheme.shapes.medium,
             color = if (editor.failed && editor.action == null) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {

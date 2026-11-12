@@ -14,7 +14,7 @@ object ResponsesClient {
     internal fun testRequest(config: AiConfig): JSONObject = JSONObject()
         .put("model", config.model.trim()).put("store", false)
         .put("input", "Reply with exactly OK. This is a connection test.")
-        .put("max_output_tokens", 512)
+        .put("max_output_tokens", if (config.supportsThinking && config.thinkingEnabled) 8192 else 512)
 
     internal fun validateResponse(body: String) {
         val response = JSONObject(body)
@@ -40,11 +40,11 @@ object ResponsesClient {
         validate(request(config, profile, request))
     }
 
-    internal fun requestBody(profile: AiProfile, request: JSONObject): JSONObject =
+    internal fun requestBody(profile: AiProfile, request: JSONObject, config: AiConfig = AiConfig()): JSONObject =
         JSONObject(request.toString()).apply {
             if (profile == AiProfile.GENERAL) {
                 val reasoning = optJSONObject("reasoning") ?: JSONObject()
-                put("reasoning", reasoning.put("effort", "none"))
+                put("reasoning", reasoning.put("effort", if (config.supportsThinking && config.thinkingEnabled) "low" else "none"))
             }
         }
 
@@ -65,7 +65,7 @@ object ResponsesClient {
                 connection.setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.setRequestProperty("Accept", "application/json")
-                val bytes = requestBody(profile, request).toString().toByteArray(Charsets.UTF_8)
+                val bytes = requestBody(profile, request, config).toString().toByteArray(Charsets.UTF_8)
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
                 continuation.context.ensureActive()

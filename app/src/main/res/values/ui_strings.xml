@@ -269,4 +269,6 @@
     <string name="saved_card_result">Saved: %1$s</string>
     <string name="card_task_acknowledged">Done.</string>
     <string name="card_query_empty">No matching active cards found. Which record do you mean?</string>
+    <string name="ai_thinking">Thinking mode</string>
+    <string name="ai_thinking_hint">Requires a compatible model. Responses may take longer.</string>
 </resources>

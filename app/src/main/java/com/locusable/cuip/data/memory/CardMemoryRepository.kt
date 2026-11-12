@@ -47,7 +47,7 @@ internal object CardMemoryRepository {
         return CardMemory(record.id, record.revision, text.substring(0, end), record.category, record.createdAt,
             record.items.filterNot { it.archived }.map { it.name }.take(20),
             record.ledgerEntry?.people.orEmpty(), record.ledgerEntry?.items.orEmpty(),
-            record.measurementEntry, end < text.length)
+            record.measurementEntry, end < text.length, record.reminderAt, record.reminderState, record.reminderText, record.zoneId)
     }
 
     internal fun terms(query: String): Set<String> = ContentIndex.terms(query)

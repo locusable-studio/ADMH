@@ -22,6 +22,7 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
     var baseUrl by mutableStateOf("")
     var apiKey by mutableStateOf("")
     var model by mutableStateOf("")
+    var thinkingEnabled by mutableStateOf(false)
     var verified by mutableStateOf(false)
     private var revision = 0L
     var loading by mutableStateOf(true)
@@ -37,22 +38,23 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
         viewModelScope.launch {
             try {
                 val config = AiSettings.load(getApplication(), value)
-                baseUrl = editableAiBaseUrl(runCatching { config.endpoint(value) }.getOrDefault(config.baseUrl), value); model = config.model; apiKey = config.apiKey; verified = config.verified
+                baseUrl = editableAiBaseUrl(runCatching { config.endpoint(value) }.getOrDefault(config.baseUrl), value); model = config.model; apiKey = config.apiKey; verified = config.verified; thinkingEnabled = config.thinkingEnabled
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) { failed = true; message = appText(R.string.config_load_error) }
             finally { loading = false }
         }
     }
 
-    fun edit(url: String = baseUrl, key: String = apiKey, name: String = model) {
-        if (loading || action != null || (url == baseUrl && key == apiKey && name == model)) return
+    fun edit(url: String = baseUrl, key: String = apiKey, name: String = model, thinking: Boolean = thinkingEnabled) {
+        if (loading || action != null || (url == baseUrl && key == apiKey && name == model && thinking == thinkingEnabled)) return
         val current = profile ?: return
         baseUrl = editableAiBaseUrl(url, current); apiKey = key; model = name
+        thinkingEnabled = current == AiProfile.GENERAL && AiConfig(baseUrl).supportsThinking && thinking
         verified = false
         message = null
         failed = false
         val version = ++revision
-        val write = AiSettings.persist(getApplication(), AiConfig(aiUrlWithSuffix(baseUrl, current), apiKey, model), current)
+        val write = AiSettings.persist(getApplication(), AiConfig(aiUrlWithSuffix(baseUrl, current), apiKey, model, thinkingEnabled = thinkingEnabled), current)
         viewModelScope.launch {
             try { write.await() }
             catch (error: CancellationException) { throw error }
@@ -65,7 +67,7 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
     fun verify() {
         if (loading || action != null) return
         val current = profile ?: return
-        val config = AiConfig(aiUrlWithSuffix(baseUrl, current), apiKey, model)
+        val config = AiConfig(aiUrlWithSuffix(baseUrl, current), apiKey, model, thinkingEnabled = thinkingEnabled)
         verified = false
         action = appText(R.string.verifying)
         message = null
@@ -76,7 +78,7 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
                 write.await()
                 config.validate(current)
                 if (current == AiProfile.JEV) SystemOneClient.testConnection(config) else ResponsesClient.testConnection(config)
-                AiSettings.persist(getApplication(), AiConfig(config.baseUrl, config.apiKey, config.model, verified = true), current).await()
+                AiSettings.persist(getApplication(), AiConfig(config.baseUrl, config.apiKey, config.model, verified = true, thinkingEnabled = config.thinkingEnabled), current).await()
                 verified = true
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) {

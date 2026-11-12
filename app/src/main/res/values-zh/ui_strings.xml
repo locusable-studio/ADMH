@@ -270,4 +270,6 @@
     <string name="new_conversation">新对话</string>
     <string name="card_task_acknowledged">本次卡片操作已结束。</string>
     <string name="card_query_empty">没有找到匹配的未归档卡片，你指的是哪条记录？</string>
+    <string name="ai_thinking">思考模式</string>
+    <string name="ai_thinking_hint">需要模型支持，开启后回复可能更慢。</string>
 </resources>

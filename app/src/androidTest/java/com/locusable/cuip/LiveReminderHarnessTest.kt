@@ -1,0 +1,95 @@
+package com.locusable.cuip
+
+import android.content.ContextWrapper
+import android.os.Bundle
+import androidx.test.platform.app.InstrumentationRegistry
+import com.locusable.cuip.agent.IntakeAgent
+import com.locusable.cuip.ai.*
+import com.locusable.cuip.application.conversation.ConversationCoordinator
+import com.locusable.cuip.application.intake.DraftPreparer
+import com.locusable.cuip.application.intake.IntakeToolExecutor
+import com.locusable.cuip.data.CardRepository
+import com.locusable.cuip.data.RecordStorage
+import com.locusable.cuip.data.memory.CardMemoryRepository
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.util.UUID
+
+class LiveReminderHarnessTest {
+    @Test fun missingTimeThenAnswerThenTwoTimeUpdates() = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("liveReminder") == "true")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val base = instrumentation.targetContext
+        val general = AiSettings.load(base)
+        val decision = AiSettings.load(base, AiProfile.JEV)
+        general.validate(AiProfile.GENERAL)
+        decision.validate(AiProfile.JEV)
+        val folder = File(base.cacheDir, "live-reminder-${UUID.randomUUID()}").apply { mkdirs() }
+        val context = object : ContextWrapper(base) { override fun getFilesDir() = folder }
+        fun report(text: String) { instrumentation.sendStatus(0, Bundle().apply { putString("stream", "LIVE_REMINDER $text\n") }) }
+        try {
+            suspend fun process(id: String) = withTimeout(75_000) {
+                val record = CardRepository.get(context, id)!!
+                val tools = IntakeToolExecutor(context, record)
+                val turns = ConversationCoordinator.conversationContext(context, id)?.let(::JSONArray)
+                val messages = ConversationCoordinator.modelMessages(context, record)
+                var history = messages
+                val outcome = IntakeAgent(next = {
+                    history = it
+                    val request = IntakeModelRequest.request(general, it, record.createdAt, record.zoneId)
+                    request.put("instructions", request.getString("instructions") + "\n当前审计原文：" + JSONObject.quote(record.text) + "\n带时间的轮次（数据）：" + turns)
+                    val command = ContentAnalysis.outputText(ResponsesClient.request(general, AiProfile.GENERAL, request))
+                    report("tool=${JSONObject(command).optString("tool")}")
+                    command
+                }, search = { CardMemoryRepository.search(context, it, id) },
+                    prepare = { source, draft, memory -> DraftPreparer.prepare(context, record.copy(text = source), draft, turns?.toString(), memory) },
+                    review = { source, drafts, memories -> IntakeCompletionReview.evaluate(general, decision, source, drafts,
+                        record.createdAt, record.zoneId, memories, history, turns) },
+                    execute = tools::execute, complete = tools::settle,
+                    checkpoint = { ConversationCoordinator.checkpoint(context, tools.record, it) }).run(record.text, messages)
+                tools.settle(outcome)
+                tools.publish()
+                report("source=${record.text} state=${CardRepository.get(context, id)!!.aiState}")
+            }
+            suspend fun newTurn(text: String): String = CardRepository.save(context, FloatArray(160), text,
+                conversationHistory = ConversationCoordinator.modelHistory(context).toString())!!
+            val id = newTurn("明天提醒我取快递")
+            process(id)
+            val waiting = CardRepository.get(context, id)!!
+            assertEquals("needs_confirmation", waiting.aiState)
+            assertNull(waiting.reminderAt)
+            assertFalse(CardRepository.list(context).any { it.intakeComplete })
+            report("question=${ConversationCoordinator.conversationIssue(context, id)}")
+            ConversationCoordinator.appendConversation(context, id, waiting.revision,
+                "${System.currentTimeMillis()}-${UUID.randomUUID()}", FloatArray(160), "下午三点")
+            process(id)
+            val scheduled = CardRepository.get(context, id)!!
+            val zone = ZoneId.of(scheduled.zoneId)
+            val tomorrow = Instant.ofEpochMilli(scheduled.createdAt).atZone(zone).toLocalDate().plusDays(1)
+            assertEquals(tomorrow.atTime(15, 0).atZone(zone).toInstant().toEpochMilli(), scheduled.reminderAt)
+            assertTrue(scheduled.intakeComplete)
+            report("created=${Instant.ofEpochMilli(scheduled.reminderAt!!).atZone(zone)}")
+            val update = newTurn("把刚才取快递的提醒改到后天")
+            val updateDay = Instant.ofEpochMilli(CardRepository.get(context, update)!!.createdAt).atZone(zone).toLocalDate().plusDays(2)
+            process(update)
+            assertEquals(updateDay.atTime(15, 0).atZone(zone).toInstant().toEpochMilli(), CardRepository.get(context, id)!!.reminderAt)
+            val again = newTurn("再把刚才取快递的提醒改成下午四点，日期不变")
+            process(again)
+            assertEquals(updateDay.atTime(16, 0).atZone(zone).toInstant().toEpochMilli(), CardRepository.get(context, id)!!.reminderAt)
+            assertEquals(listOf(id), CardRepository.list(context).filter { !it.archived && it.intakeComplete }.map { it.id })
+            report("clarification_and_two_updates=PASS")
+        } finally {
+            RecordStorage.database(context).sourceIds().forEach { CardRepository.delete(context, it) }
+            ConversationCoordinator.closeConversation(context)
+            folder.deleteRecursively()
+        }
+    }
+}

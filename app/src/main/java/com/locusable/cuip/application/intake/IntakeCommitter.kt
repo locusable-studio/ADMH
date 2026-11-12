@@ -94,7 +94,8 @@ internal object IntakeCommitter {
                 val memories = drafts.mapNotNull { it.optJSONObject("memoryReference") }.associate { reference ->
                     val record = checkNotNull(read(context, reference.getString("id")))
                     record.id to CardMemory(record.id, record.revision, record.text, record.category, record.createdAt,
-                        record.items.map { it.name }, record.ledgerEntry?.people.orEmpty(), record.ledgerEntry?.items.orEmpty(), record.measurementEntry)
+                        record.items.map { it.name }, record.ledgerEntry?.people.orEmpty(), record.ledgerEntry?.items.orEmpty(), record.measurementEntry,
+                        reminderAt = record.reminderAt, reminderState = record.reminderState, reminderText = record.reminderText, zoneId = record.zoneId)
                 }
                 IntakeReview.validate(expected.text, drafts, memories, if (manual) drafts.size else 12)
             }

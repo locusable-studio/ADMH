@@ -14,6 +14,10 @@ internal data class CardMemory(
     val ledgerItems: List<String> = emptyList(),
     val measurement: MeasurementEntry? = null,
     val textTruncated: Boolean = false,
+    val reminderAt: Long? = null,
+    val reminderState: String = "none",
+    val reminderText: String = "",
+    val zoneId: String = java.time.ZoneId.systemDefault().id,
 ) {
     fun toJson() = identityJson().put("text", text).put("textTruncated", textTruncated).apply { measurement?.let { put("measurementEntry", it.toJson()) } }
 
@@ -21,4 +25,10 @@ internal data class CardMemory(
         .put("createdAt", createdAt)
         .put("itemNames", org.json.JSONArray(itemNames))
         .put("ledgerPeople", org.json.JSONArray(ledgerPeople)).put("ledgerItems", org.json.JSONArray(ledgerItems))
+        .apply {
+            if (category == "todo") put("reminder", JSONObject().put("content", reminderText)
+                .put("state", reminderState).put("zoneId", zoneId)
+                .put("due_at", reminderAt?.let { java.time.Instant.ofEpochMilli(it)
+                    .atZone(java.time.ZoneId.of(zoneId)).toOffsetDateTime().toString() } ?: JSONObject.NULL))
+        }
 }
