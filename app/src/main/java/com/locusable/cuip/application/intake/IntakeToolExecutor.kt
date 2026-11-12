@@ -19,7 +19,7 @@ internal class IntakeToolExecutor(
     private val context: Context,
     initial: CardRecord,
     private val persist: suspend (CardRecord, List<JSONObject>, List<String>) -> Boolean = { record, drafts, observations ->
-        IntakeCommitter.commitIntake(context, record, drafts, publishResult = false, observations = observations)
+        IntakeCommitter.commitIntake(context, record, drafts, observations = observations)
     },
 ) {
 

@@ -40,6 +40,11 @@ class AgentExecutionTest {
                     0 -> submit(source)
                     1 -> {
                         assertTrue(CardRepository.get(context, id)!!.intakeComplete)
+                        assertNull(ConversationCoordinator.conversation(context))
+                        val messages = ConversationCoordinator.messages(context)
+                        assertEquals(2, messages.size)
+                        assertEquals(source, messages.first().text)
+                        assertTrue(messages.last().text.contains(source))
                         assertEquals("tool", history.getJSONObject(history.length() - 1).getString("role"))
                         assertTrue(history.toString().contains("committed"))
                         submit(source)
@@ -103,7 +108,9 @@ class AgentExecutionTest {
             }, search = { emptyList() }, execute = tools::execute, complete = tools::settle).run(record.text) }
             assertTrue(failed.isFailure)
             assertTrue(tools.committed)
+            assertEquals(2, ConversationCoordinator.messages(context).size)
             tools.publish()
+            assertEquals(2, ConversationCoordinator.messages(context).size)
             assertTrue(CardRepository.get(context, id)!!.intakeComplete)
             assertEquals(1, CardRepository.list(context).size)
             assertTrue(ConversationCoordinator.messages(context).last().text.contains("保留这个想法"))
