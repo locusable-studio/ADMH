@@ -114,7 +114,6 @@ internal object RecordStorage {
         val turn = root.optString("conversationAudio")?.takeIf { validId(it) }
         val audio = if (turn == null) File(directory(context), "$source.wav")
             else File(directory(context), ".conversation-audio/$source/$turn.wav")
-        if (!audio.isFile) return null
         val record = entry(root, id)
         if (source != id && record == null) return null
         val text = if (record?.optString("category") == "note" && record.optString("aiState") == "ready")
@@ -128,7 +127,7 @@ internal object RecordStorage {
             else -> saved
         }
         return CardRecord(id, audio, text, id.substringBefore('-').toLongOrNull() ?: audio.lastModified(),
-            ((audio.length() - 44).coerceAtLeast(0) / 32).toInt(),
+            root.optInt("durationMillis", ((audio.length() - 44).coerceAtLeast(0) / 32).toInt()),
             category, record?.optString("aiState", "ready") ?: "ready",
             record?.optString("reminderText", "") ?: "", record?.optLong("reminderAt", 0)?.takeIf { it > 0 },
             record?.optString("reminderState", "none") ?: "none", record?.optInt("revision", 0) ?: 0,

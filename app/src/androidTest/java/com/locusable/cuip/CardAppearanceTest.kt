@@ -60,7 +60,7 @@ class CardAppearanceTest {
                             assertTrue(ColorUtils.calculateContrast(foreground.toArgb(), background.toArgb()) >= 4.5)
                             assertTrue(ColorUtils.calculateContrast(foreground.copy(alpha = 0.8f).compositeOver(background).toArgb(), background.toArgb()) >= 4.5)
                             Surface(shape = MaterialTheme.shapes.extraLarge, color = background, contentColor = foreground) {
-                                RecordCardContent(record, null, 0, false, {}, {})
+                                RecordCardContent(record, {})
                             }
                         }
                     }
@@ -71,7 +71,7 @@ class CardAppearanceTest {
         compose.onAllNodesWithContentDescription(appText(R.string.archive)).assertCountEquals(3)
         if (visual) Thread.sleep(20000)
         compose.runOnIdle { dark = true }
-        compose.onAllNodesWithContentDescription("播放语音").assertCountEquals(3)
+        compose.onAllNodesWithContentDescription(appText(R.string.play)).assertCountEquals(0)
         if (visual) Thread.sleep(20000)
     }
 }

@@ -58,7 +58,7 @@ class AllPagesLayoutTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
                 MaterialTheme(colorScheme = if (dark) CuipDarkColors else CuipLightColors, typography = Typography) {
                     Box(Modifier.width(320.dp).height(600.dp)) {
-                        AppContent(false, emptyList(), null, 0, false, {}, {}, {}, notificationsAllowed = false, exactAllowed = false)
+                        AppContent(false, emptyList(), {}, {}, notificationsAllowed = false, exactAllowed = false)
                     }
                 }
             }
@@ -132,7 +132,7 @@ class AllPagesLayoutTest {
                 MaterialTheme(colorScheme = if (dark) CuipDarkColors else CuipLightColors) {
                     Column(Modifier.width(320.dp).height(600.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         records.forEach { record -> Surface(color = recordContainerColor(record.category, record.colorIndex), contentColor = recordForegroundColor(record.category, record.colorIndex)) {
-                            RecordCardContent(record, null, 0, false, {}, {}, showColors = true)
+                            RecordCardContent(record, {}, showColors = true)
                         } }
                         CapsuleToolbar(listOf(CapsuleColorFilter(1), CapsuleColorFilter(3)), null, true, false, true, {}, {}, {})
                         VoiceCaptureContent(VoiceState.Transcribing, "语音转写文字", 0f, {}, {})
@@ -142,10 +142,11 @@ class AllPagesLayoutTest {
             }
         }
         repeat(2) {
-            for (text in listOf("笔记正文", "提醒内容", "物品名称", "+¥12345678.90", "关联人", "关联物品", "65.5 公斤", "待处理原文", "分析失败", "正在转写", appText(R.string.microphone_denied))) {
+            for (text in listOf("笔记正文", "提醒内容", "物品名称", "+¥12345678.90", "关联人", "关联物品", "65.5 公斤", "待处理原文", "失败原文", "正在转写", appText(R.string.microphone_denied))) {
                 compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
                 snapshot("$it-record-$text")
             }
+            compose.onNodeWithText("分析失败").assertDoesNotExist()
             compose.onNodeWithContentDescription("全部颜色").performScrollTo().assertIsDisplayed()
             compose.runOnIdle { dark = true }
         }

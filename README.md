@@ -21,7 +21,7 @@ The intake flow connects local speech recognition, conversation context, card re
 
 Lightweight skills define tasks and structured outputs. One general model interprets intent, chooses tools, checks their results, and decides whether to continue, clarify, or finish. There is no separate decision model. The app validates fields and authorization, executes changes, persists data, and enforces iteration and cancellation limits. Missing information leads to clarification; unfinished drafts are not immediately saved as cards.
 
-**SQLite** stores cards, recording associations, conversation turns, and index metadata. Audio and downloaded models are stored as files. Keyword indexes and pending vectorization jobs are persistent, with vector work handled in the background.
+**SQLite** stores cards, conversation turns, and index metadata. New recordings are temporary: audio is deleted after transcription is saved, while failed recordings are retained for retry. Cards have no playback control. Existing audio files remain available in exports. Downloaded models are stored as files. Keyword indexes and pending vectorization jobs are persistent, with vector work handled in the background.
 
 ## Project structure
 

@@ -162,7 +162,7 @@
     <string name="export_incomplete_possible">. An incomplete file may remain at the destination.</string>
     <string name="export_summary">ZIP · Includes archived records</string>
     <string name="export_writing">Writing to the selected location</string>
-    <string name="export_contents">Includes original audio, text and archived records</string>
+    <string name="export_contents">Includes text, archived records and any existing audio</string>
     <string name="build_number">Build %1$d</string>
     <string name="today">Today</string>
     <string name="yesterday">Yesterday</string>

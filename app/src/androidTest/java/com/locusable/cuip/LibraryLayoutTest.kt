@@ -21,7 +21,7 @@ class LibraryLayoutTest {
                     CardRecord("archived", File("unused"), "归档内容", 2, archived = true),
                     CardRecord("ledger", File("unused"), "午餐支出", 3, category = "ledger", archived = true,
                         ledgerEntry = LedgerEntry("35", "expense", items = listOf("咖啡")))
-                ), null, 0, false, {}, {}, {})
+                ), {}, {})
             }
         }
         compose.onNodeWithText("Cuip Assistant").assertIsDisplayed()
@@ -31,7 +31,7 @@ class LibraryLayoutTest {
         compose.onNodeWithText("归档记录").performScrollTo().performClick()
         compose.onNodeWithText("归档内容").assertIsDisplayed()
         compose.onNodeWithText("未归档内容").assertDoesNotExist()
-        compose.onAllNodesWithContentDescription("播放语音")[0].assertIsDisplayed().assertHasClickAction()
+        compose.onAllNodesWithContentDescription(appText(R.string.play)).assertCountEquals(0)
         compose.onNodeWithContentDescription("玫瑰").assertDoesNotExist()
         compose.onNodeWithText("归档内容").assertHasNoClickAction()
         compose.onNodeWithContentDescription("搜索归档记录").performTextInput("咖啡")
@@ -50,7 +50,7 @@ class LibraryLayoutTest {
         compose.setContent {
             CuipTheme {
                 AppContent(true, listOf(CardRecord("reminder", File("unused"), "提醒内容", 1, archived = true)),
-                    null, 0, false, {}, {}, {}, targetRecordId = "reminder")
+                    {}, {}, targetRecordId = "reminder")
             }
         }
         compose.onNodeWithText("提醒内容").assertIsDisplayed()
@@ -64,7 +64,7 @@ class LibraryLayoutTest {
             CuipTheme {
                 AppContent(true, listOf(CardRecord("active", File("unused"), "提醒原文", 1,
                     category = "todo", reminderText = "买牛奶", reminderState = "delivered")),
-                    null, 0, false, {}, {}, {}, targetRecordId = target.value, onTargetHandled = { target.value = null })
+                    {}, {}, targetRecordId = target.value, onTargetHandled = { target.value = null })
             }
         }
         compose.onNodeWithText("买牛奶").assertIsDisplayed()
@@ -79,7 +79,7 @@ class LibraryLayoutTest {
         val previous = ThemePreference.state(context).value
         try {
             ThemePreference.setDynamic(context, false)
-            compose.setContent { CuipTheme { AppContent(true, emptyList(), null, 0, false, {}, {}, {}) } }
+            compose.setContent { CuipTheme { AppContent(true, emptyList(), {}, {}) } }
             compose.onNodeWithText("外观").performClick()
             compose.onNodeWithText("动态配色").assertIsOff().performClick().assertIsOn()
         } finally { ThemePreference.setDynamic(context, previous) }

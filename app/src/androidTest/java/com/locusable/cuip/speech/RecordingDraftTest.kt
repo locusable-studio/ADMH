@@ -13,6 +13,62 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecordingDraftTest {
+    @Test fun successfulTextSaveRemovesAudioEvenIfAiLaterFails() = runBlocking {
+        isolated { context ->
+            val draft = RecordingDraft.begin(context)
+            val samples = FloatArray(1600) { .1f }
+            draft.append(ShortArray(1600) { 3276 }, 1600)
+            draft.finishAudio()
+            val audio = File(context.noBackupFilesDir, "recording-drafts/${draft.id}/audio.pcm")
+            val text = draft.recognize(samples) { "车停在负三层" }
+            assertTrue(audio.isFile)
+            try {
+                assertEquals(draft.id, draft.save(context, samples, text))
+                assertFalse(audio.exists())
+                assertFalse(CardRepository.get(context, draft.id)!!.audio.exists())
+                CardRepository.update(context, draft.id) { it.put("aiState", "error") }
+                assertEquals(text, CardRepository.get(context, draft.id)!!.text)
+                assertEquals(100, CardRepository.get(context, draft.id)!!.durationMillis)
+                assertFalse(audio.exists())
+            } finally { RecordingDraft.release(draft.id) }
+        }
+    }
+
+    @Test fun recognitionFailureRetainsAudioForRecovery() = runBlocking {
+        isolated { context ->
+            val draft = RecordingDraft.begin(context)
+            val samples = speechFixture()
+            val pcm = samples.map { (it * 32768f).toInt().toShort() }.toShortArray()
+            draft.append(pcm, pcm.size)
+            draft.finishAudio()
+            assertTrue(runCatching { draft.recognize(samples) { error("recognition unavailable") } }.isFailure)
+            val audio = File(context.noBackupFilesDir, "recording-drafts/${draft.id}/audio.pcm")
+            assertEquals(pcm.size * 2L, audio.length())
+            assertNull(CardRepository.get(context, draft.id))
+            RecordingDraft.release(draft.id)
+            assertTrue(RecordingDraft.recoverOne(context, draft.id) { "恢复识别成功" })
+            assertEquals("恢复识别成功", CardRepository.get(context, draft.id)!!.text)
+            assertFalse(audio.exists())
+        }
+    }
+
+    @Test fun rejectedTextSaveRetainsAudioAndCachedTranscript() = runBlocking {
+        isolated { context ->
+            val id = CardRepository.save(context, FloatArray(1600), "明天提醒取快递")!!
+            CardRepository.update(context, id) { it.put("aiState", "needs_confirmation") }
+            val draft = RecordingDraft.begin(context, CardRepository.get(context, id)!!)
+            val samples = FloatArray(1600) { .1f }
+            draft.append(ShortArray(1600) { 3276 }, 1600)
+            draft.finishAudio()
+            draft.recognize(samples) { "下午三点" }
+            CardRepository.update(context, id) { it.put("aiState", "ready") }
+            assertTrue(runCatching { draft.save(context, samples, "下午三点") }.isFailure)
+            assertTrue(File(context.noBackupFilesDir, "recording-drafts/${draft.id}/audio.pcm").isFile)
+            assertEquals("下午三点", draft.recognize(samples) { error("must use cached text") })
+            assertEquals("明天提醒取快递", CardRepository.get(context, id)!!.text)
+        }
+    }
+
     private suspend fun isolated(test: suspend (Context) -> Unit) {
         val target = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(target.cacheDir, "draft-test-${System.nanoTime()}").apply { mkdirs() }
@@ -45,7 +101,8 @@ class RecordingDraftTest {
             assertTrue(RecordingDraft.recoverOne(context, draft.id) { error("must reuse whole utterance") })
             val saved = CardRepository.get(context, draft.id)!!
             assertEquals("完整的一段话", saved.text)
-            assertEquals(44L + pcm.size * 2, saved.audio.length())
+            assertFalse(saved.audio.exists())
+            assertFalse(File(context.noBackupFilesDir, "recording-drafts/${draft.id}").exists())
             assertTrue(RecordingDraft.recoverOne(context, draft.id) { error("already recovered") })
             assertEquals(1, CardRepository.list(context).size)
         }

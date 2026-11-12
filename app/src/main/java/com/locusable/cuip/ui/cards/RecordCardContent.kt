@@ -19,20 +19,12 @@ internal fun recordContainerColor(category: String, colorIndex: Int = 6) =
 internal fun recordForegroundColor(category: String, colorIndex: Int = 6) =
     customRecordForeground(com.locusable.cuip.domain.card.resolvedRecordColor(colorIndex, category))
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RecordCardContent(
     record: CardRecord,
-    playingId: String?,
-    playbackPosition: Int,
-    playbackLoading: Boolean,
-    onPlay: (CardRecord) -> Unit,
     onArchive: (CardRecord) -> Unit,
-    playbackEnabled: Boolean = true,
     archiveEnabled: Boolean = true,
-    playbackError: Boolean = false,
     showColors: Boolean = false,
-    playbackPaused: Boolean = false,
     onSetColor: (suspend (String, Int) -> Boolean)? = null
 ) {
     val scope = rememberCoroutineScope()
@@ -55,14 +47,11 @@ internal fun RecordCardContent(
             }
         }) else null)
         if (colorError) Text(appText(R.string.color_save_failed), style = MaterialTheme.typography.bodySmall)
-        FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            PlaybackButton(record, playingId, playbackPosition, playbackLoading, onPlay, playbackEnabled, playbackPaused)
-            if (!record.archived) IconButton(onClick = { onArchive(record) }, enabled = archiveEnabled) {
+        if (!record.archived) Row(Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End) {
+            IconButton(onClick = { onArchive(record) }, enabled = archiveEnabled) {
                 Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_archive), appText(R.string.archive))
             }
         }
-        if (playbackError) Text(appText(R.string.playback_failed), style = MaterialTheme.typography.bodySmall)
     }
 }

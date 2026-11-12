@@ -162,7 +162,7 @@
     <string name="export_incomplete_possible">；保存位置可能留有不完整文件</string>
     <string name="export_summary">ZIP · 包含已归档记录</string>
     <string name="export_writing">正在写入所选位置</string>
-    <string name="export_contents">包含原始语音、文字及已归档记录</string>
+    <string name="export_contents">包含文字、已归档记录及仍保留的旧录音</string>
     <string name="build_number">构建号 %1$d</string>
     <string name="today">今天</string>
     <string name="yesterday">昨天</string>

@@ -13,11 +13,12 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class RecordExportTest {
-    @Test fun exportIncludesActiveArchivedTextMetadataAndOriginalAudio() = runBlocking {
+    @Test fun exportIncludesTextOnlyCardsAndOptionalLegacyAudio() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val active = CardRepository.save(context, floatArrayOf(0.1f), "未归档中文\n第二行")!!
         val archived = CardRepository.save(context, floatArrayOf(-0.2f), "已归档记录")!!
         try {
+            CardRepository.get(context, archived)!!.audio.writeBytes(ByteArray(76))
             CardRepository.archive(context, archived)
             val output = ByteArrayOutputStream()
             val progress = mutableListOf<Pair<Int, Int>>()
@@ -32,16 +33,16 @@ class RecordExportTest {
                     entries[entry.name] = zip.readBytes()
                 }
             }
-            assertEquals(count * 3, entries.size)
+            assertTrue(entries.size >= count * 2)
             assertEquals("未归档中文\n第二行", entries.getValue("$active.txt").toString(Charsets.UTF_8))
             assertEquals("已归档记录", entries.getValue("${archived}_achived.txt").toString(Charsets.UTF_8))
             assertFalse(entries.containsKey("$archived.txt"))
             assertFalse(entries.containsKey("${active}_achived.txt"))
             assertTrue(JSONObject(entries.getValue("$archived.json").toString(Charsets.UTF_8)).getBoolean("archived"))
-            for (id in listOf(active, archived)) {
-                assertArrayEquals(CardRepository.get(context, id)!!.audio.readBytes(), entries.getValue("$id.wav"))
-                assertEquals("$id.wav", JSONObject(entries.getValue("$id.json").toString(Charsets.UTF_8)).getString("audio"))
-            }
+            assertFalse(entries.containsKey("$active.wav"))
+            assertFalse(JSONObject(entries.getValue("$active.json").toString(Charsets.UTF_8)).has("audio"))
+            assertArrayEquals(CardRepository.get(context, archived)!!.audio.readBytes(), entries.getValue("$archived.wav"))
+            assertEquals("$archived.wav", JSONObject(entries.getValue("$archived.json").toString(Charsets.UTF_8)).getString("audio"))
         } finally {
             CardRepository.delete(context, active)
             CardRepository.delete(context, archived)
@@ -53,7 +54,8 @@ class RecordExportTest {
         val root = java.io.File(context.cacheDir, "export-concurrent-${System.nanoTime()}").apply { mkdirs() }
         val isolated = object : android.content.ContextWrapper(context) { override fun getFilesDir() = root }
         val id = CardRepository.save(isolated, FloatArray(160) { 0.2f }, "并发导出")!!
-        val expected = CardRepository.get(isolated, id)!!.audio.readBytes()
+        val expected = ByteArray(364) { 1 }
+        CardRepository.get(isolated, id)!!.audio.writeBytes(expected)
         val entered = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
         val bytes = ByteArrayOutputStream()

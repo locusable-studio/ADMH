@@ -89,14 +89,14 @@ internal class RecordingDraft private constructor(private val directory: File, v
             history = null
             saveNew()
         }
-        if (saved != null && CardRepository.get(context, saved)?.aiState == "pending") IntakeWorker.enqueue(context, saved)
         discard()
+        if (saved != null && CardRepository.get(context, saved)?.aiState == "pending") IntakeWorker.enqueue(context, saved)
         return saved
     }
 
     fun discard() {
         finishAudio()
-        directory.deleteRecursively()
+        check(directory.deleteRecursively()) { "录音草稿清理失败，将自动重试" }
     }
 
     private fun read() = JSONObject(String(metadata.readFully(), Charsets.UTF_8))
@@ -142,8 +142,8 @@ internal class RecordingDraft private constructor(private val directory: File, v
             if (!directory.isDirectory) return@withLock true
             val draft = RecordingDraft(directory, id)
             if (CardRepository.get(context, id) != null) {
-                if (CardRepository.get(context, id)?.aiState == "pending") IntakeWorker.enqueue(context, id)
                 draft.discard()
+                if (CardRepository.get(context, id)?.aiState == "pending") IntakeWorker.enqueue(context, id)
                 return@withLock true
             }
             val bytes = if (draft.audio.exists()) draft.audio.readBytes() else ByteArray(0)

@@ -170,7 +170,7 @@ class IntakeConversationTest {
         }
     }
 
-    @Test fun clarifiedConversationPublishesOnlyAfterAcceptanceAndKeepsAllAudio() = runBlocking {
+    @Test fun clarifiedConversationPublishesOnlyAfterAcceptanceWithoutAudio() = runBlocking {
         isolated { context ->
             val id = CardRepository.save(context, FloatArray(160) { 0.1f }, "那天提醒我还钱")!!
             CardRepository.update(context, id) { it.put("aiState", "pending") }
@@ -187,12 +187,13 @@ class IntakeConversationTest {
             assertEquals("哪一天几点还钱？", turns.getJSONObject(1).getString("replyTo"))
             val combined = CardRepository.get(context, id)!!
             assertEquals("那天提醒我还钱\n明天下午三点", combined.text)
-            assertEquals(44L + 480 * 2, combined.audio.length())
+            assertFalse(combined.audio.exists())
+            assertEquals(30, combined.durationMillis)
             assertEquals(1, CardRepository.list(context).size)
             assertFalse(combined.intakeComplete)
             assertEquals(id, ConversationCoordinator.appendConversation(context, id, waiting.revision, turn, FloatArray(320), "明天下午三点"))
             assertEquals(combined.revision, CardRepository.get(context, id)!!.revision)
-            assertEquals(combined.audio.length(), CardRepository.get(context, id)!!.audio.length())
+            assertEquals(combined.durationMillis, CardRepository.get(context, id)!!.durationMillis)
             val commands = ArrayDeque(listOf(JSONObject().put("tool", "stage").put("text", combined.text).toString(), "{\"tool\":\"finish\"}"))
             val accepted = IntakeAgent(next = { commands.removeFirst() }, search = { emptyList() },
                 extract = { _, _ -> JSONObject().put("category", "todo").put("reminderText", "还钱")
@@ -231,10 +232,10 @@ class IntakeConversationTest {
                 draft.append(pcm, pcm.size); draft.finishAudio()
                 draft.recognize(samples) { "明天下午三点" }
                 ConversationCoordinator.appendConversation(context, id, waiting.revision, draft.id, samples, "明天下午三点")
-                val length = CardRepository.get(context, id)!!.audio.length()
+                val duration = CardRepository.get(context, id)!!.durationMillis
                 RecordingDraft.release(draft.id)
                 assertTrue(RecordingDraft.recoverOne(context, draft.id) { error("must reuse persisted transcript") })
-                assertEquals(length, CardRepository.get(context, id)!!.audio.length())
+                assertEquals(duration, CardRepository.get(context, id)!!.durationMillis)
                 assertEquals(1, CardRepository.list(context).size)
                 assertEquals(2, JSONArray(ConversationCoordinator.conversationContext(context, id)).length())
             } finally {

@@ -5,7 +5,6 @@ import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.MediaPlayer
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
@@ -16,7 +15,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import com.locusable.cuip.domain.card.CardRecord
 import com.locusable.cuip.reminders.ReminderManager
 import com.locusable.cuip.ui.AppContent
@@ -64,11 +62,6 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
             .putExtra(Settings.EXTRA_CHANNEL_ID, ReminderManager.CHANNEL))
     }
     private var recordings by mutableStateOf<List<CardRecord>>(emptyList())
-    private var player: MediaPlayer? = null
-    private var playingId by mutableStateOf<String?>(null)
-    private var playbackPosition by mutableStateOf(0)
-    private var playbackLoading by mutableStateOf(false)
-    private var playbackPaused by mutableStateOf(false)
     private var assistantEnabled by mutableStateOf(false)
     private var showAssistantHelp by mutableStateOf(false)
     private val requestAssistant = registerForActivityResult(
@@ -82,56 +75,6 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         super.onResume()
         refreshAssistantStatus()
         refreshReminders()
-    }
-
-    override fun onStop() {
-        player?.release()
-        player = null
-        playingId = null
-        playbackLoading = false
-        super.onStop()
-    }
-
-    private fun play(recording: CardRecord) {
-        if (playingId == recording.id) {
-            if (playbackLoading) return
-            player?.let {
-                if (playbackPaused) it.start() else it.pause()
-                playbackPaused = !playbackPaused
-                playbackPosition = it.currentPosition
-            }
-            return
-        }
-        playbackPaused = false
-        player?.release()
-        playbackPosition = 0
-        playingId = recording.id
-        playbackLoading = true
-        val next = MediaPlayer()
-        player = next
-        try {
-            next.setDataSource(recording.audio.absolutePath)
-            next.setOnPreparedListener {
-                if (player === it) { playbackLoading = false; it.start() }
-            }
-            next.setOnCompletionListener {
-                if (player === it) { player = null; playingId = null; playbackPosition = 0 }
-                it.release()
-            }
-            next.setOnErrorListener { media, _, _ ->
-                if (player === media) { player = null; playingId = null; playbackLoading = false }
-                media.release()
-                Toast.makeText(this, appText(R.string.cannot_play), Toast.LENGTH_SHORT).show()
-                true
-            }
-            next.prepareAsync()
-        } catch (_: Exception) {
-            next.release()
-            player = null
-            playingId = null
-            playbackLoading = false
-            Toast.makeText(this, appText(R.string.cannot_open_audio), Toast.LENGTH_SHORT).show()
-        }
     }
 
     private fun refreshAssistantStatus() {
@@ -173,14 +116,6 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         lifecycleScope.launch {
             voice.recordings.collect { recordings = it }
         }
-        lifecycleScope.launch {
-            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                while (true) {
-                    kotlinx.coroutines.delay(if (player == null) 1000 else 200)
-                    if (!playbackLoading) playbackPosition = player?.currentPosition ?: 0
-                }
-            }
-        }
         setContent {
             CuipTheme {
                 com.locusable.cuip.ui.settings.AiSetupGate(
@@ -197,18 +132,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                                 onTargetHandled = { targetRecordId = null },
                                 assistantEnabled = assistantEnabled,
                                 recordings = recordings,
-                                playingId = playingId,
-                                playbackPosition = playbackPosition,
-                                playbackLoading = playbackLoading,
-                                playbackPaused = playbackPaused,
-                                onPlay = ::play,
                                 onArchive = { recording ->
-                                    if (playingId == recording.id) {
-                                        player?.release()
-                                        player = null
-                                        playingId = null
-                                        playbackLoading = false
-                                    }
                                     lifecycleScope.launch {
                                         try { voice.archiveRecord(recording.id) }
                                         catch (_: Exception) { Toast.makeText(this@MainActivity, appText(R.string.archive_failed), Toast.LENGTH_SHORT).show() }

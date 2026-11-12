@@ -6,8 +6,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.application.conversation.ConversationCoordinator
 import com.locusable.cuip.data.CardRepository
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,6 +47,8 @@ class RecordingStoreTest {
             assertEquals(turnAudio, ConversationCoordinator.conversation(context)!!.audio)
             assertEquals(pending, ConversationCoordinator.appendConversation(context, pending, 5, nextTurn, floatArrayOf(0.1f), "明天下午三点"))
             assertEquals("提醒我交房租\n明天下午三点", CardRepository.get(context, pending)!!.text)
+            assertTrue(turnAudio.isFile)
+            assertFalse(File(folder, ".conversation-audio/$pending/$nextTurn.wav").exists())
             assertEquals("$shared-c1", CardRepository.indexedSearch(context, "钥匙", "").first.single().id)
             File(folder, "$shared.json").writeText("""{"text":"旧快照"}""")
             assertEquals("钥匙", CardRepository.get(context, "$shared-c1")!!.text)
@@ -81,18 +81,11 @@ class RecordingStoreTest {
         assertEquals(before, directory.list().orEmpty().toSet())
     }
 
-    @Test fun audioAndCorrectedTextSurviveReload() = runBlocking {
+    @Test fun correctedTextSurvivesReloadWithoutAudio() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val id = CardRepository.save(context, floatArrayOf(-1f, 0f, 1f), "识别后的中文文本")!!
         try {
-            val audioOnly = CardRepository.list(context).first { it.id == id }
-            val bytes = audioOnly.audio.readBytes()
-            assertEquals(50, bytes.size)
-            assertEquals("RIFF", String(bytes, 0, 4))
-            val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-            assertEquals(16000, buffer.getInt(24))
-            assertEquals(-32768, buffer.getShort(44).toInt())
-            assertEquals(32767, buffer.getShort(48).toInt())
+            assertFalse(CardRepository.get(context, id)!!.audio.exists())
             assertEquals("识别后的中文文本", CardRepository.list(context).first { it.id == id }.text)
             assertEquals(1, CardRepository.list(context).count { it.id == id })
             assertFalse(File(context.filesDir, "recordings/$id.json").exists())

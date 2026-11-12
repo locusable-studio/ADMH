@@ -5,7 +5,6 @@ import com.locusable.cuip.R
 import com.locusable.cuip.appText
 import com.locusable.cuip.data.RecordStorage
 import com.locusable.cuip.data.RecordStorage.database
-import com.locusable.cuip.data.RecordStorage.directory
 import com.locusable.cuip.data.RecordStorage.get
 import com.locusable.cuip.data.RecordStorage.list
 import com.locusable.cuip.data.RecordStorage.markChanged
@@ -14,14 +13,10 @@ import com.locusable.cuip.data.RecordStorage.mutex
 import com.locusable.cuip.data.RecordStorage.persist
 import com.locusable.cuip.data.RecordStorage.read
 import com.locusable.cuip.data.RecordStorage.validId
-import com.locusable.cuip.data.RecordStorage.write
 import com.locusable.cuip.domain.authorization.ConfirmationSession
 import com.locusable.cuip.domain.card.CardRecord
 import com.locusable.cuip.domain.conversation.ConversationLimit
 import com.locusable.cuip.domain.text.hasTranscriptContent
-import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -207,18 +202,9 @@ internal object ConversationCoordinator {
             ConversationLimit.requireRoom(ConversationLimit.turns(root))
             check(!current.archived && current.revision == expectedRevision &&
                 current.aiState in setOf("needs_confirmation", "error", "awaiting_model")) { "对话已更新，补充录音已保留" }
-            val previous = current.audio.readBytes()
-            check(previous.size >= 44)
-            val buffer = ByteBuffer.allocate(previous.size + samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-            buffer.put(previous)
-            samples.forEach { buffer.putShort((it * 32768f).toInt().coerceIn(-32768, 32767).toShort()) }
-            buffer.putInt(4, buffer.capacity() - 8).putInt(40, buffer.capacity() - 44)
-            val folder = File(directory(context), ".conversation-audio/$id").apply { check(mkdirs() || isDirectory) }
-            val audio = File(folder, "$turnId.wav")
-            write(audio, buffer.array())
             turns.put(JSONObject().put("id", turnId).put("text", text.trim()).put("at", turnId.substringBefore('-').toLong())
                 .put("replyTo", root.optJSONObject("intakeReview")?.optString("question").orEmpty()))
-            root.put("conversationTurns", turns).put("conversationAudio", turnId)
+            root.put("conversationTurns", turns).put("durationMillis", current.durationMillis + samples.size / 16)
                 .put("text", turns.joinUserText(0)).put("aiState", "pending").put("aiError", "")
                 .put("category", "pending").put("revision", current.revision + 1)
                 .put("reminderAt", 0).put("reminderState", "none")
@@ -229,7 +215,6 @@ internal object ConversationCoordinator {
             if (root.optString("aiState") == "pending") root.remove("intakeReview")
             persist(context, id, root)
             markChanged(context, id)
-            if (current.audio.parentFile == folder && current.audio != audio) current.audio.delete()
             id
         }
     }

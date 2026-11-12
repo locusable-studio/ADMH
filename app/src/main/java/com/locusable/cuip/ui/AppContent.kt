@@ -77,10 +77,6 @@ private fun dateLabel(timestamp: Long): String {
 internal fun AppContent(
     assistantEnabled: Boolean,
     recordings: List<CardRecord>,
-    playingId: String?,
-    playbackPosition: Int,
-    playbackLoading: Boolean,
-    onPlay: (CardRecord) -> Unit,
     onArchive: (CardRecord) -> Unit,
     onSetAssistant: () -> Unit,
     notificationsAllowed: Boolean = true,
@@ -89,7 +85,6 @@ internal fun AppContent(
     onExactAlarm: () -> Unit = {},
     targetRecordId: String? = null,
     onTargetHandled: () -> Unit = {},
-    playbackPaused: Boolean = false
 ) {
     var settings by rememberSaveable { mutableStateOf(true) }
     var profile by rememberSaveable { mutableStateOf<AiProfile?>(null) }
@@ -331,8 +326,7 @@ displaySettings -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().vertical
                                     color = recordContainerColor(recording.category, recording.colorIndex), contentColor = recordForegroundColor(recording.category, recording.colorIndex),
                                     shadowElevation = 2.dp,
                                     border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))) {
-                                    RecordCardContent(recording, playingId, playbackPosition, playbackLoading, onPlay, onArchive,
-                                        playbackPaused = playbackPaused)
+                                    RecordCardContent(recording, onArchive)
                                 }
                             }
                         }

@@ -25,7 +25,7 @@ class CardColorOverlayTest {
             CuipTheme {
                 Surface(Modifier.width(300.dp).testTag("card")) {
                     RecordCardContent(CardRecord("color-test", File("unused"), "测试正文", 0, colorIndex = color),
-                        null, 0, false, {}, {}, showColors = true, onSetColor = { _, selected -> color = selected; true })
+                        {}, showColors = true, onSetColor = { _, selected -> color = selected; true })
                 }
             }
         }

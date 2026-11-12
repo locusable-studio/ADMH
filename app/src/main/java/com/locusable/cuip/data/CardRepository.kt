@@ -22,8 +22,6 @@ import com.locusable.cuip.domain.card.resolvedRecordColor
 import com.locusable.cuip.domain.text.hasTranscriptContent
 import com.locusable.cuip.reminders.ReminderManager
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -65,29 +63,15 @@ internal object CardRepository {
         require(validId(id))
         if (read(context, id) != null) return@withLock id
         ConversationLimit.requireRoom(ConversationLimit.userTurns(conversationHistory?.let { org.json.JSONArray(it) }))
-        val buffer = ByteBuffer.allocate(44 + samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-        buffer.put("RIFF".toByteArray()).putInt(36 + samples.size * 2)
-        buffer.put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
-        buffer.putInt(16000).putInt(32000).putShort(2).putShort(16)
-        buffer.put("data".toByteArray()).putInt(samples.size * 2)
-        samples.forEach { buffer.putShort((it * 32768f).toInt().coerceIn(-32768, 32767).toShort()) }
-        write(File(directory(context), "$id.wav"), buffer.array())
-        try {
-            saveText(context, id, text.trim(), aiReady, conversationHistory)
-        } catch (error: Throwable) {
-            File(directory(context), "$id.wav").delete()
-            throw error
-        }
+        saveText(context, id, text.trim(), samples.size / 16, aiReady, conversationHistory)
         id
         }
     }
 
-    private suspend fun saveText(context: Context, id: String, text: String, aiReady: Boolean, conversationHistory: String?) = withContext(Dispatchers.IO) {
-        val audio = File(directory(context), "$id.wav")
-        check(audio.isFile) { "录音文件不存在" }
-        val record = JSONObject().put("id", id).put("text", text).put("audio", audio.name)
+    private suspend fun saveText(context: Context, id: String, text: String, durationMillis: Int, aiReady: Boolean, conversationHistory: String?) = withContext(Dispatchers.IO) {
+        val record = JSONObject().put("id", id).put("text", text)
             .put("createdAt", id.substringBefore('-').toLong())
-            .put("durationMillis", (audio.length() - 44).coerceAtLeast(0) / 32)
+            .put("durationMillis", durationMillis)
             .put("schemaVersion", 1).put("confirmationSession", ConfirmationSession.current).put("vectorEligible", true).put("category", "pending").put("aiState", if (aiReady) "pending" else "awaiting_model")
             .put("colorIndex", 6).put("automaticColor", true).put("revision", 0).put("zoneId", java.time.ZoneId.systemDefault().id)
         if (conversationHistory != null) record.put("conversationHistory", org.json.JSONArray(conversationHistory))
@@ -105,9 +89,10 @@ internal object CardRepository {
                 val snapshot = mutex.withLock {
                     val record = read(context, id) ?: return@withLock null
                     val json = metadata(context, id) ?: return@withLock null
-                    json.put("audio", "$id.wav").put("durationMillis", record.durationMillis)
+                    json.put("durationMillis", record.durationMillis)
+                    if (record.audio.isFile) json.put("audio", "$id.wav") else json.remove("audio")
                     json.remove("conversationAudio")
-                    Triple(record, json.toString(2).toByteArray(Charsets.UTF_8), record.audio.inputStream())
+                    Triple(record, json.toString(2).toByteArray(Charsets.UTF_8), record.audio.takeIf { it.isFile }?.inputStream())
                 }
                 if (snapshot == null) { onProgress(index + 1, ids.size); continue }
                 val (record, metadata, audio) = snapshot
@@ -119,15 +104,17 @@ internal object CardRepository {
                     zip.putNextEntry(java.util.zip.ZipEntry(textName))
                     zip.write(record.text.toByteArray(Charsets.UTF_8))
                     zip.closeEntry()
-                    zip.putNextEntry(java.util.zip.ZipEntry("$id.wav"))
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                        val size = it.read(buffer)
-                        if (size < 0) break
-                        zip.write(buffer, 0, size)
+                    if (it != null) {
+                        zip.putNextEntry(java.util.zip.ZipEntry("$id.wav"))
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            val size = it.read(buffer)
+                            if (size < 0) break
+                            zip.write(buffer, 0, size)
+                        }
+                        zip.closeEntry()
                     }
-                    zip.closeEntry()
                 }
                 count++
                 onProgress(index + 1, ids.size)

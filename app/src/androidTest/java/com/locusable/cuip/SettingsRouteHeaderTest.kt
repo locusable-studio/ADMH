@@ -22,7 +22,7 @@ class SettingsRouteHeaderTest {
     @Test fun archiveUsesSameHeaderAsRecordsAndSearchRemainsUsable() {
         compose.setContent {
             CuipTheme {
-                AppContent(true, emptyList(), null, 0, false, {}, {}, {})
+                AppContent(true, emptyList(), {}, {})
             }
         }
         compose.onNodeWithText(settingLabel("记录")).performClick()
@@ -45,7 +45,7 @@ class SettingsRouteHeaderTest {
     }
 
     @Test fun allSettingsRoutesExposeTheSharedHeading() {
-        compose.setContent { CuipTheme { AppContent(true, emptyList(), null, 0, false, {}, {}, {}) } }
+        compose.setContent { CuipTheme { AppContent(true, emptyList(), {}, {}) } }
         val routes = listOf(
             listOf("外观"), listOf("语音输入"), listOf("语音输入", "语音模型"),
             listOf("模型设置"), listOf("模型设置", "通用模型"),
@@ -68,7 +68,7 @@ class SettingsRouteHeaderTest {
             "header-record", File(compose.activity.cacheDir, "header-record.wav"), "测试记录正文", System.currentTimeMillis())
         compose.setContent {
             CuipTheme {
-                AppContent(true, listOf(record), null, 0, false, {}, {}, {}, targetRecordId = record.id)
+                AppContent(true, listOf(record), {}, {}, targetRecordId = record.id)
             }
         }
         heading(appText(R.string.record_details)).assertIsDisplayed()
@@ -82,7 +82,7 @@ class SettingsRouteHeaderTest {
     }
 
     @Test fun aboutLanguageDialogKeepsSelectionAndCanDismiss() {
-        compose.setContent { CuipTheme { AppContent(true, emptyList(), null, 0, false, {}, {}, {}) } }
+        compose.setContent { CuipTheme { AppContent(true, emptyList(), {}, {}) } }
         compose.onNodeWithContentDescription(settingLabel("关于")).performClick()
         heading("Cuip Assistant").assertIsDisplayed()
         capture("about-reference.png")

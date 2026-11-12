@@ -1,6 +1,5 @@
 package com.locusable.cuip.ui.assistant
 
-import android.media.MediaPlayer
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -111,11 +110,6 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
     } }
     val allExpanded = remember(visibleRecords, expanded) { visibleRecords.isNotEmpty() && visibleRecords.all { it.id in expanded } }
     var laidOut by remember { mutableStateOf(false) }
-    var player by remember { mutableStateOf<MediaPlayer?>(null) }
-    var playing by remember { mutableStateOf<String?>(null) }
-    var playbackPosition by remember { mutableIntStateOf(0) }
-    var loading by remember { mutableStateOf(false) }
-    var playError by remember { mutableStateOf<String?>(null) }
     var operationError by remember { mutableStateOf<String?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(operationError) {
@@ -151,38 +145,14 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
         onDismissing()
         closing = true
         voice.stop()
-        player?.release()
-        player = null
-        playing = null
         scope.launch {
             visibility.animateTo(0f, tween(180, easing = androidx.compose.animation.core.FastOutLinearInEasing))
             afterDismiss()
         }
     }
-    fun stopPlayback() { player?.release(); player = null; playing = null; loading = false; playbackPosition = 0 }
-    fun play(record: CardRecord) {
-        if (playing == record.id) { stopPlayback(); return }
-        stopPlayback()
-        playError = null
-        val next = MediaPlayer()
-        player = next
-        playing = record.id
-        loading = true
-        try {
-            next.setDataSource(record.audio.absolutePath)
-            next.setOnPreparedListener { if (player === it) { loading = false; it.start() } }
-            next.setOnCompletionListener { if (player === it) stopPlayback() }
-            next.setOnErrorListener { media, _, _ ->
-                if (player === media) { stopPlayback(); playError = record.id }
-                true
-            }
-            next.prepareAsync()
-        } catch (_: Exception) { stopPlayback(); playError = record.id }
-    }
     fun archiveRecord(record: CardRecord) {
         if (archiving) return
         archiving = true
-        if (playing == record.id) stopPlayback()
         scope.launch {
             try {
                 voice.archiveRecord(record.id)
@@ -192,19 +162,10 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
             finally { archiving = false }
         }
     }
-    LaunchedEffect(player, loading) {
-
-        val current = player ?: return@LaunchedEffect
-        if (loading) return@LaunchedEffect
-        while (player === current) {
-            playbackPosition = runCatching { current.currentPosition }.getOrDefault(0)
-            kotlinx.coroutines.delay(100)
-        }
-    }
     DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) { voice.closeAssistant(); stopPlayback() } }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) { voice.closeAssistant() } }
         lifecycle.addObserver(observer)
-        onDispose { voice.closeAssistant(); lifecycle.removeObserver(observer); stopPlayback() }
+        onDispose { voice.closeAssistant(); lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(voice) {
         voice.capsuleRecords.collect { data ->
@@ -232,7 +193,6 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
             intakeLoaded = data.loaded && !data.failed
         }
     }
-    LaunchedEffect(state is VoiceState.Recording) { if (state is VoiceState.Recording) stopPlayback() }
     var startedRequest by rememberSaveable { mutableStateOf<Int?>(null) }
     LaunchedEffect(autoStartRequest, entranceComplete, closing, model, intakeLoaded, busy, conversation?.aiState) {
         if (autoStartRequest != null && autoStartRequest != startedRequest && entranceComplete &&
@@ -249,7 +209,6 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
             model == ModelState.Ready && microphoneAllowed) {
             freshConversationRequested = false
             startedRequest = autoStartRequest
-            stopPlayback()
             onStartRecording()
         }
     }
@@ -265,7 +224,6 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
             }
             followedUp = conversation!!.id to conversation!!.revision
             startedRequest = autoStartRequest
-            stopPlayback()
             onStartRecording()
         }
     }
@@ -303,13 +261,11 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                     enabled = recordsLoaded && entranceComplete && !closing && !archiving,
                     types = typeOptions, selectedType = typeFilter,
                     onTypeFilter = { selected ->
-                        stopPlayback()
                         typeFilter = selected
                         scope.launch { listState.scrollToItem(0) }
                     },
                     onToggleFilters = { showFilters = !showFilters },
                     onFilter = { selected ->
-                        stopPlayback()
                         colorFilter = selected
                         scope.launch { listState.scrollToItem(0) }
                     },
@@ -368,10 +324,9 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                                     CapsuleContentTransition(open,
                                         summary = { CapsuleSummary(record) },
                                         content = {
-                                            RecordCardContent(record, playing, playbackPosition, loading, ::play, ::archiveRecord,
-                                                playbackEnabled = !closing && state !is VoiceState.Recording && state != VoiceState.Transcribing && state != VoiceState.Saving,
+                                            RecordCardContent(record, ::archiveRecord,
                                                 archiveEnabled = !archiving && !closing,
-                                                playbackError = playError == record.id, showColors = true, onSetColor = voice::setRecordColor)
+                                                showColors = true, onSetColor = voice::setRecordColor)
                                         })
                                 }
                             }
@@ -395,7 +350,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                                     .verticalScroll(rememberScrollState()).padding(8.dp)) { ModelDownloadCard(voice.models, compact = conversation != null) }
                             } else {
                                 VoiceCaptureContent(exitState ?: state, if (closing) exitDraft else draft, level, voice::stop,
-                                    { if (entranceComplete && !closing) { stopPlayback(); onStartRecording() } },
+                                    { if (entranceComplete && !closing) { onStartRecording() } },
                                     processing = conversation?.aiState == "pending", canStart = conversation?.aiState != "awaiting_model",
                                     messageMaxHeight = minOf(124.dp, availableHeight * 0.20f),
                                     conversationVisible = conversation != null || message != null)
