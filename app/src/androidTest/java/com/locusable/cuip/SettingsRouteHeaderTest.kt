@@ -48,7 +48,7 @@ class SettingsRouteHeaderTest {
         compose.setContent { CuipTheme { AppContent(true, emptyList(), null, 0, false, {}, {}, {}) } }
         val routes = listOf(
             listOf("外观"), listOf("语音输入"), listOf("语音输入", "语音模型"),
-            listOf("模型设置"), listOf("模型设置", "通用模型"), listOf("模型设置", "决策模型"),
+            listOf("模型设置"), listOf("模型设置", "通用模型"),
             listOf("模型设置", "向量模型"), listOf("记录"))
         for (route in routes) {
             route.forEach { compose.onNodeWithText(settingLabel(it)).performClick() }

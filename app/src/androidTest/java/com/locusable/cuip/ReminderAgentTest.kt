@@ -3,7 +3,6 @@ package com.locusable.cuip
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.agent.IntakeAgent
-import com.locusable.cuip.agent.IntakeVerdict
 import com.locusable.cuip.agent.skill.CardMutationSkill
 import com.locusable.cuip.agent.skill.MutationInput
 import com.locusable.cuip.ai.*
@@ -22,48 +21,6 @@ import java.time.ZonedDateTime
 import java.util.UUID
 
 class ReminderAgentTest {
-    private fun response(completion: String, issue: String, question: String = "") = JSONObject().put("status", "completed")
-        .put("output", JSONArray().put(JSONObject().put("type", "message").put("content", JSONArray().put(JSONObject()
-            .put("type", "output_text").put("text", JSONObject().put("completion", completion).put("issue", issue)
-                .put("feedback", "核对时间依据").put("question", question).toString()))))).toString()
-
-    @Test fun independentReviewsAgreeOnMissingTime() = runBlocking {
-        var calls = 0
-        val verdict = IntakeCompletionReview.evaluate(AiConfig(), AiConfig(), "明天提醒我取快递",
-            listOf(JSONObject().put("category", "todo").put("reminderState", "needs_time")),
-            System.currentTimeMillis(), "Asia/Shanghai", emptyList(), JSONArray()) { _, profile, request ->
-            calls++
-            if (profile == AiProfile.JEV) return@evaluate """{"answers":{"completion":{"choice":"clarify"},"issue":{"choice":"time"}}}"""
-            assertTrue(request.getString("input").contains("needs_time"))
-            response("clarify", "time", "明天几点提醒你？")
-        }
-        assertEquals("clarify", verdict.completion)
-        assertEquals("明天几点提醒你？", verdict.question)
-        assertEquals(2, calls)
-    }
-
-    @Test fun disagreementCanConcludeWithoutResubmittingCorrectDraft() = runBlocking {
-        var generalCalls = 0
-        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val history = JSONArray().put(JSONObject().put("role", "user").put("content", "明天下午三点取快递"))
-        val verdict = IntakeCompletionReview.evaluate(AiConfig(), AiConfig(), "明天下午三点取快递", emptyList(),
-            System.currentTimeMillis(), "Asia/Shanghai", emptyList(), history) { _, profile, request ->
-            if (profile == AiProfile.JEV) {
-                started.complete(Unit)
-                """{"answers":{"completion":{"choice":"clarify"},"issue":{"choice":"time"}}}"""
-            } else {
-                started.await()
-                if (generalCalls++ > 0) {
-                    assertTrue(request.getString("input").contains("decisionReview"))
-                    assertTrue(request.getString("input").contains("明天下午三点取快递"))
-                }
-                response("complete", "none")
-            }
-        }
-        assertEquals("complete", verdict.completion)
-        assertEquals(2, generalCalls)
-    }
-
     @Test fun legacyUntimedTodoCanBeScheduledAndThenRescheduledWithIsoTime() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val folder = File(base.cacheDir, "reminder-agent-${UUID.randomUUID()}").apply { mkdirs() }
@@ -90,13 +47,7 @@ class ReminderAgentTest {
                             .put("patch", JSONObject().put("reminderTime", at.toOffsetDateTime().toString())))).toString()
                     }
                     else -> """{"tool":"complete"}"""
-                } }, search = { CardMemoryRepository.search(context, it, id) }, execute = tools::execute, complete = tools::settle,
-                    review = { _, drafts, memories ->
-                        assertTrue(memories.single().toJson().has("reminder"))
-                        assertEquals(at.toInstant().toEpochMilli(), drafts.single().getJSONObject("patch").getLong("reminderAt"))
-                        assertFalse(drafts.single().getJSONObject("patch").has("reminderTime"))
-                        IntakeVerdict("complete", "none")
-                    }).run(source)
+                } }, search = { CardMemoryRepository.search(context, it, id) }, execute = tools::execute, complete = tools::settle).run(source)
                 tools.settle(result)
                 val updated = CardRepository.get(context, targetId)!!
                 assertEquals(at.toInstant().toEpochMilli(), updated.reminderAt)

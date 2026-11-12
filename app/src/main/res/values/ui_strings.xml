@@ -15,7 +15,6 @@
     <string name="speech_model">Speech model</string>
     <string name="embedding_model">Embedding model</string>
     <string name="general_model">General AI</string>
-    <string name="decision_model">Decision AI</string>
     <string name="light">Light</string>
     <string name="dark">Dark</string>
     <string name="tomorrow">Tomorrow</string>
@@ -36,7 +35,7 @@
     <string name="dynamic_description">Use system theme colors</string>
     <string name="appearance_summary">Theme and dynamic colors</string>
     <string name="voice_summary">Recording options and speech model</string>
-    <string name="models_summary">General AI, decision AI and embeddings</string>
+    <string name="models_summary">General AI and embeddings</string>
     <string name="records_summary">Archive and export</string>
     <string name="manage_speech">Manage the local speech recognition model</string>
     <string name="manage_embedding">Manage the local embedding model</string>
@@ -140,10 +139,9 @@
     <string name="all_colors">All colors</string>
     <string name="skip">Skip</string>
     <string name="general_setup">Organize records and extract tasks, items and transactions.</string>
-    <string name="decision_setup">Understand records and determine their type.</string>
     <string name="next">Next</string>
     <string name="finish_setup">Finish setup</string>
-    <string name="skip_setup">You can set this up later in Models. New records are saved as notes until both models are verified.</string>
+    <string name="skip_setup">You can set this up later in Models. New records are saved as notes until the general model is verified.</string>
     <string name="config_load_error">Could not load configuration. Enter it again.</string>
     <string name="autosave_error">Could not save automatically. Enter it again.</string>
     <string name="verifying">Verifying</string>

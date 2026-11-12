@@ -66,13 +66,10 @@ class AiSetupLayoutTest {
         compose.waitUntil(5000) { compose.onAllNodesWithText(appText(R.string.next)).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText(appText(R.string.verify)).assertDoesNotExist()
         compose.onNodeWithText(appText(R.string.next)).performScrollTo().performClick()
-        compose.onNodeWithText(appText(R.string.decision_model)).assertIsDisplayed()
-        compose.waitUntil(5000) { compose.onAllNodesWithText(appText(R.string.next)).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText(appText(R.string.finish_setup)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("上一步").assertDoesNotExist()
         androidx.test.espresso.Espresso.pressBack()
         compose.onNodeWithText(appText(R.string.general_model)).assertIsDisplayed()
-        compose.onNodeWithText(appText(R.string.next)).performScrollTo().performClick()
-        compose.waitUntil(5000) { compose.onAllNodesWithText(appText(R.string.next)).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText(appText(R.string.next)).performScrollTo().performClick()
         compose.onNodeWithText(appText(R.string.finish_setup)).performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText(appText(R.string.skip)).assertDoesNotExist()

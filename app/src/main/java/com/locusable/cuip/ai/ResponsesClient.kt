@@ -13,25 +13,23 @@ internal class AiHttpException(val status: Int, message: String) : ModelCallExce
 object ResponsesClient {
     internal fun testRequest(config: AiConfig): JSONObject = JSONObject()
         .put("model", config.model.trim()).put("store", false)
-        .put("input", "Reply with exactly OK. This is a connection test.")
+        .put("input", "Call connection_test with ok=true. This tests native function calling.")
+        .put("tools", org.json.JSONArray().put(JSONObject().put("type", "function").put("name", "connection_test")
+            .put("parameters", com.locusable.cuip.agent.skill.SkillSchema.obj("ok" to JSONObject().put("type", "boolean")))
+            .put("strict", false)))
+        .put("tool_choice", "required").put("parallel_tool_calls", false)
         .put("max_output_tokens", if (config.supportsThinking && config.thinkingEnabled) 8192 else 512)
 
     internal fun validateResponse(body: String) {
         val response = JSONObject(body)
         check(response.optString("status") == "completed") { "接口已响应，但测试输出未完成" }
         val output = response.optJSONArray("output") ?: error("接口响应缺少 output")
-        var hasText = false
-        for (i in 0 until output.length()) {
-            val item = output.getJSONObject(i)
-            if (item.optString("type") != "message") continue
-            val content = item.optJSONArray("content") ?: continue
-            for (j in 0 until content.length()) {
-                val part = content.getJSONObject(j)
-                check(part.optString("type") != "refusal") { "接口已连接，但模型拒绝测试请求" }
-                if (part.optString("type") == "output_text" && part.optString("text").isNotBlank()) hasText = true
-            }
-        }
-        check(hasText) { "接口未返回 Responses 文本输出" }
+        val calls = (0 until output.length()).map { output.getJSONObject(it) }
+            .filter { it.optString("type") == "function_call" }
+        check(calls.size == 1) { "服务必须支持 Responses 原生工具调用" }
+        val call = calls.single()
+        check(call.optString("name") == "connection_test" && call.optString("call_id").isNotBlank()) { "工具调用格式不正确" }
+        check(JSONObject(call.getString("arguments")).opt("ok") == true) { "工具测试未成功" }
     }
 
     suspend fun testConnection(config: AiConfig) = postTest(config, AiProfile.GENERAL, testRequest(config), ::validateResponse)

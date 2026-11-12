@@ -25,7 +25,6 @@ class ResponsesThinkingTest {
         assertTrue(config.supportsThinking)
         assertEquals("low", ResponsesClient.requestBody(AiProfile.GENERAL, JSONObject(), config)
             .getJSONObject("reasoning").getString("effort"))
-        assertFalse(ResponsesClient.requestBody(AiProfile.JEV, JSONObject(), config).has("reasoning"))
     }
     for (url in listOf("https://example.com/v1", "https://api.openai.com.example.com", "https://api.deepseek.com@evil.com", "invalid")) {
         val config = AiConfig(baseUrl = url, thinkingEnabled = true)
@@ -35,12 +34,4 @@ class ResponsesThinkingTest {
     }
 }
 
-    @Test fun systemOneDoesNotReceiveUnsupportedThinkingParameters() {
-        val original = JSONObject().put("model", "decision-model").put("state", "取快递")
-            .put("questions", JSONObject())
-        val body = ResponsesClient.requestBody(AiProfile.JEV, original)
-        assertEquals(original.toString(), body.toString())
-        assertFalse(body.has("reasoning"))
-        assertFalse(body.has("thinking"))
-    }
 }

@@ -17,9 +17,9 @@ This is a private development repository owned by **locusable-studio**.
 
 ## Agent and storage
 
-The intake flow connects local speech recognition, conversation context, card retrieval, model tool calls, completion review, validation, execution, and result feedback.
+The intake flow connects local speech recognition, conversation context, card retrieval, native model tool calls, validation, execution, and result feedback.
 
-Lightweight skills define tasks and structured outputs. Models interpret intent, propose operations, and review results. The app validates fields and authorization, executes changes, persists data, and enforces iteration and cancellation limits. Missing information leads to clarification; unfinished drafts are not immediately saved as cards.
+Lightweight skills define tasks and structured outputs. One general model interprets intent, chooses tools, checks their results, and decides whether to continue, clarify, or finish. There is no separate decision model. The app validates fields and authorization, executes changes, persists data, and enforces iteration and cancellation limits. Missing information leads to clarification; unfinished drafts are not immediately saved as cards.
 
 **SQLite** stores cards, recording associations, conversation turns, and index metadata. Audio and downloaded models are stored as files. Keyword indexes and pending vectorization jobs are persistent, with vector work handled in the background.
 
@@ -29,7 +29,7 @@ Kotlin sources live under `app/src/main/java/com/locusable/cuip/`:
 
 ```text
 agent/          Agent loop, tool protocols, and lightweight skills
-ai/             Model configuration, clients, structured output, and review protocols
+ai/             Model configuration, clients, structured output, and authorization interpretation
 application/    Conversation coordination, intake execution, commits, and reminder delivery
 domain/         Card domain objects and rules
 data/           SQLite, repositories, card memory, and indexing jobs
@@ -69,14 +69,13 @@ The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. Debug
 
 ### AI and model setup
 
-Complete general-model, decision-model, and permission setup in the app:
+Complete general-model and permission setup in the app:
 
 - The general-model client uses the `/responses` protocol.
-- The decision-model client uses the `/systemone` protocol.
 - Enter and verify the service URL, model name, and API key in the app. A provider name alone does not establish protocol compatibility.
 - DeepSeek and OpenAI have URL shortcuts and a thinking-mode switch when supported by the configured endpoint.
 - Local speech recognition defaults to SenseVoice Small INT8. Speech and embedding models are downloaded through the app rather than bundled in the APK.
-- General and decision models currently use remote APIs. Local speech recognition does not make the entire workflow offline.
+- The general model uses a remote Responses API with native function calling. Local speech recognition does not make the entire workflow offline.
 
 ### Tests
 

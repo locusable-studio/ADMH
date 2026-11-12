@@ -5,7 +5,6 @@ import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.agent.IntakeAgent
 import com.locusable.cuip.agent.IntakeReview
-import com.locusable.cuip.agent.IntakeVerdict
 import com.locusable.cuip.application.conversation.ConversationCoordinator
 import com.locusable.cuip.application.intake.IntakeCommitter
 import com.locusable.cuip.data.CardRepository
@@ -35,7 +34,7 @@ class AgentSessionTest {
                 next = { if (step++ == 0) """{"tool":"search","query":"车"}"""
                     else """{"tool":"clarify","issue":"reference","question":"你说的是哪辆车？"}""" },
                 checkpoint = { ConversationCoordinator.checkpoint(context, original, it) },
-                search = { emptyList() }, review = { _, _, _ -> error("No writes") },
+                search = { emptyList() },
             ).run(original.text, ConversationCoordinator.modelMessages(context, original))
             assertEquals(original.revision, CardRepository.get(context, id)!!.revision)
             assertTrue(IntakeCommitter.commitIntake(context, original, drafts))
@@ -44,11 +43,12 @@ class AgentSessionTest {
                 "${System.currentTimeMillis()}-${UUID.randomUUID()}", FloatArray(160), "查询。")
             val current = CardRepository.get(context, id)!!
             val messages = ConversationCoordinator.modelMessages(context, current)
-            assertEquals(6, messages.length())
+            assertEquals(7, messages.length())
             assertEquals("车停在哪儿？", messages.getJSONObject(0).getString("content"))
             assertEquals("tool", messages.getJSONObject(2).getString("role"))
             assertTrue(messages.getJSONObject(3).getString("content").contains("哪辆车"))
-            assertEquals("查询。", messages.getJSONObject(5).getString("content"))
+            assertEquals("awaiting_user", JSONObject(messages.getJSONObject(4).getString("content")).getString("status"))
+            assertEquals("查询。", messages.getJSONObject(6).getString("content"))
             ConversationCoordinator.checkpoint(context, current, messages)
             assertEquals(messages.toString(), ConversationCoordinator.modelMessages(context, current).toString())
             ConversationCoordinator.checkpoint(context, original, JSONArray().put(JSONObject().put("content", "stale")))
@@ -66,7 +66,7 @@ class AgentSessionTest {
                     assertTrue(history.toString().contains("未知工具"))
                     """{"tool":"clarify","issue":"intent","question":"你想记录什么内容？"}"""
                 }
-            }, search = { error("No card query") }, review = { _, _, _ -> error("No draft") },
+            }, search = { error("No card query") },
         ).run("今天几号")
         assertEquals("needs_confirmation", result.single().getString("aiState"))
         assertFalse(result.single().has("conversationReply"))
@@ -89,8 +89,7 @@ class AgentSessionTest {
                     1 -> { assertTrue(history.toString().contains("必须先检索")); """{"tool":"search","query":"车"}""" }
                     else -> JSONObject().put("tool", "show_cards").put("ids", JSONArray().put(target)).toString()
                 }
-            }, search = { listOf(CardMemory(target, card.revision, card.text, "item", card.createdAt)) },
-                review = { _, _, _ -> error("Query cannot write") }).run(record.text)
+            }, search = { listOf(CardMemory(target, card.revision, card.text, "item", card.createdAt)) }).run(record.text)
             assertTrue(IntakeCommitter.commitIntake(context, record, drafts))
             assertEquals("车 · 负三层", ConversationCoordinator.messages(context).last().text)
             assertEquals(listOf(target), CardRepository.list(context).map { it.id })
@@ -106,7 +105,7 @@ class AgentSessionTest {
             val drafts = IntakeAgent(next = {
                 if (step++ == 0) """{"tool":"search","query":"车"}"""
                 else """{"tool":"show_cards","ids":[]}"""
-            }, search = { emptyList() }, review = { _, _, _ -> error("No writes") }).run(record.text)
+            }, search = { emptyList() }).run(record.text)
             assertTrue(IntakeCommitter.commitIntake(context, record, drafts))
             assertEquals(appText(R.string.card_query_empty), ConversationCoordinator.messages(context).last().text)
             assertTrue(CardRepository.list(context).isEmpty())

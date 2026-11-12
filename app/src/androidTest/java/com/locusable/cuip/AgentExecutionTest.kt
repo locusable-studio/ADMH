@@ -5,7 +5,6 @@ import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.agent.AgentTranscript
 import com.locusable.cuip.agent.IntakeAgent
-import com.locusable.cuip.agent.IntakeVerdict
 import com.locusable.cuip.application.conversation.ConversationCoordinator
 import com.locusable.cuip.application.intake.IntakeToolExecutor
 import com.locusable.cuip.data.CardRepository
@@ -52,8 +51,7 @@ class AgentExecutionTest {
                 }
             }, search = { emptyList() }, prepare = { _, draft, _ -> draft },
                 execute = tools::execute, complete = tools::settle,
-                checkpoint = { ConversationCoordinator.checkpoint(context, tools.record, it) },
-                review = { _, _, _ -> IntakeVerdict("complete", "none") }).run(source)
+                checkpoint = { ConversationCoordinator.checkpoint(context, tools.record, it) }).run(source)
             tools.settle(result)
             tools.publish()
             assertEquals(3, calls)
@@ -63,7 +61,7 @@ class AgentExecutionTest {
             val trace = ConversationCoordinator.modelHistory(context)
             assertTrue((0 until trace.length()).any { trace.getJSONObject(it).optString("role") == "tool" })
             val projected = AgentTranscript.modelInput(trace)
-            assertFalse((0 until projected.length()).any { projected.getJSONObject(it).getString("role") == "tool" })
+            assertFalse((0 until projected.length()).any { projected.getJSONObject(it).optString("role") == "tool" })
         }
     }
 
@@ -86,8 +84,7 @@ class AgentExecutionTest {
                 }
             } }, search = { listOf(CardMemory(targetId, target.revision, target.text, target.category, target.createdAt)) },
                 execute = tools::execute, complete = tools::settle,
-                checkpoint = { ConversationCoordinator.checkpoint(context, tools.record, it) },
-                review = { _, _, _ -> error("No writes") }).run(record.text)
+                checkpoint = { ConversationCoordinator.checkpoint(context, tools.record, it) }).run(record.text)
             tools.settle(result)
             tools.publish()
             assertEquals(listOf(targetId), CardRepository.list(context).map { it.id })
@@ -103,8 +100,7 @@ class AgentExecutionTest {
             var calls = 0
             val failed = runCatching { IntakeAgent(next = {
                 if (calls++ == 0) submit(record.text) else throw java.io.IOException("offline")
-            }, search = { emptyList() }, execute = tools::execute, complete = tools::settle,
-                review = { _, _, _ -> IntakeVerdict("complete", "none") }).run(record.text) }
+            }, search = { emptyList() }, execute = tools::execute, complete = tools::settle).run(record.text) }
             assertTrue(failed.isFailure)
             assertTrue(tools.committed)
             tools.publish()

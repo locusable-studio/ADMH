@@ -15,7 +15,6 @@
     <string name="speech_model">语音模型</string>
     <string name="embedding_model">向量模型</string>
     <string name="general_model">通用模型</string>
-    <string name="decision_model">决策模型</string>
     <string name="light">浅色</string>
     <string name="dark">深色</string>
     <string name="tomorrow">明天</string>
@@ -36,7 +35,7 @@
     <string name="dynamic_description">使用系统提供的主题颜色</string>
     <string name="appearance_summary">主题模式、动态配色</string>
     <string name="voice_summary">录音选项、语音模型</string>
-    <string name="models_summary">通用模型、决策模型、向量模型</string>
+    <string name="models_summary">通用模型、向量模型</string>
     <string name="records_summary">归档记录、数据导出</string>
     <string name="manage_speech">管理本地语音识别模型</string>
     <string name="manage_embedding">管理本地向量模型</string>
@@ -140,10 +139,9 @@
     <string name="all_colors">全部颜色</string>
     <string name="skip">跳过</string>
     <string name="general_setup">整理记录，提取提醒、物品和账本信息。</string>
-    <string name="decision_setup">理解记录内容，判断所属类型。</string>
     <string name="next">下一步</string>
     <string name="finish_setup">完成设置</string>
-    <string name="skip_setup">可跳过并稍后在「模型设置」中配置。两个模型验证完成前，新记录保存为笔记。</string>
+    <string name="skip_setup">可跳过并稍后在「模型设置」中配置。通用模型验证完成前，新记录保存为笔记。</string>
     <string name="config_load_error">无法读取配置，请重新填写</string>
     <string name="autosave_error">自动保存失败，请重新输入</string>
     <string name="verifying">正在验证</string>
@@ -240,7 +238,7 @@
     <string name="conversation_question_amount">金额是多少？是付出还是收到的钱？</string>
     <string name="conversation_question_reference">你指的是哪个人或哪件物品？</string>
     <string name="conversation_question_other">请补充具体信息，或换一种说法。</string>
-    <string name="conversation_model_required">内容已保留，请在设置中配置通用和决策 AI 后继续。</string>
+    <string name="conversation_model_required">内容已保留，请在设置中配置通用 AI 后继续。</string>
     <string name="conversation_failed">内容已保留，你可以继续说话补充并重试。</string>
     <string name="more_actions">更多操作</string>
     <string name="operation_updated">已修改</string>

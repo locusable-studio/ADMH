@@ -88,7 +88,7 @@ internal fun AiSetupScreen(
                     if (profile != null) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(com.locusable.cuip.ui.settings.settingLabel(profile.title), style = MaterialTheme.typography.headlineMedium)
-                            Text(appText(if (profile == AiProfile.GENERAL) R.string.general_setup else R.string.decision_setup),
+                            Text(appText(R.string.general_setup),
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         key(profile) {

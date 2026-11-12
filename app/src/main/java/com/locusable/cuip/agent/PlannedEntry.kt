@@ -30,7 +30,7 @@ internal data class PlannedEntry(
                 output.optJSONObject(field) ?: throw SkillFailure("resolve_intent", field, "字段必须为对象")
             val operation = string("operation", "create")
             return PlannedEntry(
-                string("text"),
+                SourceEvidence.text(output, source),
                 CardOperation.entries.singleOrNull { it.value == operation }
                     ?: throw SkillFailure("resolve_intent", "operation", "未知卡片操作"),
                 optionalObject("intent")?.let { runIntakeSkill(ResolveIntentSkill, IntentInput(source, it)) },

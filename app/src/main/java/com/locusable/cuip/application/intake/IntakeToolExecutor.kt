@@ -42,7 +42,7 @@ internal class IntakeToolExecutor(
                     check(!card.archived && card.intakeComplete && card.revision == ref.getInt("revision")) { "查询目标已变化，请重新检索" }
                     card
                 }
-                val message = if (cards.isEmpty()) appText(R.string.card_query_empty) else cards.joinToString("\n\n", transform = CardQueryResult::describe)
+                val message = if (cards.isEmpty()) appText(R.string.card_query_empty) else drafts.single().optString("answer").trim().ifBlank { cards.joinToString("\n\n", transform = CardQueryResult::describe) }
                 queryResults.add(message)
                 AgentToolResult(JSONObject().put("status", "observed").put("message", message)
                     .put("cards", JSONArray(cards.map { card -> JSONObject().put("id", card.id).put("revision", card.revision)

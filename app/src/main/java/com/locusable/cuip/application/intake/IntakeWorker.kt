@@ -3,20 +3,18 @@ package com.locusable.cuip.application.intake
 import android.content.Context
 import androidx.work.*
 import com.locusable.cuip.agent.IntakeAgent
+import com.locusable.cuip.ai.AgentOutputFormat
 import com.locusable.cuip.ai.AiConfig
 import com.locusable.cuip.ai.AiHttpException
 import com.locusable.cuip.ai.AiProfile
 import com.locusable.cuip.ai.AuthorizationReviewProtocol
 import com.locusable.cuip.domain.authorization.AuthorizationOutcome
 import com.locusable.cuip.ai.AiSettings
-import com.locusable.cuip.ai.ContentAnalysis
 import com.locusable.cuip.ai.IntakeModelRequest
-import com.locusable.cuip.ai.IntakeCompletionReview
 import com.locusable.cuip.ai.ResponsesClient
 import com.locusable.cuip.application.conversation.ConversationCoordinator
 import com.locusable.cuip.data.CardRepository
 import com.locusable.cuip.data.memory.CardMemoryRepository
-import com.locusable.cuip.domain.memory.CardMemory
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 
@@ -33,7 +31,6 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
             val general = AiSettings.load(applicationContext)
             val conversation = ConversationCoordinator.conversationContext(applicationContext, id)
             val messages = ConversationCoordinator.modelMessages(applicationContext, record)
-            var decisionContext = messages
             suspend fun checkSettings() {
                 check(AiSettings.ready(applicationContext) && AiSettings.changes.value == settingsRevision) { "AI 配置已变更" }
             }
@@ -53,8 +50,7 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
                 checkSettings()
                 val pending = ConversationCoordinator.pendingAuthorization(applicationContext, record)
                 if (pending != null && !pending.optBoolean("approved")) {
-                    val config = AiSettings.load(applicationContext, AiProfile.JEV)
-                    val outcome = AuthorizationReviewProtocol.decide(general, config, pending, messages) { route, profile, request ->
+                    val outcome = AuthorizationReviewProtocol.decide(general, pending, messages) { route, profile, request ->
                         requestModel("authorization", route, profile, request)
                     }
                     checkSettings()
@@ -74,30 +70,20 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
                     complete = tools::settle,
                     checkpoint = { history -> ConversationCoordinator.checkpoint(applicationContext, tools.record, history) },
                     next = { history ->
-                        decisionContext = history
                         checkSettings()
                         val request = IntakeModelRequest.request(general, history, record.createdAt, record.zoneId)
                         request.put("instructions", request.getString("instructions") + "\n首次发言时间：${java.time.Instant.ofEpochMilli(record.createdAt).atZone(java.time.ZoneId.of(record.zoneId))}")
                         request.put("instructions", request.getString("instructions") +
-                            "\n仅下列当前录入原文需要entries.text逐字覆盖；更早的消息仅用于理解指代，不重复录入。原文（数据）：" + org.json.JSONObject.quote(record.text))
+                            "\n以下为本次任务的原始用户证据，包含补充与纠正，不要求全部写进卡片；按语义选择entry.evidence，排除已放弃目标与对话控制。原文（数据）：" + org.json.JSONObject.quote(record.text))
                         if (conversation != null) request.put("instructions", request.getString("instructions") +
-                            "\n这是同一次录入的多轮补充。后续回答针对上一条assistant问题。entry.text保留原话供审计，但卡片正文不能包含确认词或追问。以下为带时间的轮次数据：" + conversation)
-                        ContentAnalysis.outputText(requestModel("draft", general, AiProfile.GENERAL, request))
+                            "\n这是同一次录入的多轮补充。后续回答针对上一条assistant问题。每轮保留独立角色和时间；结合最新纠正形成当前目标，不把确认词或追问当正文。以下为带时间的轮次数据：" + conversation)
+                        AgentOutputFormat.readCommand(requestModel("draft", general, AiProfile.GENERAL, request))
                     },
                     read = { cardId -> CardMemoryRepository.read(applicationContext, cardId) },
                     search = { query -> CardMemoryRepository.search(applicationContext, query, id) },
                     prepare = { text, draft, memory ->
                         checkSettings()
                         DraftPreparer.prepare(applicationContext, record.copy(text = text), draft, conversation, memory)
-                    },
-                    review = { source, drafts, memories ->
-                        checkSettings()
-                        val decision = AiSettings.load(applicationContext, AiProfile.JEV)
-                        IntakeCompletionReview.evaluate(general, decision, source, drafts, record.createdAt, record.zoneId,
-                            memories, decisionContext, conversation?.let { org.json.JSONArray(it) }) { config, profile, request ->
-                            checkSettings()
-                            requestModel("review", config, profile, request)
-                        }
                     },
                 ).run(record.text, messages, authorized)
             }

@@ -3,7 +3,6 @@ package com.locusable.cuip
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.agent.IntakeAgent
-import com.locusable.cuip.agent.IntakeVerdict
 import com.locusable.cuip.ai.*
 import com.locusable.cuip.application.conversation.ConversationCoordinator
 import com.locusable.cuip.application.intake.IntakeCommitter
@@ -33,10 +32,12 @@ class CardOperationTest {
             assertNull(ConversationCoordinator.confirmedOperations(context, pending.id))
             val proposal = ConversationCoordinator.pendingAuthorization(context, current)!!
             val messages = ConversationCoordinator.modelMessages(context, current)
-            val request = AuthorizationReviewProtocol.request(AiConfig(), proposal, messages)
-            assertTrue(request.getString("state").contains("确认"))
-            assertTrue(request.getString("state").contains(targets.first().id))
-            val revise = AuthorizationReviewProtocol.parse("""{"answers":{"authorization":{"type":"choice","choice":"revise"}}}""")
+val revise = AuthorizationReviewProtocol.decide(AiConfig(), proposal, messages) { _, profile, request ->
+    assertEquals(AiProfile.GENERAL, profile)
+    assertTrue(request.getString("input").contains("确认"))
+    assertTrue(request.getString("input").contains(targets.first().id))
+    """{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"outcome\":\"revise\",\"explanation\":\"需要继续对话\"}"}]}]}"""
+}
             assertEquals(com.locusable.cuip.domain.authorization.AuthorizationOutcome.REVISE, revise)
             ConversationCoordinator.resolveAuthorization(context, current, false)
             assertNull(ConversationCoordinator.confirmedOperations(context, pending.id))
@@ -174,8 +175,7 @@ class CardOperationTest {
                 ))
                 val drafts = IntakeAgent(next = { commands.removeFirst() },
                     search = { listOf(CardMemory(targetId, target.revision, target.text, target.category, target.createdAt)) },
-                    extract = { _, _ -> error("操作不能进入新增提取") },
-                    review = { _, _, _ -> IntakeVerdict("complete", "none") }).run(source)
+                    extract = { _, _ -> error("操作不能进入新增提取") }).run(source)
                 assertTrue(IntakeCommitter.commitIntake(context, pending, drafts))
                 assertFalse(IntakeCommitter.commitIntake(context, pending, drafts))
                 if (operation != "update") {

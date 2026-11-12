@@ -2,7 +2,6 @@ package com.locusable.cuip
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.agent.IntakeAgent
-import com.locusable.cuip.agent.IntakeVerdict
 import com.locusable.cuip.ai.AiSettings
 import com.locusable.cuip.application.intake.IntakeCommitter
 import com.locusable.cuip.application.intake.IntakeWorker
@@ -23,23 +22,23 @@ class IntakeAgentTest {
 
     @Test fun modelSeesToolResultsAndCorrectsOmissionsAndDuplicates() = runBlocking {
         val commands = ArrayDeque(listOf(
-            stage("乙"), stage("甲，"), stage("甲，"), """{"tool":"finish"}""",
+            stage("编造"), stage("甲，"), stage("甲，"),
             stage("乙"), """{"tool":"finish"}"""))
         var errors = 0
         var extractions = 0
-        val result = IntakeAgent(review = { _, _, _ -> IntakeVerdict("complete", "none") }, next = { history ->
+        val result = IntakeAgent(next = { history ->
             if (history.length() > 1 && history.getJSONObject(history.length() - 1).getString("content").contains("error")) errors++
             commands.removeFirst()
         }, search = { emptyList() }, extract = { text, _ -> extractions++; draft(text) }).run("甲，乙")
-        assertEquals(3, errors)
-        assertEquals(2, extractions)
+        assertEquals(2, errors)
+        assertEquals(3, extractions)
         assertEquals(listOf("甲，", "乙"), result.map { it.getString("text") })
     }
 
     @Test fun searchIsAnOptionalModelChosenToolAndDoesNotCreateDrafts() = runBlocking {
         val commands = ArrayDeque(listOf("""{"tool":"search","query":"护照"}""", stage("护照在包里"), """{"tool":"finish"}"""))
         var searches = 0
-        val result = IntakeAgent(review = { _, _, _ -> IntakeVerdict("complete", "none") }, next = { commands.removeFirst() }, search = {
+        val result = IntakeAgent(next = { commands.removeFirst() }, search = {
             searches++; listOf(CardMemory("past-card", 0, "历史原文", "note", 0))
         }, extract = { text, _ -> draft(text) }).run("护照在包里")
         assertEquals(1, searches)
@@ -77,11 +76,6 @@ class IntakeAgentTest {
                     assertTrue(runCatching { CardExtractionParser.parseItems(reply.replace("书柜", "玄关"), source, memory) }.isFailure)
                     JSONObject(reply).put("category", "item")
                 },
-                review = { _, cards, memories ->
-                    assertEquals(oldId, memories.single().id)
-                    assertEquals(oldId, cards.single().getJSONObject("memoryReference").getString("id"))
-                    IntakeVerdict("complete", "none")
-                },
             ).run(source)
             val acceptedId = CardRepository.save(context, floatArrayOf(0.1f), source)!!
             CardRepository.update(context, acceptedId) { it.put("aiState", "pending") }
@@ -92,12 +86,11 @@ class IntakeAgentTest {
             assertFalse(CardRepository.get(context, id)!!.intakeComplete)
             CardRepository.archive(context, acceptedId)
             val archivedOnly = ArrayDeque(listOf(
-                """{"tool":"search","query":"相机"}""", stage(source), """{"tool":"finish"}""",
+                """{"tool":"search","query":"相机"}""", """{"tool":"clarify","issue":"reference","question":"指的是哪张卡片？"}""",
             ))
             val waiting = IntakeAgent(next = { archivedOnly.removeFirst() },
                 search = { query -> CardMemoryRepository.search(context, query, id) },
                 extract = { text, _ -> draft(text) },
-                review = { _, _, memories -> assertTrue(memories.isEmpty()); IntakeVerdict("clarify", "reference", question = "指的是哪张卡片？") },
             ).run(source).single()
             assertEquals("needs_confirmation", waiting.getString("aiState"))
             assertEquals("reference", waiting.getJSONObject("intakeReview").getString("issue"))
@@ -108,17 +101,17 @@ class IntakeAgentTest {
 
     @Test fun invalidCommandsTerminateWithoutUnboundedCalls() = runBlocking {
         var calls = 0
-        val result = runCatching { IntakeAgent(review = { _, _, _ -> IntakeVerdict("complete", "none") }, next = { calls++; "not JSON" }, search = { emptyList() }, extract = { text, _ -> draft(text) }).run("原文") }
+        val result = runCatching { IntakeAgent(next = { calls++; "not JSON" }, search = { emptyList() }, extract = { text, _ -> draft(text) }).run("原文") }
         assertTrue(result.isFailure)
         assertEquals(24, calls)
     }
 
     @Test fun ambiguousReminderAsksForDateBeforeItCanBecomeANote() = runBlocking {
-        val commands = ArrayDeque(listOf(stage("那一天提醒我还钱。"), "{\"tool\":\"finish\"}"))
+        val commands = ArrayDeque(listOf("""{"tool":"clarify","issue":"time","question":"哪一天几点还钱？"}"""))
         val result = IntakeAgent(
             next = { commands.removeFirst() },
             search = { emptyList() }, extract = { text, _ -> draft(text) },
-            review = { _, _, _ -> IntakeVerdict("clarify", "time", question = "哪一天几点？") },
+
         ).run("那一天提醒我还钱。").single()
         assertEquals("needs_confirmation", result.getString("aiState"))
         assertEquals("time", result.getJSONObject("intakeReview").getString("issue"))
@@ -126,7 +119,7 @@ class IntakeAgentTest {
 
     @Test fun networkFailurePropagatesForWorkerRetry() = runBlocking {
         var calls = 0
-        val result = runCatching { IntakeAgent(review = { _, _, _ -> IntakeVerdict("complete", "none") }, next = { calls++; stage("原文") }, search = { emptyList() }, extract = { _, _ -> throw java.io.IOException("offline") }).run("原文") }
+        val result = runCatching { IntakeAgent(next = { calls++; stage("原文") }, search = { emptyList() }, extract = { _, _ -> throw java.io.IOException("offline") }).run("原文") }
         assertTrue(result.exceptionOrNull() is java.io.IOException)
         assertEquals(1, calls)
     }
@@ -158,13 +151,13 @@ class IntakeAgentTest {
         } finally { CardRepository.delete(context, id) }
     }
 
-    @Test fun staleOrIncompleteCommitCannotReplaceSource() = runBlocking {
+    @Test fun staleOrFabricatedCommitCannotReplaceSource() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val id = CardRepository.save(context, floatArrayOf(0.1f), "甲，乙")!!
         try {
             CardRepository.update(context, id) { it.put("aiState", "pending") }
             val source = CardRepository.get(context, id)!!
-            assertTrue(runCatching { IntakeCommitter.commitIntake(context, source, listOf(draft("甲，"))) }.isFailure)
+            assertTrue(runCatching { IntakeCommitter.commitIntake(context, source, listOf(draft("编造"))) }.isFailure)
             CardRepository.archive(context, id)
             assertFalse(IntakeCommitter.commitIntake(context, source, listOf(draft("甲，"), draft("乙"))))
             assertEquals("甲，乙", CardRepository.get(context, id)!!.text)

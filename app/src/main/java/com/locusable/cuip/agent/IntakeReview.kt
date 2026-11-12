@@ -31,12 +31,9 @@ internal object IntakeReview {
     fun validate(source: String, drafts: List<JSONObject>, memories: Map<String, CardMemory> = emptyMap(), maxDrafts: Int = 12) {
         require(drafts.isNotEmpty() && drafts.size <= maxDrafts)
         val targets = mutableSetOf<String>()
-        var offset = 0
         drafts.forEach { draft ->
             val text = draft.getString("text")
-            require(text.isNotBlank() && source.startsWith(text, offset)) { "草稿原文存在遗漏、改写或重复" }
-            require(draft.getInt("sourceStart") == offset && draft.getInt("sourceEnd") == offset + text.length)
-            offset += text.length
+            SourceEvidence.validate(draft, source)
             require(draft.optString("aiState", "ready") == "ready") { "存在未完成的草稿" }
             require(draft.optString("aiError").isBlank()) { "草稿含有未解决的处理错误，请修复后再提交" }
             ResolveIntentSkill.validateDraft(draft)
@@ -56,13 +53,13 @@ internal object IntakeReview {
                 "todo" -> {
                     require(draft.getString("reminderText").isNotBlank())
                     val state = draft.getString("reminderState")
-                    require(state in setOf("scheduled", "needs_time"))
+                    require(state == "scheduled") { "待办缺少完整提醒时间：原文已有日期时刻则修复提取，否则仅澄清缺少的部分" }
                     require(if (state == "scheduled") draft.getLong("reminderAt") > 0 else draft.optLong("reminderAt") == 0L)
                 }
                 else -> error("未知草稿类别")
             }
         }
-        require(source.substring(offset).isBlank()) { "还有原文未处理" }
+        require(drafts.map { fingerprint(listOf(it)) }.distinct().size == drafts.size) { "存在重复草稿，请合并后提交" }
     }
 
     fun fingerprint(drafts: List<JSONObject>): String {

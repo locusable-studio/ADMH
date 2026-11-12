@@ -16,7 +16,6 @@ internal fun settingLabel(value: String): String = when (value) {
     "语音模型" -> appText(R.string.speech_model)
     "向量模型" -> appText(R.string.embedding_model)
     "通用模型" -> appText(R.string.general_model)
-    "决策模型" -> appText(R.string.decision_model)
     "浅色" -> appText(R.string.light)
     "深色" -> appText(R.string.dark)
     "明天" -> appText(R.string.tomorrow)

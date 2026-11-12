@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.agent.IntakeAgent
-import com.locusable.cuip.agent.IntakeVerdict
 import com.locusable.cuip.agent.skill.CardMutationSkill
 import com.locusable.cuip.agent.skill.MutationInput
 import com.locusable.cuip.ai.AiConfig
@@ -53,8 +52,7 @@ class AgentRepairTest {
             }
         }, search = { CardMemoryRepository.search(context, it, id) },
             read = { CardMemoryRepository.read(context, it) },
-            execute = tools::execute, complete = tools::settle,
-            review = { _, _, _ -> IntakeVerdict("complete", "none") }).run(source)
+            execute = tools::execute, complete = tools::settle).run(source)
         tools.settle(result)
         assertTrue(tools.committed)
         tools.publish()
@@ -159,11 +157,10 @@ class AgentRepairTest {
     @Test fun commandsHaveProviderSchemaIncludingReadAndLedgerMutation() {
         for (url in listOf("https://api.deepseek.com/responses", "https://api.openai.com/v1/responses")) {
             val request = IntakeModelRequest.request(AiConfig(baseUrl = url), JSONArray(), System.currentTimeMillis(), "Asia/Shanghai")
-            val format = request.getJSONObject("text").getJSONObject("format")
-            assertEquals("json_schema", format.getString("type"))
-            val schema = format.getJSONObject("schema")
-            assertTrue(schema.toString().contains("ledgerEntry"))
-            assertTrue(schema.getJSONObject("properties").getJSONObject("tool").getJSONArray("enum").toString().contains("read"))
+            val tools = request.getJSONArray("tools")
+            assertTrue(tools.toString().contains("ledgerEntry"))
+            assertTrue((0 until tools.length()).any { tools.getJSONObject(it).getString("name") == "read" })
+            assertEquals("required", request.getString("tool_choice"))
         }
         assertFalse(IntakeModelRequest.request(AiConfig(baseUrl = "https://example.com"), JSONArray(), 0, "UTC").has("text"))
     }

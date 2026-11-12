@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
 internal object CardMemoryRepository {
     suspend fun search(context: Context, query: String, excludeId: String): List<CardMemory> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext CardRepository.list(context)
-            .filter { it.id != excludeId && !it.archived && it.intakeComplete }.take(5)
+            .filter { it.id != excludeId && !it.archived && it.intakeComplete }.take(50)
             .map { memory(it) }
         val (lexical, vectorRecords) = CardRepository.indexedSearch(context, query, excludeId)
         val vector = if (vectorRecords.isEmpty()) null else try { SymbolMatcher.embedContent(context, query) }
@@ -27,12 +27,12 @@ internal object CardMemoryRepository {
         }.filter { it.second > 0.0 }.sortedByDescending { it.second }
         val scores = mutableMapOf<String, Double>()
         for (ranking in listOf(lexical.map { it.id }, semantic.map { it.first })) {
-            ranking.take(20).forEachIndexed { index, id -> scores[id] = (scores[id] ?: 0.0) + 1.0 / (60 + index + 1) }
+            ranking.take(50).forEachIndexed { index, id -> scores[id] = (scores[id] ?: 0.0) + 1.0 / (60 + index + 1) }
         }
         val byId = (lexical + vectorRecords).associateBy { it.id }
         buildList {
             for ((id, _) in scores.entries.sortedByDescending { it.value }) {
-                if (size >= 5) break
+                if (size >= 50) break
                 val record = CardRepository.get(context, id) ?: continue
                 if (record.archived || !record.intakeComplete || ContentVectors.fingerprint(record) != byId.getValue(id).fingerprint) continue
                 add(memory(record))

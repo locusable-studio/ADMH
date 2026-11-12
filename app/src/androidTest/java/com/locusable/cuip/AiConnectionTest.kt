@@ -36,7 +36,7 @@ class AiConnectionTest {
         assertFalse(request.getBoolean("store"))
         assertEquals("test-model", request.getString("model"))
         assertFalse(request.toString().contains("test-secret"))
-        ResponsesClient.validateResponse("""{"status":"completed","output":[{"type":"reasoning"},{"type":"message","content":[{"type":"output_text","text":"OK"}]}]}""")
+        ResponsesClient.validateResponse("""{"status":"completed","output":[{"type":"function_call","call_id":"test-1","name":"connection_test","arguments":"{\"ok\":true}"}]}""")
         listOf("""{"choices":[]}""", """{"status":"incomplete","output":[]}""",
             """{"status":"completed","output":[{"type":"message","content":[{"type":"refusal","refusal":"no"}]}]}""").forEach {
             assertTrue(runCatching { ResponsesClient.validateResponse(it) }.isFailure)

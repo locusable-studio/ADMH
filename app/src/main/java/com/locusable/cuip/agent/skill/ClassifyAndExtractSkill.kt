@@ -15,7 +15,7 @@ internal object ClassifyAndExtractSkill : IntakeSkill<ExtractionInput, JSONObjec
     override val id = "classify_extract"
     override val instructions = """
         拆分、分类、字段提取合并执行，输出entry.draft。显式类型优先，补充属于同一事项，保存指令不单独建卡。
-        entries.text按顺序逐字覆盖全部原文。每个entry都必须输出intent，自动判断时mode/category为auto、quote为空。
+        entry.evidence只选择与当前事项有关的用户原文片段，允许跨轮次，不要求覆盖整段对话。每个entry都必须输出intent，自动判断时mode/category为auto、quote为空。
         note的contentParts按顺序引用需保存的原文，排除控制指令，不改写、不重复转义。其他类型只提取有依据的字段。
         信息不够时用clarify，不能编造结构化字段；多轮已补齐的事实无需重复追问。
     """.trimIndent()
@@ -45,16 +45,13 @@ internal object ClassifyAndExtractSkill : IntakeSkill<ExtractionInput, JSONObjec
 
     fun validateBatch(source: String, entries: JSONArray) {
         if (entries.length() !in 1..12) throw SkillFailure(id, "entries", "一次提交必须包含1到12项")
-        var offset = 0
         for (index in 0 until entries.length()) {
             val entry = entries.optJSONObject(index) ?: throw SkillFailure(id, "entries[$index]", "事项必须为对象")
-            val text = entry.opt("text")
-            if (text !is String || text.isBlank() || !source.startsWith(text, offset))
-                throw SkillFailure(id, "entries[$index].text", "原文片段遗漏、改写或重复，必须按顺序逐字覆盖")
+            try { com.locusable.cuip.agent.SourceEvidence.text(entry, source) }
+            catch (error: IllegalArgumentException) { throw SkillFailure(id, "entries[$index].evidence", error.message ?: "缺少原文依据") }
             if (entry.opt("intent") !is JSONObject) throw SkillFailure(ResolveIntentSkill.id, "entries[$index].intent", "每个事项必须提供结构化意图")
-            offset += text.length
         }
-        if (source.substring(offset).isNotBlank()) throw SkillFailure(id, "entries", "提交未覆盖全部原文")
+
     }
 
     override suspend fun execute(input: ExtractionInput): JSONObject {

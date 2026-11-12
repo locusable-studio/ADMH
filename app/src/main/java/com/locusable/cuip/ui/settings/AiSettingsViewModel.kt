@@ -13,7 +13,6 @@ import com.locusable.cuip.ai.AiConfig
 import com.locusable.cuip.ai.AiProfile
 import com.locusable.cuip.ai.AiSettings
 import com.locusable.cuip.ai.ResponsesClient
-import com.locusable.cuip.ai.SystemOneClient
 import com.locusable.cuip.appText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -77,7 +76,7 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
             try {
                 write.await()
                 config.validate(current)
-                if (current == AiProfile.JEV) SystemOneClient.testConnection(config) else ResponsesClient.testConnection(config)
+                ResponsesClient.testConnection(config)
                 AiSettings.persist(getApplication(), AiConfig(config.baseUrl, config.apiKey, config.model, verified = true, thinkingEnabled = config.thinkingEnabled), current).await()
                 verified = true
             } catch (error: CancellationException) { throw error }

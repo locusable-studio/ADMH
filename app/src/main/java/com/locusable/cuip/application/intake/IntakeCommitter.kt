@@ -33,7 +33,7 @@ import org.json.JSONObject
 internal object IntakeCommitter {
     internal suspend fun commitIntake(context: Context, expected: CardRecord, drafts: List<JSONObject>, publishResult: Boolean = true, observations: List<String> = emptyList()): Boolean = withContext(Dispatchers.IO) {
         require(drafts.isNotEmpty())
-        require(drafts.joinToString("") { it.getString("text") }.trimEnd() == expected.text.trimEnd())
+        drafts.forEach { com.locusable.cuip.agent.SourceEvidence.validate(it, expected.text) }
         val needsConfirmation = drafts.any { it.optString("aiState") in setOf("needs_confirmation", "error") }
         if (needsConfirmation) require(drafts.size == 1 && drafts.single().getString("category") == "note" &&
             drafts.single().optLong("reminderAt") == 0L && drafts.single().optString("reminderState") == "none")
@@ -71,7 +71,7 @@ internal object IntakeCommitter {
                         card
                     }
                     if (records.isEmpty()) appText(R.string.card_query_empty)
-                    else records.joinToString("\n\n") { CardQueryResult.describe(it) }
+                    else draft.optString("answer").trim().ifBlank { records.joinToString("\n\n") { CardQueryResult.describe(it) } }
                 }
                 root.remove("intakeReview")
                 root.put("aiState", "ready").put("archived", true).put("vectorEligible", false)

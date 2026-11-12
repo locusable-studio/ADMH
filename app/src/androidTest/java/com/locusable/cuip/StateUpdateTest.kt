@@ -3,7 +3,6 @@ package com.locusable.cuip
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.agent.IntakeAgent
-import com.locusable.cuip.agent.IntakeVerdict
 import com.locusable.cuip.ai.*
 import com.locusable.cuip.application.conversation.ConversationCoordinator
 import com.locusable.cuip.application.intake.IntakeCommitter
@@ -62,12 +61,7 @@ class StateUpdateTest {
                         }
                         JSONObject().put("tool", "submit").put("entries", JSONArray().put(entry)).toString()
                     },
-                    search = { searches++; listOf(memory) },
-                    review = { _, values, recalled ->
-                        assertEquals("update", values.single().getString("operation"))
-                        assertEquals(targetId, recalled.single().id)
-                        IntakeVerdict("complete", "none")
-                    }
+                    search = { searches++; listOf(memory) }
                 ).run(source)
                 assertEquals(1, searches)
                 assertEquals(2, calls)

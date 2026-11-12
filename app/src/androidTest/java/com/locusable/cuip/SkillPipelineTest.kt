@@ -41,14 +41,14 @@ class SkillPipelineTest {
                 JSONObject().put("category", category).put("data", data), null, ::prepare))
             assertEquals(category, draft.getString("category"))
         }
-        assertEquals(4, IntakeSkillRegistry.registered.map { it.id }.distinct().size)
+        assertEquals(3, IntakeSkillRegistry.registered.map { it.id }.distinct().size)
     }
 
     @Test fun malformedFieldReturnsSkillAndPathThenRepairsInOneRetry() = runBlocking {
         val source = "体重68公斤"
         var calls = 0
         var preparations = 0
-        var reviews = 0
+
         val result = IntakeAgent(next = { history ->
             if (calls > 0) {
                 val failure = JSONObject(history.getJSONObject(history.length() - 1).getString("content"))
@@ -59,11 +59,9 @@ class SkillPipelineTest {
             val data = JSONObject().put("entry", JSONObject().put("metric", "体重")
                 .put("value", if (calls++ == 0) 68 else "68").put("unit", "公斤"))
             submit(entry(source, "measurement", data))
-        }, search = { error("不应检索") }, prepare = { text, draft, memory -> preparations++; prepare(text, draft, memory) },
-            review = { _, _, _ -> reviews++; IntakeVerdict("complete", "none") }).run(source)
+        }, search = { error("不应检索") }, prepare = { text, draft, memory -> preparations++; prepare(text, draft, memory) }).run(source)
         assertEquals(2, calls)
         assertEquals(1, preparations)
-        assertEquals(1, reviews)
         assertEquals("68", result.single().getJSONObject("measurementEntry").getString("value"))
     }
 
@@ -77,8 +75,7 @@ class SkillPipelineTest {
         IntakeAgent(next = {
             if (calls++ == 0) submit(entry("甲", "note", JSONObject()), entry("改写的乙", "note", JSONObject()))
             else submit(entry("甲", "note", JSONObject()), entry("乙", "note", JSONObject()))
-        }, search = { emptyList() }, prepare = { text, draft, memory -> prepared++; prepare(text, draft, memory) },
-            review = { _, _, _ -> IntakeVerdict("complete", "none") }).run("甲乙")
+        }, search = { emptyList() }, prepare = { text, draft, memory -> prepared++; prepare(text, draft, memory) }).run("甲乙")
         assertEquals(2, prepared)
         assertEquals(2, calls)
     }

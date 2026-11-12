@@ -11,36 +11,6 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ContentAnalysisTest {
-    @Test fun onlySupportedCategoriesAreAccepted() {
-        assertEquals("todo", ContentAnalysis.parseCategory("""{"answers":{"category":{"choice":"todo"}}}"""))
-        assertTrue(runCatching { ContentAnalysis.parseCategory("""{"answers":{"category":{"choice":"unknown"}}}""") }.isFailure)
-        val request = ContentAnalysis.classificationRequest(AiConfig(model = "decision"), "买牛奶")
-        assertEquals("choice", request.getJSONObject("questions").getJSONObject("category").getString("type"))
-    }
-    @Test fun otherFallsBackAndDecisionMetricsArePreserved() {
-        val decision = ContentAnalysis.parseDecision("""{"answers":{"category":{"type":"choice","choice":"other","confidence":0.8,"probabilities":{"note":0.1,"todo":0.05,"item":0.05,"other":0.8}}}}""")
-        assertEquals("note", decision.category)
-        assertEquals("other", decision.toJson().getString("choice"))
-        assertEquals(0.8, decision.confidence!!, 0.0001)
-        assertEquals(4, decision.probabilities.size)
-        assertNull(ContentAnalysis.parseDecision("""{"answers":{"category":{"choice":"note"}}}""").confidence)
-        for (value in listOf("-0.1", "1.1", "\"0.8\"")) {
-            assertTrue(runCatching { ContentAnalysis.parseDecision("""{"answers":{"category":{"choice":"item","confidence":$value}}}""") }.isFailure)
-        }
-        val request = ContentAnalysis.classificationRequest(AiConfig(model = "decision"), "输入")
-        assertEquals(setOf("note", "todo", "item", "ledger", "measurement", "other"),
-            request.getJSONObject("questions").getJSONObject("category").getJSONObject("criteria").keys().asSequence().toSet())
-    }
-    @Test fun ledgerDecisionPreservesCategoryAndProbabilities() {
-        val decision = ContentAnalysis.parseDecision("""{"answers":{"category":{"choice":"ledger","confidence":0.9,"probabilities":{"ledger":0.9,"note":0.1}}}}""")
-        assertEquals("ledger", decision.category)
-        assertEquals(0.9, decision.probabilities.getValue("ledger"), 0.0001)
-        assertEquals("ledger", decision.toJson().getString("choice"))
-        val request = ContentAnalysis.classificationRequest(AiConfig(model = "decision"), "午饭花了30元")
-        assertTrue(request.getJSONObject("questions").getJSONObject("category").getJSONObject("criteria").has("ledger"))
-        assertEquals(3, com.locusable.cuip.domain.card.resolvedRecordColor(0, "ledger"))
-        assertEquals(8, com.locusable.cuip.domain.card.resolvedRecordColor(8, "ledger"))
-    }
     @Test fun ambiguousPastOrInventedTimeNeverSchedules() {
         val now = OffsetDateTime.parse("2026-11-07T10:00:00+08:00").toInstant().toEpochMilli()
         fun extract(due: String?, phrase: String, confirm: Boolean = false) = CardExtractionParser.parseExtraction(
@@ -98,7 +68,6 @@ class ContentAnalysisTest {
             """{"items":[{"name":true,"location":"床头柜"}]}""")) {
             assertTrue(runCatching { CardExtractionParser.parseItems(bad, original) }.isFailure)
         }
-        assertEquals("item", ContentAnalysis.parseCategory("""{"answers":{"category":{"choice":"item"}}}"""))
     }
 
     @Test fun explicitAndRelativeTimesRemainSupported() {

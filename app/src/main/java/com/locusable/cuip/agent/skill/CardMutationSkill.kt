@@ -11,7 +11,7 @@ internal object CardMutationSkill : IntakeSkill<MutationInput, JSONObject> {
     override val id = "mutate_card"
     override val instructions = """
         修改、完成、归档分别输出operation=update、complete、archive，提供memoryId、reference及patch，不提供draft。
-        目标必须来自search且唯一，引用原文指代；对象不明确用clarify，不任取候选，也不以新建笔记代替操作。
+        目标必须来自search或read且唯一，引用原文指代；对象不明确用clarify，不任取候选，也不以新建笔记代替操作。
         笔记局部修改使用textEdits（before为旧文唯一片段、after为用户新片段），保留其余正文；只有明确全文重写才用text，摘要禁止整篇覆盖。
         物品位置修改提供itemLocations，仅列出目标物品及新位置；数值修改提供完整measurementEntry，保留指标，禁止仅改text。
         账目修改提供完整ledgerEntry（amount、direction、currency、people、items），保留未要求改变的字段；禁止只改原文。召回textTruncated时先read获取完整正文再修改。

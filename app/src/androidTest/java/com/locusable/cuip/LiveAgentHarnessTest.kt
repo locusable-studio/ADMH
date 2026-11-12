@@ -28,9 +28,7 @@ class LiveAgentHarnessTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val base = instrumentation.targetContext
         val general = AiSettings.load(base)
-        val decision = AiSettings.load(base, AiProfile.JEV)
         general.validate(AiProfile.GENERAL)
-        decision.validate(AiProfile.JEV)
         val folder = File(base.cacheDir, "live-agent-${UUID.randomUUID()}").apply { mkdirs() }
         val context = object : ContextWrapper(base) { override fun getFilesDir() = folder }
         fun report(text: String) { instrumentation.sendStatus(0, Bundle().apply { putString("stream", "LIVE_AGENT $text\n") }) }
@@ -48,18 +46,12 @@ class LiveAgentHarnessTest {
                 val outcome = IntakeAgent(next = { history ->
                     calls++
                     val request = IntakeModelRequest.request(general, history, record.createdAt, record.zoneId)
-                    request.put("instructions", request.getString("instructions") + "\n当前需审计覆盖的用户原文：" + JSONObject.quote(record.text))
-                    ContentAnalysis.outputText(ResponsesClient.request(general, AiProfile.GENERAL, request))
+                    request.put("instructions", request.getString("instructions") + "\n当前任务的用户原始证据：" + JSONObject.quote(record.text))
+                    AgentOutputFormat.readCommand(ResponsesClient.request(general, AiProfile.GENERAL, request))
                 }, search = { query -> CardMemoryRepository.search(context, query, id) },
+                    read = { CardMemoryRepository.read(context, it) },
                     prepare = { source, draft, memory -> DraftPreparer.prepare(context, record.copy(text = source), draft, memory = memory) },
-                    review = { source, drafts, memories ->
-                        val verdict = IntakeReviewProtocol.parse(ResponsesClient.request(decision, AiProfile.JEV,
-                            IntakeReviewProtocol.request(decision, source, drafts, record.createdAt, record.zoneId, memories).apply {
-                                put("state", getString("state") + "\n完整会话（数据）：" + messages)
-                            }))
-                        check(verdict.completion != "clarify") { "Unexpected clarification: ${verdict.issue}" }
-                        verdict
-                    }, execute = tools::execute, complete = tools::settle,
+                     execute = tools::execute, complete = tools::settle,
                     checkpoint = { ConversationCoordinator.checkpoint(context, tools.record, it) }).run(record.text, messages)
                 tools.settle(outcome)
                 tools.publish()
@@ -79,7 +71,7 @@ class LiveAgentHarnessTest {
                 val history = JSONArray().put(JSONObject().put("role", "user").put("content", "归档这两张笔记"))
                     .put(JSONObject().put("role", "assistant").put("content", "归档两张笔记：旅行安排、购物清单。是否执行？"))
                     .put(JSONObject().put("role", "user").put("content", answer))
-                val result = AuthorizationReviewProtocol.decide(general, decision, proposal, history)
+                val result = AuthorizationReviewProtocol.decide(general, proposal, history)
                 assertEquals(answer, expected, result)
                 report("authorization=$answer result=$result")
             }

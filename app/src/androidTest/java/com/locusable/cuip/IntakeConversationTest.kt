@@ -196,8 +196,7 @@ class IntakeConversationTest {
             val commands = ArrayDeque(listOf(JSONObject().put("tool", "stage").put("text", combined.text).toString(), "{\"tool\":\"finish\"}"))
             val accepted = IntakeAgent(next = { commands.removeFirst() }, search = { emptyList() },
                 extract = { _, _ -> JSONObject().put("category", "todo").put("reminderText", "还钱")
-                    .put("reminderAt", System.currentTimeMillis() + 86400000).put("reminderState", "scheduled") },
-                review = { _, _, _ -> IntakeVerdict("complete", "none") }).run(combined.text)
+                    .put("reminderAt", System.currentTimeMillis() + 86400000).put("reminderState", "scheduled") }).run(combined.text)
             assertTrue(IntakeCommitter.commitIntake(context, combined, accepted))
             assertNull(ConversationCoordinator.conversation(context))
             assertTrue(CardRepository.get(context, id)!!.intakeComplete)
@@ -250,10 +249,9 @@ class IntakeConversationTest {
         var calls = 0
         val result = IntakeAgent(next = {
             if (calls++ % 2 == 0) JSONObject().put("tool", "stage").put("text", "那天提醒我还钱").toString()
-            else JSONObject().put("tool", "finish").toString()
+            else JSONObject().put("tool", "clarify").put("issue", "time").put("question", "哪一天几点还钱？").toString()
         }, search = { emptyList() },
-            extract = { _, _ -> JSONObject().put("category", "todo").put("reminderText", "还钱").put("reminderAt", 0).put("reminderState", "needs_time") },
-            review = { _, _, _ -> IntakeVerdict("clarify", "time", question = "哪一天几点还钱？") }).run("那天提醒我还钱")
+            extract = { _, _ -> JSONObject().put("category", "todo").put("reminderText", "还钱").put("reminderAt", 0).put("reminderState", "needs_time") }).run("那天提醒我还钱")
         assertEquals("needs_confirmation", result.single().getString("aiState"))
         assertEquals("clarify", result.single().getJSONObject("intakeReview").getString("completion"))
         assertEquals(2, calls)

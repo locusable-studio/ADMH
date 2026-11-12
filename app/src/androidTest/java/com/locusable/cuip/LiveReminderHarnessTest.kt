@@ -29,9 +29,7 @@ class LiveReminderHarnessTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val base = instrumentation.targetContext
         val general = AiSettings.load(base)
-        val decision = AiSettings.load(base, AiProfile.JEV)
         general.validate(AiProfile.GENERAL)
-        decision.validate(AiProfile.JEV)
         val folder = File(base.cacheDir, "live-reminder-${UUID.randomUUID()}").apply { mkdirs() }
         val context = object : ContextWrapper(base) { override fun getFilesDir() = folder }
         fun report(text: String) { instrumentation.sendStatus(0, Bundle().apply { putString("stream", "LIVE_REMINDER $text\n") }) }
@@ -41,18 +39,15 @@ class LiveReminderHarnessTest {
                 val tools = IntakeToolExecutor(context, record)
                 val turns = ConversationCoordinator.conversationContext(context, id)?.let(::JSONArray)
                 val messages = ConversationCoordinator.modelMessages(context, record)
-                var history = messages
                 val outcome = IntakeAgent(next = {
-                    history = it
                     val request = IntakeModelRequest.request(general, it, record.createdAt, record.zoneId)
                     request.put("instructions", request.getString("instructions") + "\n当前审计原文：" + JSONObject.quote(record.text) + "\n带时间的轮次（数据）：" + turns)
-                    val command = ContentAnalysis.outputText(ResponsesClient.request(general, AiProfile.GENERAL, request))
+                    val command = AgentOutputFormat.readCommand(ResponsesClient.request(general, AiProfile.GENERAL, request))
                     report("tool=${JSONObject(command).optString("tool")}")
                     command
                 }, read = { CardMemoryRepository.read(context, it) }, search = { CardMemoryRepository.search(context, it, id) },
                     prepare = { source, draft, memory -> DraftPreparer.prepare(context, record.copy(text = source), draft, turns?.toString(), memory) },
-                    review = { source, drafts, memories -> IntakeCompletionReview.evaluate(general, decision, source, drafts,
-                        record.createdAt, record.zoneId, memories, history, turns) },
+
                     execute = tools::execute, complete = tools::settle,
                     checkpoint = { ConversationCoordinator.checkpoint(context, tools.record, it) }).run(record.text, messages)
                 tools.settle(outcome)

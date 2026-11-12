@@ -63,7 +63,7 @@ internal object DraftPreparer {
         val symbols = SymbolMatcher.match(context, items.map { it.name })
         val resolvedItems = items.mapIndexed { index, item -> item.copy(symbol = symbols[index]) }
         return JSONObject().put("category", category).put("aiState", "ready").put("aiError", "")
-                .apply { noteText?.let { put("noteText", it) } }
+                .apply { if (category == "note") put("noteText", noteText ?: record.text) }
                 .put("ledgerEntry", ledger?.toJson() ?: org.json.JSONObject.NULL)
                 .put("measurementEntry", measurement?.toJson() ?: org.json.JSONObject.NULL)
                 .put("timeEvidence", if (category == "todo") draft.getJSONObject("data").optJSONObject("time_evidence") ?: JSONObject.NULL else JSONObject.NULL)

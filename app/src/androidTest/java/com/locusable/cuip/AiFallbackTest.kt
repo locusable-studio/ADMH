@@ -12,7 +12,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AiFallbackTest {
-    @Test fun onlyTwoVerifiedProfilesEnableAnalysisForNewRecords() = runBlocking {
+    @Test fun oneVerifiedGeneralProfileEnablesAnalysisForNewRecords() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val directory = File(base.cacheDir, "ai-fallback-" + UUID.randomUUID()).apply { mkdirs() }
         val context = object : ContextWrapper(base) {
@@ -27,9 +27,8 @@ class AiFallbackTest {
             val verified = AiConfig("https://example.com/v1", "test-key", "test-model", true)
             AiSettings.save(context, verified, AiProfile.GENERAL)
             assertEquals("pending", CardRepository.get(context, save())!!.category)
-            AiSettings.save(context, verified, AiProfile.JEV)
             assertEquals("pending", CardRepository.get(context, save())!!.category)
-            AiSettings.save(context, AiConfig("https://example.com/v1", "test-key", "changed"), AiProfile.JEV)
+            AiSettings.save(context, AiConfig("https://example.com/v1", "test-key", "changed"), AiProfile.GENERAL)
             val last = CardRepository.get(context, save())!!
             assertEquals("pending", last.category)
             assertEquals("awaiting_model", last.aiState)

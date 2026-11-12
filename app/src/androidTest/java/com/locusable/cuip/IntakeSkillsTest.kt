@@ -3,7 +3,6 @@ package com.locusable.cuip
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.agent.IntakeAgent
-import com.locusable.cuip.agent.IntakeVerdict
 import com.locusable.cuip.agent.skill.ResolveIntentSkill
 import com.locusable.cuip.ai.*
 import com.locusable.cuip.application.intake.DraftPreparer
@@ -30,7 +29,7 @@ class IntakeSkillsTest {
                 val pending = CardRepository.get(context, id)!!
                 val data = if (category == "note") JSONObject().put("contentParts", JSONArray().put("明天提醒我取快递"))
                     else JSONObject().put("entry", JSONObject().put("metric", "手机电量").put("value", "75").put("unit", "%"))
-                var reviews = 0
+
                 val drafts = IntakeAgent(
                     next = {
                         JSONObject().put("tool", "submit").put("entries", JSONArray().put(JSONObject()
@@ -39,10 +38,8 @@ class IntakeSkillsTest {
                             .put("draft", JSONObject().put("category", category).put("data", data)))).toString()
                     },
                     search = { error("明确新建不能触发历史覆盖") },
-                    prepare = { text, draft, memory -> DraftPreparer.prepare(context, pending.copy(text = text), draft, memory = memory) },
-                    review = { _, _, _ -> reviews++; IntakeVerdict("complete", "none") }
+                    prepare = { text, draft, memory -> DraftPreparer.prepare(context, pending.copy(text = text), draft, memory = memory) }
                 ).run(source)
-                assertEquals(if (category == "note") 0 else 1, reviews)
                 assertTrue(IntakeCommitter.commitIntake(context, pending, drafts))
                 val saved = CardRepository.get(context, id)!!
                 assertEquals(category, saved.category)
@@ -84,7 +81,7 @@ class IntakeSkillsTest {
         val result = IntakeAgent(next = {
             calls++
             JSONObject().put("tool", "clarify").put("issue", "other").put("question", "手机电量是多少？").toString()
-        }, search = { error("不需要检索") }, review = { _, _, _ -> error("无草稿无需验收") })
+        }, search = { error("不需要检索") })
             .run("记录手机电量，保存为数值")
         assertEquals(1, calls)
         assertEquals("needs_confirmation", result.single().getString("aiState"))
