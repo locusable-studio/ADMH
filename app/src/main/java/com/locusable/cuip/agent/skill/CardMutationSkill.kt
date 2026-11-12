@@ -14,6 +14,7 @@ internal object CardMutationSkill : IntakeSkill<MutationInput, JSONObject> {
         目标必须来自search且唯一，引用原文指代；对象不明确用clarify，不任取候选，也不以新建笔记代替操作。
         笔记局部修改使用textEdits（before为旧文唯一片段、after为用户新片段），保留其余正文；只有明确全文重写才用text，摘要禁止整篇覆盖。
         物品位置修改提供itemLocations，仅列出目标物品及新位置；数值修改提供完整measurementEntry，保留指标，禁止仅改text。
+        账目修改提供完整ledgerEntry（amount、direction、currency、people、items），保留未要求改变的字段；禁止只改原文。召回textTruncated时先read获取完整正文再修改。
         改日期保留时刻，complete仅用于待办，complete/archive的patch为空。这里只生成操作草稿，授权和落库由程序处理。
         修改提醒时间用patch.reminderTime提供带UTC偏移的ISO-8601日期时间，不计算Unix毫秒。根据当前发言时间理解相对日期，保留未要求改变的原时间部分；原时间从search返回的reminder读取，不能从createdAt猜测。原卡片没有时间且用户也未补齐时，用clarify询问缺失部分，不能默认补齐。
     """.trimIndent()
@@ -23,6 +24,8 @@ internal object CardMutationSkill : IntakeSkill<MutationInput, JSONObject> {
         "reminderTime" to SkillSchema.string(),
         "textEdits" to SkillSchema.array(SkillSchema.obj("before" to SkillSchema.string(), "after" to SkillSchema.string())),
         "itemLocations" to SkillSchema.array(SkillSchema.obj("name" to SkillSchema.string(), "location" to SkillSchema.string())),
+        "ledgerEntry" to SkillSchema.obj("amount" to SkillSchema.string(), "direction" to SkillSchema.string("income", "expense"),
+            "currency" to SkillSchema.string(), "people" to SkillSchema.array(SkillSchema.string()), "items" to SkillSchema.array(SkillSchema.string())),
         "measurementEntry" to SkillSchema.obj("metric" to SkillSchema.string(), "value" to SkillSchema.string(), "unit" to SkillSchema.string()),
         required = emptyList())
 
@@ -48,16 +51,22 @@ internal object CardMutationSkill : IntakeSkill<MutationInput, JSONObject> {
         if (operation !in setOf("update", "complete", "archive")) throw SkillFailure(id, "operation", "未知操作")
         SkillSchema.validate(id, outputSchema, patch, "patch")
         require(operation != "complete" || target.category == "todo")
-        require(patch.keys().asSequence().all { it in setOf("text", "reminderText", "reminderAt", "reminderState", "itemLocations", "measurementEntry", "textEdits") })
+        require(patch.keys().asSequence().all { it in setOf("text", "reminderText", "reminderAt", "reminderState", "itemLocations", "measurementEntry", "textEdits", "ledgerEntry") })
         require(operation == "update" || patch.length() == 0)
         if (operation == "update") {
             require(patch.length() > 0)
+            if (target.category == "ledger") require(patch.has("ledgerEntry")) { "账目修改必须提供ledgerEntry，不能只改正文" }
+            if (patch.has("ledgerEntry")) {
+                require(target.category == "ledger")
+                com.locusable.cuip.domain.card.LedgerEntry.fromJson(patch.getJSONObject("ledgerEntry"))
+            }
             if (patch.has("textEdits")) {
+                require(!target.textTruncated) { "请先read读取完整笔记后再修改" }
                 require(target.category == "note")
                 NoteText.edit(target.text, patch, source)
             }
             if (patch.has("text")) {
-                require(!target.textTruncated) { "召回正文仅为摘要，必须使用textEdits局部替换，禁止用摘要覆盖全文" }
+                require(!target.textTruncated) { "请先read读取完整正文，禁止用截断内容覆盖全文" }
                 NoteText.validate(patch.getString("text"), target.text + source)
             }
             if (target.category == "measurement") require(patch.has("measurementEntry")) { "数值更新必须修改 measurementEntry，不能只改正文" }

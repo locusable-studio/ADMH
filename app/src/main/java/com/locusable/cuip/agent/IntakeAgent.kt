@@ -22,6 +22,7 @@ internal class IntakeAgent(
     private val complete: (suspend (List<JSONObject>) -> Unit)? = null,
     private val checkpoint: suspend (JSONArray) -> Unit = {},
     private val search: suspend (String) -> List<CardMemory>,
+    private val read: suspend (String) -> CardMemory = { error("当前环境不支持读取卡片") },
     private val extract: suspend (String, CardMemory?) -> JSONObject = { _, _ -> error("请使用 submit 并提供完整草稿") },
     private val review: suspend (String, List<JSONObject>, List<CardMemory>) -> IntakeVerdict,
     private val repair: suspend (String, String, CardMemory?) -> JSONObject = { text, _, memory -> extract(text, memory) },
@@ -133,6 +134,14 @@ internal class IntakeAgent(
                         val verdict = ReviewCompletionSkill.clarification(JSONObject().put("question", command.opt("question"))
                             .put("issue", command.opt("issue")))
                         return IntakeReview.unresolved(source, drafts, verdict)
+                    }
+                    "read" -> {
+                        val id = command.getString("id")
+                        require(memories.containsKey(id)) { "只能读取已检索到的卡片" }
+                        val card = read(id)
+                        require(card.id == id && !card.textTruncated) { "读取卡片内容不完整" }
+                        memories[id] = card
+                        JSONObject().put("card", card.toJson())
                     }
                     "search" -> {
                         require(++searches <= 3) { "检索次数已用完，请继续录入" }

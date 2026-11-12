@@ -49,7 +49,7 @@ class LiveReminderHarnessTest {
                     val command = ContentAnalysis.outputText(ResponsesClient.request(general, AiProfile.GENERAL, request))
                     report("tool=${JSONObject(command).optString("tool")}")
                     command
-                }, search = { CardMemoryRepository.search(context, it, id) },
+                }, read = { CardMemoryRepository.read(context, it) }, search = { CardMemoryRepository.search(context, it, id) },
                     prepare = { source, draft, memory -> DraftPreparer.prepare(context, record.copy(text = source), draft, turns?.toString(), memory) },
                     review = { source, drafts, memories -> IntakeCompletionReview.evaluate(general, decision, source, drafts,
                         record.createdAt, record.zoneId, memories, history, turns) },
@@ -86,6 +86,21 @@ class LiveReminderHarnessTest {
             assertEquals(updateDay.atTime(16, 0).atZone(zone).toInstant().toEpochMilli(), CardRepository.get(context, id)!!.reminderAt)
             assertEquals(listOf(id), CardRepository.list(context).filter { !it.archived && it.intakeComplete }.map { it.id })
             report("clarification_and_two_updates=PASS")
+            val ledgerId = CardRepository.save(context, FloatArray(160), "午餐支出50元")!!
+            val ledger = com.locusable.cuip.domain.card.LedgerEntry("50", "expense", items = listOf("午餐"))
+            CardRepository.update(context, ledgerId) {
+                it.put("category", "ledger").put("aiState", "ready").put("ledgerEntry", ledger.toJson())
+            }
+            process(newTurn("把午餐那笔支出从50元改成75元"))
+            assertEquals("75", CardRepository.get(context, ledgerId)!!.ledgerEntry!!.amount)
+            report("ledger_update=PASS")
+            val noteText = "会议记录背景。".repeat(220) + "最终决定周四上线。"
+            val noteId = CardRepository.save(context, FloatArray(160), noteText)!!
+            CardRepository.update(context, noteId) { it.put("category", "note").put("aiState", "ready") }
+            process(newTurn("把会议记录最后的周四上线改成周五上线，其他内容不变"))
+            assertEquals(noteText.replace("周四", "周五"), CardRepository.get(context, noteId)!!.text)
+            report("long_note_tail_update=PASS")
+
         } finally {
             RecordStorage.database(context).sourceIds().forEach { CardRepository.delete(context, it) }
             ConversationCoordinator.closeConversation(context)

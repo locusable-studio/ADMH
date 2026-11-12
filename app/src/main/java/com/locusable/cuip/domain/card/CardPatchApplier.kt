@@ -39,6 +39,15 @@ internal object CardPatchApplier {
                 item.put("location", update.getString("location"))
             }
         }
+        if (patch.has("ledgerEntry")) {
+            require(target.optString("category") == "ledger")
+            val before = LedgerEntry.fromJson(target.getJSONObject("ledgerEntry"))
+            val after = LedgerEntry.fromJson(patch.getJSONObject("ledgerEntry"))
+            describe(title, before.amountLabel, after.amountLabel)
+            if (before.people != after.people) describe(title, before.people.joinToString("、"), after.people.joinToString("、"))
+            if (before.items != after.items) describe(title, before.items.joinToString("、"), after.items.joinToString("、"))
+            target.put("ledgerEntry", after.toJson())
+        }
         if (patch.has("measurementEntry")) {
             val before = MeasurementEntry.fromJson(target.getJSONObject("measurementEntry"))
             val after = MeasurementEntry.fromJson(patch.getJSONObject("measurementEntry"))

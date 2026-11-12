@@ -27,10 +27,11 @@ import com.locusable.cuip.reminders.ReminderManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal object IntakeCommitter {
-    internal suspend fun commitIntake(context: Context, expected: CardRecord, drafts: List<JSONObject>, publishResult: Boolean = true): Boolean = withContext(Dispatchers.IO) {
+    internal suspend fun commitIntake(context: Context, expected: CardRecord, drafts: List<JSONObject>, publishResult: Boolean = true, observations: List<String> = emptyList()): Boolean = withContext(Dispatchers.IO) {
         require(drafts.isNotEmpty())
         require(drafts.joinToString("") { it.getString("text") }.trimEnd() == expected.text.trimEnd())
         val needsConfirmation = drafts.any { it.optString("aiState") in setOf("needs_confirmation", "error") }
@@ -75,7 +76,7 @@ internal object IntakeCommitter {
                 root.remove("intakeReview")
                 root.put("aiState", "ready").put("archived", true).put("vectorEligible", false)
                     .put("conversationOnly", true).put("revision", current.revision + 1)
-                root.put("executionResult", reply)
+                root.put("executionResult", (observations + reply).distinct().joinToString("\n\n"))
                 persist(context, expected.id, root)
                 if (publishResult) notifyOperation(context, root, reply)
                 markChanged(context, expected.id)
@@ -95,11 +96,14 @@ internal object IntakeCommitter {
                     val record = checkNotNull(read(context, reference.getString("id")))
                     record.id to CardMemory(record.id, record.revision, record.text, record.category, record.createdAt,
                         record.items.map { it.name }, record.ledgerEntry?.people.orEmpty(), record.ledgerEntry?.items.orEmpty(), record.measurementEntry,
-                        reminderAt = record.reminderAt, reminderState = record.reminderState, reminderText = record.reminderText, zoneId = record.zoneId)
+                        reminderAt = record.reminderAt, reminderState = record.reminderState, reminderText = record.reminderText, zoneId = record.zoneId, ledger = record.ledgerEntry)
                 }
                 IntakeReview.validate(expected.text, drafts, memories, if (manual) drafts.size else 12)
             }
             val root = metadata(context, expected.id) ?: return@withLock false
+            val priorObservations = root.optJSONArray("agentObservations") ?: JSONArray()
+            val allObservations = ((0 until priorObservations.length()).map { priorObservations.getString(it) } + observations).distinct()
+            root.put("agentObservations", JSONArray(allObservations))
             val operations = drafts.filter { it.optString("operation", "create") != "create" }
             val futureReminders = operations.filter { it.optString("operation") in setOf("complete", "archive") }
                 .mapNotNull { read(context, it.getJSONObject("memoryReference").getString("id")) }
@@ -204,7 +208,7 @@ internal object IntakeCommitter {
                     }
                     appText(R.string.saved_card_result, text.take(text.offsetByCodePoints(0, minOf(100, text.codePointCount(0, text.length)))))
                 }
-                root.put("executionResult", operationResults.joinToString("\n"))
+                root.put("executionResult", (allObservations + operationResults).distinct().joinToString("\n"))
             }
             changedRoots[expected.id] = root
             database(context).saveAll(changedRoots)

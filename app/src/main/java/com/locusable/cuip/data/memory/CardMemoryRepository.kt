@@ -16,7 +16,7 @@ internal object CardMemoryRepository {
     suspend fun search(context: Context, query: String, excludeId: String): List<CardMemory> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext CardRepository.list(context)
             .filter { it.id != excludeId && !it.archived && it.intakeComplete }.take(5)
-            .map(::memory)
+            .map { memory(it) }
         val (lexical, vectorRecords) = CardRepository.indexedSearch(context, query, excludeId)
         val vector = if (vectorRecords.isEmpty()) null else try { SymbolMatcher.embedContent(context, query) }
             catch (error: CancellationException) { throw error }
@@ -40,14 +40,20 @@ internal object CardMemoryRepository {
         }
     }
 
-    private fun memory(record: CardRecord): CardMemory {
+    suspend fun read(context: Context, id: String): CardMemory = withContext(Dispatchers.IO) {
+        val record = requireNotNull(CardRepository.get(context, id)) { "卡片不存在，请重新检索" }
+        require(!record.archived && record.intakeComplete) { "卡片已归档或未完成，请重新检索" }
+        memory(record, full = true)
+    }
+
+    private fun memory(record: CardRecord, full: Boolean = false): CardMemory {
         val text = if (record.category == "note") record.text else ContentVectors.source(record)
-        var end = minOf(1200, text.length)
+        var end = if (full) text.length else minOf(1200, text.length)
         if (end > 0 && end < text.length && text[end - 1].isHighSurrogate()) end--
         return CardMemory(record.id, record.revision, text.substring(0, end), record.category, record.createdAt,
             record.items.filterNot { it.archived }.map { it.name }.take(20),
             record.ledgerEntry?.people.orEmpty(), record.ledgerEntry?.items.orEmpty(),
-            record.measurementEntry, end < text.length, record.reminderAt, record.reminderState, record.reminderText, record.zoneId)
+            record.measurementEntry, end < text.length, record.reminderAt, record.reminderState, record.reminderText, record.ledgerEntry, record.zoneId)
     }
 
     internal fun terms(query: String): Set<String> = ContentIndex.terms(query)

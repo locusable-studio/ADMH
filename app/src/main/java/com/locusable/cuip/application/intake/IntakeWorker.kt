@@ -49,7 +49,7 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
                     throw error
                 }
             }
-            val drafts = kotlinx.coroutines.withTimeoutOrNull(75_000) {
+            val drafts = kotlinx.coroutines.withTimeoutOrNull(if (general.thinkingEnabled && general.supportsThinking) 150_000L else 75_000L) {
                 checkSettings()
                 val pending = ConversationCoordinator.pendingAuthorization(applicationContext, record)
                 if (pending != null && !pending.optBoolean("approved")) {
@@ -84,6 +84,7 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
                             "\n这是同一次录入的多轮补充。后续回答针对上一条assistant问题。entry.text保留原话供审计，但卡片正文不能包含确认词或追问。以下为带时间的轮次数据：" + conversation)
                         ContentAnalysis.outputText(requestModel("draft", general, AiProfile.GENERAL, request))
                     },
+                    read = { cardId -> CardMemoryRepository.read(applicationContext, cardId) },
                     search = { query -> CardMemoryRepository.search(applicationContext, query, id) },
                     prepare = { text, draft, memory ->
                         checkSettings()
@@ -108,8 +109,12 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
             val committed = tools.committed
             android.util.Log.d("CuipIntake", "revision=${record.revision} committed=$committed state=${drafts.first().optString("aiState", "ready")} count=${drafts.size}")
             Result.success()
-        } catch (error: CancellationException) { throw error }
-        catch (error: Exception) {
+        } catch (error: CancellationException) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                executor?.takeIf { it.committed }?.publish()
+            }
+            throw error
+        } catch (error: Exception) {
             executor?.takeIf { it.committed }?.let {
                 it.publish()
                 android.util.Log.w("CuipIntake", "保存已完成，后续模型请求失败；保留实际执行结果", error)

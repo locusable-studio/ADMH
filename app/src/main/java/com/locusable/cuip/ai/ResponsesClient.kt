@@ -45,6 +45,8 @@ object ResponsesClient {
             if (profile == AiProfile.GENERAL) {
                 val reasoning = optJSONObject("reasoning") ?: JSONObject()
                 put("reasoning", reasoning.put("effort", if (config.supportsThinking && config.thinkingEnabled) "low" else "none"))
+                if (config.supportsThinking && config.thinkingEnabled && has("max_output_tokens"))
+                    put("max_output_tokens", maxOf(8192, getInt("max_output_tokens")))
             }
         }
 
@@ -60,7 +62,7 @@ object ResponsesClient {
                 connection.requestMethod = "POST"
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 15_000
-                connection.readTimeout = 45_000
+                connection.readTimeout = if (profile == AiProfile.GENERAL && config.supportsThinking && config.thinkingEnabled) 90_000 else 45_000
                 connection.doOutput = true
                 connection.setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
                 connection.setRequestProperty("Content-Type", "application/json")

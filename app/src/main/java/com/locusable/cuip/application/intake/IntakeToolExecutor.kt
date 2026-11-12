@@ -8,13 +8,21 @@ import com.locusable.cuip.application.conversation.ConversationCoordinator
 import com.locusable.cuip.data.RecordStorage
 import com.locusable.cuip.domain.card.CardRecord
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class IntakeToolExecutor(private val context: Context, initial: CardRecord) {
+internal class IntakeToolExecutor(
+    private val context: Context,
+    initial: CardRecord,
+    private val persist: suspend (CardRecord, List<JSONObject>, List<String>) -> Boolean = { record, drafts, observations ->
+        IntakeCommitter.commitIntake(context, record, drafts, publishResult = false, observations = observations)
+    },
+) {
+
     var record: CardRecord = initial
         private set
     var committed = false
@@ -22,7 +30,7 @@ internal class IntakeToolExecutor(private val context: Context, initial: CardRec
     private var paused = false
     private var settled = false
     private val results = linkedSetOf<String>()
-    private var queryResult: String? = null
+    private val queryResults = linkedSetOf<String>()
 
     suspend fun execute(drafts: List<JSONObject>): AgentToolResult {
         val references = drafts.singleOrNull()?.optJSONArray("queryCards")
@@ -35,7 +43,7 @@ internal class IntakeToolExecutor(private val context: Context, initial: CardRec
                     card
                 }
                 val message = if (cards.isEmpty()) appText(R.string.card_query_empty) else cards.joinToString("\n\n", transform = CardQueryResult::describe)
-                queryResult = message
+                queryResults.add(message)
                 AgentToolResult(JSONObject().put("status", "observed").put("message", message)
                     .put("cards", JSONArray(cards.map { card -> JSONObject().put("id", card.id).put("revision", card.revision)
                         .put("category", card.category).put("content", CardQueryResult.describe(card)) })))
@@ -48,16 +56,25 @@ internal class IntakeToolExecutor(private val context: Context, initial: CardRec
     }
 
     private suspend fun commit(drafts: List<JSONObject>) {
-        if (!IntakeCommitter.commitIntake(context, record, drafts, publishResult = false))
-            throw CancellationException("会话版本已变化，停止旧任务")
-        withContext(Dispatchers.IO) {
-            RecordStorage.mutex.withLock {
-                record = checkNotNull(RecordStorage.read(context, record.id))
-                val root = checkNotNull(RecordStorage.metadata(context, record.id))
-                paused = record.aiState != "ready" || root.optBoolean("authorizationCancelled")
-                committed = record.intakeComplete && !root.optBoolean("authorizationCancelled")
-                queryResult = null
-                root.optString("executionResult").takeIf { it.isNotBlank() }?.let(results::add)
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+            try {
+                if (!persist(record, drafts, queryResults.toList()))
+                    throw CancellationException("会话版本已变化，停止旧任务")
+            } finally {
+                RecordStorage.mutex.withLock {
+                    val current = RecordStorage.read(context, record.id)
+                    val root = RecordStorage.metadata(context, record.id)
+                    if (current != null && root != null && current.revision == record.revision + 1) {
+                        record = current
+                        paused = current.aiState != "ready" || root.optBoolean("authorizationCancelled")
+                        committed = current.intakeComplete && !root.optBoolean("authorizationCancelled")
+                        root.optString("executionResult").takeIf { it.isNotBlank() }?.let {
+                            results.add(it)
+                            queryResults.clear()
+                        }
+                    }
+                }
             }
         }
     }
@@ -71,7 +88,7 @@ internal class IntakeToolExecutor(private val context: Context, initial: CardRec
     }
 
     suspend fun publish() {
-        val message = (results.toList() + listOfNotNull(queryResult)).distinct().joinToString("\n\n")
+        val message = (results.toList() + queryResults.toList()).distinct().joinToString("\n\n")
         if (message.isNotBlank() && (committed || settled))
             ConversationCoordinator.publishExecution(context, record, message)
     }

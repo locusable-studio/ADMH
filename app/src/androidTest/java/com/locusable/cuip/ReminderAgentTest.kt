@@ -27,42 +27,41 @@ class ReminderAgentTest {
             .put("type", "output_text").put("text", JSONObject().put("completion", completion).put("issue", issue)
                 .put("feedback", "核对时间依据").put("question", question).toString()))))).toString()
 
-    @Test fun generalReviewCanAskMissingTimeBeforeDecisionApproval() = runBlocking {
+    @Test fun independentReviewsAgreeOnMissingTime() = runBlocking {
         var calls = 0
         val verdict = IntakeCompletionReview.evaluate(AiConfig(), AiConfig(), "明天提醒我取快递",
             listOf(JSONObject().put("category", "todo").put("reminderState", "needs_time")),
             System.currentTimeMillis(), "Asia/Shanghai", emptyList(), JSONArray()) { _, profile, request ->
             calls++
-            assertEquals(AiProfile.GENERAL, profile)
+            if (profile == AiProfile.JEV) return@evaluate """{"answers":{"completion":{"choice":"clarify"},"issue":{"choice":"time"}}}"""
             assertTrue(request.getString("input").contains("needs_time"))
             response("clarify", "time", "明天几点提醒你？")
         }
         assertEquals("clarify", verdict.completion)
         assertEquals("明天几点提醒你？", verdict.question)
-        assertEquals(1, calls)
+        assertEquals(2, calls)
     }
 
-    @Test fun decisionRejectionReturnsToGeneralModelWithFullConversation() = runBlocking {
-        var calls = 0
-        val history = JSONArray().put(JSONObject().put("role", "user").put("content", "明天取快递"))
-        val verdict = IntakeCompletionReview.evaluate(AiConfig(), AiConfig(), "明天取快递", emptyList(),
+    @Test fun disagreementCanConcludeWithoutResubmittingCorrectDraft() = runBlocking {
+        var generalCalls = 0
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val history = JSONArray().put(JSONObject().put("role", "user").put("content", "明天下午三点取快递"))
+        val verdict = IntakeCompletionReview.evaluate(AiConfig(), AiConfig(), "明天下午三点取快递", emptyList(),
             System.currentTimeMillis(), "Asia/Shanghai", emptyList(), history) { _, profile, request ->
-            when (calls++) {
-                0 -> response("complete", "none")
-                1 -> {
-                    assertEquals(AiProfile.JEV, profile)
-                    assertTrue(request.getString("state").contains("generalAssessment"))
-                    """{"answers":{"completion":{"choice":"clarify"},"issue":{"choice":"time"}}}"""
-                }
-                else -> {
+            if (profile == AiProfile.JEV) {
+                started.complete(Unit)
+                """{"answers":{"completion":{"choice":"clarify"},"issue":{"choice":"time"}}}"""
+            } else {
+                started.await()
+                if (generalCalls++ > 0) {
                     assertTrue(request.getString("input").contains("decisionReview"))
-                    assertTrue(request.getString("input").contains("明天取快递"))
-                    response("clarify", "time", "明天几点？")
+                    assertTrue(request.getString("input").contains("明天下午三点取快递"))
                 }
+                response("complete", "none")
             }
         }
-        assertEquals("clarify", verdict.completion)
-        assertEquals(3, calls)
+        assertEquals("complete", verdict.completion)
+        assertEquals(2, generalCalls)
     }
 
     @Test fun legacyUntimedTodoCanBeScheduledAndThenRescheduledWithIsoTime() = runBlocking {

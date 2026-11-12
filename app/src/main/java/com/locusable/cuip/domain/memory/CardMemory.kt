@@ -17,6 +17,7 @@ internal data class CardMemory(
     val reminderAt: Long? = null,
     val reminderState: String = "none",
     val reminderText: String = "",
+    val ledger: com.locusable.cuip.domain.card.LedgerEntry? = null,
     val zoneId: String = java.time.ZoneId.systemDefault().id,
 ) {
     fun toJson() = identityJson().put("text", text).put("textTruncated", textTruncated).apply { measurement?.let { put("measurementEntry", it.toJson()) } }
@@ -26,6 +27,7 @@ internal data class CardMemory(
         .put("itemNames", org.json.JSONArray(itemNames))
         .put("ledgerPeople", org.json.JSONArray(ledgerPeople)).put("ledgerItems", org.json.JSONArray(ledgerItems))
         .apply {
+            ledger?.let { put("ledgerEntry", it.toJson()) }
             if (category == "todo") put("reminder", JSONObject().put("content", reminderText)
                 .put("state", reminderState).put("zoneId", zoneId)
                 .put("due_at", reminderAt?.let { java.time.Instant.ofEpochMilli(it)
