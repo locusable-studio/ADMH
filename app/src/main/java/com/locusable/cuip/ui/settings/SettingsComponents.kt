@@ -137,7 +137,6 @@ internal fun AboutSettingsPage(contentPadding: PaddingValues) {
                     Text(appText(R.string.build_number, info.longVersionCode), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            ThemeModeCard()
             LanguageSetting()
         }
     }
