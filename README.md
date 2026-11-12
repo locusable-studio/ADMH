@@ -1,0 +1,116 @@
+# Cuip
+
+A voice-first AI card assistant for Android. Capture, find, and manage information through conversation. The assistant responds with text and presents saved information as capsule cards.
+
+This is a private development repository owned by **locusable-studio**.
+
+## Features
+
+- **Voice capture:** Transcribe speech locally and use AI to organize it. One recording can produce multiple cards.
+- **Typed cards:** Notes, tasks and reminders, item locations, ledger entries, and measurements, each with an appropriate presentation.
+- **Multi-turn conversations:** Ask for missing information, retain context within a conversation, and start a new conversation when needed.
+- **Card operations:** Create, update, complete, archive, and query cards through voice.
+- **Card memory:** Combine keyword and vector retrieval over active cards. Archived cards are excluded from memory recall.
+- **App-enforced confirmation:** Intercept operations that require authorization, retain only the latest pending request, and cancel it when the assistant closes.
+- **Android integration:** Default digital assistant support, reminder notifications, and permission setup.
+- **Material UI:** Jetpack Compose and Material 3, English and Simplified Chinese, light and dark themes, and system dynamic colors.
+
+## Agent and storage
+
+The intake flow connects local speech recognition, conversation context, card retrieval, model tool calls, completion review, validation, execution, and result feedback.
+
+Lightweight skills define tasks and structured outputs. Models interpret intent, propose operations, and review results. The app validates fields and authorization, executes changes, persists data, and enforces iteration and cancellation limits. Missing information leads to clarification; unfinished drafts are not immediately saved as cards.
+
+**SQLite** stores cards, recording associations, conversation turns, and index metadata. Audio and downloaded models are stored as files. Keyword indexes and pending vectorization jobs are persistent, with vector work handled in the background.
+
+## Project structure
+
+Kotlin sources live under `app/src/main/java/com/locusable/cuip/`:
+
+```text
+agent/          Agent loop, tool protocols, and lightweight skills
+ai/             Model configuration, clients, structured output, and review protocols
+application/    Conversation coordination, intake execution, commits, and reminder delivery
+domain/         Card domain objects and rules
+data/           SQLite, repositories, card memory, and indexing jobs
+speech/         Audio capture, segmentation, recognition, and speech model management
+symbols/        Local embeddings and icon matching
+ui/             Capsules, conversations, settings, and other Compose screens
+```
+
+Other directories:
+
+- `app/src/main/cpp/`: JNI bridges for speech recognition and embedding inference.
+- `app/src/test/`: Local unit tests.
+- `app/src/androidTest/`: Device tests for the agent, storage, reminders, and UI.
+- `third_party/`: Vendored native build dependencies.
+- `tools/symbols/`: Icon index generation tools.
+
+## Development
+
+The Gradle configuration is the source of truth for build requirements:
+
+- Android Studio with its bundled JBR selected as the Gradle JDK.
+- Android SDK Platform **37**; minimum supported OS: Android **11 / API 30**.
+- NDK **28.2.13676358** and CMake **3.22.1**.
+- The included Gradle Wrapper. Supported native ABIs: `arm64-v8a` and `x86_64`.
+
+Clone and build:
+
+```bash
+git clone https://github.com/locusable-studio/Cuip.git
+cd Cuip
+./gradlew assembleDebug
+```
+
+Alternatively, open the project in Android Studio and sync Gradle. The local SDK path belongs in `local.properties`, which is excluded from version control.
+
+The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. Debug and release builds share an application ID. Builds with different signing keys cannot replace each other; use a test device rather than uninstalling an installation containing user data.
+
+### AI and model setup
+
+Complete general-model, decision-model, and permission setup in the app:
+
+- The general-model client uses the `/responses` protocol.
+- The decision-model client uses the `/systemone` protocol.
+- Enter and verify the service URL, model name, and API key in the app. A provider name alone does not establish protocol compatibility.
+- DeepSeek and OpenAI have URL shortcuts and a thinking-mode switch when supported by the configured endpoint.
+- Local speech recognition defaults to SenseVoice Small INT8. Speech and embedding models are downloaded through the app rather than bundled in the APK.
+- General and decision models currently use remote APIs. Local speech recognition does not make the entire workflow offline.
+
+### Tests
+
+```bash
+# Local unit tests
+./gradlew testDebugUnitTest
+
+# Build the instrumentation test APK
+./gradlew assembleDebugAndroidTest
+
+# Run settings UI regression tests on a connected test device or emulator
+./gradlew connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.locusable.cuip.SettingsRouteHeaderTest
+```
+
+Tests involving live models, speech recognition, or embeddings require the corresponding configuration or downloaded models. UI regression tests do not establish real-model quality.
+
+### Release signing
+
+Keep signing material outside the repository. Set `CUIP_SIGNING_DIR` to a directory containing `keystore.properties` with these keys:
+
+```properties
+storeFile=/absolute/path/to/release.jks
+storePassword=<local-secret>
+keyAlias=<key-alias>
+keyPassword=<local-secret>
+```
+
+```bash
+CUIP_SIGNING_DIR="/path/to/private-signing" ./gradlew assembleRelease
+```
+
+Configure the correct release signing identity before distribution. Do not commit credentials, signing files, personal API configuration, or build artifacts. Project convention requires incrementing `versionCode` in `app/build.gradle.kts` before each commit.
+
+## Third-party resources
+
+See [third_party/README.md](third_party/README.md) for dependency sources, model verification information, and native component details. Icon index tooling is documented in [tools/symbols/README.md](tools/symbols/README.md). Third-party licenses are packaged under [app/src/main/assets/licenses/](app/src/main/assets/licenses/).
