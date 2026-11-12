@@ -66,52 +66,48 @@ internal fun AiSetupScreen(
         catch (_: Exception) { false }
     }
     BackHandler { if (step > 0) previous() }
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        topBar = {
-            TopAppBar(
-                title = { Text(if (profile == null) com.locusable.cuip.ui.settings.settingLabel("权限") else appText(R.string.models), style = MaterialTheme.typography.titleLarge) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer))
-        }
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
-            val scroll = key(profile) { rememberScrollState() }
-            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().imePadding()
-                .verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(appText(R.string.setup_step, step + 1, steps), style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(Modifier.fillMaxWidth().semantics { contentDescription = appText(R.string.setup_step, step + 1, steps) },
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        repeat(steps) { index ->
-                            Surface(Modifier.weight(1f).height(4.dp), shape = RoundedCornerShape(2.dp),
-                                color = if (index <= step) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant) {}
+    MaterialTheme(typography = Typography(), shapes = Shapes()) {
+        SettingsScaffold { padding ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                val scroll = key(profile) { rememberScrollState() }
+                Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().imePadding()
+                    .verticalScroll(scroll).padding(padding),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    SettingsPageTitle(if (profile == null) settingLabel("权限") else appText(R.string.models))
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(appText(R.string.setup_step, step + 1, steps), style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth().semantics { contentDescription = appText(R.string.setup_step, step + 1, steps) },
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            repeat(steps) { index ->
+                                Surface(Modifier.weight(1f).height(4.dp), shape = RoundedCornerShape(2.dp),
+                                    color = if (index <= step) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant) {}
+                            }
                         }
                     }
-                }
-                if (profile != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(com.locusable.cuip.ui.settings.settingLabel(profile.title), style = MaterialTheme.typography.headlineMedium)
-                        Text(appText(if (profile == AiProfile.GENERAL) R.string.general_setup else R.string.decision_setup),
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (profile != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(com.locusable.cuip.ui.settings.settingLabel(profile.title), style = MaterialTheme.typography.headlineMedium)
+                            Text(appText(if (profile == AiProfile.GENERAL) R.string.general_setup else R.string.decision_setup),
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        key(profile) {
+                            AiSettingsCard(profile, continueLabel = appText(R.string.next),
+                                onContinue = if (verified) ({ focus.clearFocus(); step++ }) else null)
+                        }
+                    } else {
+                        Text(com.locusable.cuip.ui.settings.settingLabel("权限"), style = MaterialTheme.typography.headlineMedium)
+                        MicrophonePermissionRow(microphoneAllowed) { microphoneAllowed = it }
+                        PermissionStatusCard(R.drawable.ic_reminder, appText(R.string.notification_permission),
+                            appText(R.string.notification_description), notificationsAllowed, onNotifications)
+                        if (android.os.Build.VERSION.SDK_INT >= 31)
+                            PermissionStatusCard(R.drawable.ic_reminder, appText(R.string.exact_permission),
+                                appText(R.string.exact_description), exactAllowed, onExactAlarm)
+                        PermissionStatusCard(R.drawable.ic_mic, appText(R.string.assistant_permission),
+                            appText(R.string.assistant_description), assistantEnabled, onSetAssistant)
+                        Button(onClick = { finish() }, enabled = permissionsReady && verified,
+                            modifier = Modifier.fillMaxWidth()) { Text(appText(R.string.finish_setup)) }
                     }
-                    key(profile) {
-                        AiSettingsCard(profile, continueLabel = appText(R.string.next),
-                            onContinue = if (verified) ({ focus.clearFocus(); step++ }) else null)
-                    }
-                } else {
-                    Text(com.locusable.cuip.ui.settings.settingLabel("权限"), style = MaterialTheme.typography.headlineMedium)
-                    MicrophonePermissionRow(microphoneAllowed) { microphoneAllowed = it }
-                    PermissionStatusCard(R.drawable.ic_reminder, appText(R.string.notification_permission),
-                        appText(R.string.notification_description), notificationsAllowed, onNotifications)
-                    if (android.os.Build.VERSION.SDK_INT >= 31)
-                        PermissionStatusCard(R.drawable.ic_reminder, appText(R.string.exact_permission),
-                            appText(R.string.exact_description), exactAllowed, onExactAlarm)
-                    PermissionStatusCard(R.drawable.ic_mic, appText(R.string.assistant_permission),
-                        appText(R.string.assistant_description), assistantEnabled, onSetAssistant)
-                    Button(onClick = { finish() }, enabled = permissionsReady && verified,
-                        modifier = Modifier.fillMaxWidth()) { Text(appText(R.string.finish_setup)) }
                 }
             }
         }

@@ -1,6 +1,11 @@
 package com.locusable.cuip.ui.settings
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
@@ -16,26 +21,37 @@ import com.locusable.cuip.appText
 
 @Composable
 internal fun LanguageSetting() {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     var choosing by rememberSaveable { mutableStateOf(false) }
     val selected = AppLanguage.selection().substringBefore(',').substringBefore('-')
     val choices = listOf("" to appText(R.string.system_language), "en" to "English", "zh" to "简体中文")
-    SettingsRow(appText(R.string.language), choices.firstOrNull { it.first == selected }?.second ?: choices.first().second) {
+    SettingsRow(appText(R.string.language), choices.firstOrNull { it.first == selected }?.second ?: choices.first().second, R.drawable.ic_language) {
         choosing = true
     }
     if (choosing) AlertDialog(
         onDismissRequest = { choosing = false },
         title = { Text(appText(R.string.language)) },
         text = {
-            Column(Modifier.selectableGroup()) {
-                choices.forEach { (tag, label) ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                        .selectable(selected == tag, role = Role.RadioButton, onClick = {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                choices.forEachIndexed { index, (tag, label) ->
+                    val shape = RoundedCornerShape(
+                        topStart = if (index == 0) 24.dp else 4.dp,
+                        topEnd = if (index == 0) 24.dp else 4.dp,
+                        bottomStart = if (index == choices.lastIndex) 24.dp else 4.dp,
+                        bottomEnd = if (index == choices.lastIndex) 24.dp else 4.dp)
+                    Surface(shape = shape,
+                        color = if (selected == tag) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = if (selected == tag) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxWidth().clip(shape)
+                        .selectable(selected == tag, enabled = selected != tag, role = Role.RadioButton, onClick = {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             choosing = false
                             AppLanguage.select(tag)
-                        }).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected == tag, onClick = null)
-                        Spacer(Modifier.width(16.dp))
-                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                        })) {
+                        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                            if (selected == tag) Icon(painterResource(R.drawable.ic_language_selected), null, tint = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
             }

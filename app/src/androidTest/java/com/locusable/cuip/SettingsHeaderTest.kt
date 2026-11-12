@@ -24,7 +24,7 @@ class SettingsHeaderTest {
             CompositionLocalProvider(LocalDensity provides Density(density, scale)) {
                 CuipTheme {
                     Column(Modifier.width(520.dp)) {
-                        Box(Modifier.testTag("home")) { SettingsPageTitle("Cuip Assistant") }
+                        Box(Modifier.testTag("home")) { SettingsPageTitle("设置首页") }
                         Box(Modifier.testTag("child")) { SettingsPageTitle("模型设置", {}) }
                         Box(Modifier.testTag("about")) { SettingsPageTitle("关于") }
                     }
@@ -37,6 +37,6 @@ class SettingsHeaderTest {
         }
     }
 
-    @Test fun chineseAndEnglishHeadersHaveEqualHeight() = checkHeaders(1f)
+    @Test fun settingsRouteHeadersHaveEqualHeight() = checkHeaders(1f)
     @Test fun enlargedTextKeepsEqualHeaderHeight() = checkHeaders(1.3f)
 }

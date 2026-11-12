@@ -17,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -44,6 +43,7 @@ import com.locusable.cuip.ui.settings.AiConfigurationRow
 import com.locusable.cuip.ui.settings.DataMigrationBanner
 import com.locusable.cuip.ui.settings.MicrophonePermissionRow
 import com.locusable.cuip.ui.settings.PermissionStatusCard
+import com.locusable.cuip.ui.settings.SettingsScaffold
 import com.locusable.cuip.ui.settings.SettingsBottomBar
 import com.locusable.cuip.ui.settings.SettingsGroup
 import com.locusable.cuip.ui.settings.SettingsNavigationRow
@@ -112,9 +112,6 @@ internal fun AppContent(
     val models = remember { SpeechModelStore.get(context) }
     val export = rememberRecordExport()
     val settingsScroll = rememberScrollState()
-    val scroll = key(settings, profile, settingsPage) {
-        TopAppBarDefaults.pinnedScrollBehavior()
-    }
 val detailOpen = !settings || profile != null || (settingsPage != null && settingsPage != "权限" && settingsPage != "关于")
 val navigateBack: () -> Unit = {
     focusManager.clearFocus()
@@ -142,45 +139,8 @@ androidx.activity.compose.PredictiveBackHandler(enabled = detailOpen) { events -
         throw cancelled
     }
 }
-MaterialTheme(typography = com.locusable.cuip.ui.theme.Typography) {
-    Scaffold(
-
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-topBar = {
-            if (!settings) {
-
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer), horizontalAlignment = Alignment.CenterHorizontally) {
-            MaterialTheme(typography = Typography()) {
-                TopAppBar(
-                    title = { Text(settingLabel(profile?.title ?: settingsPage ?: if (settings) "Cuip Assistant" else if (notificationRecordId != null) appText(R.string.record_details) else appText(R.string.archive_records))) },
-                    navigationIcon = {
-                        if (detailOpen && WindowInsets.isImeVisible) {
-                            IconButton(onClick = navigateBack) { AppIcon(R.drawable.ic_back, appText(R.string.back)) }
-                        }
-                    },
-                    scrollBehavior = scroll
-                )
-            }
-            if (!settings && notificationRecordId == null) TextField(
-                value = query, onValueChange = { query = it },
-                modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).semantics { contentDescription = appText(R.string.search_archive) },
-                singleLine = true, shape = MaterialTheme.shapes.extraLarge,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                    unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent),
-                placeholder = { Text(appText(R.string.search_archive)) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                leadingIcon = { AppIcon(R.drawable.ic_search) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { AppIcon(R.drawable.ic_close, appText(R.string.clear_search)) } }
-            )
-            }
-            }
-        },
-
+MaterialTheme(typography = androidx.compose.material3.Typography(), shapes = Shapes()) {
+    SettingsScaffold(
         bottomBar = {
             Box(Modifier.fillMaxWidth().navigationBarsPadding().imePadding(), contentAlignment = Alignment.Center) {
                 if (!WindowInsets.isImeVisible) Box(Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
@@ -195,17 +155,17 @@ topBar = {
             }
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
 androidx.compose.animation.Crossfade(targetState = Triple(settings, profile, settingsPage), animationSpec = androidx.compose.animation.core.tween(300), label = "settingsPage", modifier = Modifier.fillMaxSize().graphicsLayer { val progress = backProgress.value; scaleX = 1f - 0.08f * progress; scaleY = scaleX; translationX = (if (backFromLeft) 1 else -1) * 16.dp.toPx() * progress; shape = RoundedCornerShape(32.dp * progress); clip = progress > 0f }) { (displaySettings, displayProfile, displayPage) ->
 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
 when {
     displayProfile != null -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().imePadding()
-        .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        .verticalScroll(rememberScrollState()).padding(padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsPageTitle(settingLabel(displayProfile.title), navigateBack)
         key(displayProfile) { com.locusable.cuip.ui.settings.AiSettingsCard(displayProfile!!) }
     }
 displayPage == "权限" -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
-    .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
+    .verticalScroll(rememberScrollState()).padding(padding),
     verticalArrangement = Arrangement.spacedBy(12.dp)) {
     SettingsPageTitle(settingLabel("权限"))
 if (!permissionsNeedAction) {
@@ -228,9 +188,9 @@ Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), verticalArrangem
     PermissionStatusCard(R.drawable.ic_mic, appText(R.string.assistant_permission), appText(R.string.assistant_description), assistantEnabled, onSetAssistant)
 }
 }
-displayPage == "关于" -> AboutSettingsPage()
+displayPage == "关于" -> AboutSettingsPage(padding)
     displayPage in listOf("外观", "语音输入", "模型设置", "记录") -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
-        .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        .verticalScroll(rememberScrollState()).padding(padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsPageTitle(settingLabel(checkNotNull(displayPage)), navigateBack)
         when (displayPage) {
 "外观" -> SettingsGroup {
@@ -275,7 +235,7 @@ SettingsRow(appText(R.string.archive_records), icon = R.drawable.ic_archive) { q
     }
 
 displayPage != null -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
-        .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        .verticalScroll(rememberScrollState()).padding(padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsPageTitle(settingLabel(checkNotNull(displayPage)), navigateBack)
         if (displayPage == "语音模型") Surface(shape = RoundedCornerShape(24.dp), color = settingsContainerColor()) {
             Column(Modifier.padding(16.dp)) { ModelDownloadCard(models, standalone = true) }
@@ -283,7 +243,7 @@ displayPage != null -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
     }
 
 displaySettings -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(settingsScroll)
-    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
+    .padding(padding),
     verticalArrangement = Arrangement.spacedBy(12.dp)) {
     SettingsPageTitle("Cuip Assistant")
     DataMigrationBanner {
@@ -319,18 +279,38 @@ displaySettings -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().vertical
                     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                     LaunchedEffect(targetRecordId, filtered) {
                         val target = targetRecordId ?: return@LaunchedEffect
-                        var index = 0
+                        var index = if (notificationRecordId == null) 2 else 1
                         for ((_, entries) in groups) {
                             index++
                             val offset = entries.indexOfFirst { it.id == target }
-                            if (offset >= 0) { listState.scrollToItem(index + offset); onTargetHandled(); break }
+                            if (offset >= 0) { listState.scrollToItem(if (notificationRecordId != null) 0 else index + offset); onTargetHandled(); break }
                             index += entries.size
                         }
                     }
                     LazyColumn(state = listState, modifier = Modifier.widthIn
-(max = 840.dp).fillMaxSize().imePadding(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
+(max = 720.dp).fillMaxSize().imePadding(),
+                        contentPadding = padding,
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
+
+                        item(key = "records-title") {
+                            SettingsPageTitle(appText(if (notificationRecordId != null) R.string.record_details else R.string.archive_records), navigateBack)
+                        }
+                        if (notificationRecordId == null) item(key = "archive-search") { TextField(
+                            value = query, onValueChange = { query = it },
+                            modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().semantics { contentDescription = appText(R.string.search_archive) },
+                            singleLine = true, shape = MaterialTheme.shapes.extraLarge,
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                                unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent),
+                            placeholder = { Text(appText(R.string.search_archive)) },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                            leadingIcon = { AppIcon(R.drawable.ic_search) },
+                            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { AppIcon(R.drawable.ic_close, appText(R.string.clear_search)) } }
+                        )
+                        }
 
                         if (filtered.isEmpty()) item {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (WindowInsets.isImeVisible) 12.dp else 40.dp),

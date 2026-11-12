@@ -105,7 +105,7 @@ internal fun SettingsRow(title: String, subtitle: String? = null, icon: Int? = n
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
                 Icon(painterResource(icon), null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(20.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text(settingLabel(title), style = MaterialTheme.typography.titleMedium)
@@ -129,8 +129,8 @@ internal fun ThemeModeCard() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val mode by ThemePreference.modeState(context).collectAsState()
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(appText(R.string.theme_mode), style = MaterialTheme.typography.titleMedium)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(appText(R.string.theme_mode), style = MaterialTheme.typography.labelLarge)
             Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                 BoxWithConstraints(Modifier.padding(4.dp)) {
                     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
@@ -151,13 +151,16 @@ internal fun ThemeModeCard() {
                     val width = (maxWidth - 8.dp) / 3
 
                     val position by animateFloatAsState(mode.ordinal.toFloat(), spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow), label = "themeSelection")
-                    Box(Modifier.offset(x = (width + 4.dp) * position).width(width).height(48.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.primary))
+                    Box(Modifier.offset(x = (width + 4.dp) * position).width(width).height(40.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.primary))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         ThemeMode.entries.forEach { option ->
-                            Box(Modifier.weight(1f).height(48.dp).selectable(mode == option, role = Role.RadioButton, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+                            val foreground by animateColorAsState(
+                                if (mode == option) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                spring(stiffness = Spring.StiffnessMedium), label = "themeText")
+                            Box(Modifier.weight(1f).height(40.dp).selectable(mode == option, role = Role.RadioButton, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
                                 onClick = { ThemePreference.setMode(context, option) }), contentAlignment = Alignment.Center) {
                                 Text(if (option == ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(option.label), fontWeight = FontWeight.Medium,
-                                    color = if (mode == option) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    color = foreground, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             }
                         }
                     }

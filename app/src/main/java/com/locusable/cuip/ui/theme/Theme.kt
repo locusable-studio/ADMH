@@ -12,12 +12,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 internal enum class ThemeMode(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色") }
 
 internal object ThemePreference {
-    private val dynamic = MutableStateFlow(false)
+    private val dynamic = MutableStateFlow(true)
     private val mode = MutableStateFlow(ThemeMode.SYSTEM)
     private var initialized = false
     fun state(context: Context): MutableStateFlow<Boolean> {
         if (!initialized) {
-            dynamic.value = context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getBoolean("dynamic", false)
+            dynamic.value = context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getBoolean("dynamic", true)
             mode.value = runCatching { ThemeMode.valueOf(context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getString("mode", "SYSTEM")!!) }.getOrDefault(ThemeMode.SYSTEM)
             initialized = true
         }

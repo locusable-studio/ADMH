@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.*
@@ -35,11 +36,6 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabe
     }
     val focus = LocalFocusManager.current
     val enabled = !editor.loading && editor.action == null
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = MaterialTheme.colorScheme.surface,
-        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-        disabledContainerColor = MaterialTheme.colorScheme.surface,
-        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant)
     val complete = editor.baseUrl.isNotBlank() && editor.model.isNotBlank() && editor.apiKey.isNotBlank()
     val continueReady = editor.verified && onContinue != null
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -54,25 +50,19 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabe
         }
         OutlinedTextField(value = editor.baseUrl, onValueChange = { editor.edit(url = it) },
             label = { Text(appText(R.string.base_url)) }, singleLine = true, enabled = enabled,
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-            colors = fieldColors,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
             suffix = { Text("/${profile.endpointPath}") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = editor.model, onValueChange = { editor.edit(name = it) },
             label = { Text(appText(R.string.model_name)) }, singleLine = true, enabled = enabled,
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-            colors = fieldColors,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = editor.apiKey, onValueChange = { editor.edit(key = it) },
             label = { Text(appText(R.string.api_key)) }, singleLine = true, enabled = enabled,
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-            colors = fieldColors,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
             modifier = Modifier.fillMaxWidth())
         if (profile == AiProfile.GENERAL && AiConfig(editor.baseUrl).supportsThinking) {
-            ListItem(
+            ListItem(modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)),
                 headlineContent = { Text(appText(R.string.ai_thinking)) },
                 supportingContent = { Text(appText(R.string.ai_thinking_hint)) },
                 trailingContent = {
