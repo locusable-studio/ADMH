@@ -21,18 +21,18 @@ android {
             version = "3.22.1"
         }
     }
-    namespace = "com.locusable.cuip"
+    namespace = "com.locusable.admh"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.locusable.cuip"
+        applicationId = "com.locusable.admh"
         minSdk = 30
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release"; targets += listOf("cuip-whisper", "cuip-embedding") } }
         targetSdk = 37
-        versionCode = 1269
+        versionCode = 1270
         versionName = "2026.10.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -60,6 +60,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    bundle { language { enableSplit = false } }
     androidResources { noCompress += "f32" }
     buildFeatures {
         compose = true

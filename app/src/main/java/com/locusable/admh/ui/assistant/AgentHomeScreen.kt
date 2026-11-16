@@ -1,0 +1,181 @@
+package com.locusable.admh.ui.assistant
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import com.locusable.admh.R
+import com.locusable.admh.appText
+import com.locusable.admh.capture.AmbientRecorder
+import com.locusable.admh.ui.common.AppIcon
+import com.locusable.admh.ui.settings.SettingsPageTitle
+import com.locusable.admh.ui.settings.SettingsGroup
+import com.locusable.admh.ui.settings.SettingsRow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AgentHomeScreen(voice: VoiceViewModel, padding: PaddingValues, onOpenSettings: () -> Unit,
+    onOpenNotes: () -> Unit, onOpenMemories: () -> Unit,
+    onCapture: (Boolean) -> Unit, onOpenPrerequisite: (String) -> Unit = { onOpenSettings() }) {
+    val content by voice.assistantContent.collectAsState(initial = AssistantContentState())
+    val capture by AmbientRecorder.state.collectAsState()
+    val typing = WindowInsets.isImeVisible
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val speechState by voice.models.state.collectAsState()
+    val enrolling by com.locusable.admh.speaker.SpeakerEnrollment.active.collectAsState()
+    var capturePermissionsAllowed by remember { mutableStateOf(com.locusable.admh.capture.hasMemoryCapturePermissions(context)) }
+    var captureAllowed by remember { mutableStateOf(com.locusable.admh.capture.canToggleMemoryCapture(context)) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, speechState, enrolling, capture.recording) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                captureAllowed = com.locusable.admh.capture.canToggleMemoryCapture(context)
+                capturePermissionsAllowed = com.locusable.admh.capture.hasMemoryCapturePermissions(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        captureAllowed = com.locusable.admh.capture.canToggleMemoryCapture(context)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    var input by rememberSaveable { mutableStateOf("") }
+    var inputId by rememberSaveable { mutableStateOf("${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}") }
+    var sending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val current = content.conversation
+    val messages = content.completedMessages + content.conversationMessages + if (current != null) listOf(ConversationMessage(
+        when (current.aiState) {
+            "pending" -> current.aiError.ifBlank { appText(R.string.conversation_processing) }
+            "needs_confirmation" -> clarificationQuestion(content.issue)
+            "awaiting_model" -> appText(R.string.conversation_model_required)
+            else -> current.aiError
+        }, false)) else emptyList()
+    val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
+var firstScroll by remember { mutableStateOf(true) }
+    var previousItemCount by remember { mutableIntStateOf(0) }
+    val prerequisitesMissing = speechState != com.locusable.admh.speech.ModelState.Ready || !capturePermissionsAllowed
+    val headerCount = 2 + (if (prerequisitesMissing) 1 else 0) + (if (!typing) 1 else 0)
+    LaunchedEffect(messages, typing) {
+        val lastVisible = scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        val nearBottom = lastVisible >= previousItemCount - 2
+        if (messages.isNotEmpty() && (firstScroll || nearBottom || sending)) {
+            scroll.animateScrollToItem(headerCount + messages.lastIndex)
+            firstScroll = false
+        }
+        previousItemCount = headerCount + messages.size
+    }
+    fun send() {
+        if (sending || input.isBlank()) return
+        val text = input.trim()
+        sending = true
+        error = ""
+        scope.launch {
+            try {
+                if (voice.sendText(text, inputId)) { input = ""; inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"; focus.clearFocus() }
+                else error = appText(R.string.chat_send_failed)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { error = appText(R.string.chat_send_failed) }
+            finally { sending = false }
+        }
+    }
+    BoxWithConstraints(Modifier.widthIn(max = 720.dp).fillMaxSize().padding(padding)) {
+    val inputLines = if (maxHeight < 360.dp) 2 else 4
+    Column(Modifier.fillMaxSize().testTag("agent-home"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(state = scroll, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item(key = "home-title") {
+        SettingsPageTitle(appText(R.string.app_name), actions = {
+            IconButton(onClick = onOpenSettings) { AppIcon(R.drawable.ic_settings, appText(R.string.settings)) }
+        })
+        }
+        if (prerequisitesMissing) item(key = "prerequisites") { SettingsGroup {
+            if (speechState != com.locusable.admh.speech.ModelState.Ready)
+                SettingsRow(appText(R.string.speech_model), appText(R.string.capture_model_required), R.drawable.ic_mic) {
+                    onOpenPrerequisite("语音模型")
+                }
+            if (!capturePermissionsAllowed) SettingsRow(appText(R.string.permissions), appText(R.string.capture_permissions_hint), R.drawable.ic_nav_permission,
+                enabled = true) { onOpenPrerequisite("权限") }
+        }
+        }
+        item(key = "capture") { Surface(shape = com.locusable.admh.ui.components.AppShapes.container, color = MaterialTheme.colorScheme.surface) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(appText(if (capture.recording) R.string.capture_on else R.string.capture_off), style = MaterialTheme.typography.titleMedium)
+                    if (!typing && capture.error.isNotBlank()) Text(capture.error, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error)
+                }
+                Switch(capture.recording, onCheckedChange = onCapture, enabled = captureAllowed && !capture.stopping,
+                    modifier = Modifier.semantics { contentDescription = appText(R.string.all_day_memory) })
+            }
+        }
+        }
+        if (!typing) item(key = "navigation") { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HomeNavigationButton(appText(R.string.all_day_memory), R.drawable.ic_mic, onOpenMemories, Modifier.weight(1f))
+            HomeNavigationButton(appText(R.string.note_cards), R.drawable.ic_note, onOpenNotes, Modifier.weight(1f))
+        }
+        }
+        if (messages.isEmpty()) item(key = "empty") {
+            com.locusable.admh.ui.components.AppEmptyState(appText(R.string.memory_chat_title), appText(R.string.memory_chat_hint))
+        } else {
+            itemsIndexed(messages) { _, message ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start) {
+                    Surface(Modifier.fillMaxWidth(0.92f), shape = com.locusable.admh.ui.components.AppShapes.container,
+                        color = if (message.fromUser) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface) {
+                        Column(Modifier.padding(12.dp)) {
+                            androidx.compose.foundation.text.selection.SelectionContainer { Text(message.text) }
+                        }
+                    }
+                }
+            }
+        }
+        }
+        if (current?.aiState == "pending") Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            IconButton(onClick = { scope.launch {
+                try { voice.cancelTask(current) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { error = appText(R.string.cancel_task_failed) }
+            } }) { AppIcon(R.drawable.ic_stop, appText(R.string.cancel_task)) }
+        }
+        if (error.isNotBlank() || content.failed) Text(error.ifBlank { appText(R.string.read_failed) }, color = MaterialTheme.colorScheme.error)
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.locusable.admh.ui.components.AppTextField(input, { if (it.length <= 12_000) { input = it; inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}" } }, Modifier.weight(1f).testTag("chat-input"),
+                enabled = !sending,
+                placeholder = { Text(appText(R.string.memory_chat_placeholder)) }, maxLines = inputLines,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }))
+            FilledIconButton(onClick = ::send, enabled = !sending && input.isNotBlank(), modifier = Modifier.size(52.dp).testTag("chat-send")) {
+                AppIcon(R.drawable.ic_send, appText(R.string.chat_send))
+            }
+        }
+    }
+}
+
+}
+
+@Composable
+private fun HomeNavigationButton(title: String, icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FilledTonalButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp),
+        shape = com.locusable.admh.ui.components.AppShapes.container,
+        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+        Icon(androidx.compose.ui.res.painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    }
+}

@@ -1,0 +1,22 @@
+package com.locusable.admh.speaker
+
+internal data class SpeakerTurn(val start: Float, val end: Float, val speaker: Int)
+internal data class SpeakerInterval(val start: Int, val end: Int, val speaker: Int?)
+
+internal fun speakerIntervals(turns: List<SpeakerTurn>, sampleCount: Int): List<SpeakerInterval> {
+    require(sampleCount >= 0)
+    val ranges = turns.filter { it.start.isFinite() && it.end.isFinite() }.mapNotNull {
+        val start = (it.start * 16_000).toInt().coerceIn(0, sampleCount)
+        val end = (it.end * 16_000).toInt().coerceIn(0, sampleCount)
+        if (end > start) SpeakerInterval(start, end, it.speaker) else null
+    }
+    val boundaries = (listOf(0, sampleCount) + ranges.flatMap { listOf(it.start, it.end) }).distinct().sorted()
+    val result = mutableListOf<SpeakerInterval>()
+    boundaries.zipWithNext().forEach { (start, end) ->
+        val speaker = ranges.filter { it.start < end && it.end > start }.map { it.speaker }.distinct().singleOrNull()
+        val last = result.lastOrNull()
+        if (last != null && last.speaker == speaker && last.end == start) result[result.lastIndex] = last.copy(end = end)
+        else result.add(SpeakerInterval(start, end, speaker))
+    }
+    return result
+}

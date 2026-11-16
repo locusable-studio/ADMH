@@ -1,0 +1,5 @@
+<resources>
+    <string name="retry_action">重试</string>
+    <string name="speaker_delete_failed">删除声纹失败，请重试。</string>
+    <string name="local_model_downloaded">已下载 · %1$d MB</string>
+</resources>

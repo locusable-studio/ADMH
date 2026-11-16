@@ -1,0 +1,37 @@
+<resources>
+    <string name="speakers">声纹</string>
+    <string name="speaker_model">声纹模型</string>
+    <string name="speaker_manage">录入并命名声纹，识别说话人</string>
+    <string name="speaker_model_hint">本地说话人识别与分段 · 支持中英文</string>
+    <string name="speaker_add">添加声纹</string>
+    <string name="speaker_name">名字</string>
+    <string name="speaker_self">这是我</string>
+    <string name="speaker_self_hint">对话中提到“我”时使用这个声纹</string>
+    <string name="speaker_rerecord">重新录入</string>
+    <string name="speaker_edit">编辑声纹</string>
+    <string name="speaker_delete">删除声纹</string>
+    <string name="speaker_delete_hint">删除这个声纹？记忆文字会保留，原有说话人将显示为未识别。</string>
+    <string name="speaker_read_hint">请在安静的环境中，由同一个人用平时的声音朗读两段文字，保持日常距离和音量。这两段录音不会保存为记忆。</string>
+    <string name="speaker_read_first">朗读第一段</string>
+    <string name="speaker_read_second">朗读第二段</string>
+    <string name="speaker_record">开始朗读</string>
+    <string name="speaker_progress">已采集人声：%1$d / 15 秒</string>
+    <string name="speaker_checking">正在检查声纹…</string>
+    <string name="speaker_ready">声纹检查通过，保存后用于后续记忆识别。</string>
+    <string name="speaker_next">下一段</string>
+    <string name="speaker_unknown">未识别</string>
+    <string name="speaker_other">其他人</string>
+    <string name="speaker_too_short">清晰人声不足，请在安静的环境中重新朗读。</string>
+    <string name="speaker_inconsistent">两段声音不够一致，或包含多人声音，请由同一个人重新录入。</string>
+    <string name="speaker_interrupted">录音已中断，请重新录入。</string>
+    <string name="speaker_busy">正在录入声纹</string>
+    <string name="speaker_save_failed">保存失败，请检查名字是否重复后重试。</string>
+    <string name="speaker_download_failed">下载失败，请检查网络和剩余空间后重试。</string>
+    <string name="speaker_model_required">请先下载声纹模型</string>
+    <string name="speaker_permission">请允许麦克风权限后录入声纹</string>
+    <string name="speaker_empty">还没有声纹</string>
+    <string name="speaker_passage_first">今天早上，我打开窗户，听见外面有人说话，还有车辆经过的声音。我准备先整理今天的安排，再处理手边的事情。如果时间允许，下午想出去走一走，买一些水果和日用品，然后回家做饭。</string>
+    <string name="speaker_passage_second">和别人讨论事情时，我通常会先听清楚对方的想法，再说明自己的意见。遇到不确定的地方，可以慢一点，也可以重新说一遍。现在我用平时自然说话的声音，读完这段文字，留下清楚、稳定的声音记录。</string>
+    <string name="speaker_save">保存</string>
+    <string name="speaker_model_ready">已下载 · 34 MB</string>
+</resources>

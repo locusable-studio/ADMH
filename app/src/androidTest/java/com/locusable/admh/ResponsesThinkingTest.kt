@@ -1,0 +1,37 @@
+package com.locusable.admh
+
+import com.locusable.admh.ai.AiConfig
+import com.locusable.admh.ai.AiProfile
+import com.locusable.admh.ai.ResponsesClient
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class ResponsesThinkingTest {
+    @Test fun generalRequestsDisableThinkingWithoutChangingSource() {
+        val original = JSONObject().put("input", "明天下午三点取快递")
+            .put("reasoning", JSONObject().put("effort", "high"))
+        val body = ResponsesClient.requestBody(AiProfile.GENERAL, original)
+        assertEquals("none", body.getJSONObject("reasoning").getString("effort"))
+        assertEquals(original.getString("input"), body.getString("input"))
+        assertEquals("high", original.getJSONObject("reasoning").getString("effort"))
+        assertEquals("none", ResponsesClient.requestBody(AiProfile.GENERAL, JSONObject())
+            .getJSONObject("reasoning").getString("effort"))
+    }
+
+@Test fun thinkingOnlyEnabledForOfficialGeneralProviders() {
+    for (url in listOf("https://api.deepseek.com/responses", "https://api.openai.com/v1/responses")) {
+        val config = AiConfig(baseUrl = url, thinkingEnabled = true)
+        assertTrue(config.supportsThinking)
+        assertEquals("low", ResponsesClient.requestBody(AiProfile.GENERAL, JSONObject(), config)
+            .getJSONObject("reasoning").getString("effort"))
+    }
+    for (url in listOf("https://example.com/v1", "https://api.openai.com.example.com", "https://api.deepseek.com@evil.com", "invalid")) {
+        val config = AiConfig(baseUrl = url, thinkingEnabled = true)
+        assertFalse(config.supportsThinking)
+        assertEquals("none", ResponsesClient.requestBody(AiProfile.GENERAL, JSONObject(), config)
+            .getJSONObject("reasoning").getString("effort"))
+    }
+}
+
+}

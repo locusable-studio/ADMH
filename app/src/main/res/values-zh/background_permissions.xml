@@ -1,0 +1,10 @@
+<resources>
+    <string name="battery_saver_permission">关闭节电模式</string>
+    <string name="battery_saver_description">可选 · 减少长时间录音时的系统节电限制</string>
+    <string name="battery_optimization_permission">不限制电池使用</string>
+    <string name="battery_optimization_description">可选 · 在系统电池优化列表中找到 ADMH，设置为不优化或不限制</string>
+    <string name="background_launch_permission">后台运行与自启动</string>
+    <string name="background_launch_description">可选 · 在应用设置中允许后台运行或自启动，部分手机需在电池管理或手机管家中设置</string>
+    <string name="background_launch_restricted">可选 · 系统当前限制了后台活动，可在应用设置中调整电池与后台运行限制</string>
+    <string name="permission_settings_unavailable">请打开系统设置，找到 ADMH 后调整相关选项</string>
+</resources>

@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name" translatable="false">Note Harness</string>
+    <string name="app_name" translatable="false">ADMH</string>
     <string name="new_conversation">New conversation</string>
 </resources>

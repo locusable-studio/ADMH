@@ -1,0 +1,109 @@
+package com.locusable.admh.ai
+
+import com.locusable.admh.agent.ModelCallException
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.json.JSONObject
+
+internal class AiHttpException(val status: Int, message: String) : ModelCallException(message)
+
+object ResponsesClient {
+    internal fun testRequest(config: AiConfig): JSONObject = JSONObject()
+        .put("model", config.model.trim()).put("store", false)
+        .put("input", "Call connection_test with ok=true. This tests native function calling.")
+        .put("tools", org.json.JSONArray().put(JSONObject().put("type", "function").put("name", "connection_test")
+            .put("parameters", com.locusable.admh.agent.skill.SkillSchema.obj("ok" to JSONObject().put("type", "boolean")))
+            .put("strict", false)))
+        .put("tool_choice", if (config.supportsThinking && config.thinkingEnabled) "auto" else "required").put("parallel_tool_calls", false)
+        .put("max_output_tokens", if (config.supportsThinking && config.thinkingEnabled) 8192 else 512)
+
+    internal fun validateResponse(body: String) {
+        val response = JSONObject(body)
+        check(response.optString("status") == "completed") { "接口已响应，但测试输出未完成" }
+        val output = response.optJSONArray("output") ?: error("接口响应缺少 output")
+        val calls = (0 until output.length()).map { output.getJSONObject(it) }
+            .filter { it.optString("type") == "function_call" }
+        check(calls.size == 1) { "服务必须支持 Responses 原生工具调用" }
+        val call = calls.single()
+        check(call.optString("name") == "connection_test" && call.optString("call_id").isNotBlank()) { "工具调用格式不正确" }
+        check(JSONObject(call.getString("arguments")).opt("ok") == true) { "工具测试未成功" }
+    }
+
+    suspend fun testConnection(config: AiConfig) = postTest(config, AiProfile.GENERAL, testRequest(config), ::validateResponse)
+
+    internal suspend fun postTest(config: AiConfig, profile: AiProfile, request: JSONObject, validate: (String) -> Unit) {
+        validate(request(config, profile, request))
+    }
+
+    internal fun requestBody(profile: AiProfile, request: JSONObject, config: AiConfig = AiConfig()): JSONObject =
+        JSONObject(request.toString()).apply {
+            if (profile == AiProfile.GENERAL) {
+                val reasoning = optJSONObject("reasoning") ?: JSONObject()
+                put("reasoning", reasoning.put("effort", if (config.supportsThinking && config.thinkingEnabled) "low" else "none"))
+                if (config.supportsThinking && config.thinkingEnabled && has("max_output_tokens"))
+                    put("max_output_tokens", maxOf(8192, getInt("max_output_tokens")))
+            }
+        }
+
+    internal suspend fun request(config: AiConfig, profile: AiProfile, request: JSONObject): String = suspendCancellableCoroutine { continuation ->
+        config.validate(profile)
+        val connection = URL(config.endpoint(profile)).openConnection() as HttpURLConnection
+        continuation.invokeOnCancellation {
+            Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable { connection.disconnect() })
+        }
+        Dispatchers.IO.dispatch(continuation.context, Runnable {
+            try {
+                continuation.context.ensureActive()
+                connection.requestMethod = "POST"
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 15_000
+                connection.readTimeout = if (profile == AiProfile.GENERAL && config.supportsThinking && config.thinkingEnabled) 90_000 else 45_000
+                connection.doOutput = true
+                connection.setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.setRequestProperty("Accept", "application/json")
+                val bytes = requestBody(profile, request, config).toString().toByteArray(Charsets.UTF_8)
+                connection.setFixedLengthStreamingMode(bytes.size)
+                connection.outputStream.use { it.write(bytes) }
+                continuation.context.ensureActive()
+                val status = connection.responseCode
+                if (status !in 200..299) throw AiHttpException(status,
+                    when (status) {
+                        401, 403 -> "鉴权失败，请检查 API 密钥和模型权限"
+                        404 -> "接口不存在，请检查服务地址和模型名称"
+                        429 -> "请求受限，请检查额度或稍后重试"
+                        in 300..399 -> "接口发生重定向，请直接填写目标服务地址"
+                        else -> "请求失败（HTTP $status），请确认服务支持 ${profile.endpointPath} 接口"
+                    }
+                )
+                val body = connection.inputStream.use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        continuation.context.ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        check(output.size() + count <= 1_048_576) { "接口响应过大" }
+                        output.write(buffer, 0, count)
+                    }
+                    Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                        .decode(java.nio.ByteBuffer.wrap(output.toByteArray())).toString()
+                }
+                continuation.resumeWith(Result.success(body))
+            } catch (error: Throwable) {
+                continuation.resumeWith(Result.failure(error))
+            } finally { connection.disconnect() }
+        })
+    }
+
+    fun userMessage(error: Exception): String = when (error) {
+        is java.net.SocketTimeoutException -> "连接超时，请稍后重试"
+        is java.io.IOException -> "网络连接失败，请检查服务地址和网络"
+        is IllegalStateException, is IllegalArgumentException -> error.message ?: "AI 配置或响应异常"
+        else -> "响应格式异常，请确认服务支持所选接口"
+    }
+}

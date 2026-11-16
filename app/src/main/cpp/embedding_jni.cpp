@@ -143,13 +143,13 @@ static jfloatArray encode(
 }
 
 extern "C" JNIEXPORT jfloatArray JNICALL
-Java_com_locusable_cuip_symbols_EmbeddingNative_encode(
+Java_com_locusable_admh_symbols_EmbeddingNative_encode(
     JNIEnv* env, jobject, jbyteArray model, jbyteArray tokenizer, jobjectArray texts) {
     return encode(env, model, tokenizer, texts, false);
 }
 
 extern "C" JNIEXPORT jfloatArray JNICALL
-Java_com_locusable_cuip_symbols_EmbeddingNative_encodeContent(
+Java_com_locusable_admh_symbols_EmbeddingNative_encodeContent(
     JNIEnv* env, jobject, jbyteArray model, jbyteArray tokenizer, jobjectArray texts) {
     return encode(env, model, tokenizer, texts, true);
 }

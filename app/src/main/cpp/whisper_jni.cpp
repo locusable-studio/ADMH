@@ -21,7 +21,7 @@ static bool is_cancelled(void *data) {
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_locusable_cuip_speech_WhisperNative_transcribe(
+Java_com_locusable_admh_speech_WhisperNative_transcribe(
         JNIEnv *env, jobject, jstring path, jfloatArray audio, jint threads, jobject cancelled) {
     const char *model = env->GetStringUTFChars(path, nullptr);
     if (!model) return nullptr;
