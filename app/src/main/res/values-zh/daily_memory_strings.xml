@@ -1,0 +1,12 @@
+<resources>
+    <string name="memory_previous_day">前一天</string>
+    <string name="memory_next_day">后一天</string>
+    <string name="memory_previous_month">上个月</string>
+    <string name="memory_next_month">下个月</string>
+    <string name="memory_calendar_open">展开日历</string>
+    <string name="memory_calendar_close">收起日历</string>
+    <string name="memory_today">今天</string>
+    <string name="memory_daily_summary">全天总结</string>
+    <string name="memory_daily_read">展开总结</string>
+    <string name="memory_daily_highlights">高光时刻</string>
+</resources>

@@ -8,7 +8,6 @@ import com.locusable.admh.application.intake.DraftPreparer
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.card.NoteText
 import java.io.File
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -96,30 +95,5 @@ internal object MemorySummarizer {
 }
 
 class HourlySummaryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        if (!AiSettings.ready(applicationContext)) return Result.retry()
-        return try {
-            val config = AiSettings.load(applicationContext)
-            val revision = AiSettings.changes.value
-            val cutoff = System.currentTimeMillis()
-            repeat(3) {
-                val batch = MemoryStore.nextBatch(applicationContext, cutoff) ?: return Result.success()
-                try {
-                    val cards = MemorySummarizer.summarize(applicationContext, batch, config)
-                    check(revision == AiSettings.changes.value && AiSettings.ready(applicationContext)) { "AI配置已变更" }
-                    MemoryStore.commit(applicationContext, batch, cards)
-                } catch (error: CancellationException) { throw error }
-                catch (error: Exception) { MemoryStore.failed(applicationContext, batch, ResponsesClient.userMessage(error)); throw error }
-            }
-            Result.retry()
-        } catch (error: CancellationException) { throw error }
-        catch (_: Exception) { Result.retry() }
-    }
-    companion object {
-        fun schedule(context: Context) {
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork("hourly-memory-summary", ExistingPeriodicWorkPolicy.UPDATE,
-                PeriodicWorkRequestBuilder<HourlySummaryWorker>(30, TimeUnit.MINUTES)
-                    .setInitialDelay(30, TimeUnit.MINUTES).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
-        }
-    }
+    override suspend fun doWork(): Result = Result.success()
 }

@@ -29,7 +29,7 @@ class CuipApplication : Application() {
         if (getProcessName() != packageName) return
         scope.launch {
             com.locusable.admh.capture.AmbientRecorder.recover(this@CuipApplication)
-            com.locusable.admh.capture.HourlySummaryWorker.schedule(this@CuipApplication)
+            com.locusable.admh.capture.MemoryProcessingWorker.schedule(this@CuipApplication)
         }
         scope.launch {
             AiSettings.changes.collect {

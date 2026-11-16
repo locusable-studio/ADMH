@@ -1,0 +1,5 @@
+<resources>
+    <string name="memory_topic_expand">展开摘要与原文</string>
+    <string name="memory_topic_collapse">收起</string>
+    <string name="memory_topic_sources">展开原文</string>
+</resources>

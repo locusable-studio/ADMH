@@ -54,30 +54,26 @@ internal fun AiSetupScreen(onFinish: () -> Unit) {
         }) else null) { padding ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
-                    .fillMaxHeight().padding(padding),
+                    .verticalScroll(key(step) { rememberScrollState() }).padding(padding),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f).fillMaxWidth()
-                        .verticalScroll(key(step) { rememberScrollState() }),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SettingsPageTitle(appText(when (step) {
-                            0 -> R.string.speech_model
-                            1 -> R.string.embedding_model
-                            else -> R.string.general_model
-                        }))
-                        Text(appText(R.string.setup_step, step + 1, 3),
-                            Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        when (step) {
-                            0 -> {
-                                Surface(shape = com.locusable.admh.ui.components.AppShapes.container, color = settingsContainerColor()) {
-                                    Column(Modifier.padding(16.dp)) { ModelDownloadCard(speech, standalone = true) }
-                                }
+                    SettingsPageTitle(appText(when (step) {
+                        0 -> R.string.speech_model
+                        1 -> R.string.embedding_model
+                        else -> R.string.general_model
+                    }))
+                    Text(appText(R.string.setup_step, step + 1, 3),
+                        Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    when (step) {
+                        0 -> {
+                            Surface(shape = com.locusable.admh.ui.components.AppShapes.container, color = settingsContainerColor()) {
+                                Column(Modifier.padding(16.dp)) { ModelDownloadCard(speech, standalone = true) }
                             }
-                            1 -> {
-                                EmbeddingModelCard()
-                            }
-                            else -> AiSettingsCard(AiProfile.GENERAL, showAction = false)
                         }
+                        1 -> {
+                            EmbeddingModelCard()
+                        }
+                        else -> AiSettingsCard(AiProfile.GENERAL, showAction = false)
                     }
                     if (step < 2) {
                         com.locusable.admh.ui.components.AppPrimaryButton(

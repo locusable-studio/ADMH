@@ -303,7 +303,7 @@
     <string name="memory_chat_placeholder">输入问题，查找或整理记忆…</string>
     <string name="chat_send">发送</string>
     <string name="chat_send_failed">发送失败，输入内容已保留。</string>
-    <string name="memory_raw_hint">这里保存录音转成的文字。配置大语言模型后，约每半小时将新内容整理为卡片。</string>
+    <string name="memory_raw_hint">录音转写按时间保存，配置 AI 后每半小时整理主题，主题结束后生成标题与摘要。</string>
     <string name="search_memory">搜索记忆中的文字</string>
     <string name="memory_empty">暂无记忆</string>
     <string name="memory_load_more">加载更早的记忆</string>

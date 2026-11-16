@@ -6,6 +6,9 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.locusable.admh.data.harness.createHarnessTables
+import com.locusable.admh.capture.createDailyMemorySummaries
+import com.locusable.admh.capture.createMemoryProcessingQueue
+import com.locusable.admh.capture.createMemoryTopics
 import com.locusable.admh.capture.createMemoryTables
 import com.locusable.admh.speaker.createSpeakerTables
 import com.locusable.admh.capture.createMemoryVectors
@@ -15,7 +18,7 @@ import org.json.JSONObject
 
 /** The recording store serializes access. Only one database handle is needed per app process. */
 internal class RecordingDatabase private constructor(context: Context, path: String) :
-    SQLiteOpenHelper(context, path, null, 8) {
+    SQLiteOpenHelper(context, path, null, 11) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -77,6 +80,9 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         db.createRecordingDetails()
         db.createHarnessTables()
         db.createMemoryTables()
+        db.createMemoryTopics()
+        db.createMemoryProcessingQueue()
+        db.createDailyMemorySummaries()
         db.createMemoryVectors()
         db.createSpeakerTables()
     }
@@ -85,6 +91,25 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         if (oldVersion < 5) db.createMemoryTables()
         if (oldVersion < 7) db.createMemoryVectors()
         if (oldVersion < 8) db.createSpeakerTables()
+        if (oldVersion < 9) db.createMemoryTopics()
+        if (oldVersion < 10) {
+            if (oldVersion >= 9) {
+                db.execSQL("ALTER TABLE memory_topic ADD COLUMN closed INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("UPDATE memory_topic SET closed=0,title='',summary='' WHERE id=(SELECT id FROM memory_topic ORDER BY started_at DESC,id DESC LIMIT 1)")
+            }
+            db.createMemoryProcessingQueue()
+        }
+        if (oldVersion < 11) {
+            if (oldVersion >= 10) {
+                db.execSQL("ALTER TABLE memory_processing_queue RENAME TO memory_processing_queue_old")
+                db.execSQL("DROP INDEX memory_processing_pending")
+                db.execSQL("CREATE TABLE memory_processing_queue (id INTEGER PRIMARY KEY AUTOINCREMENT, slot INTEGER NOT NULL UNIQUE, cutoff INTEGER NOT NULL, stage TEXT NOT NULL DEFAULT 'partition' CHECK(stage IN ('partition','titles','cards','daily','done')))")
+                db.execSQL("INSERT INTO memory_processing_queue(id,slot,cutoff,stage) SELECT id,slot,cutoff,stage FROM memory_processing_queue_old")
+                db.execSQL("DROP TABLE memory_processing_queue_old")
+                db.execSQL("CREATE INDEX memory_processing_pending ON memory_processing_queue(id) WHERE stage!='done'")
+            }
+            db.createDailyMemorySummaries()
+        }
         if (oldVersion < 4) db.createHarnessTables()
         if (oldVersion < 3) db.execSQL("ALTER TABLE conversation_turn ADD COLUMN replyTo TEXT NOT NULL DEFAULT ''")
         if (oldVersion < 2) {

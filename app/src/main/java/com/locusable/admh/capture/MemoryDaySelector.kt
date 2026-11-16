@@ -1,0 +1,96 @@
+package com.locusable.admh.capture
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+import com.locusable.admh.AppLanguage
+import com.locusable.admh.R
+import com.locusable.admh.appText
+import com.locusable.admh.ui.common.AppIcon
+import com.locusable.admh.ui.components.AppShapes
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.format.TextStyle
+import java.time.temporal.WeekFields
+
+@Composable
+internal fun MemoryDaySelector(selected: LocalDate, today: LocalDate, onSelect: (LocalDate) -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var monthText by rememberSaveable(selected.toString()) { mutableStateOf(YearMonth.from(selected).toString()) }
+    val month=YearMonth.parse(monthText)
+    val locale=AppLanguage.locale()
+    Surface(shape=AppShapes.container,color=MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().padding(8.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                IconButton(onClick={onSelect(selected.minusDays(1))}) {
+                    Box(Modifier.rotate(180f)) { AppIcon(R.drawable.ic_chevron,appText(R.string.memory_previous_day)) }
+                }
+                TextButton(onClick={expanded=!expanded},modifier=Modifier.weight(1f)) {
+                    Text(selected.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)))
+                    Spacer(Modifier.width(4.dp))
+                    Box(Modifier.rotate(if(expanded) 270f else 90f)) {
+                        AppIcon(R.drawable.ic_chevron,appText(if(expanded) R.string.memory_calendar_close else R.string.memory_calendar_open))
+                    }
+                }
+                IconButton(onClick={onSelect(selected.plusDays(1))},enabled=selected<today) {
+                    AppIcon(R.drawable.ic_chevron,appText(R.string.memory_next_day))
+                }
+            }
+            if(expanded) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    IconButton(onClick={monthText=month.minusMonths(1).toString()}) {
+                        Box(Modifier.rotate(180f)) { AppIcon(R.drawable.ic_chevron,appText(R.string.memory_previous_month)) }
+                    }
+                    Text(month.format(DateTimeFormatter.ofPattern("yyyy / MM",locale)),Modifier.weight(1f),
+                        style=MaterialTheme.typography.titleSmall,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                    IconButton(onClick={monthText=month.plusMonths(1).toString()},enabled=month<YearMonth.from(today)) {
+                        AppIcon(R.drawable.ic_chevron,appText(R.string.memory_next_month))
+                    }
+                }
+                val first=WeekFields.of(locale).firstDayOfWeek
+                Row(Modifier.fillMaxWidth()) {
+                    repeat(7) { index ->
+                        Text(first.plus(index.toLong()).getDisplayName(TextStyle.NARROW,locale),Modifier.weight(1f),
+                            style=MaterialTheme.typography.labelMedium,textAlign=androidx.compose.ui.text.style.TextAlign.Center,
+                            color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                val offset=(month.atDay(1).dayOfWeek.value-first.value+7)%7
+                repeat((offset+month.lengthOfMonth()+6)/7) { week ->
+                    Row(Modifier.fillMaxWidth()) {
+                        repeat(7) { weekday ->
+                            val number=week*7+weekday-offset+1
+                            Box(Modifier.weight(1f).aspectRatio(1f),contentAlignment=Alignment.Center) {
+                                if(number in 1..month.lengthOfMonth()) {
+                                    val date=month.atDay(number)
+                                    TextButton(onClick={onSelect(date); expanded=false},enabled=date<=today,
+                                        modifier=Modifier.fillMaxSize().semantics {
+                                            this.selected=date==selected
+                                            contentDescription=date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
+                                        },shape=CircleShape,contentPadding=PaddingValues(0.dp),
+                                        colors=ButtonDefaults.textButtonColors(
+                                            containerColor=if(date==selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+                                            contentColor=if(date==selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)) {
+                                        Text(number.toString())
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if(selected!=today) TextButton(onClick={onSelect(today); expanded=false},modifier=Modifier.align(Alignment.CenterHorizontally)) {
+                    Text(appText(R.string.memory_today))
+                }
+            }
+        }
+    }
+}

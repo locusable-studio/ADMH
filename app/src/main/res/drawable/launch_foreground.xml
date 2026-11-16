@@ -1,1 +1,17 @@
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@mipmap/ic_launcher_monochrome" android:tint="@color/launch_foreground" android:gravity="fill"/>
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512"
+    android:tint="@color/launch_foreground">
+    <group android:pivotX="256" android:pivotY="256"
+        android:scaleX="0.5333333333" android:scaleY="0.5333333333">
+        <path android:pathData="M365,129a168,168 0,1 0,53 127"
+            android:strokeColor="#FFFFFF" android:strokeWidth="36" android:strokeLineCap="round" />
+        <path android:pathData="M436,180a23,23 0,1 0,-46 0a23,23 0,1 0,46 0"
+            android:fillColor="#A9E9DA" />
+        <path android:pathData="M180,236v40m50,-74v108m50,-134v160m50,-113v66"
+            android:strokeColor="#FFFFFF" android:strokeWidth="25" android:strokeLineCap="round" />
+    </group>
+</vector>

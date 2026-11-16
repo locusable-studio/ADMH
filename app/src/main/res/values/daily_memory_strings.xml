@@ -1,0 +1,12 @@
+<resources>
+    <string name="memory_previous_day">Previous day</string>
+    <string name="memory_next_day">Next day</string>
+    <string name="memory_previous_month">Previous month</string>
+    <string name="memory_next_month">Next month</string>
+    <string name="memory_calendar_open">Expand calendar</string>
+    <string name="memory_calendar_close">Collapse calendar</string>
+    <string name="memory_today">Today</string>
+    <string name="memory_daily_summary">Daily summary</string>
+    <string name="memory_daily_read">Read summary</string>
+    <string name="memory_daily_highlights">Highlights</string>
+</resources>

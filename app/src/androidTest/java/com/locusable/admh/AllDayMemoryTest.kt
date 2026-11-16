@@ -111,6 +111,11 @@ class AllDayMemoryTest {
                 db.execSQL("ALTER TABLE ambient_memory DROP COLUMN speaker_status")
                 db.execSQL("ALTER TABLE ambient_memory DROP COLUMN speaker_score")
                 db.execSQL("DROP TABLE speaker_profile")
+                db.execSQL("DROP TABLE IF EXISTS memory_day_summary")
+                db.execSQL("DROP TABLE IF EXISTS memory_processing_queue")
+                db.execSQL("DROP TABLE IF EXISTS memory_topic_draft")
+                db.execSQL("DROP TABLE IF EXISTS memory_topic_source")
+                db.execSQL("DROP TABLE IF EXISTS memory_topic")
                 db.version = 6
                 com.locusable.admh.data.RecordStorage.database(context).close()
             }
@@ -410,6 +415,11 @@ class AllDayMemoryTest {
                 db.execSQL("DROP TABLE speaker_profile")
                 db.execSQL("DROP TABLE ambient_memory")
                 db.execSQL("DROP TABLE memory_summary")
+                db.execSQL("DROP TABLE IF EXISTS memory_day_summary")
+                db.execSQL("DROP TABLE IF EXISTS memory_processing_queue")
+                db.execSQL("DROP TABLE IF EXISTS memory_topic_draft")
+                db.execSQL("DROP TABLE IF EXISTS memory_topic_source")
+                db.execSQL("DROP TABLE IF EXISTS memory_topic")
                 db.version = 4
                 com.locusable.admh.data.RecordStorage.database(context).close()
             }
@@ -434,6 +444,11 @@ class AllDayMemoryTest {
                 db.execSQL("ALTER TABLE ambient_memory DROP COLUMN speaker_status")
                 db.execSQL("ALTER TABLE ambient_memory DROP COLUMN speaker_score")
                 db.execSQL("DROP TABLE speaker_profile")
+                db.execSQL("DROP TABLE IF EXISTS memory_day_summary")
+                db.execSQL("DROP TABLE IF EXISTS memory_processing_queue")
+                db.execSQL("DROP TABLE IF EXISTS memory_topic_draft")
+                db.execSQL("DROP TABLE IF EXISTS memory_topic_source")
+                db.execSQL("DROP TABLE IF EXISTS memory_topic")
                 db.version = 5
                 com.locusable.admh.data.RecordStorage.database(context).close()
             }

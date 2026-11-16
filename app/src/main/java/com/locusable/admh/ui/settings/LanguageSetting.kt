@@ -3,7 +3,6 @@ package com.locusable.admh.ui.settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.selection.selectable
@@ -34,11 +33,7 @@ internal fun LanguageSetting() {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 choices.forEachIndexed { index, (tag, label) ->
-                    val shape = RoundedCornerShape(
-                        topStart = if (index == 0) 24.dp else 4.dp,
-                        topEnd = if (index == 0) 24.dp else 4.dp,
-                        bottomStart = if (index == choices.lastIndex) 24.dp else 4.dp,
-                        bottomEnd = if (index == choices.lastIndex) 24.dp else 4.dp)
+                    val shape = com.locusable.admh.ui.components.AppShapes.groupedItem(index, choices.size)
                     Surface(shape = shape,
                         color = if (selected == tag) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                         contentColor = if (selected == tag) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
