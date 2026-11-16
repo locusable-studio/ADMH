@@ -54,31 +54,41 @@ internal fun AiSetupScreen(onFinish: () -> Unit) {
         }) else null) { padding ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
-                    .verticalScroll(key(step) { rememberScrollState() }).padding(padding),
+                    .fillMaxHeight().padding(padding),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SettingsPageTitle(appText(when (step) {
-                        0 -> R.string.speech_model
-                        1 -> R.string.embedding_model
-                        else -> R.string.general_model
-                    }))
-                    Text(appText(R.string.setup_step, step + 1, 3),
-                        Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    when (step) {
-                        0 -> {
-                            Surface(shape = com.locusable.admh.ui.components.AppShapes.container, color = settingsContainerColor()) {
-                                Column(Modifier.padding(16.dp)) { ModelDownloadCard(speech, standalone = true) }
+                    Column(Modifier.weight(1f).fillMaxWidth()
+                        .verticalScroll(key(step) { rememberScrollState() }),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SettingsPageTitle(appText(when (step) {
+                            0 -> R.string.speech_model
+                            1 -> R.string.embedding_model
+                            else -> R.string.general_model
+                        }))
+                        Text(appText(R.string.setup_step, step + 1, 3),
+                            Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        when (step) {
+                            0 -> {
+                                Surface(shape = com.locusable.admh.ui.components.AppShapes.container, color = settingsContainerColor()) {
+                                    Column(Modifier.padding(16.dp)) { ModelDownloadCard(speech, standalone = true) }
+                                }
                             }
-                            Button(onClick = { step = 1 }, enabled = speechState == ModelState.Ready,
-                                shape = com.locusable.admh.ui.components.AppShapes.container, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(appText(R.string.next)) }
+                            1 -> {
+                                EmbeddingModelCard()
+                            }
+                            else -> AiSettingsCard(AiProfile.GENERAL, showAction = false)
                         }
-                        1 -> {
-                            EmbeddingModelCard()
-                            Button(onClick = { step = 2 }, enabled = embeddingState == EmbeddingModelState.Ready,
-                                shape = com.locusable.admh.ui.components.AppShapes.container, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(appText(R.string.next)) }
-                        }
-                        else -> AiSettingsCard(AiProfile.GENERAL, continueLabel = appText(R.string.finish_setup),
-                            onContinue = if (aiReady && speechState == ModelState.Ready && embeddingState == EmbeddingModelState.Ready) onFinish else null)
+                    }
+                    if (step < 2) {
+                        com.locusable.admh.ui.components.AppPrimaryButton(
+                            text = appText(R.string.next),
+                            enabled = if (step == 0) speechState == ModelState.Ready
+                                else embeddingState == EmbeddingModelState.Ready,
+                            onClick = { step++ })
+                    } else {
+                        AiSettingsAction(continueLabel = appText(R.string.finish_setup),
+                            onContinue = if (aiReady && speechState == ModelState.Ready &&
+                                embeddingState == EmbeddingModelState.Ready) onFinish else null)
                     }
                 }
             }

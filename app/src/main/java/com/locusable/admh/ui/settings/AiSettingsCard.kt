@@ -29,15 +29,10 @@ internal fun aiUrlWithSuffix(baseUrl: String, profile: AiProfile): String =
     editableAiBaseUrl(baseUrl.trim(), profile).trimEnd('/') + "/${profile.endpointPath}"
 
 @Composable
-internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabel: String? = null, onContinue: (() -> Unit)? = null) {
-    val activity = LocalActivity.current as ComponentActivity
-    val editor = remember(activity, profile) {
-        ViewModelProvider(activity)["ai-editor-${profile.name}", AiSettingsViewModel::class.java].also { it.initialize(profile) }
-    }
+internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabel: String? = null, onContinue: (() -> Unit)? = null, showAction: Boolean = true) {
+    val editor = rememberAiSettingsEditor(profile)
     val focus = LocalFocusManager.current
     val enabled = !editor.loading && editor.action == null
-    val complete = editor.baseUrl.isNotBlank() && editor.model.isNotBlank() && editor.apiKey.isNotBlank()
-    val continueReady = editor.verified && onContinue != null
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
 
         if (profile == AiProfile.GENERAL) {
@@ -83,16 +78,34 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabe
                 Text(appText(R.string.verified), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             }
         }
-        Button(onClick = {
-            focus.clearFocus()
-            if (continueReady) onContinue?.invoke() else editor.verify()
-        }, enabled = enabled && complete, shape = com.locusable.admh.ui.components.AppShapes.container, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-            if (editor.action != null) {
-                CircularProgressIndicator(Modifier.size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(if (editor.loading) appText(R.string.loading_config) else editor.action ?: if (continueReady) continueLabel ?: appText(R.string.continue_action) else appText(R.string.verify))
-        }
+        if (showAction) AiSettingsAction(profile, continueLabel, onContinue)
 
+    }
+}
+
+@Composable
+private fun rememberAiSettingsEditor(profile: AiProfile): AiSettingsViewModel {
+    val activity = LocalActivity.current as ComponentActivity
+    return remember(activity, profile) {
+        ViewModelProvider(activity)["ai-editor-${profile.name}", AiSettingsViewModel::class.java].also { it.initialize(profile) }
+    }
+}
+
+@Composable
+internal fun AiSettingsAction(profile: AiProfile = AiProfile.GENERAL, continueLabel: String? = null, onContinue: (() -> Unit)? = null) {
+    val editor = rememberAiSettingsEditor(profile)
+    val focus = LocalFocusManager.current
+    val enabled = !editor.loading && editor.action == null
+    val complete = editor.baseUrl.isNotBlank() && editor.model.isNotBlank() && editor.apiKey.isNotBlank()
+    val continueReady = editor.verified && onContinue != null
+    Button(onClick = {
+        focus.clearFocus()
+        if (continueReady) onContinue?.invoke() else editor.verify()
+    }, enabled = enabled && complete, shape = com.locusable.admh.ui.components.AppShapes.container, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+        if (editor.action != null) {
+            CircularProgressIndicator(Modifier.size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(if (editor.loading) appText(R.string.loading_config) else editor.action ?: if (continueReady) continueLabel ?: appText(R.string.continue_action) else appText(R.string.verify))
     }
 }
