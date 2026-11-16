@@ -124,7 +124,6 @@ class CapsuleInteractionTest {
         compose.onNodeWithText("仅在应用中显示的笔记").assertDoesNotExist()
         compose.onNodeWithContentDescription(appText(R.string.filter_cards)).assertDoesNotExist()
         compose.onNodeWithContentDescription(appText(R.string.archive)).assertDoesNotExist()
-        compose.onNodeWithText(appText(R.string.assistant_conversation_hint)).assertIsDisplayed()
     }
 
     @Test fun libraryAndSettingsOpenAfterDismissal() {

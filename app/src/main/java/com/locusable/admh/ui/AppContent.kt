@@ -178,7 +178,6 @@ ThemeModeCard()
             onValueChange = { ThemePreference.setDynamic(context, it) }).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(appText(R.string.dynamic_colors), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                com.locusable.admh.ui.components.AppSupportingText(appText(R.string.dynamic_description))
             }
             Switch(checked = dynamic, onCheckedChange = null)
         }
@@ -188,9 +187,9 @@ ThemeModeCard()
 }
 "模型设置" -> SettingsGroup {
 
-        SettingsRow(settingLabel("语音模型"), appText(R.string.speech_model_purpose), R.drawable.ic_mic) { settingsPage = "语音模型" }
-        SettingsRow(settingLabel("向量模型"), appText(R.string.manage_embedding), R.drawable.ic_ai) { settingsPage = "向量模型" }
-        SettingsRow(settingLabel("声纹模型"), appText(R.string.speaker_model_hint), R.drawable.ic_mic) { settingsPage = "声纹模型" }
+        SettingsRow(settingLabel("语音模型"), icon = R.drawable.ic_mic) { settingsPage = "语音模型" }
+        SettingsRow(settingLabel("向量模型"), icon = R.drawable.ic_ai) { settingsPage = "向量模型" }
+        SettingsRow(settingLabel("声纹模型"), icon = R.drawable.ic_mic) { settingsPage = "声纹模型" }
         AiProfile.entries.forEach { entry ->
             AiConfigurationRow(entry) { profile = entry }
         }

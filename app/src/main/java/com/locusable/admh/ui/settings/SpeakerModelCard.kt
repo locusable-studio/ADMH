@@ -14,7 +14,7 @@ internal fun SpeakerModelCard() {
     LocalModelSurface {
         LocalModelContent("CAMPPlus · Pyannote", SpeakerModelStore.SIZE, state == SpeakerModelState.Ready,
             progress = (state as? SpeakerModelState.Downloading)?.bytes,
-            error = (state as? SpeakerModelState.Failed)?.message, description = appText(R.string.speaker_model_hint),
+            error = (state as? SpeakerModelState.Failed)?.message,
             onDownload = store::download, onCancel = store::cancel)
     }
 }

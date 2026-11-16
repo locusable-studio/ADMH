@@ -14,6 +14,6 @@ internal fun EmbeddingModelCard() {
     LocalModelSurface {
         LocalModelContent("MiniLM", EmbeddingModelStore.SIZE, state == EmbeddingModelState.Ready,
             progress = (state as? EmbeddingModelState.Downloading)?.bytes,
-            error = (state as? EmbeddingModelState.Failed)?.message, description = appText(R.string.manage_embedding), onDownload = store::download, onCancel = store::cancel)
+            error = (state as? EmbeddingModelState.Failed)?.message, onDownload = store::download, onCancel = store::cancel)
     }
 }

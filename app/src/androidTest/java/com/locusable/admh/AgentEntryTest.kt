@@ -27,7 +27,6 @@ class AgentEntryTest {
         compose.onNodeWithContentDescription(appText(R.string.back)).performClick()
         compose.onNodeWithTag("chat-input").assertTextContains("今天聊了哪些安排？")
         compose.onNodeWithText(appText(R.string.all_day_memory)).performClick()
-        compose.onNodeWithText(appText(R.string.memory_raw_hint)).assertIsDisplayed()
         compose.onNodeWithContentDescription(appText(R.string.back)).assertTextContains(appText(R.string.home))
         compose.onNodeWithContentDescription(appText(R.string.back)).performClick()
         compose.onNodeWithTag("chat-input").assertTextContains("今天聊了哪些安排？")

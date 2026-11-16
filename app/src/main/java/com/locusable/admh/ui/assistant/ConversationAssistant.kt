@@ -187,8 +187,7 @@ internal fun ConversationAssistant(voice: VoiceViewModel, onClose: () -> Unit, o
                     ConversationBubbles(messages, Modifier.weight(1f, fill = false), expandedHeight = conversationHeight,
                         expansion = expansion, onNewConversation = ::newConversation,
                         turnLimit = null)
-                } else Text(appText(R.string.assistant_conversation_hint), Modifier.padding(12.dp),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if (model != ModelState.Ready) {
                     Column(Modifier.heightIn(max = availableHeight * 0.25f).verticalScroll(rememberScrollState()).padding(8.dp)) {
                         ModelDownloadCard(voice.models, compact = conversation != null)

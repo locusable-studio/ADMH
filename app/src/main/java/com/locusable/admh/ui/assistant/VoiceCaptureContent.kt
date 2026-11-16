@@ -127,7 +127,7 @@ internal fun ModelDownloadCard(store: SpeechModelStore, standalone: Boolean = fa
     com.locusable.admh.ui.settings.LocalModelContent(
         if (standalone) "SenseVoice Small" else appText(R.string.speech_model), SpeechModelStore.SIZE, state == ModelState.Ready,
         progress = (state as? ModelState.Downloading)?.bytes, verifying = state == ModelState.Verifying,
-        error = (state as? ModelState.Failed)?.message, description = appText(R.string.speech_model_purpose), compact = compact,
+        error = (state as? ModelState.Failed)?.message, compact = compact,
         onDownload = store::download, onCancel = store::cancel)
 }
 

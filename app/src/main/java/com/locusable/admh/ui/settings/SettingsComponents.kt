@@ -97,7 +97,7 @@ private val SettingsHeadingFont = FontFamily(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SettingsPageTitle(title: String, onBack: (() -> Unit)? = null, actions: (@Composable () -> Unit)? = null, description: String? = null) {
+internal fun SettingsPageTitle(title: String, onBack: (() -> Unit)? = null, actions: (@Composable () -> Unit)? = null) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -111,7 +111,6 @@ internal fun SettingsPageTitle(title: String, onBack: (() -> Unit)? = null, acti
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             actions?.invoke()
         }
-        if (description != null) com.locusable.admh.ui.components.AppDescription(description, Modifier.padding(horizontal = 12.dp))
     }
 }
 

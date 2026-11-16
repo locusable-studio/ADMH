@@ -1,7 +1,7 @@
 <resources>
     <string name="battery_saver_permission">关闭节电模式</string>
-    <string name="battery_saver_description">可选 · 减少长时间录音时的系统节电限制</string>
+    <string name="battery_saver_description">可选 · 关闭节电模式</string>
     <string name="battery_optimization_permission">不限制电池使用</string>
-    <string name="battery_optimization_description">可选 · 允许 ADMH 不受电池优化限制，减少后台录音被中断</string>
+    <string name="battery_optimization_description">可选 · 不限制电池使用</string>
     <string name="permission_settings_unavailable">请打开系统设置，找到 ADMH 后调整相关选项</string>
 </resources>

@@ -2,7 +2,6 @@
     <string name="speakers">Voiceprints</string>
     <string name="speaker_model">Speaker model</string>
     <string name="speaker_manage">Name and recognize people by their voices</string>
-    <string name="speaker_model_hint">Identify speakers and separate their speech</string>
     <string name="speaker_add">Add voiceprint</string>
     <string name="speaker_name">Name</string>
     <string name="speaker_self">This is me</string>
@@ -10,8 +9,8 @@
     <string name="speaker_rerecord">Record again</string>
     <string name="speaker_edit">Edit voiceprint</string>
     <string name="speaker_delete">Delete voiceprint</string>
-    <string name="speaker_delete_hint">Delete this voiceprint? Saved memory text stays, but its speaker will be shown as Other.</string>
-    <string name="speaker_read_hint">In a quiet place, read the full passage in your natural voice without imitating the characters, then tap Finish recording. This recording will not be saved as a memory.</string>
+    <string name="speaker_delete_hint">Past entries will show this speaker as Other.</string>
+    <string name="speaker_read_hint">Read in your usual voice, then tap “Finish recording”.</string>
     <string name="speaker_read_passage">The Three Little Pigs — excerpt</string>
     <string name="speaker_record">Start recording</string>
     <string name="speaker_checking">Checking voiceprint…</string>

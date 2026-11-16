@@ -70,19 +70,19 @@ internal fun AgentHomeScreen(voice: VoiceViewModel, padding: PaddingValues, onOp
             "awaiting_model" -> appText(R.string.conversation_model_required)
             else -> current.aiError
         }, false, key = "status:${current.id}")) else emptyList()
-    val scroll = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = messages.lastIndex.coerceAtLeast(0))
+    val scroll = remember { androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = messages.lastIndex.coerceAtLeast(0)) }
     var firstScroll by remember { mutableStateOf(true) }
     val messageKeys = messages.mapIndexed { index, message -> message.key.ifBlank { "legacy:$index" } }
     val messageIndices = messageKeys.withIndex().associate { it.value to it.index }
     val prerequisitesMissing = speechState != com.locusable.admh.speech.ModelState.Ready || !capturePermissionsAllowed
-    LaunchedEffect(messageKeys.lastOrNull(), typing) {
+    LaunchedEffect(messageKeys.lastOrNull(), typing, content.loaded) {
         val lastVisible = scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        val nearBottom = lastVisible >= scroll.layoutInfo.totalItemsCount - 2
-        if (messages.isNotEmpty() && (firstScroll || nearBottom || sending)) {
+        val nearBottom = scroll.layoutInfo.totalItemsCount > 0 && lastVisible >= scroll.layoutInfo.totalItemsCount - 2
+        if (content.loaded && messages.isNotEmpty() && (firstScroll || nearBottom || sending)) {
             if (firstScroll) {
                 scroll.scrollToItem(messages.lastIndex)
                 firstScroll = false
-            } else scroll.animateScrollToItem(messages.lastIndex)
+            } else scroll.scrollToItem(messages.lastIndex)
         }
     }
     LaunchedEffect(content.historySession, content.oldestMessage, content.hasOlderMessages) {
@@ -144,7 +144,7 @@ internal fun AgentHomeScreen(voice: VoiceViewModel, padding: PaddingValues, onOp
         }
         LazyColumn(state = scroll, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (messages.isEmpty()) item(key = "empty") {
-            com.locusable.admh.ui.components.AppEmptyState(appText(R.string.memory_chat_title), appText(R.string.memory_chat_hint))
+            com.locusable.admh.ui.components.AppEmptyState(appText(R.string.memory_chat_title))
         } else {
             itemsIndexed(messages, key = { index, _ -> messageKeys[index] }) { _, message ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start) {

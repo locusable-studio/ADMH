@@ -86,12 +86,12 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
 
     SettingsScaffold(bottomBar = { SettingsBottomBack(backTitle, onBack) }) { padding ->
         LazyColumn(state = listState, modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { SettingsPageTitle(appText(R.string.all_day_memory), description = appText(R.string.memory_raw_hint)) }
+            item { SettingsPageTitle(appText(R.string.all_day_memory)) }
             item { com.locusable.admh.ui.components.AppSearchField(query, { query = it.take(300) }, appText(R.string.search_memory)) }
             item(key = "day-selector") { MemoryDaySelector(day.date, today) { selectedDate = it.toString() } }
             if (query.isBlank()) item(key = "daily-summary") { DailyMemoryCard(day) }
             if (error) item { com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ } }
-            if (!loading && !error && visibleMemories.isEmpty() && memories.isEmpty()) item { com.locusable.admh.ui.components.AppEmptyState(appText(if (query.isNotBlank() || memories.isNotEmpty()) R.string.no_results else R.string.memory_empty), if (query.isNotBlank()) appText(R.string.search_again) else null) }
+            if (!loading && !error && visibleMemories.isEmpty() && memories.isEmpty()) item { com.locusable.admh.ui.components.AppEmptyState(appText(if (query.isNotBlank() || memories.isNotEmpty()) R.string.no_results else R.string.memory_empty)) }
             items(visibleMemories, key = { "$selectedDate-${it.id}" }) { entry ->
                 val topic = entry.topic
                 if (topic != null) MemoryTopicCard(topic, hideShort, day)

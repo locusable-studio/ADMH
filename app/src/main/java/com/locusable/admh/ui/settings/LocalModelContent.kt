@@ -12,7 +12,7 @@ import com.locusable.admh.ui.components.*
 @Composable
 internal fun LocalModelContent(
     name: String, size: Long, ready: Boolean, progress: Long? = null, verifying: Boolean = false,
-    error: String? = null, description: String? = null, compact: Boolean = false,
+    error: String? = null, compact: Boolean = false,
     onDownload: () -> Unit, onCancel: (() -> Unit)? = null,
 ) {
     val megabytes = kotlin.math.round(size / 1_000_000.0).toLong()
@@ -20,7 +20,6 @@ internal fun LocalModelContent(
         if (!compact) {
             Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             AppDescription(if (ready) appText(R.string.local_model_downloaded, megabytes) else "$megabytes MB")
-            if (!description.isNullOrBlank()) AppDescription(description)
         }
         when {
             ready -> Unit

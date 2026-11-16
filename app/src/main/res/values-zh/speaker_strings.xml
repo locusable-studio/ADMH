@@ -2,7 +2,6 @@
     <string name="speakers">声纹</string>
     <string name="speaker_model">声纹模型</string>
     <string name="speaker_manage">录入并命名声纹，识别说话人</string>
-    <string name="speaker_model_hint">识别说话人并区分不同人的发言</string>
     <string name="speaker_add">添加声纹</string>
     <string name="speaker_name">名字</string>
     <string name="speaker_self">这是我</string>
@@ -10,8 +9,8 @@
     <string name="speaker_rerecord">重新录入</string>
     <string name="speaker_edit">编辑声纹</string>
     <string name="speaker_delete">删除声纹</string>
-    <string name="speaker_delete_hint">删除这个声纹？记忆文字会保留，原有说话人将显示为其他人。</string>
-    <string name="speaker_read_hint">请在安静的环境中，用平时的声音完整朗读下面的文字，不必模仿角色声音，读完后点击“完成录音”。这段录音不会保存为记忆。</string>
+    <string name="speaker_delete_hint">删除后，原有说话人显示为其他人。</string>
+    <string name="speaker_read_hint">用平时的声音朗读，读完点击“完成录音”。</string>
     <string name="speaker_read_passage">《小红帽》节选</string>
     <string name="speaker_record">开始录音</string>
     <string name="speaker_checking">正在检查声纹…</string>

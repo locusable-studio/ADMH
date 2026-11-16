@@ -1,7 +1,7 @@
 <resources>
     <string name="battery_saver_permission">Turn off Battery Saver</string>
-    <string name="battery_saver_description">Optional · Reduces power-saving restrictions during long recordings</string>
+    <string name="battery_saver_description">Optional · Turn off battery saver</string>
     <string name="battery_optimization_permission">Allow unrestricted battery use</string>
-    <string name="battery_optimization_description">Optional · Allow ADMH to run without battery optimization to reduce background recording interruptions</string>
+    <string name="battery_optimization_description">Optional · Unrestricted battery use</string>
     <string name="permission_settings_unavailable">Open system settings and find ADMH to adjust these options</string>
 </resources>
