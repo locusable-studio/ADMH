@@ -23,6 +23,9 @@ internal object NoteHarnessProtocol {
             "sources" to strings(), "memory_sources" to strings(), "structured" to structured,
             required = listOf("operation"))
         return linkedMapOf(
+            "search_topics" to SkillSchema.obj("query" to SkillSchema.string(), "after" to integer(), "before" to integer(),
+                "offset" to integer(), "limit" to integer(), required = listOf("query")),
+            "read_topic" to SkillSchema.obj("id" to SkillSchema.string(), "offset" to integer(), "limit" to integer(), required = listOf("id")),
             "memory_overview" to SkillSchema.obj("after" to integer(), "before" to integer(), "offset" to integer(), required = emptyList()),
             "read_memory_context" to SkillSchema.obj("id" to SkillSchema.string(), "before" to integer(), "after" to integer(), required = listOf("id")),
             "search_memory" to SkillSchema.obj("speaker" to SkillSchema.string(), "query" to SkillSchema.string(), "after" to integer(), "before" to integer(),
@@ -39,17 +42,27 @@ internal object NoteHarnessProtocol {
             "update_task" to SkillSchema.obj("goal" to SkillSchema.string(), "progress" to strings(), "remaining" to strings(), "note_ids" to strings()),
             "ask_user" to SkillSchema.obj("question" to SkillSchema.string()),
             "finish" to SkillSchema.obj("message" to SkillSchema.string()),
-            "cancel_task" to SkillSchema.obj("message" to SkillSchema.string())).filterKeys { includeInternal || it !in setOf("finish", "cancel_task", "update_task") }
+            "cancel_task" to SkillSchema.obj("message" to SkillSchema.string())).onEach { (name, schema) ->
+                if (name in com.locusable.admh.agent.QueryWindow.searchTools) schema.getJSONObject("properties")
+                    .put("time_scope", SkillSchema.string("default", "explicit", "inherit", "all", "recent_days", "recent_weeks", "this_week", "last_week"))
+                    .put("after", integer()).put("before", integer()).put("count", integer())
+            }.filterKeys { includeInternal || it !in setOf("finish", "cancel_task", "update_task") }
     }
 
-    fun request(config: AiConfig, history: JSONArray, now: Long, zone: String): JSONObject = JSONObject()
+    fun request(config: AiConfig, history: JSONArray, now: Long, zone: String, queryContext: JSONObject = JSONObject()): JSONObject = JSONObject()
         .put("model", config.model.trim()).put("store", false).put("max_output_tokens", 8192)
         .put("tools", JSONArray(schemas().map { (name, schema) -> JSONObject().put("type", "function").put("name", name)
             .put("parameters", schema).put("strict", false) }))
         .put("tool_choice", "auto").put("parallel_tool_calls", false).put("include", JSONArray().put("reasoning.encrypted_content"))
         .put("instructions", """
             你是 ADMH 全天记忆助手。用户通过文字提问，你在真实、持久化的记忆和笔记工作空间中完成任务。
+            检索时间规则适用于search_memory/search_topics/search_notes/memory_overview/list_changes/recall_conversation：没有明确时间时默认昨天本地00:00至本次提问时刻，不是48小时；只说最近、之前而没有时间单位时仍使用默认范围。独立新问题使用default；同一轮后续检索和分页省略时间参数沿用当前范围。用户明确指定日期时使用time_scope=explicit并同时传after/before（毫秒，左闭右开）；仅明确要求全部历史时使用all。连续追问同一事情用inherit继承previous范围；不得因无结果擅自扩大时间，也不得用对话历史中范围外的旧检索结果代替当前范围查询。没有范围内结果要说明该范围内未找到，不能断言全部历史都没有。
+            相对时间按本地自然日计算，由工具计算边界，不自行换算毫秒：这几天/最近几天使用recent_days且count=3，今天及前2天；这几周/最近几周使用recent_weeks且count=3，今天及前20天。本周使用this_week，从本周一00:00到提问时刻；上周使用last_week，从上周一00:00到本周一00:00。最近N天/最近N周分别使用recent_days/recent_weeks且count=N，包含今天，共N天/N×7天。以上相对范围不同时传after/before。含糊的“几天/几周”不追问，回复简短注明实际日期范围；用户另有明确范围则服从用户。
+            当前检索时间上下文：$queryContext。工具返回的query_range是实际执行范围。按ID读取全文或指定event_position读取旧事件不限制时间；outside_query_range=true的内容仅作补充语境，回答时明确其实际时间，不混作范围内事实。read_memory_context的before/after是条数，不是时间。
+            卡片按created_at筛选，updated_at若为空表示未记录，不能推测；memory_sources的时间才是来源发生时间，提醒/截止时间另行理解。每条事实或同组事实带上月日和时分，主题标出起止时间，跨日标出两端日期；卡片标明创建/更新时间，不冒充事件时间。同时间可以合并标注。回复使用适量Markdown段落、列表和强调，任务复选框仅展示，不声称已操作卡片；不添加Open或详情跳转。
             全天记忆保存日常对话和经历，笔记卡片是每15分钟生成的派生内容。两者分开，回答事实优先查询原始记忆并引用具体时间与来源。
+            search_topics查询已整理的主题组，query按关键词匹配标题、摘要和组内原始记忆；空query列出主题，after/before按毫秒时间范围筛选相交主题，支持offset/limit分页。询问某段时间讨论了哪些事情时，可先查主题概览；未归组的记忆不会出现在主题结果中，必要时补查search_memory。
+            read_topic按主题ID读取标题、摘要和按时间排列的组内记忆摘录，offset/limit按记忆条目分页，不是字符偏移。state=open表示尚可续接，pending_summary表示已结束但尚未生成标题，summarized表示已有总结；空标题不能推断没有内容。摘要是派生内容，核实细节或创建卡片时仍须read_memory读取原始记忆；不要把主题ID写入memory_sources，也不要把组内摘录视为已经完整读取。
             search_memory的可选speaker按声纹档案ID或准确名字筛选；self仅表示用户明确标记为自己的声纹。memory_overview返回已录入说话人，不知道名字时先查询。记忆的speaker包含识别状态、名字和is_self；other不是同一个固定的人，unidentified不能推断身份，disabled表示当时未启用声纹。不能从话题、称呼或语气猜身份。整理卡片时保留实际归属，不能将别人的计划变为用户承诺。
             search_memory支持关键词与向量混合检索；使用短关键词或自然语言描述，空query加after/before毫秒时间范围可浏览原始记忆，可分页；复杂问题分解关键词、尝试同义词，不把一次无结果当作没有记忆。
             memory_overview查看指定时间范围内已保存记忆的总数、首末时间和按日数量，使用用户时区，days可分页。首末时间不代表中间的经历都有记忆覆盖，空缺不能当作没有发生。

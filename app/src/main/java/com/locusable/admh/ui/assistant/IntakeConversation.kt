@@ -98,7 +98,7 @@ internal fun ConversationBubbles(messages: List<ConversationMessage>,
                         color = if (message.fromUser) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                         contentColor = if (message.fromUser) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface) {
                         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Text(message.text, Modifier
+                        ConversationMessageText(message.text, message.fromUser, Modifier
                             .semantics { if (!message.fromUser) liveRegion = LiveRegionMode.Polite },
                             style = MaterialTheme.typography.bodyMedium)
                         }

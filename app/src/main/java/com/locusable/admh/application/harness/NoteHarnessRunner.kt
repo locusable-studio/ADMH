@@ -4,6 +4,7 @@ import android.content.Context
 import com.locusable.admh.agent.HarnessCall
 import com.locusable.admh.agent.HarnessJournal
 import com.locusable.admh.agent.NoteHarness
+import com.locusable.admh.agent.QueryWindow
 import com.locusable.admh.agent.RunState
 import com.locusable.admh.agent.skill.SkillSchema
 import com.locusable.admh.agent.toolFailure
@@ -47,6 +48,10 @@ internal class NoteHarnessRunner(
         private val sessions = Array(32) { Mutex() }
     }
     private lateinit var run: HarnessRun
+    private val queryZone = java.time.ZoneId.systemDefault().id
+    private var turnAt = source.createdAt
+    private var currentWindow: QueryWindow? = null
+    private var previousWindow: QueryWindow? = null
     private val workspace = NoteWorkspace(context)
     private val settingsRevision = AiSettings.changes.value
 
@@ -56,13 +61,20 @@ internal class NoteHarnessRunner(
 
     private suspend fun runLocked(): RunState {
         run = HarnessStore.attach(context, source)
+        val timing = HarnessStore.locked(context) { db -> QueryWindow.history(HarnessStore.eventsLocked(db, run.sessionId), source.createdAt) }
+        turnAt = timing.first
+        currentWindow = timing.second
+        previousWindow = timing.third
         return try {
             withTimeoutOrNull(if (config.supportsThinking && config.thinkingEnabled) 180_000L else 120_000L) {
                 val authorizationState = resolveProposal()
                 if (authorizationState != RunState.RUNNING) return@withTimeoutOrNull authorizationState
                 NoteHarness(this@NoteHarnessRunner, next = { history ->
                     checkSettings()
-                    val body = NoteHarnessProtocol.request(config, history, System.currentTimeMillis(), source.zoneId)
+                    val body = NoteHarnessProtocol.request(config, history, turnAt, queryZone,
+                        JSONObject().put("default", QueryWindow.default(turnAt, queryZone).json())
+                            .put("current", currentWindow?.json() ?: JSONObject.NULL)
+                            .put("previous", previousWindow?.json() ?: JSONObject.NULL))
                     NoteHarnessProtocol.decode(request(config, AiProfile.GENERAL, body))
                 }).run()
             } ?: withContext(NonCancellable) {
@@ -95,24 +107,38 @@ internal class NoteHarnessRunner(
             require(!call.arguments.has("_argumentError")) { call.arguments.optString("_argumentError") }
             val schema = NoteHarnessProtocol.schemas(includeInternal = true)[call.name] ?: error("未知工具：${call.name}")
             SkillSchema.validate("note_harness", schema, call.arguments, "arguments")
+            val queryWindow = if (call.name in QueryWindow.searchTools && !(call.name == "recall_conversation" && call.arguments.optLong("event_position") > 0))
+                QueryWindow.resolve(call.arguments, turnAt, queryZone, currentWindow, previousWindow)
+                else currentWindow ?: QueryWindow.default(turnAt, queryZone)
             val prepared = workspace.prepare(call, run)
             val memorySearch = if (call.name == "search_memory") {
                 val args = call.arguments
                 val limit = args.optInt("limit", 10)
                 require(limit in 1..20)
                 com.locusable.admh.capture.MemoryVectors.search(context, args.getString("query"),
-                    args.optLong("after", 0), args.optLong("before", Long.MAX_VALUE), args.optInt("offset", 0), limit + 1, speaker = args.optString("speaker"))
+                    queryWindow.after, queryWindow.before, args.optInt("offset", 0), limit + 1, speaker = args.optString("speaker"))
             } else null
-            val search = if (call.name == "search_notes") search(call.arguments) else null
+            val search = if (call.name == "search_notes") search(call.arguments, queryWindow) else null
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
                 HarnessStore.execute(context, run, call) { db, active ->
                     when (call.name) {
+                        "search_topics" -> {
+                            val args = call.arguments
+                            HarnessResult(com.locusable.admh.capture.MemoryTopicTools.search(db,
+                                args.getString("query"), queryWindow.after, queryWindow.before,
+                                args.optInt("offset", 0), args.optInt("limit", 10)))
+                        }
+                        "read_topic" -> {
+                            val args = call.arguments
+                            HarnessResult(com.locusable.admh.capture.MemoryTopicTools.read(db,
+                                args.getString("id"), args.optInt("offset", 0), args.optInt("limit", 10)))
+                        }
                         "memory_overview" -> {
                             val args = call.arguments
                             HarnessResult(com.locusable.admh.capture.MemoryContextTools.overview(db,
-                                args.optLong("after", 0), args.optLong("before", Long.MAX_VALUE),
-                                args.optInt("offset", 0), source.zoneId))
+                                queryWindow.after, queryWindow.before,
+                                args.optInt("offset", 0), queryZone))
                         }
                         "read_memory_context" -> {
                             val args = call.arguments
@@ -150,7 +176,7 @@ internal class NoteHarnessRunner(
                             val offset = call.arguments.optInt("offset", 0)
                             require(offset in 0..100_000)
                             val changes = JSONArray()
-                            db.rawQuery("SELECT id, run_id, snapshots, created_at, undone FROM harness_change ORDER BY created_at DESC, rowid DESC LIMIT 21 OFFSET ?", arrayOf(offset.toString())).use { cursor ->
+                            db.rawQuery("SELECT id, run_id, snapshots, created_at, undone FROM harness_change WHERE created_at>=? AND created_at<? ORDER BY created_at DESC, rowid DESC LIMIT 21 OFFSET ?", arrayOf(queryWindow.after.toString(), queryWindow.before.toString(), offset.toString())).use { cursor ->
                                 while (cursor.moveToNext()) changes.put(JSONObject().put("change_id", cursor.getString(0)).put("run_id", cursor.getString(1))
                                     .put("notes", JSONArray().apply {
                                         val snapshots = JSONArray(cursor.getString(2))
@@ -164,34 +190,7 @@ internal class NoteHarnessRunner(
                             if (more) changes.remove(20)
                             HarnessResult(JSONObject().put("status", "ok").put("changes", changes).put("has_more", more).put("next_offset", offset + changes.length()))
                         }
-                        "recall_conversation" -> {
-                            val eventPosition = call.arguments.optLong("event_position", 0)
-                            if (eventPosition > 0) {
-                                val offset = call.arguments.optInt("character_offset", 0)
-                                require(offset >= 0)
-                                val payload = db.rawQuery("SELECT payload FROM harness_event WHERE position = ?", arrayOf(eventPosition.toString())).use {
-                                    require(it.moveToFirst()) { "历史事件不存在" }
-                                    it.getString(0)
-                                }
-                                require(offset <= payload.length)
-                                val end = minOf(payload.length.toLong(), offset.toLong() + 6000).toInt()
-                                return@execute HarnessResult(JSONObject().put("status", "ok").put("event_position", eventPosition)
-                                    .put("content", payload.substring(offset, end)).put("next_offset", end).put("has_more", end < payload.length))
-                            }
-                            val offset = call.arguments.optInt("offset", 0)
-                            val query = call.arguments.optString("query")
-                            require(offset in 0..100_000 && query.length <= 300)
-                            val events = JSONArray()
-                            val where = if (query.isBlank()) "session_id = ?" else "instr(payload, ?) > 0"
-                            val parameter = if (query.isBlank()) active.sessionId else query
-                            db.rawQuery("SELECT position, session_id, payload FROM harness_event WHERE $where ORDER BY position LIMIT 21 OFFSET ?", arrayOf(parameter, offset.toString())).use { cursor ->
-                                while (cursor.moveToNext()) events.put(JSONObject().put("position", cursor.getLong(0)).put("session_id", cursor.getString(1))
-                                    .put("event", cursor.getString(2).take(3000)).put("truncated", cursor.getString(2).length > 3000))
-                            }
-                            val more = events.length() > 20
-                            if (more) events.remove(20)
-                            HarnessResult(JSONObject().put("status", "ok").put("events", events).put("has_more", more).put("next_offset", offset + events.length()))
-                        }
+                        "recall_conversation" -> HarnessResult(ConversationRecall.query(db, active.sessionId, call.arguments, queryWindow))
                         "update_task" -> {
                             require(call.arguments.toString().length <= 8000)
                             db.execSQL("UPDATE harness_run SET task = ?, updated_at = ? WHERE id = ?", arrayOf(call.arguments.toString(), System.currentTimeMillis(), active.id))
@@ -213,6 +212,15 @@ internal class NoteHarnessRunner(
                                 if (cancelled) RunState.CANCELLED else RunState.COMPLETED, message)
                         }
                         else -> error("未知工具")
+                    }.also { result ->
+                        if (call.name in QueryWindow.searchTools || call.name in setOf("read_memory", "read_memory_context", "read_topic", "read_note")) {
+                            if (call.name == "search_notes") {
+                                val notes = result.output.getJSONArray("notes")
+                                for (i in 0 until notes.length()) NoteQueryMetadata.add(context, db, notes.getJSONObject(i))
+                            } else if (call.name == "read_note") NoteQueryMetadata.add(context, db, result.output)
+                            QueryWindow.annotate(result.output, queryWindow)
+                            if (call.name in QueryWindow.searchTools && !(call.name == "recall_conversation" && call.arguments.optLong("event_position") > 0)) currentWindow = queryWindow
+                        }
                     }
                 }
             }
@@ -225,14 +233,14 @@ internal class NoteHarnessRunner(
         return result.state
     }
 
-    private suspend fun search(args: JSONObject): JSONObject {
+    private suspend fun search(args: JSONObject, queryWindow: QueryWindow): JSONObject {
         val query = args.getString("query").trim()
         require(query.length <= 300)
         val offset = args.optInt("offset", 0)
         val limit = args.optInt("limit", 10)
         require(offset in 0..100_000 && limit in 1..20)
-        val cards = CardRepository.list(context).filter { it.intakeComplete && it.id != source.id }
-        val hybrid = if (query.isBlank()) emptyList() else CardMemoryRepository.search(context, query, source.id).map { it.id }
+        val cards = CardRepository.list(context).filter { it.intakeComplete && !it.archived && it.id != source.id && queryWindow.contains(it.createdAt) }
+        val hybrid = if (query.isBlank()) emptyList() else CardMemoryRepository.search(context, query, source.id, queryWindow.after, queryWindow.before).map { it.id }
         val terms = CardMemoryRepository.terms(query)
         val lexical = cards.filter { record ->
             val text = ContentVectors.source(record)

@@ -13,11 +13,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal object CardMemoryRepository {
-    suspend fun search(context: Context, query: String, excludeId: String): List<CardMemory> = withContext(Dispatchers.IO) {
+    suspend fun search(context: Context, query: String, excludeId: String, after: Long = 0, before: Long = Long.MAX_VALUE): List<CardMemory> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext CardRepository.list(context)
-            .filter { it.id != excludeId && !it.archived && it.intakeComplete }.take(50)
+            .filter { it.createdAt >= after && it.createdAt < before && it.id != excludeId && !it.archived && it.intakeComplete }.take(50)
             .map { memory(it) }
-        val (lexical, vectorRecords) = CardRepository.indexedSearch(context, query, excludeId)
+        val (lexical, vectorRecords) = CardRepository.indexedSearch(context, query, excludeId, after, before)
         val vector = if (vectorRecords.isEmpty()) null else try { SymbolMatcher.embedContent(context, query) }
             catch (error: CancellationException) { throw error }
             catch (_: Exception) { null }

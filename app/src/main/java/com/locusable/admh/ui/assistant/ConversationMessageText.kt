@@ -1,0 +1,75 @@
+package com.locusable.admh.ui.assistant
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import com.mikepenz.markdown.compose.LocalMarkdownComponents
+import com.mikepenz.markdown.compose.MarkdownElement
+import com.mikepenz.markdown.compose.components.markdownComponents
+import com.mikepenz.markdown.m3.Markdown
+import com.mikepenz.markdown.m3.elements.MarkdownCheckBox
+import com.mikepenz.markdown.m3.markdownTypography
+import com.mikepenz.markdown.m3.markdownColor
+import com.mikepenz.markdown.compose.elements.MarkdownTable
+import com.mikepenz.markdown.compose.elements.MarkdownTableHeader
+import com.mikepenz.markdown.compose.elements.MarkdownTableRow
+import com.mikepenz.markdown.model.markdownPadding
+
+@Composable
+internal fun ConversationMessageText(
+    content: String,
+    fromUser: Boolean,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.bodyLarge,
+) {
+    SelectionContainer(modifier) {
+        if (fromUser) Text(content, style = style)
+        else Markdown(
+            content = content,
+            modifier = Modifier.fillMaxWidth(),
+            colors = markdownColor(text = MaterialTheme.colorScheme.onSurface, dividerColor = Color.Transparent),
+            typography = markdownTypography(
+                h1 = MaterialTheme.typography.titleLarge,
+                h2 = MaterialTheme.typography.titleMedium,
+                h3 = MaterialTheme.typography.titleSmall,
+                h4 = MaterialTheme.typography.titleSmall,
+                h5 = MaterialTheme.typography.titleSmall,
+                h6 = MaterialTheme.typography.titleSmall,
+                text = style, paragraph = style, ordered = style, bullet = style, list = style, quote = style,
+            ),
+            padding = markdownPadding(block = 6.dp, listItemTop = 2.dp, listItemBottom = 2.dp),
+            components = markdownComponents(
+                horizontalRule = { Spacer(Modifier.height(8.dp)) },
+                image = {},
+                table = { model -> MarkdownTable(model.content, model.node, model.typography.table,
+                    headerBlock = { text, node, width, textStyle -> MarkdownTableHeader(text, node, width, textStyle, maxLines = Int.MAX_VALUE) },
+                    rowBlock = { text, node, width, textStyle -> MarkdownTableRow(text, node, width, textStyle, maxLines = Int.MAX_VALUE) }) },
+                checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
+                blockQuote = { model ->
+                    val components = LocalMarkdownComponents.current
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = com.locusable.admh.ui.components.AppShapes.container) {
+                        Column(Modifier.padding(10.dp)) {
+                            model.node.children.forEach { child ->
+                                MarkdownElement(child, components, model.content, includeSpacer = false)
+                            }
+                        }
+                    }
+                },
+            ),
+            loading = { Text(content, style = style) },
+            error = { Text(content, style = style) },
+        )
+    }
+}

@@ -15,6 +15,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NoteHarnessTest {
+    @Test fun topicToolsAreExposedWithValidatedArguments() {
+        val schemas = NoteHarnessProtocol.schemas()
+        com.locusable.admh.agent.skill.SkillSchema.validate("topics", schemas.getValue("search_topics"),
+            JSONObject().put("query", "").put("after", 1000).put("before", 2000).put("limit", 10), "args")
+        com.locusable.admh.agent.skill.SkillSchema.validate("topics", schemas.getValue("read_topic"),
+            JSONObject().put("id", "topic").put("offset", 10), "args")
+        assertThrows(IllegalArgumentException::class.java) {
+            com.locusable.admh.agent.skill.SkillSchema.validate("topics", schemas.getValue("read_topic"), JSONObject(), "args")
+        }
+    }
+
     private class Journal : HarnessJournal {
         val events = JSONArray()
         val executions = mutableListOf<String>()
@@ -129,7 +140,7 @@ class NoteHarnessTest {
         assertEquals("user", latest.getString("role"))
         assertTrue(latest.getString("content").endsWith("最后纠正：保留所有原始笔记，只新建摘要。"))
         assertTrue(latest.getString("content").contains("event_position=91"))
-        assertTrue(context.toString().length <= HarnessContext.CHARACTER_BUDGET)
+        assertTrue(com.locusable.admh.agent.ContextTokens.input(context) <= HarnessContext.TOKEN_BUDGET)
     }
 
     @Test fun compactionNeverKeepsOnlyHalfOfAMultiCallResponse() {
@@ -145,6 +156,6 @@ class NoteHarnessTest {
         val input = com.locusable.admh.agent.AgentTranscript.modelInput(context)
         assertFalse(input.toString().contains("function_call_output"))
         assertTrue(input.toString().contains("继续"))
-        assertTrue(context.toString().length <= HarnessContext.CHARACTER_BUDGET)
+        assertTrue(com.locusable.admh.agent.ContextTokens.input(context) <= HarnessContext.TOKEN_BUDGET)
     }
 }

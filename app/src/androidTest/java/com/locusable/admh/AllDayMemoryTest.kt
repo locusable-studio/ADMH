@@ -56,6 +56,32 @@ class AllDayMemoryTest {
         }
     }
 
+    @Test fun topicToolsFindUntitledGroupsAndReadSourcesWithPagination() = runBlocking {
+        isolated { context ->
+            val rows = (1..12).map { i -> MemorySegment("topic-source-$i", "s", 1000, 2000, "数据库修复 $i") }
+            rows.forEach { MemoryStore.save(context, it) }
+            MemoryTopics.commit(context, TopicBatch(rows, null, emptyList()),
+                listOf(TopicDraft(rows.map { it.id }, false)))
+            HarnessStore.locked(context) { db ->
+                val search = MemoryTopicTools.search(db, "数据库", 1500, 3000, 0, 10)
+                val topics = search.getJSONArray("topics")
+                assertEquals(1, topics.length())
+                val topic = topics.getJSONObject(0)
+                assertEquals("open", topic.getString("state"))
+                assertEquals("", topic.getString("title"))
+                assertEquals(12, topic.getInt("source_count"))
+                val first = MemoryTopicTools.read(db, topic.getString("id"), 0, 10)
+                assertTrue(first.getBoolean("has_more"))
+                assertEquals("topic-source-10", first.getJSONArray("memories").getJSONObject(9).getString("id"))
+                val second = MemoryTopicTools.read(db, topic.getString("id"), first.getInt("next_offset"), 10)
+                assertEquals(2, second.getJSONArray("memories").length())
+                assertFalse(second.getBoolean("has_more"))
+                assertEquals(0, MemoryTopicTools.search(db, "%", 0, 3000, 0, 10).getJSONArray("topics").length())
+                assertEquals(0, MemoryTopicTools.search(db, "", 3000, 4000, 0, 10).getJSONArray("topics").length())
+            }
+        }
+    }
+
     private val config = AiConfig("https://example.test/v1", "test", "scripted", true)
     @Test fun malformedChunkIsRetainedWithoutBlockingLaterMemory() = runBlocking {
         isolated { context ->

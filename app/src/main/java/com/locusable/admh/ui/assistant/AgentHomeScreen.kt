@@ -70,15 +70,14 @@ internal fun AgentHomeScreen(voice: VoiceViewModel, padding: PaddingValues, onOp
 var firstScroll by remember { mutableStateOf(true) }
     var previousItemCount by remember { mutableIntStateOf(0) }
     val prerequisitesMissing = speechState != com.locusable.admh.speech.ModelState.Ready || !capturePermissionsAllowed
-    val headerCount = 2 + (if (prerequisitesMissing) 1 else 0) + (if (!typing) 1 else 0)
     LaunchedEffect(messages, typing) {
         val lastVisible = scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
         val nearBottom = lastVisible >= previousItemCount - 2
         if (messages.isNotEmpty() && (firstScroll || nearBottom || sending)) {
-            scroll.animateScrollToItem(headerCount + messages.lastIndex)
+            scroll.animateScrollToItem(messages.lastIndex)
             firstScroll = false
         }
-        previousItemCount = headerCount + messages.size
+        previousItemCount = messages.size
     }
     fun send() {
         if (sending || input.isBlank()) return
@@ -97,13 +96,11 @@ var firstScroll by remember { mutableStateOf(true) }
     BoxWithConstraints(Modifier.widthIn(max = 720.dp).fillMaxSize().padding(padding)) {
     val inputLines = if (maxHeight < 360.dp) 2 else 4
     Column(Modifier.fillMaxSize().testTag("agent-home"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        LazyColumn(state = scroll, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item(key = "home-title") {
+
         SettingsPageTitle(appText(R.string.app_name), actions = {
             IconButton(onClick = onOpenSettings) { AppIcon(R.drawable.ic_settings, appText(R.string.settings)) }
         })
-        }
-        if (prerequisitesMissing) item(key = "prerequisites") { SettingsGroup {
+        if (prerequisitesMissing) { SettingsGroup {
             if (speechState != com.locusable.admh.speech.ModelState.Ready)
                 SettingsRow(appText(R.string.speech_model), appText(R.string.capture_model_required), R.drawable.ic_mic) {
                     onOpenPrerequisite("语音模型")
@@ -112,7 +109,7 @@ var firstScroll by remember { mutableStateOf(true) }
                 enabled = true) { onOpenPrerequisite("权限") }
         }
         }
-        item(key = "capture") { Surface(shape = com.locusable.admh.ui.components.AppShapes.container, color = MaterialTheme.colorScheme.surface) {
+        Surface(shape = com.locusable.admh.ui.components.AppShapes.container, color = MaterialTheme.colorScheme.surface) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(appText(if (capture.recording) R.string.capture_on else R.string.capture_off), style = MaterialTheme.typography.titleMedium)
@@ -121,12 +118,11 @@ var firstScroll by remember { mutableStateOf(true) }
                     modifier = Modifier.semantics { contentDescription = appText(R.string.all_day_memory) })
             }
         }
-        }
-        if (!typing) item(key = "navigation") { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HomeNavigationButton(appText(R.string.all_day_memory), R.drawable.ic_mic, onOpenMemories, Modifier.weight(1f))
             HomeNavigationButton(appText(R.string.note_cards), R.drawable.ic_note, onOpenNotes, Modifier.weight(1f))
         }
-        }
+        LazyColumn(state = scroll, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (messages.isEmpty()) item(key = "empty") {
             com.locusable.admh.ui.components.AppEmptyState(appText(R.string.memory_chat_title), appText(R.string.memory_chat_hint))
         } else {
@@ -135,7 +131,7 @@ var firstScroll by remember { mutableStateOf(true) }
                     Surface(Modifier.fillMaxWidth(0.92f), shape = com.locusable.admh.ui.components.AppShapes.container,
                         color = if (message.fromUser) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface) {
                         Column(Modifier.padding(12.dp)) {
-                            androidx.compose.foundation.text.selection.SelectionContainer { Text(message.text) }
+                            ConversationMessageText(message.text, message.fromUser)
                         }
                     }
                 }

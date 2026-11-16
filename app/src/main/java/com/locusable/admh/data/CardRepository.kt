@@ -35,10 +35,10 @@ internal object CardRepository {
     suspend fun list(context: Context) = RecordStorage.list(context)
     suspend fun get(context: Context, id: String) = RecordStorage.get(context, id)
 
-    internal suspend fun indexedSearch(context: Context, query: String, excludeId: String): Pair<List<IndexedContent>, List<IndexedContent>> = withContext(Dispatchers.IO) {
+    internal suspend fun indexedSearch(context: Context, query: String, excludeId: String, after: Long = 0, before: Long = Long.MAX_VALUE): Pair<List<IndexedContent>, List<IndexedContent>> = withContext(Dispatchers.IO) {
         mutex.withLock {
             refreshIndex(context)
-            ContentIndex.keywordResults(context, query, excludeId) to ContentIndex.vectorDocuments(context, excludeId)
+            ContentIndex.keywordResults(context, query, excludeId, after, before) to ContentIndex.vectorDocuments(context, excludeId, after, before)
         }
     }
 

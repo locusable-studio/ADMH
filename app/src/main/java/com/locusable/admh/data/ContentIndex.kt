@@ -76,20 +76,21 @@ internal object ContentIndex {
         return result
     }
 
-    fun keywordResults(context: Context, query: String, excludeId: String): List<IndexedContent> {
+    fun keywordResults(context: Context, query: String, excludeId: String, after: Long = 0, before: Long = Long.MAX_VALUE): List<IndexedContent> {
         val tokens = terms(query.take(300)).toList()
         if (tokens.isEmpty()) return emptyList()
         val placeholders = tokens.joinToString(",") { "?" }
         return documents(context, """
             SELECT c.* FROM indexed_term t JOIN indexed_card c ON t.card_id = c.id
             WHERE t.term IN ($placeholders) AND c.archived = 0 AND c.id <> ? AND c.source_id <> ?
+            AND c.created_at >= ? AND c.created_at < ?
             GROUP BY c.id ORDER BY count(*) DESC, c.id DESC LIMIT 20
-        """.trimIndent(), (tokens + listOf(excludeId, excludeId)).toTypedArray())
+        """.trimIndent(), (tokens + listOf(excludeId, excludeId, after.toString(), before.toString())).toTypedArray())
     }
 
-    fun vectorDocuments(context: Context, excludeId: String): List<IndexedContent> = documents(context,
-        "SELECT * FROM indexed_card WHERE vector_ready = 1 AND archived = 0 AND id <> ? AND source_id <> ?",
-        arrayOf(excludeId, excludeId))
+    fun vectorDocuments(context: Context, excludeId: String, after: Long = 0, before: Long = Long.MAX_VALUE): List<IndexedContent> = documents(context,
+        "SELECT * FROM indexed_card WHERE vector_ready = 1 AND archived = 0 AND id <> ? AND source_id <> ? AND created_at >= ? AND created_at < ?",
+        arrayOf(excludeId, excludeId, after.toString(), before.toString()))
 
     fun pending(context: Context): List<Pair<String, String>> = RecordingDatabase.get(context).readableDatabase
         .rawQuery("SELECT id, fingerprint FROM indexed_card WHERE vector_ready = 0 ORDER BY id", null).use { cursor ->

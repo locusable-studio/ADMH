@@ -164,10 +164,11 @@ Column(Modifier.fillMaxWidth().clip(com.locusable.admh.ui.components.AppShapes.c
 }
 displayPage == "声纹" -> com.locusable.admh.ui.settings.SpeakersScreen(padding, speakerEdit) { speakerEdit = it }
 displayPage == "关于" -> AboutSettingsPage(padding)
-    displayPage in listOf("外观", "模型设置") -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
+    displayPage in listOf("外观", "模型设置", "功能设置") -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
         .verticalScroll(rememberScrollState()).padding(padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsPageTitle(settingLabel(checkNotNull(displayPage)))
         when (displayPage) {
+"功能设置" -> com.locusable.admh.ui.settings.FeatureSettings()
 "外观" -> SettingsGroup {
 ThemeModeCard()
         if (android.os.Build.VERSION.SDK_INT >= 31) {
@@ -215,6 +216,7 @@ displaySettings -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().vertical
         settingsPage = "向量模型"
     }
     SettingsGroup {
+        SettingsRow(settingLabel("功能设置"), appText(R.string.memory_short_filter), icon = R.drawable.ic_settings) { settingsPage = "功能设置" }
         SettingsRow(settingLabel("外观"), appText(R.string.appearance_summary), icon = R.drawable.ic_appearance) { settingsPage = "外观" }
         SettingsRow(settingLabel("模型设置"), appText(if (settingsAttention.models) R.string.settings_models_need_action else R.string.models_summary),
             icon = R.drawable.ic_ai) { settingsPage = "模型设置" }

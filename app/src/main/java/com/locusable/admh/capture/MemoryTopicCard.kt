@@ -11,6 +11,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.ui.components.AppShapes
@@ -26,13 +30,22 @@ internal fun memoryTime(at: Long, pattern: String = "MM-dd HH:mm:ss"): String =
 internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = true, parts: List<MemorySegment> = listOf(memory)) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val speakerLabel = when(memory.speaker.status) {
-            "matched" -> memory.speakerName.orEmpty()
-            "other" -> appText(R.string.speaker_other)
-            "unidentified" -> appText(R.string.speaker_unknown)
+            "matched" -> memory.speakerName?.takeIf { it.isNotBlank() } ?: appText(R.string.speaker_other)
+            "other", "unidentified" -> appText(R.string.speaker_other)
             else -> ""
         }
         if (showTime || speakerLabel.isNotBlank()) Text(
-            listOfNotNull(if (showTime) memoryTime(memory.startedAt) else null, speakerLabel.takeIf { it.isNotBlank() }).joinToString(" · "),
+            buildAnnotatedString {
+                if (showTime) append(memoryTime(memory.startedAt))
+                if (speakerLabel.isNotBlank()) {
+                    if (showTime) append(" · ")
+                    if (memory.speaker.status == "matched" && !memory.speakerName.isNullOrBlank()) {
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)) {
+                            append(speakerLabel)
+                        }
+                    } else append(speakerLabel)
+                }
+            },
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             parts.forEachIndexed { index, part ->

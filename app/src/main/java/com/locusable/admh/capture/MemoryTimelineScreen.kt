@@ -42,8 +42,7 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    val displayPreferences = remember(context) { context.getSharedPreferences("memory-display", android.content.Context.MODE_PRIVATE) }
-    var hideShort by remember { mutableStateOf(displayPreferences.getBoolean("hide-single-character", false)) }
+    val hideShort = rememberHideShortMemories()
     val revision by MemoryStore.changes.collectAsState()
     val vectorRevision by MemoryVectors.changes.collectAsState()
     val topicRevision by MemoryTopics.changes.collectAsState()
@@ -89,15 +88,6 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
         LazyColumn(state = listState, modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { SettingsPageTitle(appText(R.string.all_day_memory), description = appText(R.string.memory_raw_hint)) }
             item { com.locusable.admh.ui.components.AppSearchField(query, { query = it.take(300) }, appText(R.string.search_memory)) }
-            item(key = "short-filter") {
-                com.locusable.admh.ui.settings.SettingsGroup {
-                    com.locusable.admh.ui.settings.OptionSwitch(
-                        appText(R.string.memory_short_filter), appText(R.string.memory_short_filter_hint), hideShort) {
-                        hideShort = it
-                        displayPreferences.edit().putBoolean("hide-single-character", it).apply()
-                    }
-                }
-            }
             item(key = "day-selector") { MemoryDaySelector(day.date, today) { selectedDate = it.toString() } }
             if (query.isBlank()) item(key = "daily-summary") { DailyMemoryCard(day) }
             if (error) item { com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ } }

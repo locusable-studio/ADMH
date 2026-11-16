@@ -313,4 +313,5 @@
     <string name="capture_on">开启</string>
     <string name="capture_off">关闭</string>
     <string name="capture_permissions_hint">允许麦克风录音后，即可开启全天记忆。</string>
+    <string name="feature_settings">功能设置</string>
 </resources>
