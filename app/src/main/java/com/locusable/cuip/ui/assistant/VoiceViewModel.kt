@@ -47,6 +47,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
     }
 
     private var presentation = 0L
+    private var usesHarness = false
 
     internal fun closeAssistant() {
         stop()
@@ -54,13 +55,15 @@ class VoiceViewModel internal constructor(application: Application, private val 
         mutableState.value = VoiceState.Idle
         mutableDraft.value = ""
         mutableLevel.value = 0f
-        ConversationCoordinator.closeConversation(recordsContext)
+        if (!usesHarness) ConversationCoordinator.closeConversation(recordsContext)
         closeConfirmationSession()
     }
 
     internal fun startNewConversation() {
         cancelRecording()
         closeAssistant()
+        ConversationCoordinator.closeConversation(recordsContext)
+        usesHarness = false
     }
 
     val models = SpeechModelStore.get(application)
@@ -73,14 +76,25 @@ class VoiceViewModel internal constructor(application: Application, private val 
             ConversationCoordinator.discardClosedConfirmations(recordsContext)
             val records = CardRepository.list(recordsContext)
             val conversation = ConversationCoordinator.visibleConversation(recordsContext, records)
+            val harnessMessages = ConversationCoordinator.harnessMessages(recordsContext, conversation)
+                .map { ConversationMessage(it.text, it.fromUser) }
+            val harness = conversation?.harnessSessionId?.isNotBlank() == true || harnessMessages.isNotEmpty()
+            usesHarness = harness || (recording?.isCompleted == false && usesHarness)
             AssistantContentState(
                 records.filter { !it.archived && it.intakeComplete },
                 conversation,
                 conversation?.let { ConversationCoordinator.conversationIssue(recordsContext, it.id) }.orEmpty(),
                 confirmationDetails = conversation?.let { ConversationCoordinator.confirmationDetails(recordsContext, it.id) }.orEmpty(),
                 loaded = true,
-                completedMessages = ConversationCoordinator.messages(recordsContext).map { ConversationMessage(it.text, it.fromUser) },
-                conversationMessages = conversation?.let { record ->
+                harness = harness,
+                completedMessages = if (harness) {
+                    if (conversation == null) harnessMessages else emptyList()
+                } else ConversationCoordinator.messages(recordsContext).map { ConversationMessage(it.text, it.fromUser) },
+                conversationMessages = if (harness) {
+                    val question = conversation?.let { ConversationCoordinator.conversationIssue(recordsContext, it.id) }
+                    if (harnessMessages.lastOrNull()?.let { !it.fromUser && it.text == question } == true) harnessMessages.dropLast(1)
+                    else harnessMessages
+                } else conversation?.let { record ->
                     buildList {
                         ConversationCoordinator.turns(recordsContext, record).forEach { turn ->
                             if (turn.replyTo.isNotBlank()) add(ConversationMessage(turn.replyTo, false))
@@ -140,7 +154,8 @@ class VoiceViewModel internal constructor(application: Application, private val 
             var draft: RecordingDraft? = null
             try {
                 val conversation = ConversationCoordinator.conversation(recordsContext)
-                if (conversation?.aiState in setOf("pending", "awaiting_model")) {
+                usesHarness = conversation == null || conversation.harnessSessionId.isNotBlank()
+                if (conversation?.aiState in setOf("pending", "awaiting_model") && conversation?.harnessSessionId.isNullOrBlank()) {
                     if (currentPresentation == presentation) mutableState.value = VoiceState.Idle
                     return@launch
                 }
@@ -164,7 +179,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
                     SenseVoiceEngine.transcribe(models, it)
                 }
                 if (recordedSamples.isEmpty() || !hasTranscriptContent(text)) {
-                    withContext(Dispatchers.IO) { session.discard() }
+                    withContext(Dispatchers.IO) { session.resumeInterrupted(recordsContext); session.discard() }
                     if (currentPresentation == presentation) mutableState.value = VoiceState.Empty("未识别到有效内容，本次未保存。")
                     return@launch
                 }
@@ -183,7 +198,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
                 try {
                     draft?.let { session ->
                         try {
-                            if (cancelRequested.get()) withContext(NonCancellable + Dispatchers.IO) { session.discard() }
+                            if (cancelRequested.get()) withContext(NonCancellable + Dispatchers.IO) { session.resumeInterrupted(recordsContext); session.discard() }
                         } finally { RecordingDraft.release(session.id) }
                     }
                 } finally { mutableBusy.value = false }

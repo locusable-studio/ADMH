@@ -14,6 +14,15 @@ internal object SkillSchema {
 
     fun validate(skill: String, schema: JSONObject, value: Any?, path: String) {
         fun check(valid: Boolean, message: String) { if (!valid) throw SkillFailure(skill, path, message) }
+        val alternatives = schema.optJSONArray("anyOf") ?: schema.optJSONArray("oneOf")
+        if (alternatives != null) {
+            val matches = (0 until alternatives.length()).count { index ->
+                try { validate(skill, alternatives.getJSONObject(index), value, path); true }
+                catch (_: SkillFailure) { false }
+            }
+            check(if (schema.has("oneOf")) matches == 1 else matches > 0, "字段不符合任何允许的结构")
+            return
+        }
         val types = schema.optJSONArray("type")
         if (types != null && (value == null || value === JSONObject.NULL)) {
             check((0 until types.length()).any { types.getString(it) == "null" }, "字段不能为null")

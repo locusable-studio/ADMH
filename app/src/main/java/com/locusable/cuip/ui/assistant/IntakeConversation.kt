@@ -48,13 +48,16 @@ internal fun IntakeConversationContent(record: CardRecord, question: String, mod
         }
     ConversationBubbles(messages.ifEmpty { listOf(ConversationMessage(record.text, true)) } +
         ConversationMessage(response, false),
-        modifier.testTag("intake-conversation"), expandedHeight, record.id, expansion, onNewConversation)
+        modifier.testTag("intake-conversation"), expandedHeight, record.id, expansion,
+        turnLimit = if (record.harnessSessionId.isNotBlank()) null else ConversationLimit.MAX_TURNS,
+        onNewConversation = onNewConversation)
 }
 
 @Composable
 internal fun ConversationBubbles(messages: List<ConversationMessage>,
     modifier: Modifier = Modifier, expandedHeight: androidx.compose.ui.unit.Dp = 320.dp, sessionId: String = "",
-    expansion: MutableState<Boolean>? = null, onNewConversation: (() -> Unit)? = null) {
+    expansion: MutableState<Boolean>? = null, turnLimit: Int? = ConversationLimit.MAX_TURNS,
+    onNewConversation: (() -> Unit)? = null) {
     val localExpansion = remember(sessionId) { mutableStateOf(false) }
     var expanded by expansion ?: localExpansion
     val scroll = rememberScrollState()
@@ -78,8 +81,9 @@ internal fun ConversationBubbles(messages: List<ConversationMessage>,
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp), horizontalArrangement = Arrangement.End,
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     val rounds = messages.count { it.fromUser }
-                    Text(appText(if (rounds >= ConversationLimit.MAX_TURNS) R.string.conversation_turn_limit else R.string.conversation_turn_count,
-                        rounds, ConversationLimit.MAX_TURNS), Modifier.weight(1f),
+                    Text(if (turnLimit == null) appText(R.string.conversation_rounds, rounds)
+                        else appText(if (rounds >= turnLimit) R.string.conversation_turn_limit else R.string.conversation_turn_count,
+                            rounds, turnLimit), Modifier.weight(1f),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     IconButton(onClick = onNewConversation, modifier = Modifier.size(48.dp)) {
                         com.locusable.cuip.ui.common.AppIcon(R.drawable.ic_new_conversation, appText(R.string.new_conversation))

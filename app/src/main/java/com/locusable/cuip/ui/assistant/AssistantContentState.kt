@@ -13,4 +13,5 @@ internal data class AssistantContentState(
     val failed: Boolean = false,
     val completedMessages: List<ConversationMessage> = emptyList(),
     val conversationMessages: List<ConversationMessage> = emptyList(),
+    val harness: Boolean = false,
 )

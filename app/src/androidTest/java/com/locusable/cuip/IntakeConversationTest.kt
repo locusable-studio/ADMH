@@ -129,7 +129,11 @@ class IntakeConversationTest {
                 db.version = 2
             }
             val db = RecordingDatabase.get(context).readableDatabase
-            assertEquals(3, db.version)
+            assertEquals(4, db.version)
+            db.rawQuery("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'harness_%'", null).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(6, it.getInt(0))
+            }
             db.rawQuery("SELECT text, replyTo FROM conversation_turn", null).use {
                 assertTrue(it.moveToFirst())
                 assertEquals("明天", it.getString(0))

@@ -29,6 +29,10 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
         return try {
             val settingsRevision = AiSettings.changes.value
             val general = AiSettings.load(applicationContext)
+            if (record.harnessSessionId.isNotBlank()) {
+                com.locusable.cuip.application.harness.NoteHarnessRunner(applicationContext, record, general).run()
+                return Result.success()
+            }
             val conversation = ConversationCoordinator.conversationContext(applicationContext, id)
             val messages = ConversationCoordinator.modelMessages(applicationContext, record)
             suspend fun checkSettings() {

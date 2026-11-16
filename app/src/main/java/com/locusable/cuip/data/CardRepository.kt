@@ -55,26 +55,27 @@ internal object CardRepository {
         mutex.withLock { refreshIndex(context) }
     }
 
-    suspend fun save(context: Context, samples: FloatArray, text: String, stableId: String? = null, aiReady: Boolean = true, conversationHistory: String? = null): String? = withContext(Dispatchers.IO) {
+    suspend fun save(context: Context, samples: FloatArray, text: String, stableId: String? = null, aiReady: Boolean = true, conversationHistory: String? = null, harness: Boolean = false): String? = withContext(Dispatchers.IO) {
         mutex.withLock {
         if (!hasTranscriptContent(text)) return@withLock null
         require(samples.isNotEmpty()) { "录音为空" }
         val id = stableId ?: "${System.currentTimeMillis()}-${UUID.randomUUID()}"
         require(validId(id))
         if (read(context, id) != null) return@withLock id
-        ConversationLimit.requireRoom(ConversationLimit.userTurns(conversationHistory?.let { org.json.JSONArray(it) }))
-        saveText(context, id, text.trim(), samples.size / 16, aiReady, conversationHistory)
+        if (!harness) ConversationLimit.requireRoom(ConversationLimit.userTurns(conversationHistory?.let { org.json.JSONArray(it) }))
+        saveText(context, id, text.trim(), samples.size / 16, aiReady, conversationHistory, harness)
         id
         }
     }
 
-    private suspend fun saveText(context: Context, id: String, text: String, durationMillis: Int, aiReady: Boolean, conversationHistory: String?) = withContext(Dispatchers.IO) {
+    private suspend fun saveText(context: Context, id: String, text: String, durationMillis: Int, aiReady: Boolean, conversationHistory: String?, harness: Boolean) = withContext(Dispatchers.IO) {
         val record = JSONObject().put("id", id).put("text", text)
             .put("createdAt", id.substringBefore('-').toLong())
             .put("durationMillis", durationMillis)
             .put("schemaVersion", 1).put("confirmationSession", ConfirmationSession.current).put("vectorEligible", true).put("category", "pending").put("aiState", if (aiReady) "pending" else "awaiting_model")
             .put("colorIndex", 6).put("automaticColor", true).put("revision", 0).put("zoneId", java.time.ZoneId.systemDefault().id)
-        if (conversationHistory != null) record.put("conversationHistory", org.json.JSONArray(conversationHistory))
+        if (harness) record.put("harnessSessionId", com.locusable.cuip.data.harness.HarnessStore.sessionLocked(context))
+        else if (conversationHistory != null) record.put("conversationHistory", org.json.JSONArray(conversationHistory))
         persist(context, id, record)
         markChanged(context, id)
     }

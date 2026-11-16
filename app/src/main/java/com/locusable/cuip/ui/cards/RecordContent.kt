@@ -41,6 +41,8 @@ internal fun RecordContent(record: CardRecord, colorControl: (@Composable () -> 
             }
             if (colorControl != null) Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) { colorControl() }
         }
+        if (record.title.isNotBlank()) Text(record.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = foreground)
+        if (record.tags.isNotEmpty()) Text(record.tags.joinToString("  ") { "#$it" }, style = MaterialTheme.typography.labelMedium, color = accent)
         when (record.category) {
             "ledger" -> LedgerCardContent(record)
             "measurement" -> record.measurementEntry?.let { entry ->

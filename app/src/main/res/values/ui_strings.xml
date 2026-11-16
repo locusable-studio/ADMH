@@ -1,4 +1,5 @@
 <resources>
+    <string name="conversation_rounds">%1$d turns</string>
     <string name="language">Language</string>
     <string name="system_language">System default</string>
     <string name="appearance">Appearance</string>

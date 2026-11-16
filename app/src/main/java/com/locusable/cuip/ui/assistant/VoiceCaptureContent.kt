@@ -36,7 +36,7 @@ internal fun VoiceCaptureContent(
     onStop: () -> Unit, onStart: () -> Unit,
     processing: Boolean = false, canStart: Boolean = true,
     messageMaxHeight: Dp = 124.dp,
-    conversationVisible: Boolean = false
+    conversationVisible: Boolean = false, interruptible: Boolean = false
 ) {
     val recording = state is VoiceState.Recording
     val active = processing || recording || state == VoiceState.Transcribing || state == VoiceState.Saving
@@ -85,7 +85,9 @@ internal fun VoiceCaptureContent(
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (compactProgress) Arrangement.Center else Arrangement.End) {
                 if (compactProgress) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    if (interruptible) IconButton(enabled = canStart, onClick = onStart, modifier = Modifier.size(48.dp)) {
+                        AppIcon(R.drawable.ic_mic, appText(R.string.start_recording))
+                    } else CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
                     if (active) {
                         Row(Modifier.weight(1f).clipToBounds().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {

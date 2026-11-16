@@ -67,6 +67,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
     var conversation by remember { mutableStateOf<CardRecord?>(null) }
     val microphoneAllowed by rememberMicrophoneAllowed()
     val settingsAttention = rememberSettingsAttention(microphoneAllowed, conversation?.aiState == "awaiting_model")
+    var harness by remember { mutableStateOf(false) }
     var completedMessages by remember { mutableStateOf<List<ConversationMessage>>(emptyList()) }
 
     var conversationMessages by remember { mutableStateOf<List<ConversationMessage>>(emptyList()) }
@@ -184,6 +185,7 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                 }
                 records = data.cards
                 confirmationDetails = data.confirmationDetails
+                harness = data.harness
                 completedMessages = data.completedMessages
                 conversationMessages = data.conversationMessages
                 conversation = data.conversation
@@ -343,7 +345,8 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                             } else if (message != null) {
                                 ConversationBubbles(completedMessages,
                                     Modifier.weight(1f, fill = false), expandedHeight = availableHeight * 0.5f,
-                                    expansion = conversationExpansion, onNewConversation = ::newConversation)
+                                    expansion = conversationExpansion, onNewConversation = ::newConversation,
+                                    turnLimit = if (harness) null else com.locusable.cuip.domain.conversation.ConversationLimit.MAX_TURNS)
                             }
                             if (model != ModelState.Ready) {
                                 Column(Modifier.heightIn(max = if (conversation == null) minOf(240.dp, availableHeight * 0.35f) else 64.dp)
@@ -353,7 +356,8 @@ internal fun CapsuleAssistant(voice: VoiceViewModel, onClose: () -> Unit, onShow
                                     { if (entranceComplete && !closing) { onStartRecording() } },
                                     processing = conversation?.aiState == "pending", canStart = conversation?.aiState != "awaiting_model",
                                     messageMaxHeight = minOf(124.dp, availableHeight * 0.20f),
-                                    conversationVisible = conversation != null || message != null)
+                                    conversationVisible = conversation != null || message != null,
+                                    interruptible = !busy && conversation?.harnessSessionId?.isNotBlank() == true)
                             }
                         }
                     }

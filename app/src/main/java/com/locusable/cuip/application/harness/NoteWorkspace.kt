@@ -1,0 +1,329 @@
+package com.locusable.cuip.application.harness
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import com.locusable.cuip.agent.HarnessCall
+import com.locusable.cuip.agent.RunState
+import com.locusable.cuip.agent.canonicalJson
+import com.locusable.cuip.agent.skill.ClassifyAndExtractSkill
+import com.locusable.cuip.agent.skill.ExtractionInput
+import com.locusable.cuip.application.intake.DraftPreparer
+import com.locusable.cuip.data.RecordStorage
+import com.locusable.cuip.data.harness.HarnessResult
+import com.locusable.cuip.data.harness.HarnessRun
+import com.locusable.cuip.domain.authorization.ConfirmationSession
+import com.locusable.cuip.domain.card.NoteText
+import com.locusable.cuip.domain.card.resolvedRecordColor
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal class NoteWorkspace(private val context: Context) {
+    suspend fun prepare(call: HarnessCall, run: HarnessRun): Map<Int, JSONObject> {
+        if (call.name != "apply_changes") return emptyMap()
+        if (com.locusable.cuip.data.harness.HarnessStore.locked(context) { db ->
+                applied(db, run, call.arguments.getString("key"), canonicalJson(call.arguments.getJSONArray("changes"))) != null
+            }) return emptyMap()
+        val changes = call.arguments.getJSONArray("changes")
+        require(changes.length() in 1..20)
+        val source = checkNotNull(com.locusable.cuip.data.CardRepository.get(context, run.sourceId))
+        val result = mutableMapOf<Int, JSONObject>()
+        for (index in 0 until changes.length()) {
+            val change = changes.getJSONObject(index)
+            val structured = change.optJSONObject("structured") ?: continue
+            require(structured.getString("category") != "note") { "普通笔记直接提供content" }
+            val evidence = com.locusable.cuip.data.harness.HarnessStore.locked(context) { db ->
+                val ids = sourceIds(change) + listOfNotNull(change.optString("id").takeIf { it.isNotBlank() })
+                source.text + "\n" + ids.distinct().joinToString("\n") { id ->
+                    val record = checkNotNull(RecordStorage.read(context, id)) { "来源笔记不存在" }
+                    requireRead(db, run, id, record.revision, record.text.length, full = true)
+                    com.locusable.cuip.data.index.ContentVectors.source(record)
+                }
+            }
+            result[index] = ClassifyAndExtractSkill.execute(ExtractionInput(evidence, structured, null) { text, draft, _ ->
+                DraftPreparer.prepare(context, source.copy(text = text), draft)
+            }).also { require(it.optString("reminderState") != "needs_time") { "提醒缺少明确时间，请先澄清" } }
+        }
+        return result
+    }
+
+    fun read(db: SQLiteDatabase, run: HarnessRun, args: JSONObject): HarnessResult {
+        val id = args.getString("id")
+        val record = checkNotNull(RecordStorage.read(context, id)) { "笔记不存在" }
+        require(record.intakeComplete && RecordStorage.metadata(context, id)?.optBoolean("conversationOnly") != true) { "这不是已保存笔记" }
+        val offset = args.optInt("offset", 0)
+        require(offset in 0..record.text.length)
+        val limit = args.optInt("limit", 6000)
+        require(limit in 1..12_000)
+        val end = minOf(record.text.length.toLong(), offset.toLong() + limit).toInt()
+        val ranges = readRanges(db, run, id, record.revision)
+        ranges.put(JSONArray(listOf(offset, end)))
+        db.execSQL("INSERT OR REPLACE INTO harness_read(run_id, note_id, revision, ranges) VALUES (?, ?, ?, ?)",
+            arrayOf(run.id, id, record.revision, ranges.toString()))
+        val root = checkNotNull(RecordStorage.metadata(context, id))
+        val note = checkNotNull(RecordStorage.entry(root, id))
+        return HarnessResult(JSONObject().put("status", "ok").put("id", id).put("revision", record.revision)
+            .put("category", record.category).put("archived", record.archived).put("content", record.text.substring(offset, end))
+            .put("offset", offset).put("next_offset", end).put("total_characters", record.text.length).put("has_more", end < record.text.length)
+            .put("title", note.optString("title")).put("tags", note.optJSONArray("tags") ?: JSONArray())
+            .put("structured", JSONObject(note.toString()).apply { remove("text"); remove("noteText") }))
+    }
+
+    fun plan(db: SQLiteDatabase, run: HarnessRun, call: HarnessCall, prepared: Map<Int, JSONObject>): JSONObject {
+        val args = call.arguments
+        val key = args.getString("key")
+        require(key.isNotBlank() && key.length <= 120)
+        val changes = args.getJSONArray("changes")
+        require(changes.length() in 1..20)
+        val request = canonicalJson(changes)
+        if (applied(db, run, key, request) != null) return JSONObject().put("key", key).put("request", request)
+        val roots = linkedMapOf<String, JSONObject>()
+        val before = linkedMapOf<String, JSONObject?>()
+        val targets = mutableSetOf<String>()
+        val noteIds = mutableListOf<String>()
+        for (index in 0 until changes.length()) {
+            val change = changes.getJSONObject(index)
+            require(change.keys().asSequence().all { it in setOf("operation", "id", "revision", "content", "title", "tags", "edits", "sources", "structured") })
+            val operation = change.getString("operation")
+            val creating = operation == "create"
+            val id = if (creating) "${System.currentTimeMillis()}-${UUID.randomUUID()}" else change.getString("id")
+            require(targets.add(id)) { "同一批次不能重复修改同一笔记" }
+            val sourceId = RecordStorage.sourceId(id)
+            val root = roots.getOrPut(sourceId) {
+                if (creating) {
+                    before[sourceId] = null
+                    JSONObject().put("id", id).put("createdAt", id.substringBefore('-').toLong()).put("durationMillis", 0)
+                        .put("schemaVersion", 2).put("revision", 0).put("zoneId", java.time.ZoneId.systemDefault().id)
+                        .put("aiState", "ready").put("category", "note").put("archived", false)
+                        .put("vectorEligible", true).put("automaticColor", true).put("reminderState", "none")
+                } else {
+                    val value = checkNotNull(RecordStorage.metadata(context, id)) { "目标笔记不存在" }
+                    before[sourceId] = JSONObject(value.toString())
+                    JSONObject(value.toString())
+                }
+            }
+            val note = checkNotNull(RecordStorage.entry(root, id)) { "目标笔记不存在" }
+            val originalNote = JSONObject(note.toString())
+            val record = if (creating) null else checkNotNull(RecordStorage.read(context, id))
+            if (record != null) {
+                require(record.intakeComplete && !root.optBoolean("conversationOnly")) { "目标不是已保存笔记" }
+                require(change.getInt("revision") == record.revision) { "笔记版本已变化，请重新read_note" }
+                requireRead(db, run, id, record.revision, record.text.length, full = change.has("content") || change.has("structured"))
+                require(!record.archived || operation == "restore") { "目标已归档；需要先restore" }
+            } else require(!change.has("id") && !change.has("revision")) { "新建由应用分配ID与版本" }
+            for (source in sourceIds(change)) {
+                val reference = checkNotNull(RecordStorage.read(context, source)) { "来源笔记不存在" }
+                requireRead(db, run, source, reference.revision, reference.text.length, full = true)
+            }
+            when (operation) {
+                "create", "edit" -> {
+                    if (creating) require(change.has("content") && !change.has("edits")) { "新建必须提供完整content" }
+                    if (!creating && record!!.category != "note" && (change.has("content") || change.has("edits")))
+                        require(change.has("structured")) { "修改专用视图内容时必须同时提供完整structured，不能仅改正文" }
+                    if (change.has("content")) {
+                        require(!change.has("edits")) { "局部编辑与全文替换不能同时使用" }
+                        val content = change.getString("content")
+                        require(content.length <= 100_000)
+                        NoteText.validate(content, record?.text.orEmpty())
+                        note.put("text", content).put("noteText", content)
+                    } else if (change.has("edits")) {
+                        require(record!!.category == "note")
+                        val ranges = readRanges(db, run, id, record.revision)
+                        var observed = record.text
+                        val coverage = MutableList(observed.length) { position -> (0 until ranges.length()).any { rangeIndex ->
+                            val range = ranges.getJSONArray(rangeIndex)
+                            position >= range.getInt(0) && position < range.getInt(1)
+                        } }
+                        val edits = change.getJSONArray("edits")
+                        for (editIndex in 0 until edits.length()) {
+                            val edit = edits.getJSONObject(editIndex)
+                            val beforeText = edit.getString("before")
+                            val start = observed.indexOf(beforeText)
+                            require(start >= 0 && (start until start + beforeText.length).all { coverage[it] }) {
+                                "替换片段尚未读取，请先read_note读取对应正文"
+                            }
+                            observed = NoteText.edit(observed, JSONObject().put("textEdits", JSONArray().put(edit)))
+                            coverage.subList(start, start + beforeText.length).clear()
+                            coverage.addAll(start, List(edit.getString("after").length) { true })
+                        }
+                        val content = observed
+                        require(content.length <= 100_000)
+                        note.put("text", content).put("noteText", content)
+                    }
+                    prepared[index]?.let { draft ->
+                        draft.keys().forEach { field -> if (field != "text" && field != "noteText") note.put(field, draft.get(field)) }
+                    }
+                    if (change.has("title")) { require(change.getString("title").length <= 200); note.put("title", change.getString("title").trim()) }
+                    if (change.has("tags")) {
+                        val tags = change.getJSONArray("tags")
+                        require(tags.length() <= 30)
+                        val normalized = (0 until tags.length()).map { tags.getString(it).trim().also { tag -> require(tag.isNotEmpty() && tag.length <= 80) } }.distinct()
+                        note.put("tags", JSONArray(normalized))
+                    }
+                    require(creating || canonicalJson(note) != canonicalJson(originalNote)) { "没有实际修改，笔记未写入" }
+                    val provenance = sourceIds(change).map { source -> JSONObject().put("id", source)
+                        .put("revision", checkNotNull(RecordStorage.read(context, source)).revision) }
+                    val history = note.optJSONArray("provenance") ?: JSONArray()
+                    history.put(JSONObject().put("run_id", run.id).put("source_id", run.sourceId).put("call_id", call.id)
+                        .put("sources", JSONArray(provenance)).put("at", System.currentTimeMillis()))
+                    note.put("provenance", history).put("vectorEligible", true)
+                }
+                "archive" -> { requireOnlyOperation(change); note.put("archived", true) }
+                "restore" -> { requireOnlyOperation(change); require(record!!.archived); note.put("archived", false) }
+                "complete" -> {
+                    requireOnlyOperation(change)
+                    require(record!!.category == "todo") { "只有待办可以标记完成" }
+                    note.put("archived", true).put("reminderState", "completed").put("reminderAt", 0)
+                }
+                else -> error("未知笔记操作")
+            }
+            if (record != null) note.put("revision", record.revision + 1)
+            if (note !== root) root.put("revision", root.optInt("revision") + 1)
+            if (note.optBoolean("automaticColor", true)) note.put("colorIndex", resolvedRecordColor(0, note.optString("category", "note")))
+            noteIds.add(id)
+        }
+        return JSONObject().put("key", key).put("request", canonicalJson(changes)).put("note_ids", JSONArray(noteIds))
+            .put("snapshots", JSONArray(roots.map { (id, after) -> JSONObject().put("id", id).put("before", before[id] ?: JSONObject.NULL).put("after", after) }))
+    }
+
+    fun apply(db: SQLiteDatabase, run: HarnessRun, call: HarnessCall, plan: JSONObject, approved: Boolean = false): HarnessResult {
+        applied(db, run, plan.getString("key"), plan.getString("request"))?.let { return it }
+        val snapshots = plan.getJSONArray("snapshots")
+        verifySnapshots(snapshots)
+        if (!approved && requiresConfirmation(snapshots, plan.getJSONArray("note_ids").length())) return propose(db, run, call, plan)
+        val records = linkedMapOf<String, JSONObject>()
+        for (index in 0 until snapshots.length()) {
+            val snapshot = snapshots.getJSONObject(index)
+            records[snapshot.getString("id")] = snapshot.getJSONObject("after")
+        }
+        RecordStorage.database(context).saveAll(records)
+        val id = UUID.randomUUID().toString()
+        db.execSQL("INSERT INTO harness_change(id, run_id, call_id, snapshots, operation_key, request, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            arrayOf(id, run.id, call.id, snapshots.toString(), plan.getString("key"), plan.getString("request"), System.currentTimeMillis()))
+        plan.optString("undo_id").takeIf { it.isNotBlank() }?.let { db.execSQL("UPDATE harness_change SET undone = 1 WHERE id = ?", arrayOf(it)) }
+        records.keys.forEach { RecordStorage.markChanged(context, it) }
+        db.execSQL("UPDATE harness_run SET proposal = NULL WHERE id = ?", arrayOf(run.id))
+        val source = checkNotNull(RecordStorage.metadata(context, run.sourceId))
+        source.remove("operationConfirmation")
+        source.put("aiError", "已保存${plan.getJSONArray("note_ids").length()}项笔记变更，正在继续处理。")
+        RecordStorage.persist(context, run.sourceId, source)
+        RecordStorage.markChanged(context, run.sourceId)
+        val notes = plan.getJSONArray("note_ids")
+        val revisions = JSONArray()
+        for (index in 0 until notes.length()) RecordStorage.read(context, notes.getString(index))?.let { record ->
+            revisions.put(JSONObject().put("id", record.id).put("revision", record.revision).put("archived", record.archived))
+        }
+        return HarnessResult(JSONObject().put("status", "committed").put("change_id", id).put("notes", revisions)
+            .put("message", "变更已持久化；同一key重试不会重复写入，可通过change_id撤销。"))
+    }
+
+    private fun applied(db: SQLiteDatabase, run: HarnessRun, key: String, request: String): HarnessResult? =
+        db.rawQuery("SELECT id, request, undone FROM harness_change WHERE run_id = ? AND operation_key = ?", arrayOf(run.id, key)).use {
+            if (!it.moveToFirst()) return@use null
+            require(it.getString(1) == request) { "该key已用于其他变更，请为新操作使用新key" }
+            HarnessResult(JSONObject().put("status", "already_applied").put("change_id", it.getString(0)).put("undone", it.getInt(2) != 0))
+        }
+
+    fun undoPlan(db: SQLiteDatabase, run: HarnessRun, changeId: String): JSONObject {
+        val snapshots = db.rawQuery("SELECT snapshots, undone FROM harness_change WHERE id = ?", arrayOf(changeId)).use {
+            require(it.moveToFirst()) { "变更组不存在" }
+            require(it.getInt(1) == 0) { "这组变更已撤销，不会重复撤销" }
+            JSONArray(it.getString(0))
+        }
+        val inverse = JSONArray()
+        val notes = mutableListOf<String>()
+        for (index in 0 until snapshots.length()) {
+            val snapshot = snapshots.getJSONObject(index)
+            val id = snapshot.getString("id")
+            val current = checkNotNull(RecordStorage.metadata(context, id)) { "笔记已删除，不能撤销" }
+            require(canonicalJson(current) == canonicalJson(snapshot.getJSONObject("after"))) { "笔记在该变更后已修改，不能覆盖后来的修改；请重新读取" }
+            val restored = if (snapshot.isNull("before")) JSONObject(current.toString()).put("archived", true)
+                else JSONObject(snapshot.getJSONObject("before").toString())
+            restored.put("revision", current.optInt("revision") + 1)
+            restored.optJSONArray("cards")?.let { cards ->
+                for (cardIndex in 0 until cards.length()) {
+                    val card = cards.getJSONObject(cardIndex)
+                    val existing = RecordStorage.entry(current, card.getString("id"))
+                    card.put("revision", (existing?.optInt("revision") ?: card.optInt("revision")) + 1)
+                }
+            }
+            inverse.put(JSONObject().put("id", id).put("before", current).put("after", restored))
+            notes.add(id)
+        }
+        return JSONObject().put("key", "undo:$changeId").put("undo_id", changeId).put("request", "undo:$changeId")
+            .put("note_ids", JSONArray(notes)).put("snapshots", inverse)
+    }
+
+    fun verifySnapshots(snapshots: JSONArray) {
+        for (index in 0 until snapshots.length()) {
+            val snapshot = snapshots.getJSONObject(index)
+            val current = RecordStorage.metadata(context, snapshot.getString("id"))
+            val before = if (snapshot.isNull("before")) null else snapshot.getJSONObject("before")
+            require(canonicalJson(current) == canonicalJson(before)) { "笔记版本已变化，提案尚未执行；请重新读取并生成变更" }
+        }
+    }
+
+    private fun requiresConfirmation(snapshots: JSONArray, targetCount: Int): Boolean {
+        var existing = 0
+        var reminder = false
+        for (index in 0 until snapshots.length()) {
+            val snapshot = snapshots.getJSONObject(index)
+            if (snapshot.isNull("before")) continue
+            existing++
+            val before = snapshot.getJSONObject("before")
+            val after = snapshot.getJSONObject("after")
+            val entries = before.optJSONArray("cards") ?: JSONArray().put(before)
+            for (cardIndex in 0 until entries.length()) {
+                val note = entries.getJSONObject(cardIndex)
+                val next = RecordStorage.entry(after, note.getString("id"))
+                if (note.optString("reminderState") == "scheduled" && note.optLong("reminderAt") > System.currentTimeMillis() &&
+                    !note.optBoolean("archived") && next?.optBoolean("archived") == true) reminder = true
+            }
+        }
+        return existing > 1 || existing > 0 && targetCount > 1 || reminder
+    }
+
+    private fun propose(db: SQLiteDatabase, run: HarnessRun, call: HarnessCall, plan: JSONObject): HarnessResult {
+        val expires = System.currentTimeMillis() + 300_000
+        val details = (0 until plan.getJSONArray("snapshots").length()).joinToString("\n\n") { index ->
+            val snapshot = plan.getJSONArray("snapshots").getJSONObject(index)
+            val before = snapshot.optJSONObject("before")
+            val after = snapshot.getJSONObject("after")
+            "${if (before == null) "新建" else if (after.optBoolean("archived")) "归档/完成" else "修改"} ${after.optString("title").ifBlank { after.optString("text") }.take(160)}"
+        }
+        val proposal = JSONObject().put("plan", plan).put("call_id", call.id).put("session", ConfirmationSession.current)
+            .put("expires_at", expires).put("input_count", run.inputCount)
+        db.execSQL("UPDATE harness_run SET proposal = ? WHERE id = ?", arrayOf(proposal.toString(), run.id))
+        val root = checkNotNull(RecordStorage.metadata(context, run.sourceId))
+        root.put("operationConfirmation", JSONObject().put("session", ConfirmationSession.current).put("expiresAt", expires)
+            .put("harness", true).put("source", root.getString("text")).put("drafts", JSONArray()))
+        RecordStorage.persist(context, run.sourceId, root)
+        return HarnessResult(JSONObject().put("status", "awaiting_user").put("message", details), RunState.WAITING_USER,
+            "以下变更尚未执行，需要确认：\n$details\n是否执行？")
+    }
+
+    private fun requireOnlyOperation(change: JSONObject) {
+        require(change.keys().asSequence().all { it in setOf("operation", "id", "revision") }) { "该操作只接受operation、id、revision" }
+    }
+
+    private fun sourceIds(change: JSONObject): List<String> = change.optJSONArray("sources")?.let { values ->
+        require(values.length() <= 50)
+        (0 until values.length()).map { values.getString(it) }.distinct()
+    }.orEmpty()
+
+    private fun readRanges(db: SQLiteDatabase, run: HarnessRun, id: String, revision: Int): JSONArray = db.rawQuery(
+        "SELECT ranges FROM harness_read WHERE run_id = ? AND note_id = ? AND revision = ?", arrayOf(run.id, id, revision.toString())
+    ).use { if (it.moveToFirst()) JSONArray(it.getString(0)) else JSONArray() }
+
+    private fun requireRead(db: SQLiteDatabase, run: HarnessRun, id: String, revision: Int, length: Int, full: Boolean) {
+        val ranges = readRanges(db, run, id, revision)
+        require(ranges.length() > 0) { "请先read_note读取目标当前版本，搜索摘要不能替代读取" }
+        if (full) {
+            var end = 0
+            (0 until ranges.length()).map { ranges.getJSONArray(it) }.sortedBy { it.getInt(0) }.forEach { range ->
+                if (range.getInt(0) <= end) end = maxOf(end, range.getInt(1))
+            }
+            require(end >= length) { "尚未读完整篇笔记，请用read_note的offset继续读取" }
+        }
+    }
+}

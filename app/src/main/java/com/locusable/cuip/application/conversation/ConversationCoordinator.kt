@@ -4,6 +4,10 @@ import android.content.Context
 import com.locusable.cuip.R
 import com.locusable.cuip.appText
 import com.locusable.cuip.data.RecordStorage
+import com.locusable.cuip.data.harness.HarnessStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import com.locusable.cuip.data.RecordStorage.database
 import com.locusable.cuip.data.RecordStorage.get
 import com.locusable.cuip.data.RecordStorage.list
@@ -23,6 +27,19 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal object ConversationCoordinator {
+    private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal suspend fun harnessMessages(context: Context, current: CardRecord? = null): List<Message> = HarnessStore.locked(context) { db ->
+        val messages = HarnessStore.visibleMessagesLocked(context).mapTo(mutableListOf()) { (text, user) -> Message(text, user) }
+        if (current?.harnessSessionId?.isNotBlank() == true) {
+            val root = metadata(context, current.id)
+            if (root != null && !root.optBoolean("archived")) {
+                val turns = root.optJSONArray("conversationTurns") ?: org.json.JSONArray().put(JSONObject().put("text", root.getString("text")))
+                val consumed = HarnessStore.findLocked(db, current.id)?.inputCount ?: 0
+                for (index in consumed until turns.length()) messages.add(Message(turns.getJSONObject(index).getString("text"), true))
+            }
+        }
+        messages
+    }
     internal data class OperationNotice(val directory: String, val message: String, val at: Long = System.currentTimeMillis())
     internal val sessionChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
     internal data class Message(val text: String, val fromUser: Boolean)
@@ -109,6 +126,7 @@ internal object ConversationCoordinator {
             for (id in database(context).sourceIds()) {
                 val root = metadata(context, id) ?: continue
                 val pending = root.optJSONObject("operationConfirmation") ?: continue
+                if (pending.optBoolean("harness")) continue
                 if (pending.optString("session") == confirmationSession && pending.optLong("expiresAt") > System.currentTimeMillis()) continue
                 if (!root.optBoolean("manualOperation") && pending.optString("session") == confirmationSession) notifyOperation(context, root, appText(R.string.operation_expired))
                 root.remove("operationConfirmation")
@@ -122,6 +140,8 @@ internal object ConversationCoordinator {
     }
 
     internal fun closeConversation(context: Context, beforeTurnAt: Long? = null) {
+        val cutoff = HarnessStore.markClosed(context)
+        cleanup.launch { HarnessStore.locked(context) { HarnessStore.closeLocked(context, cutoff) } }
         context.getSharedPreferences("conversation_visibility", Context.MODE_PRIVATE).edit()
             .putLong(context.filesDir.absolutePath, maxOf(closedConversationAt(context), beforeTurnAt?.minus(1) ?: System.currentTimeMillis())).apply()
         synchronized(sessionHistory) {
@@ -134,6 +154,7 @@ internal object ConversationCoordinator {
     }
 
     internal suspend fun prepareNextTurn(context: Context, current: CardRecord?, beforeTurnAt: Long? = null): CardRecord? {
+        if (current?.harnessSessionId?.isNotBlank() == true) return current
         val count = if (current == null) ConversationLimit.userTurns(modelHistory(context)) else withContext(Dispatchers.IO) {
             mutex.withLock { metadata(context, current.id)?.let(ConversationLimit::turns) ?: 0 }
         }
@@ -185,6 +206,22 @@ internal object ConversationCoordinator {
             val current = checkNotNull(read(context, id)) { "待补充记录已不存在" }
             val root = checkNotNull(metadata(context, id))
             if (root.optBoolean("authorizationCancelled")) return@withLock null
+            if (root.optString("harnessSessionId").isNotBlank()) {
+                if (current.archived || current.intakeComplete) return@withLock null
+                val turns = root.optJSONArray("conversationTurns") ?: org.json.JSONArray()
+                    .put(JSONObject().put("text", current.text).put("at", current.createdAt))
+                if ((0 until turns.length()).any { turns.getJSONObject(it).optString("id") == turnId }) return@withLock id
+                turns.put(JSONObject().put("id", turnId).put("text", text.trim()).put("at", turnId.substringBefore('-').toLong())
+                    .put("replyTo", root.optJSONObject("intakeReview")?.optString("question").orEmpty()))
+                root.put("conversationTurns", turns).put("text", turns.joinUserText(0)).put("aiState", "pending")
+                    .put("aiError", "").put("category", "pending").put("revision", current.revision + 1)
+                    .put("durationMillis", current.durationMillis + samples.size / 16)
+                root.remove("intakeReview")
+                root.remove("harnessListening")
+                persist(context, id, root)
+                markChanged(context, id)
+                return@withLock id
+            }
             val authorization = root.optJSONObject("operationConfirmation")
             if (authorization != null && (authorization.optString("session") != confirmationSession ||
                     authorization.optLong("expiresAt") <= System.currentTimeMillis())) {

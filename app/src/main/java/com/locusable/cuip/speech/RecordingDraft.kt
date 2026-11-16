@@ -75,23 +75,35 @@ internal class RecordingDraft private constructor(private val directory: File, v
         val json = read()
         val target = json.optString("conversationId")
         var history = json.optString("conversationHistory").takeIf { it.isNotBlank() }
-        suspend fun saveNew() = CardRepository.save(context, samples, text, id, AiSettings.ready(context), history)
+        suspend fun saveNew() = CardRepository.save(context, samples, text, id, AiSettings.ready(context), history, harness = json.optBoolean("harness", false))
         val saved = if (target.isBlank()) {
-            if (ConversationLimit.userTurns(history?.let { org.json.JSONArray(it) }) >= ConversationLimit.MAX_TURNS) {
+            if (!json.optBoolean("harness") && ConversationLimit.userTurns(history?.let { org.json.JSONArray(it) }) >= ConversationLimit.MAX_TURNS) {
                 ConversationCoordinator.prepareNextTurn(context, null, id.substringBefore('-').toLong())
                 history = null
             }
             saveNew()
         } else try {
             ConversationCoordinator.appendConversation(context, target, json.getInt("conversationRevision"), id, samples, text)
+                ?: if (json.optBoolean("harness")) saveNew() else null
         } catch (_: ConversationLimitReached) {
             ConversationCoordinator.prepareNextTurn(context, CardRepository.get(context, target), id.substringBefore('-').toLong())
             history = null
             saveNew()
         }
+        if (saved == null) resumeInterrupted(context)
         discard()
-        if (saved != null && CardRepository.get(context, saved)?.aiState == "pending") IntakeWorker.enqueue(context, saved)
+        if (saved != null && CardRepository.get(context, saved)?.aiState == "pending")
+            IntakeWorker.enqueue(context, saved, replace = json.optBoolean("harness"))
         return saved
+    }
+
+    suspend fun resumeInterrupted(context: Context) {
+        if (!metadata.baseFile.isFile) return
+        val json = read()
+        val target = json.optString("conversationId")
+        if (json.optBoolean("harness") && target.isNotBlank() &&
+            com.locusable.cuip.data.harness.HarnessStore.resumeInterruptedInput(context, target, json.optInt("conversationRevision")))
+            IntakeWorker.enqueue(context, target, replace = true)
     }
 
     fun discard() {
@@ -112,12 +124,14 @@ internal class RecordingDraft private constructor(private val directory: File, v
         private fun root(context: Context) = File(context.noBackupFilesDir, "recording-drafts").apply { mkdirs() }
 
         suspend fun begin(context: Context, conversation: CardRecord? = null): RecordingDraft = withContext(Dispatchers.IO) {
-            val target = ConversationCoordinator.prepareNextTurn(context, conversation)
+            var target = ConversationCoordinator.prepareNextTurn(context, conversation)
+            if (target?.harnessSessionId?.isNotBlank() == true && target.aiState == "pending")
+                target = com.locusable.cuip.data.harness.HarnessStore.interruptForInput(context, target) ?: target
             val id = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
             active.add(id)
             try {
                 val draft = RecordingDraft(File(root(context), id).apply { check(mkdirs()) }, id)
-                draft.write(JSONObject().put("id", id).put("segments", JSONObject())
+                draft.write(JSONObject().put("id", id).put("segments", JSONObject()).put("harness", target == null || target.harnessSessionId.isNotBlank())
                     .put("conversationId", target?.id ?: "").put("conversationRevision", target?.revision ?: 0)
                     .put("conversationHistory", ConversationCoordinator.modelHistory(context).toString()))
                 enqueue(context, id, 20)

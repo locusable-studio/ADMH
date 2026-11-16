@@ -5,13 +5,14 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.locusable.cuip.data.harness.createHarnessTables
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** The recording store serializes access. Only one database handle is needed per app process. */
 internal class RecordingDatabase private constructor(context: Context, path: String) :
-    SQLiteOpenHelper(context, path, null, 3) {
+    SQLiteOpenHelper(context, path, null, 4) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -71,9 +72,11 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         """.trimIndent())
         db.execSQL("CREATE INDEX indexed_term_lookup ON indexed_term(term, card_id)")
         db.createRecordingDetails()
+        db.createHarnessTables()
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 4) db.createHarnessTables()
         if (oldVersion < 3) db.execSQL("ALTER TABLE conversation_turn ADD COLUMN replyTo TEXT NOT NULL DEFAULT ''")
         if (oldVersion < 2) {
             db.createRecordingDetails()

@@ -34,6 +34,9 @@ data class CardRecord(
     val sourceId: String = id,
     val sourceText: String = text,
     val vectorEligible: Boolean = false,
+    val harnessSessionId: String = "",
+    val title: String = "",
+    val tags: List<String> = emptyList(),
 ) {
     val intakeComplete: Boolean get() = aiState == "ready"
     val reminderTitle: String get() = normalizeReminderTitle(reminderText)

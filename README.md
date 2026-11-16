@@ -1,6 +1,6 @@
 # Cuip
 
-A voice-first AI card assistant for Android. Capture, find, and manage information through conversation. The assistant responds with text and presents saved information as capsule cards.
+A voice-first AI notebook for Android, with a persistent agent harness for capturing, finding, organizing, and revising notes through conversation. The assistant responds with text and presents saved information as capsule cards.
 
 This is a private development repository owned by **locusable-studio**.
 
@@ -8,16 +8,21 @@ This is a private development repository owned by **locusable-studio**.
 
 - **Voice capture:** Transcribe speech locally and use AI to organize it. One recording can produce multiple cards.
 - **Typed cards:** Notes, tasks and reminders, item locations, ledger entries, and measurements, each with an appropriate presentation.
-- **Multi-turn conversations:** Ask for missing information and retain context for up to 10 user turns. The next recording starts a fresh conversation automatically and cancels pending authorization from the previous conversation. Tool calls do not count as user turns.
+- **Persistent conversations:** New voice sessions retain their journal across clarification, interruption, and continuation, without the legacy intake flow's 10-turn limit. Long histories are compacted for model requests and remain available through a history tool.
 - **Card operations:** Create, update, complete, archive, and query cards through voice.
 - **Card memory:** Combine keyword and vector retrieval over active cards. Archived cards are excluded from memory recall.
-- **App-enforced confirmation:** Intercept operations that require authorization, retain only the latest pending request, and cancel it when the assistant closes.
+- **Note editing and recovery:** Read current revisions, apply atomic batches, retain provenance, and undo change groups when no later edits conflict. Stable operation keys prevent duplicate writes during retries.
+- **App-enforced confirmation:** Pause bulk changes to existing notes and archiving of active reminders for fresh authorization. Recheck versions before applying approved changes; starting a new conversation stops outstanding work while preserving committed edits.
 - **Android integration:** Default digital assistant support, reminder notifications, and permission setup.
 - **Material UI:** Jetpack Compose and Material 3, English and Simplified Chinese, light and dark themes, and system dynamic colors.
 
 ## Agent and storage
 
-The intake flow connects local speech recognition, conversation context, card retrieval, native model tool calls, validation, execution, and result feedback.
+New voice input runs through `NoteHarnessRunner`: local speech recognition, durable conversation context, note retrieval, native model tool calls, validation, execution, and result feedback. Existing intake records retain their original processing path.
+
+The harness journals model calls before execution and stores each write and its tool receipt in the same SQLite transaction. Notes have identities independent of the voice input that created them. A task can read, write, and revise repeatedly before finishing. Network failures and execution budgets pause the task with its committed progress intact; voice input can interrupt an in-flight response and supply corrections. Cancellation preserves completed changes; explicit undo restores a recorded change group only if its snapshots still match.
+
+Only one model loop runs per session at a time. An empty voice interruption resumes pending calls; a new user turn supersedes unexecuted calls from the older input. Authorization decisions are journaled and recoverable, and an expired confirmation leaves the task available for revision rather than discarding it. Every tool argument is schema-validated before execution. Partial edits require the affected text to have been read at the current revision, and full replacements require complete reading. Context compaction retains whole call/result groups, preserves the beginning and latest correction of oversized user turns, and exposes journal positions for exact recall.
 
 Lightweight skills define tasks and structured outputs. One general model interprets intent, chooses tools, checks their results, and decides whether to continue, clarify, or finish. There is no separate decision model. The app validates fields and authorization, executes changes, persists data, and enforces iteration and cancellation limits. Missing information leads to clarification; unfinished drafts are not immediately saved as cards.
 

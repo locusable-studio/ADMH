@@ -9,10 +9,12 @@ import kotlinx.coroutines.*
 
 internal object ContentVectors {
     const val DIMENSIONS = 384
-    const val VERSION = "content-v2:${EmbeddingModelStore.VERSION}"
+    const val VERSION = "content-v3:${EmbeddingModelStore.VERSION}"
 
     fun source(record: CardRecord): String = buildString {
         append(record.text.trim())
+        if (record.title.isNotBlank()) append("\n").append(record.title)
+        if (record.tags.isNotEmpty()) append("\n").append(record.tags.joinToString(" "))
         if (record.reminderText.isNotBlank()) append("\n").append(record.reminderText.trim())
         record.reminderAt?.let { append("\n").append(java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.of(record.zoneId))) }
         record.measurementEntry?.let { append("\n").append(it.metric).append("：").append(it.quantity) }
