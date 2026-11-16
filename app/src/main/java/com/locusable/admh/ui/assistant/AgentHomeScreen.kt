@@ -116,8 +116,6 @@ var firstScroll by remember { mutableStateOf(true) }
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(appText(if (capture.recording) R.string.capture_on else R.string.capture_off), style = MaterialTheme.typography.titleMedium)
-                    if (!typing && capture.error.isNotBlank()) Text(capture.error, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error)
                 }
                 Switch(capture.recording, onCheckedChange = onCapture, enabled = captureAllowed && !capture.stopping,
                     modifier = Modifier.semantics { contentDescription = appText(R.string.all_day_memory) })
