@@ -5,7 +5,6 @@ import android.media.*
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.capture.AmbientRecorder
-import com.k2fsa.sherpa.onnx.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,10 +34,13 @@ internal object SpeakerEnrollment {
         @Volatile var interrupted = false
             private set
         @Volatile private var closed = false
-        @Synchronized fun startPart() { check(!closed); parts.clear(); count=0; recording=true }
+        @Volatile var finishRequested = false
+            private set
+        fun finishPart() { finishRequested = true }
+        @Synchronized fun startPart() { check(!closed); parts.clear(); count=0; recording=true; finishRequested=false }
         @Synchronized internal fun append(samples: ShortArray, size: Int) {
-            if (closed || !recording || count >= 16000*60) return
-            val n = minOf(size,16000*60-count)
+            if (closed || !recording || count >= 16000*300) return
+            val n = minOf(size,16000*300-count)
             parts.add(FloatArray(n) { samples[it]/32768f }); count+=n
         }
 @Synchronized fun snapshot(from: Int = 0): FloatArray {
@@ -52,14 +54,14 @@ internal object SpeakerEnrollment {
             }
             return result
         }
+        @Synchronized fun sampleCount(): Int = count
         @Synchronized fun stopPart(): FloatArray { recording=false; return snapshot().also { parts.clear();count=0 } }
         fun interrupt() { interrupted=true }
         override fun close() { release(this); synchronized(this) { closed=true; recording=false; parts.clear(); count=0 } }
     }
     @Synchronized fun interrupt() { session?.interrupt() }
 
-    suspend fun collect(context: Context, session: Session, progress: (Int) -> Unit): FloatArray = coroutineScope {
-        session.startPart()
+    suspend fun collect(context: Context, session: Session): FloatArray = coroutineScope {
         withTimeout(3000) {
             while (MicrophoneAccess.mutex.isLocked && !AmbientRecorder.state.value.recording) delay(20)
         }
@@ -87,27 +89,14 @@ internal object SpeakerEnrollment {
                 }
             }
         } else null
-        val vad=Vad(context.assets,VadModelConfig(sileroVadModelConfig=SileroVadModelConfig(model="silero_vad.onnx",windowSize=512),sampleRate=16000,numThreads=1,provider="cpu"))
         try {
-            withTimeout(65_000) {
-                var processed=0;var voiced=0
-                while (voiced<15*16000) {
-                    ensureActive()
-                    check(!session.interrupted && (!wasAmbient || AmbientRecorder.state.value.recording)) { appText(R.string.speaker_interrupted) }
-                    val audio = session.snapshot(processed)
-                    var offset = 0
-                    while (offset + 512 <= audio.size) {
-                        if (vad.compute(audio.copyOfRange(offset, offset + 512)) >= 0.5f) voiced += 512
-                        offset += 512
-                    }
-                    val available = processed + audio.size
-                    processed += offset
-                    progress(minOf(15,voiced/16000))
-                    if(available>=60*16000 && voiced<15*16000) error(appText(R.string.speaker_too_short))
-                    delay(100)
-                }
+            while (!session.finishRequested) {
+                ensureActive()
+                check(!session.interrupted && (!wasAmbient || AmbientRecorder.state.value.recording)) { appText(R.string.speaker_interrupted) }
+                check(session.sampleCount() < 16000 * 300) { appText(R.string.speaker_recording_limit) }
+                delay(50)
             }
             session.stopPart()
-        } finally { withContext(NonCancellable) { try { reader?.cancelAndJoin() } finally { vad.release() } } }
+        } finally { withContext(NonCancellable) { reader?.cancelAndJoin() } }
     }
 }

@@ -1,6 +1,5 @@
 package com.locusable.admh.ui.settings
 
-import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -18,14 +17,11 @@ import com.locusable.admh.appText
 internal fun BackgroundPermissionRows() {
     val context = LocalContext.current
     val power = remember(context) { context.getSystemService(PowerManager::class.java) }
-    val activity = remember(context) { context.getSystemService(ActivityManager::class.java) }
     var powerSaving by remember { mutableStateOf(power.isPowerSaveMode) }
     var exempt by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
-    var restricted by remember { mutableStateOf(activity.isBackgroundRestricted) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         powerSaving = power.isPowerSaveMode
         exempt = power.isIgnoringBatteryOptimizations(context.packageName)
-        restricted = activity.isBackgroundRestricted
     }
     PermissionStatusCard(R.drawable.ic_nav_permission, appText(R.string.battery_saver_permission),
         appText(R.string.battery_saver_description), !powerSaving, actionLabel = appText(R.string.open_settings)) {
@@ -33,12 +29,12 @@ internal fun BackgroundPermissionRows() {
     }
     PermissionStatusCard(R.drawable.ic_nav_permission, appText(R.string.battery_optimization_permission),
         appText(R.string.battery_optimization_description), exempt, actionLabel = appText(R.string.open_settings)) {
-        openBackgroundSettings(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-    }
-    PermissionStatusCard(R.drawable.ic_nav_permission, appText(R.string.background_launch_permission),
-        appText(if (restricted) R.string.background_launch_restricted else R.string.background_launch_description), null,
-        actionLabel = appText(R.string.open_settings)) {
-        openBackgroundSettings(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+        val action = if (power.isIgnoringBatteryOptimizations(context.packageName)) {
+            "android.settings.VIEW_ADVANCED_POWER_USAGE_DETAIL"
+        } else {
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+        }
+        openBackgroundSettings(context, Intent(action, Uri.parse("package:${context.packageName}")))
     }
 }
 

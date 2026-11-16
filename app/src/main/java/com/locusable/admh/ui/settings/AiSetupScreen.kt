@@ -17,6 +17,8 @@ import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.appText
 import com.locusable.admh.speech.ModelState
 import com.locusable.admh.speech.SpeechModelStore
+import com.locusable.admh.speaker.SpeakerModelState
+import com.locusable.admh.speaker.SpeakerModelStore
 import com.locusable.admh.symbols.EmbeddingModelState
 import com.locusable.admh.symbols.EmbeddingModelStore
 import com.locusable.admh.ui.assistant.ModelDownloadCard
@@ -39,6 +41,7 @@ internal fun AiSetupScreen(onFinish: () -> Unit) {
     val speech = remember(context) { SpeechModelStore.get(context) }
     val speechState by speech.state.collectAsState()
     val embeddingState by EmbeddingModelStore.get(context).state.collectAsState()
+    val speakerState by SpeakerModelStore.get(context).state.collectAsState()
     var step by rememberSaveable { mutableIntStateOf(0) }
     val revision by AiSettings.changes.collectAsState()
     var aiReady by remember { mutableStateOf(false) }
@@ -50,7 +53,11 @@ internal fun AiSetupScreen(onFinish: () -> Unit) {
     BackHandler { if (step > 0) step-- }
     MaterialTheme {
         SettingsScaffold(bottomBar = if (step > 0) ({
-            SettingsBottomBack(appText(if (step == 1) R.string.speech_model else R.string.embedding_model)) { step-- }
+            SettingsBottomBack(appText(when (step) {
+                1 -> R.string.speech_model
+                2 -> R.string.embedding_model
+                else -> R.string.speaker_model
+            })) { step-- }
         }) else null) { padding ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
@@ -59,9 +66,10 @@ internal fun AiSetupScreen(onFinish: () -> Unit) {
                     SettingsPageTitle(appText(when (step) {
                         0 -> R.string.speech_model
                         1 -> R.string.embedding_model
+                        2 -> R.string.speaker_model
                         else -> R.string.general_model
                     }))
-                    Text(appText(R.string.setup_step, step + 1, 3),
+                    Text(appText(R.string.setup_step, step + 1, 4),
                         Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     when (step) {
@@ -73,18 +81,23 @@ internal fun AiSetupScreen(onFinish: () -> Unit) {
                         1 -> {
                             EmbeddingModelCard()
                         }
+                        2 -> SpeakerModelCard()
                         else -> AiSettingsCard(AiProfile.GENERAL, showAction = false)
                     }
-                    if (step < 2) {
+                    if (step < 3) {
                         com.locusable.admh.ui.components.AppPrimaryButton(
                             text = appText(R.string.next),
-                            enabled = if (step == 0) speechState == ModelState.Ready
-                                else embeddingState == EmbeddingModelState.Ready,
+                            enabled = when (step) {
+                                0 -> speechState == ModelState.Ready
+                                1 -> embeddingState == EmbeddingModelState.Ready
+                                else -> speakerState == SpeakerModelState.Ready
+                            },
                             onClick = { step++ })
                     } else {
                         AiSettingsAction(continueLabel = appText(R.string.finish_setup),
                             onContinue = if (aiReady && speechState == ModelState.Ready &&
-                                embeddingState == EmbeddingModelState.Ready) onFinish else null)
+                                embeddingState == EmbeddingModelState.Ready &&
+                                speakerState == SpeakerModelState.Ready) onFinish else null)
                     }
                 }
             }

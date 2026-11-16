@@ -109,25 +109,3 @@ internal fun MemoryTopicCard(topic: MemoryTopic, hideShort: Boolean, day: Memory
 
     }
 }
-
-@Composable
-internal fun PendingMemoryCard(memory: MemorySegment, parts: List<MemorySegment> = listOf(memory)) {
-    var expanded by rememberSaveable(memory.id) { mutableStateOf(false) }
-    val action = appText(if (expanded) R.string.memory_topic_collapse else R.string.memory_topic_sources)
-    Card(Modifier.fillMaxWidth(), shape = AppShapes.container,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth().clickable(onClickLabel = action) { expanded = !expanded }.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(memoryTime(memory.startedAt) + "–" + memoryTime(memory.endedAt,
-                if (memoryTime(memory.startedAt,"yyyy-MM-dd") == memoryTime(memory.endedAt,"yyyy-MM-dd")) "HH:mm:ss" else "MM-dd HH:mm:ss"),
-                modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Box(Modifier.rotate(if (expanded) 90f else 0f)) {
-                com.locusable.admh.ui.common.AppIcon(R.drawable.ic_chevron)
-            }
-        }
-        if (expanded) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-            MemoryTranscriptContent(memory, showTime = false, parts = parts)
-        }
-    }
-}

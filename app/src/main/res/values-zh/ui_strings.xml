@@ -3,7 +3,7 @@
     <string name="chat_ai_setup_required">请先在「设置 → 模型设置」中配置大语言模型，再发送问题。全天录音转文字仍可正常使用。</string>
     <string name="chat_request_failed">%1$s。本次处理已结束，已保存的内容不会丢失。处理好后可重新发送问题。</string>
     <string name="chat_request_timeout">本次处理超时，已结束。已完成的修改已保存，你可以发送「继续」接着处理。</string>
-    <string name="speech_model_purpose">在本机将录音转成文字。下载后可离线使用，无需配置 AI 服务。</string>
+    <string name="speech_model_purpose">将录音转换为文字</string>
     <string name="home">首页</string>
     <string name="assistant_conversation">会话</string>
     <string name="assistant_conversation_hint">输入文字，查找或整理记忆和卡片。</string>
@@ -51,11 +51,9 @@
     <string name="dynamic_description">使用系统提供的主题颜色</string>
     <string name="appearance_summary">主题模式、动态配色</string>
     <string name="voice_summary">录音转文字、语音识别模型</string>
-    <string name="models_summary">大语言模型、语音识别模型、向量模型</string>
+    <string name="models_summary">大语言模型、语音识别模型、向量模型、声纹模型</string>
     <string name="records_summary">查看已保存的笔记卡片</string>
-    <string name="manage_speech">下载后可在本地将录音转成文字</string>
-    <string name="manage_embedding">用于按内容查找相关卡片，可选下载</string>
-    <string name="speech_downloaded">SenseVoice · 已下载</string>
+    <string name="manage_embedding">按语义检索记忆和卡片</string>
     <string name="archive_records">归档记录</string>
     <string name="search_archive">搜索归档记录</string>
     <string name="clear_search">清空搜索</string>

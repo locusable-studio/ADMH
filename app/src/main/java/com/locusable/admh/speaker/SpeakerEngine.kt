@@ -11,6 +11,7 @@ internal data class SpeakerSpan(val start: Int, val end: Int, val match: Speaker
 
 internal object SpeakerEngine {
     private val lock = Mutex()
+    private val enrollmentRunner = SpeakerCheckRunner()
     private var extractor: SpeakerEmbeddingExtractor? = null
     private var diarizer: OfflineSpeakerDiarization? = null
     private fun embeddingConfig(context: Context) = SpeakerEmbeddingExtractorConfig(
@@ -53,23 +54,61 @@ internal object SpeakerEngine {
             catch (_: LinkageError) { listOf(SpeakerSpan(0, samples.size, SpeakerMatch(status = "unidentified"))) }
         } }
     }
-    suspend fun enroll(context: Context, first: FloatArray, second: FloatArray): FloatArray = withContext(Dispatchers.IO) { lock.withLock {
-        check(SpeakerModelStore.get(context).state.value == SpeakerModelState.Ready)
-        fun clean(samples: FloatArray): FloatArray {
-            val segments = turns(context, samples)
-            check(segments.isNotEmpty() && segments.map { it.speaker }.distinct().size == 1) { com.locusable.admh.appText(com.locusable.admh.R.string.speaker_inconsistent) }
-            val selected = segments.flatMap { part ->
-                samples.copyOfRange((part.start * 16000).toInt().coerceIn(0,samples.size), (part.end * 16000).toInt().coerceIn(0,samples.size)).asIterable()
-            }.toFloatArray()
-            check(selected.size >= 12 * 16000) { com.locusable.admh.appText(com.locusable.admh.R.string.speaker_too_short) }
-            return selected
+    suspend fun enroll(context: Context, samples: FloatArray): FloatArray =
+        enrollmentRunner.run {
+            val started = android.os.SystemClock.elapsedRealtime()
+            var stage = "speech"
+            try {
+                check(SpeakerModelStore.get(context).state.value == SpeakerModelState.Ready) {
+                    com.locusable.admh.appText(com.locusable.admh.R.string.speaker_model_required)
+                }
+                val vad = Vad(context.assets, VadModelConfig(
+                    sileroVadModelConfig = SileroVadModelConfig(model = "silero_vad.onnx", windowSize = 512),
+                    sampleRate = 16000, numThreads = 1, provider = "cpu"))
+                val parts = mutableListOf<FloatArray>()
+                try {
+                    var offset = 0
+                    while (offset < samples.size) {
+                        currentCoroutineContext().ensureActive()
+                        val end = minOf(offset + 512, samples.size)
+                        val frame = FloatArray(512)
+                        samples.copyInto(frame, 0, offset, end)
+                        vad.acceptWaveform(frame)
+                        while (!vad.empty()) { parts.add(vad.front().samples); vad.pop() }
+                        offset = end
+                    }
+                    vad.flush()
+                    while (!vad.empty()) { parts.add(vad.front().samples); vad.pop() }
+                } finally { vad.release() }
+                val speech = FloatArray(parts.sumOf { it.size })
+                var offset = 0
+                parts.forEach { it.copyInto(speech, offset); offset += it.size }
+                val windows = enrollmentWindows(speech)
+                check(windows.isNotEmpty()) { com.locusable.admh.appText(com.locusable.admh.R.string.speaker_too_short) }
+                currentCoroutineContext().ensureActive()
+                stage = "loading"
+                val engine = SpeakerEmbeddingExtractor(config = embeddingConfig(context).copy(numThreads = 2))
+                val vectors = try {
+                    windows.mapIndexed { index, audio ->
+                        currentCoroutineContext().ensureActive()
+                        stage = "embedding_${index + 1}"
+                        val stream = engine.createStream()
+                        try {
+                            stream.acceptWaveform(audio, 16000)
+                            stream.inputFinished()
+                            check(engine.isReady(stream)) { com.locusable.admh.appText(com.locusable.admh.R.string.speaker_too_short) }
+                            engine.compute(stream)
+                        } finally { stream.release() }
+                    }
+                } finally { engine.release() }
+                currentCoroutineContext().ensureActive()
+                stage = "matching"
+                checkNotNull(consistentEnrollment(vectors)) { com.locusable.admh.appText(com.locusable.admh.R.string.speaker_inconsistent) }
+            } catch (error: Exception) {
+                android.util.Log.w("SpeakerEnrollment", "Check failed at $stage: ${error.javaClass.simpleName}")
+                throw error
+            } finally {
+                android.util.Log.i("SpeakerEnrollment", "Check ended at $stage after ${android.os.SystemClock.elapsedRealtime() - started}ms")
+            }
         }
-        currentCoroutineContext().ensureActive()
-        val a = checkNotNull(extract(context, clean(first))) { com.locusable.admh.appText(com.locusable.admh.R.string.speaker_too_short) }
-        currentCoroutineContext().ensureActive()
-        val b = checkNotNull(extract(context, clean(second))) { com.locusable.admh.appText(com.locusable.admh.R.string.speaker_too_short) }
-        currentCoroutineContext().ensureActive()
-        check(SpeakerMath.cosine(a,b) >= SpeakerMath.MATCH) { com.locusable.admh.appText(com.locusable.admh.R.string.speaker_inconsistent) }
-        checkNotNull(SpeakerMath.normalize(FloatArray(a.size) { (a[it]+b[it])/2 }))
-    } }
 }

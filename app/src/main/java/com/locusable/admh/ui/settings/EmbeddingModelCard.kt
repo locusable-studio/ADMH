@@ -3,6 +3,8 @@ package com.locusable.admh.ui.settings
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import com.locusable.admh.symbols.*
+import com.locusable.admh.R
+import com.locusable.admh.appText
 
 @Composable
 internal fun EmbeddingModelCard() {
@@ -12,6 +14,6 @@ internal fun EmbeddingModelCard() {
     LocalModelSurface {
         LocalModelContent("MiniLM", EmbeddingModelStore.SIZE, state == EmbeddingModelState.Ready,
             progress = (state as? EmbeddingModelState.Downloading)?.bytes,
-            error = (state as? EmbeddingModelState.Failed)?.message, onDownload = store::download, onCancel = store::cancel)
+            error = (state as? EmbeddingModelState.Failed)?.message, description = appText(R.string.manage_embedding), onDownload = store::download, onCancel = store::cancel)
     }
 }

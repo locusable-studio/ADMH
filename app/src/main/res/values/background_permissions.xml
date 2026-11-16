@@ -2,9 +2,6 @@
     <string name="battery_saver_permission">Turn off Battery Saver</string>
     <string name="battery_saver_description">Optional · Reduces power-saving restrictions during long recordings</string>
     <string name="battery_optimization_permission">Allow unrestricted battery use</string>
-    <string name="battery_optimization_description">Optional · Find ADMH in system battery optimization settings and allow unrestricted use</string>
-    <string name="background_launch_permission">Background running and auto-start</string>
-    <string name="background_launch_description">Optional · Open app settings to allow background running or auto-start. Some phones place these options in their battery or security manager.</string>
-    <string name="background_launch_restricted">Optional · Background activity is currently restricted. Open app settings to adjust battery and background restrictions.</string>
+    <string name="battery_optimization_description">Optional · Allow ADMH to run without battery optimization to reduce background recording interruptions</string>
     <string name="permission_settings_unavailable">Open system settings and find ADMH to adjust these options</string>
 </resources>

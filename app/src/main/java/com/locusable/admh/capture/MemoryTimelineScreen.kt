@@ -105,7 +105,6 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
             items(visibleMemories, key = { "$selectedDate-${it.id}" }) { entry ->
                 val topic = entry.topic
                 if (topic != null) MemoryTopicCard(topic, hideShort, day)
-                else if (query.isBlank()) PendingMemoryCard(checkNotNull(entry.memory), entry.transcriptParts)
                 else {
                     Card(Modifier.fillMaxWidth(), shape = com.locusable.admh.ui.components.AppShapes.container,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {

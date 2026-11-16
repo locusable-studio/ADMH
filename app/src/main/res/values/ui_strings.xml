@@ -3,7 +3,7 @@
     <string name="chat_ai_setup_required">Set up a large language model in Settings → Models, then send your question again. Local recording and transcription still work.</string>
     <string name="chat_request_failed">%1$s. This request has ended. Saved content is kept. You can send your question again after resolving the issue.</string>
     <string name="chat_request_timeout">This request timed out and has ended. Completed changes are saved. Send “continue” to carry on.</string>
-    <string name="speech_model_purpose">Turns recordings into text on this device. Works offline after download and does not require an AI service.</string>
+    <string name="speech_model_purpose">Convert recordings to text</string>
     <string name="home">Home</string>
     <string name="assistant_conversation">Conversation</string>
     <string name="assistant_conversation_hint">Type to find or organize memories and cards.</string>
@@ -51,11 +51,9 @@
     <string name="dynamic_description">Use system theme colors</string>
     <string name="appearance_summary">Theme and dynamic colors</string>
     <string name="voice_summary">Local transcription and speech recognition</string>
-    <string name="models_summary">Large language, speech recognition and embedding models</string>
+    <string name="models_summary">Language, speech recognition, embedding, and speaker models</string>
     <string name="records_summary">View saved note cards</string>
-    <string name="manage_speech">Download to transcribe recordings on this device</string>
-    <string name="manage_embedding">Optional download to find related cards by meaning</string>
-    <string name="speech_downloaded">SenseVoice · Downloaded</string>
+    <string name="manage_embedding">Search memories and cards by meaning</string>
     <string name="archive_records">Archived records</string>
     <string name="search_archive">Search archived records</string>
     <string name="clear_search">Clear search</string>

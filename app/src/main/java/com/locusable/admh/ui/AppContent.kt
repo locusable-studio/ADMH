@@ -22,7 +22,6 @@ import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.appText
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.speech.*
-import com.locusable.admh.speech.ModelState
 import com.locusable.admh.speech.SpeechModelStore
 import com.locusable.admh.ui.assistant.ModelDownloadCard
 import com.locusable.admh.ui.settings.AboutSettingsPage
@@ -178,13 +177,12 @@ ThemeModeCard()
 }
 "模型设置" -> SettingsGroup {
 
+        SettingsRow(settingLabel("语音模型"), appText(R.string.speech_model_purpose), R.drawable.ic_mic) { settingsPage = "语音模型" }
+        SettingsRow(settingLabel("向量模型"), appText(R.string.manage_embedding), R.drawable.ic_ai) { settingsPage = "向量模型" }
+        SettingsRow(settingLabel("声纹模型"), appText(R.string.speaker_model_hint), R.drawable.ic_mic) { settingsPage = "声纹模型" }
         AiProfile.entries.forEach { entry ->
             AiConfigurationRow(entry) { profile = entry }
         }
-        val speechState by models.state.collectAsState()
-        SettingsRow(settingLabel("语音模型"), if (speechState == ModelState.Ready) appText(R.string.speech_downloaded) else appText(R.string.manage_speech), R.drawable.ic_mic) { settingsPage = "语音模型" }
-        SettingsRow(settingLabel("声纹模型"), appText(R.string.speaker_model_hint), R.drawable.ic_mic) { settingsPage = "声纹模型" }
-        SettingsRow(settingLabel("向量模型"), appText(R.string.manage_embedding), R.drawable.ic_ai) { settingsPage = "向量模型" }
 
 }
         }

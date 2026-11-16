@@ -52,10 +52,10 @@ class LiveSpeakerTest {
                 val voice=samples.copyOfRange(start,end)
                 return FloatArray(20*16000){voice[it%voice.size]}
             }
-            val enrolled=SpeakerEngine.enroll(context,repeatVoice(start,middle),repeatVoice(middle,end))
+            val enrolled=SpeakerEngine.enroll(context,repeatVoice(start,middle) + repeatVoice(middle,end))
             assertTrue(SpeakerMath.cosine(vector,enrolled)>=SpeakerMath.MATCH)
             var rejected=false
-            try { SpeakerEngine.enroll(context,repeatVoice(start,middle),repeatVoice((other.start*16000).toInt(),(other.end*16000).toInt().coerceAtMost(samples.size))) }
+            try { SpeakerEngine.enroll(context,repeatVoice(start,middle) + repeatVoice((other.start*16000).toInt(),(other.end*16000).toInt().coerceAtMost(samples.size))) }
             catch(_:IllegalStateException){rejected=true}
             assertTrue("Enrollment must reject different speakers",rejected)
             val mixed=SpeakerEngine.identify(context,samples.copyOf(30*16000))
