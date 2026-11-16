@@ -45,7 +45,7 @@ internal fun SpeakersScreen(padding: PaddingValues, editingId: String?, onEdit: 
             if (editingId.isNotEmpty() && selected == null) {
                 AppErrorState(appText(R.string.read_failed)) { onEdit(null) }
             } else key(editingId) {
-                SpeakerEditor(selected, onCancel = { onEdit(null) }, onSaved = { onEdit(null) },
+                SpeakerEditor(selected, onSaved = { onEdit(null) },
                     onDelete = selected?.let { { error = ""; deleting = it } })
             }
         } else if (editingId == null) {
@@ -81,7 +81,7 @@ internal fun SpeakersScreen(padding: PaddingValues, editingId: String?, onEdit: 
 }
 
 @Composable
-private fun SpeakerEditor(profile: SpeakerProfile?, onCancel: () -> Unit, onSaved: () -> Unit, onDelete: (() -> Unit)?) {
+private fun SpeakerEditor(profile: SpeakerProfile?, onSaved: () -> Unit, onDelete: (() -> Unit)?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val owner = LocalLifecycleOwner.current
@@ -188,9 +188,8 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onCancel: () -> Unit, onSave
             finally { if (epoch == token) { busy = false; saving = false } }
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton(enabled = !saving, onClick = { abort(); onCancel() }) { Text(appText(R.string.cancel)) }
-        if (onDelete != null) TextButton(enabled = !busy && session == null, onClick = onDelete) {
+    if (onDelete != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(enabled = !busy && session == null, onClick = onDelete) {
             Text(appText(R.string.speaker_delete), color = MaterialTheme.colorScheme.error)
         }
     }

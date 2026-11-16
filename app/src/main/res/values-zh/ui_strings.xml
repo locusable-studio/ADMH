@@ -1,6 +1,6 @@
 <resources>
     <string name="speech_remove_recording">请先停止全天录音，再移除语音识别模型。</string>
-    <string name="chat_ai_setup_required">请先在「设置 → 模型设置」中配置大语言模型，再发送问题。全天录音转文字仍可正常使用。</string>
+    <string name="chat_ai_setup_required">请先在「设置 → 模型」中配置大语言模型，再发送问题。全天录音转文字仍可正常使用。</string>
     <string name="chat_request_failed">%1$s。本次处理已结束，已保存的内容不会丢失。处理好后可重新发送问题。</string>
     <string name="chat_request_timeout">本次处理超时，已结束。已完成的修改已保存，你可以发送「继续」接着处理。</string>
     <string name="speech_model_purpose">将录音转换为文字</string>
@@ -19,7 +19,7 @@
     <string name="system_language">跟随系统</string>
     <string name="appearance">外观</string>
     <string name="voice_input">录音与转写</string>
-    <string name="models">模型设置</string>
+    <string name="models">模型</string>
     <string name="reminders">待办提醒</string>
     <string name="records">记录</string>
     <string name="permissions">权限</string>
@@ -251,7 +251,7 @@
     <string name="conversation_question_amount">金额是多少？是付出还是收到的钱？</string>
     <string name="conversation_question_reference">你指的是哪个人或哪件物品？</string>
     <string name="conversation_question_other">请补充具体信息，或换一种说法。</string>
-    <string name="conversation_model_required">消息已保存。请在设置的「模型设置」中配置大语言模型后继续。</string>
+    <string name="conversation_model_required">消息已保存。请在设置的「模型」中配置大语言模型后继续。</string>
     <string name="conversation_failed">消息已保存，请输入文字补充或重试。</string>
     <string name="more_actions">更多操作</string>
     <string name="operation_updated">已修改</string>
@@ -313,5 +313,5 @@
     <string name="capture_on">开启</string>
     <string name="capture_off">关闭</string>
     <string name="capture_permissions_hint">允许麦克风录音后，即可开启全天记忆。</string>
-    <string name="feature_settings">功能设置</string>
+    <string name="feature_settings">功能</string>
 </resources>

@@ -26,13 +26,15 @@ import com.locusable.admh.ui.settings.SettingsGroup
 import com.locusable.admh.ui.settings.SettingsRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AgentHomeScreen(voice: VoiceViewModel, padding: PaddingValues, onOpenSettings: () -> Unit,
     onOpenNotes: () -> Unit, onOpenMemories: () -> Unit,
     onCapture: (Boolean) -> Unit, onOpenPrerequisite: (String) -> Unit = { onOpenSettings() }) {
-    val content by voice.assistantContent.collectAsState(initial = AssistantContentState())
+    val content by voice.homeAssistantContent.collectAsState(initial = AssistantContentState())
     val capture by AmbientRecorder.state.collectAsState()
     val typing = WindowInsets.isImeVisible
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -65,19 +67,35 @@ internal fun AgentHomeScreen(voice: VoiceViewModel, padding: PaddingValues, onOp
             "needs_confirmation" -> clarificationQuestion(content.issue)
             "awaiting_model" -> appText(R.string.conversation_model_required)
             else -> current.aiError
-        }, false)) else emptyList()
-    val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
-var firstScroll by remember { mutableStateOf(true) }
-    var previousItemCount by remember { mutableIntStateOf(0) }
+        }, false, key = "status:${current.id}")) else emptyList()
+    val scroll = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = messages.lastIndex.coerceAtLeast(0))
+    var firstScroll by remember { mutableStateOf(true) }
+    val messageKeys = messages.mapIndexed { index, message -> message.key.ifBlank { "legacy:$index" } }
+    val messageIndices = messageKeys.withIndex().associate { it.value to it.index }
     val prerequisitesMissing = speechState != com.locusable.admh.speech.ModelState.Ready || !capturePermissionsAllowed
-    LaunchedEffect(messages, typing) {
+    LaunchedEffect(messageKeys.lastOrNull(), typing) {
         val lastVisible = scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        val nearBottom = lastVisible >= previousItemCount - 2
+        val nearBottom = lastVisible >= scroll.layoutInfo.totalItemsCount - 2
         if (messages.isNotEmpty() && (firstScroll || nearBottom || sending)) {
-            scroll.animateScrollToItem(messages.lastIndex)
-            firstScroll = false
+            if (firstScroll) {
+                scroll.scrollToItem(messages.lastIndex)
+                firstScroll = false
+            } else scroll.animateScrollToItem(messages.lastIndex)
         }
-        previousItemCount = messages.size
+    }
+    LaunchedEffect(content.historySession, content.oldestMessage, content.hasOlderMessages) {
+        val session = content.historySession ?: return@LaunchedEffect
+        val before = content.oldestMessage ?: return@LaunchedEffect
+        if (!content.hasOlderMessages) return@LaunchedEffect
+        snapshotFlow {
+            val first = scroll.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+            val index = messageIndices[first] ?: Int.MAX_VALUE
+            !firstScroll && scroll.isScrollInProgress && index < 5
+        }.distinctUntilChanged().filter { it }.collect {
+            try { voice.loadOlderMessages(session, before) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { error = appText(R.string.read_failed) }
+        }
     }
     fun send() {
         if (sending || input.isBlank()) return
@@ -126,7 +144,7 @@ var firstScroll by remember { mutableStateOf(true) }
         if (messages.isEmpty()) item(key = "empty") {
             com.locusable.admh.ui.components.AppEmptyState(appText(R.string.memory_chat_title), appText(R.string.memory_chat_hint))
         } else {
-            itemsIndexed(messages) { _, message ->
+            itemsIndexed(messages, key = { index, _ -> messageKeys[index] }) { _, message ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start) {
                     Surface(Modifier.fillMaxWidth(0.92f), shape = com.locusable.admh.ui.components.AppShapes.container,
                         color = if (message.fromUser) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface) {

@@ -70,13 +70,31 @@ class VoiceViewModel internal constructor(application: Application, private val 
 
     val models = SpeechModelStore.get(application)
     internal val recordings = CardRepository.changes.map { CardRepository.list(recordsContext) }
-    internal val assistantContent = kotlinx.coroutines.flow.combine(CardRepository.changes, ConversationCoordinator.confirmationSessions, ConversationCoordinator.sessionChanges) { _, _, _ ->
+    private val historyWindow = MutableStateFlow<Pair<String, Long>?>(null)
+    internal val assistantContent = conversationContent(false)
+    internal val homeAssistantContent = conversationContent(true)
+
+    internal suspend fun loadOlderMessages(session: String, before: Long) {
+        com.locusable.admh.data.harness.HarnessStore.locked(recordsContext) { db ->
+            if (com.locusable.admh.data.harness.HarnessStore.currentSessionLocked(recordsContext) != session) return@locked
+            val previous = historyWindow.value
+            if (previous?.first == session && previous.second < before) return@locked
+            val page = com.locusable.admh.data.harness.ConversationHistory.page(db, session, before = before)
+            page.messages.firstOrNull()?.let { historyWindow.value = session to it.position }
+        }
+    }
+
+    private fun conversationContent(paged: Boolean) = kotlinx.coroutines.flow.combine(CardRepository.changes,
+        ConversationCoordinator.confirmationSessions, ConversationCoordinator.sessionChanges, historyWindow) { _, _, _, window ->
         try {
             ConversationCoordinator.discardClosedConfirmations(recordsContext)
             val records = CardRepository.list(recordsContext)
             val conversation = ConversationCoordinator.visibleConversation(recordsContext, records)
-            val harnessMessages = ConversationCoordinator.harnessMessages(recordsContext, conversation)
-                .map { ConversationMessage(it.text, it.fromUser, it.references) }
+            val page = if (paged) ConversationCoordinator.harnessPage(recordsContext, conversation, window?.first, window?.second) else null
+            if (paged && page?.session != null && page.oldest != null && window?.first != page.session)
+                historyWindow.value = page.session to page.oldest
+            val harnessMessages = (page?.messages ?: ConversationCoordinator.harnessMessages(recordsContext, conversation))
+                .map { ConversationMessage(it.text, it.fromUser, it.references, it.key) }
             val harness = conversation?.harnessSessionId?.isNotBlank() == true || harnessMessages.isNotEmpty()
             usesHarness = harness || (recording?.isCompleted == false && usesHarness)
             AssistantContentState(
@@ -85,6 +103,9 @@ class VoiceViewModel internal constructor(application: Application, private val 
                 confirmationDetails = conversation?.let { ConversationCoordinator.confirmationDetails(recordsContext, it.id) }.orEmpty(),
                 loaded = true,
                 harness = harness,
+                historySession = page?.session,
+                oldestMessage = page?.oldest,
+                hasOlderMessages = page?.hasOlder == true,
                 completedMessages = if (harness) {
                     if (conversation == null) harnessMessages else emptyList()
                 } else ConversationCoordinator.messages(recordsContext).map { ConversationMessage(it.text, it.fromUser) },

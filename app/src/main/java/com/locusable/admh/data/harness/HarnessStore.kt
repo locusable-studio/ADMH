@@ -243,7 +243,12 @@ internal object HarnessStore {
     ).use { cursor -> JSONArray().apply { while (cursor.moveToNext()) put(JSONObject(cursor.getString(1))
         .put("journal_position", cursor.getLong(0)).put("journal_run_id", cursor.getString(2))) } }
 
+    fun currentSessionLocked(context: Context): String? = RecordStorage.database(context).readableDatabase.rawQuery(
+        "SELECT id FROM harness_session WHERE closed_at IS NULL AND created_at > ? ORDER BY created_at DESC LIMIT 1",
+        arrayOf(closedAt(context).toString())).use { if (it.moveToFirst()) it.getString(0) else null }
+
     fun visibleMessagesLocked(context: Context): List<HarnessMessage> {
+
         val db = RecordStorage.database(context).readableDatabase
         val session = db.rawQuery("SELECT id FROM harness_session WHERE closed_at IS NULL AND created_at > ? ORDER BY created_at DESC LIMIT 1", arrayOf(closedAt(context).toString())).use {
             if (it.moveToFirst()) it.getString(0) else return emptyList()
