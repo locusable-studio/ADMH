@@ -300,12 +300,12 @@
     <string name="memory_chat_placeholder">Ask about your memories…</string>
     <string name="chat_send">Send</string>
     <string name="chat_send_failed">Could not send. Your text is still here.</string>
-    <string name="memory_raw_hint">Transcripts are saved chronologically. With AI configured, topics are organized about every 30 minutes; titles and summaries appear after a topic ends.</string>
+    <string name="memory_raw_hint">Transcripts are saved chronologically. With AI configured, topics are organized about every 15 minutes; titles and summaries appear after a topic ends.</string>
     <string name="search_memory">Search transcript text</string>
     <string name="memory_empty">No memories yet</string>
     <string name="memory_load_more">Load earlier memories</string>
     <string name="memory_todo_candidate">Extracted task · no reminder is set</string>
-    <string name="note_library_description">Cards organized from all-day memories. With a large language model configured, new content is summarized about every 30 minutes. You can also create cards by typing on Home.</string>
+    <string name="note_library_description">Cards organized from all-day memories. With a large language model configured, new content is summarized about every 15 minutes. You can also create cards by typing on Home.</string>
     <string name="memory_short_filter">Hide short entries</string>
     <string name="memory_short_filter_hint">Hide entries containing a single character or repetitions of the same character after punctuation and whitespace are removed.</string>
     <string name="memory_short_filter_empty">Entries are hidden by the short-entry filter. Turn it off to view them.</string>

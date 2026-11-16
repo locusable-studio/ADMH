@@ -82,7 +82,7 @@ internal fun MemoryTopicCard(topic: MemoryTopic, hideShort: Boolean, day: Memory
                 Text(memoryTime(topic.startedAt, "MM-dd HH:mm") + "–" +
                     memoryTime(topic.endedAt, if (sameDay) "HH:mm" else "MM-dd HH:mm"),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (topic.title.isNotBlank()) Text(topic.title, style = MaterialTheme.typography.titleMedium)
+                Text(topic.title.ifBlank { appText(R.string.memory_topic_untitled) }, style = MaterialTheme.typography.titleMedium)
             }
             Box(Modifier.rotate(if (expanded) 90f else 0f)) {
                 com.locusable.admh.ui.common.AppIcon(R.drawable.ic_chevron)
@@ -95,7 +95,6 @@ internal fun MemoryTopicCard(topic: MemoryTopic, hideShort: Boolean, day: Memory
                 if (failed) com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ }
                 val visible = if (hideShort) rows.filterNot { isSingleCharacterMemory(it.text) } else rows
                 memoryTranscriptGroups(visible).forEach { parts ->
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MemoryTranscriptContent(parts.first(), parts = parts)
                 }
                 if (!loading && !failed && rows.isNotEmpty() && visible.isEmpty()) {

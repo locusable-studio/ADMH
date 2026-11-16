@@ -56,7 +56,8 @@ internal fun NoteLibraryToolbar(
     val ink = scheme.onSurfaceVariant
     val shape = com.locusable.admh.ui.components.AppShapes.container
 
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
+        Box {
         Surface(shape = shape, color = scheme.surface, contentColor = ink, shadowElevation = 0.dp) {
             Row(Modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (colors.isNotEmpty()) {
@@ -75,8 +76,9 @@ internal fun NoteLibraryToolbar(
                 }
             }
         }
-        if (showFilters && colors.isNotEmpty()) {
-            Surface(shape = shape, color = scheme.surface, contentColor = ink, shadowElevation = 0.dp) {
+        DropdownMenu(expanded = showFilters && colors.isNotEmpty(),
+            onDismissRequest = { if (showFilters) onToggleFilters() },
+            modifier = Modifier.width(320.dp), shape = shape, containerColor = scheme.surface) {
                 Column {
                     Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(48.dp).clip(CircleShape)

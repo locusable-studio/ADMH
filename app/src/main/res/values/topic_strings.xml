@@ -2,4 +2,5 @@
     <string name="memory_topic_expand">Show summary and transcripts</string>
     <string name="memory_topic_collapse">Collapse</string>
     <string name="memory_topic_sources">Show transcripts</string>
+    <string name="memory_topic_untitled">Untitled</string>
 </resources>

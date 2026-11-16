@@ -301,12 +301,12 @@
     <string name="memory_chat_placeholder">输入问题，查找或整理记忆…</string>
     <string name="chat_send">发送</string>
     <string name="chat_send_failed">发送失败，输入内容已保留。</string>
-    <string name="memory_raw_hint">录音转写按时间保存，配置 AI 后每半小时整理主题，主题结束后生成标题与摘要。</string>
+    <string name="memory_raw_hint">录音转写按时间保存，配置 AI 后每15分钟整理主题，主题结束后生成标题与摘要。</string>
     <string name="search_memory">搜索记忆中的文字</string>
     <string name="memory_empty">暂无记忆</string>
     <string name="memory_load_more">加载更早的记忆</string>
     <string name="memory_todo_candidate">自动提取的待办 · 尚未设置提醒</string>
-    <string name="note_library_description">这里保存从全天记忆整理出的卡片。配置大语言模型后，约每半小时整理一次新内容；也可以在首页输入文字创建卡片。</string>
+    <string name="note_library_description">这里保存从全天记忆整理出的卡片。配置大语言模型后，约每15分钟整理一次新内容；也可以在首页输入文字创建卡片。</string>
     <string name="memory_short_filter">短句屏蔽</string>
     <string name="memory_short_filter_hint">隐藏去掉标点和空白后只有一个字，或同一个字重复的记录。</string>
     <string name="memory_short_filter_empty">记录已被短句屏蔽隐藏，关闭开关即可查看。</string>

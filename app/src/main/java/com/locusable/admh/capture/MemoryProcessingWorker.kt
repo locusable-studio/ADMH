@@ -18,8 +18,10 @@ internal fun SQLiteDatabase.createMemoryProcessingQueue() {
 }
 
 internal data class MemoryProcessingJob(val id: Long, val cutoff: Long, val stage: String)
+internal const val MEMORY_PROCESSING_INTERVAL_MINUTES = 15L
+
 internal object MemoryProcessingQueue {
-    private const val INTERVAL = 30 * 60_000L
+    private const val INTERVAL = MEMORY_PROCESSING_INTERVAL_MINUTES * 60_000L
     suspend fun enqueue(context: Context, now: Long) = HarnessStore.locked(context) { db ->
         db.execSQL("INSERT OR IGNORE INTO memory_processing_queue(slot,cutoff) VALUES (?,?)",arrayOf(now/INTERVAL,now))
     }
@@ -102,9 +104,9 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
             val work = WorkManager.getInstance(context)
             work.cancelUniqueWork("hourly-memory-summary")
             work.cancelUniqueWork("memory-topics-summary")
-            work.enqueueUniquePeriodicWork("memory-processing-queue",ExistingPeriodicWorkPolicy.KEEP,
-                PeriodicWorkRequestBuilder<MemoryProcessingWorker>(30,TimeUnit.MINUTES)
-                    .setInitialDelay(30,TimeUnit.MINUTES)
+            work.enqueueUniquePeriodicWork("memory-processing-queue",ExistingPeriodicWorkPolicy.UPDATE,
+                PeriodicWorkRequestBuilder<MemoryProcessingWorker>(MEMORY_PROCESSING_INTERVAL_MINUTES,TimeUnit.MINUTES)
+                    .setInitialDelay(MEMORY_PROCESSING_INTERVAL_MINUTES,TimeUnit.MINUTES)
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build())
         }
