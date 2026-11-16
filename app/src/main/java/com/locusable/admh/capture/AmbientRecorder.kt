@@ -121,6 +121,7 @@ class AmbientCaptureService : Service() {
             AmbientRecorder.persist(this, true)
             AmbientRecorder.mutableState.value = CaptureState(recording = true, startedAt = System.currentTimeMillis())
             val buffer = ShortArray(1600)
+            val samples = FloatArray(AmbientChunk.MAX_SAMPLES)
             var enrolling = false
             while (true) {
                 currentCoroutineContext().ensureActive()
@@ -128,7 +129,6 @@ class AmbientCaptureService : Service() {
                 check(AmbientChunk.pendingBytes(this) < 128L * 1024 * 1024 && noBackupFilesDir.usableSpace > 64L * 1024 * 1024) { appText(R.string.capture_storage_full) }
                 chunk = AmbientChunk.create(this, session, System.currentTimeMillis())
                 var count = 0
-                val samples = FloatArray(AmbientChunk.MAX_SAMPLES)
                 val boundary = SpeechSegmenter.create(this)
                 var deadline = SystemClock.elapsedRealtime() + AmbientChunk.MAX_DURATION_MILLIS
                 try {

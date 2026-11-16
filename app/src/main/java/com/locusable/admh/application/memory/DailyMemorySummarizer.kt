@@ -1,37 +1,17 @@
-package com.locusable.admh.capture
+package com.locusable.admh.application.memory
+
+import com.locusable.admh.domain.memory.DailyMemoryBatch
+
+import com.locusable.admh.capture.*
 
 import com.locusable.admh.AppLanguage
-import com.locusable.admh.agent.skill.SkillSchema
 import com.locusable.admh.ai.*
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal object DailyMemorySummarizer {
-    private val schema get() = SkillSchema.obj("title" to SkillSchema.string(),"body" to SkillSchema.string(),
-        "highlights" to SkillSchema.array(SkillSchema.obj("text" to SkillSchema.string(),"sources" to SkillSchema.array(SkillSchema.string()))))
-
-    fun validate(batch: DailyMemoryBatch, result: JSONObject) {
-        SkillSchema.validate("daily_memory",schema,result,"result")
-        require(result.getString("title").isNotBlank() && result.getString("title").length<=120)
-        require(result.getString("body").isNotBlank() && result.getString("body").length<=12_000)
-        val allowed=batch.rows.map { it.id }.toMutableSet()
-        batch.previous?.optJSONArray("highlights")?.let { list ->
-            for(i in 0 until list.length()) {
-                val ids=list.getJSONObject(i).getJSONArray("sources")
-                for(j in 0 until ids.length()) allowed+=ids.getString(j)
-            }
-        }
-        val highlights=result.getJSONArray("highlights")
-        require(highlights.length()<=10)
-        for(i in 0 until highlights.length()) {
-            val h=highlights.getJSONObject(i)
-            require(h.getString("text").isNotBlank() && h.getString("text").length<=500)
-            val sources=h.getJSONArray("sources")
-            require(sources.length() in 1..120)
-            require((0 until sources.length()).all { sources.getString(it) in allowed })
-        }
-    }
+    private val schema get() = com.locusable.admh.domain.memory.DailySummaryValidation.schema
 
     suspend fun summarize(batch: DailyMemoryBatch, config: AiConfig,
         request: suspend (AiConfig,AiProfile,JSONObject) -> String = ResponsesClient::request): JSONObject {
@@ -64,7 +44,7 @@ internal object DailyMemorySummarizer {
                 """.trimIndent()),"daily_memory",schema)
             val output=ContentAnalysis.outputText(request(config,AiProfile.GENERAL,body))
             try {
-                return JSONObject(output).also { validate(batch,it) }
+                return JSONObject(output).also { com.locusable.admh.domain.memory.DailySummaryValidation.validate(batch,it) }
             } catch(e: CancellationException) { throw e }
             catch(e: Exception) {
                 failure=e

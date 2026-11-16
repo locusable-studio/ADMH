@@ -1,5 +1,10 @@
 package com.locusable.admh.capture
 
+import com.locusable.admh.application.memory.TopicPartitioner
+
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.TopicBatch
+
 import com.locusable.admh.ai.AiConfig
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray

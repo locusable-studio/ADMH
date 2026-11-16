@@ -1,4 +1,9 @@
-package com.locusable.admh.capture
+package com.locusable.admh.ui.memory
+
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.MemoryTimelineEntry
+
+import com.locusable.admh.capture.*
 
 private data class MemoryDisplayKey(
     val session: String, val chunk: String, val start: Long, val end: Long,

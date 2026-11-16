@@ -1,5 +1,7 @@
 package com.locusable.admh.capture
 
+import com.locusable.admh.ui.memory.loadTimelinePages
+
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test

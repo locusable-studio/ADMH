@@ -1,5 +1,8 @@
 package com.locusable.admh.capture
 
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.data.memory.MemoryStore
+
 import android.database.sqlite.SQLiteDatabase
 import org.json.JSONArray
 import org.json.JSONObject

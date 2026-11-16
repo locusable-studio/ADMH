@@ -1,5 +1,8 @@
 package com.locusable.admh.application.harness
 
+import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.memory.MemoryVectors
+
 import android.content.Context
 import com.locusable.admh.agent.HarnessCall
 import com.locusable.admh.agent.HarnessJournal
@@ -115,7 +118,7 @@ internal class NoteHarnessRunner(
                 val args = call.arguments
                 val limit = args.optInt("limit", 10)
                 require(limit in 1..20)
-                com.locusable.admh.capture.MemoryVectors.search(context, args.getString("query"),
+                com.locusable.admh.data.memory.MemoryVectors.search(context, args.getString("query"),
                     queryWindow.after, queryWindow.before, args.optInt("offset", 0), limit + 1, speaker = args.optString("speaker"))
             } else null
             val search = if (call.name == "search_notes") search(call.arguments, queryWindow) else null
@@ -156,7 +159,7 @@ internal class NoteHarnessRunner(
                         }
                         "read_memory" -> {
                             val args = call.arguments
-                            val memory = checkNotNull(com.locusable.admh.capture.MemoryStore.read(db, args.getString("id"))) { "记忆片段不存在" }
+                            val memory = checkNotNull(com.locusable.admh.data.memory.MemoryStore.read(db, args.getString("id"))) { "记忆片段不存在" }
                             val offset = args.optInt("offset", 0)
                             val limit = args.optInt("limit", 6000)
                             require(offset in 0..memory.text.length && limit in 1..12_000)

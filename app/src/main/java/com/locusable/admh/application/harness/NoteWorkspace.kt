@@ -1,5 +1,7 @@
 package com.locusable.admh.application.harness
 
+import com.locusable.admh.data.memory.MemoryStore
+
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.agent.HarnessCall
@@ -38,7 +40,7 @@ internal class NoteWorkspace(private val context: Context) {
                 val turns = RecordStorage.metadata(context, run.sourceId)?.optJSONArray("conversationTurns")
                 val userText = if (turns == null) source.text else (0 until turns.length()).joinToString("\n") { turns.getJSONObject(it).getString("text") }
                 userText + "\n" + memorySourceIds(change).joinToString("\n") { id ->
-                    val memory = checkNotNull(com.locusable.admh.capture.MemoryStore.read(db, id)) { "来源记忆不存在" }
+                    val memory = checkNotNull(com.locusable.admh.data.memory.MemoryStore.read(db, id)) { "来源记忆不存在" }
                     requireRead(db, run, "memory:$id", 0, memory.text.length, full = true)
                     memory.text
                 } + "\n" + ids.distinct().joinToString("\n") { id ->
@@ -126,7 +128,7 @@ internal class NoteWorkspace(private val context: Context) {
             }
             val memorySources = memorySourceIds(change)
             for (memoryId in memorySources) {
-                val memory = checkNotNull(com.locusable.admh.capture.MemoryStore.read(db, memoryId)) { "来源记忆不存在" }
+                val memory = checkNotNull(com.locusable.admh.data.memory.MemoryStore.read(db, memoryId)) { "来源记忆不存在" }
                 requireRead(db, run, "memory:$memoryId", 0, memory.text.length, full = true)
             }
             when (operation) {

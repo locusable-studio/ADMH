@@ -1,4 +1,4 @@
-package com.locusable.admh.ui.assistant
+package com.locusable.admh.domain.conversation
 
 import com.locusable.admh.domain.card.CardRecord
 

@@ -10,7 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.capture.CaptureState
 import com.locusable.admh.ui.assistant.AgentHomeScreen
-import com.locusable.admh.ui.assistant.VoiceViewModel
+import com.locusable.admh.ui.assistant.ConversationViewModel
 import com.locusable.admh.ui.theme.CuipTheme
 import java.io.File
 import org.junit.Rule
@@ -23,7 +23,7 @@ class AgentHomeTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val root = File(app.cacheDir, "agent-home-${System.nanoTime()}").apply { mkdirs() }
         val context = object : ContextWrapper(app) { override fun getFilesDir() = root }
-        val voice = VoiceViewModel(app, context)
+        val voice = ConversationViewModel(app, context)
         var memoriesOpened = false
         var notesOpened = false
         val previous = AmbientRecorder.state.value

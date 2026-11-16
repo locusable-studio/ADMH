@@ -1,17 +1,22 @@
-package com.locusable.admh.capture
+package com.locusable.admh.data.memory
+
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.TOPIC_GAP_MILLIS
+import com.locusable.admh.domain.memory.TOPIC_BATCH_SIZE
+import com.locusable.admh.domain.memory.MemoryTopic
+import com.locusable.admh.domain.memory.MemoryTimelineEntry
+import com.locusable.admh.domain.memory.TopicBatch
+import com.locusable.admh.domain.memory.TopicDraft
+import com.locusable.admh.domain.memory.validateTopicDrafts
+
+import com.locusable.admh.domain.memory.MemoryDay
+import com.locusable.admh.domain.memory.isSingleCharacterMemory
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.data.harness.HarnessStore
 import com.locusable.admh.data.inTransaction
 import kotlinx.coroutines.flow.MutableStateFlow
-
-internal const val TOPIC_GAP_MILLIS = 5 * 60_000L
-internal const val TOPIC_BATCH_SIZE = 50
-internal data class MemoryTopic(val id: String, val title: String, val summary: String, val startedAt: Long, val endedAt: Long, val revision: Int, val closed: Boolean = false)
-internal data class MemoryTimelineEntry(val id: String, val startedAt: Long, val memory: MemorySegment? = null, val topic: MemoryTopic? = null, val hiddenByShortFilter: Boolean = false, val transcriptParts: List<MemorySegment> = emptyList())
-internal data class TopicBatch(val memories: List<MemorySegment>, val previous: MemoryTopic?, val context: List<MemorySegment>)
-internal data class TopicDraft(val sources: List<String>, val continues: Boolean, val standalone: Boolean = false)
 
 internal fun SQLiteDatabase.createStandaloneMemories() {
     execSQL("CREATE TABLE memory_topic_standalone (memory_id TEXT PRIMARY KEY NOT NULL REFERENCES ambient_memory(id) ON DELETE CASCADE)")
@@ -146,23 +151,3 @@ internal object MemoryTopics {
     }
 }
 
-internal fun validateTopicDrafts(batch: TopicBatch, drafts: List<TopicDraft>) {
-    require(drafts.isNotEmpty() && drafts.size <= batch.memories.size)
-    require(drafts.flatMap { it.sources } == batch.memories.map { it.id }) { "Sources must partition the input in chronological order" }
-    drafts.forEachIndexed { index, draft ->
-        require(draft.sources.isNotEmpty())
-        val rows = draft.sources.map { id -> batch.memories.first { it.id == id } }
-        require(!draft.standalone || !draft.continues) { "Standalone memories cannot continue a topic" }
-        if (draft.standalone) return@forEachIndexed
-        var end = rows.first().endedAt
-        rows.drop(1).forEach {
-            require(it.startedAt - end < TOPIC_GAP_MILLIS) { "A topic cannot cross a gap of five minutes" }
-            end = maxOf(end, it.endedAt)
-        }
-        require(!draft.continues || (index == 0 && batch.previous != null && !batch.previous.closed &&
-            batch.memories.first().startedAt >= (batch.context.maxOfOrNull { it.startedAt } ?: batch.previous.endedAt) &&
-            batch.memories.first().startedAt - batch.previous.endedAt < TOPIC_GAP_MILLIS &&
-            java.time.Instant.ofEpochMilli(batch.memories.first().startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate() ==
-                java.time.Instant.ofEpochMilli(batch.previous.startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()))
-    }
-}

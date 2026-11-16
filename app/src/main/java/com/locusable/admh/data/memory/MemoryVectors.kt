@@ -1,4 +1,6 @@
-package com.locusable.admh.capture
+package com.locusable.admh.data.memory
+
+import com.locusable.admh.domain.memory.MemorySegment
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -77,25 +79,3 @@ internal object MemoryVectors {
     }
 }
 
-class MemoryVectorWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        try {
-            if (EmbeddingModelStore.get(applicationContext).state.value != EmbeddingModelState.Ready) return@withContext Result.success()
-            for (memory in MemoryVectors.pending(applicationContext)) {
-                ensureActive()
-                val vector = SymbolMatcher.embedContent(applicationContext, memory.text) ?: return@withContext Result.retry()
-                MemoryVectors.save(applicationContext, memory, vector)
-            }
-            if (MemoryVectors.pending(applicationContext).isNotEmpty()) enqueue(applicationContext)
-            Result.success()
-        } catch (error: CancellationException) { throw error }
-        catch (_: Exception) { Result.retry() }
-        catch (_: LinkageError) { Result.retry() }
-    }
-    companion object {
-        fun enqueue(context: Context) {
-            WorkManager.getInstance(context).enqueueUniqueWork("memory-vectors", ExistingWorkPolicy.APPEND_OR_REPLACE,
-                OneTimeWorkRequestBuilder<MemoryVectorWorker>().build())
-        }
-    }
-}

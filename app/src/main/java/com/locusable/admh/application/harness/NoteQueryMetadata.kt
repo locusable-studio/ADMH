@@ -2,7 +2,7 @@ package com.locusable.admh.application.harness
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import com.locusable.admh.capture.MemoryStore
+import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.RecordStorage
 import org.json.JSONArray
 import org.json.JSONObject

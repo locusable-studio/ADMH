@@ -20,8 +20,6 @@ import com.locusable.admh.speech.*
 import com.locusable.admh.ui.AppContent
 import com.locusable.admh.ui.library.NoteColorFilter
 import com.locusable.admh.ui.library.NoteLibraryToolbar
-import com.locusable.admh.ui.assistant.VoiceCaptureContent
-import com.locusable.admh.ui.assistant.VoiceState
 import com.locusable.admh.ui.cards.RecordCardContent
 import com.locusable.admh.ui.cards.recordContainerColor
 import com.locusable.admh.ui.cards.recordForegroundColor
@@ -107,7 +105,7 @@ class AllPagesLayoutTest {
         }
     }
 
-    @Test fun everyRecordTypeAndVoiceStateRemainReachable() {
+    @Test fun everyRecordTypeRemainsReachable() {
         val records = listOf(
             CardRecord("note", File("unused"), "笔记正文", 0),
             CardRecord("todo", File("unused"), "提醒原文", 0, category = "todo", reminderText = "提醒内容", reminderState = "needs_time"),
@@ -126,14 +124,12 @@ class AllPagesLayoutTest {
                             RecordCardContent(record, {}, showColors = true)
                         } }
                         NoteLibraryToolbar(listOf(NoteColorFilter(1), NoteColorFilter(3)), null, true, true, {}, {})
-                        VoiceCaptureContent(VoiceState.Transcribing, "语音转写文字", 0f, {}, {})
-                        VoiceCaptureContent(VoiceState.Failed("麦克风权限未开启，请在应用设置中开启。"), "", 0f, {}, {})
                     }
                 }
             }
         }
         repeat(2) {
-            for (text in listOf("笔记正文", "提醒内容", "物品名称", "+¥12345678.90", "关联人", "关联物品", "65.5 公斤", "待处理原文", "失败原文", "正在转写", appText(R.string.microphone_denied))) {
+            for (text in listOf("笔记正文", "提醒内容", "物品名称", "+¥12345678.90", "关联人", "关联物品", "65.5 公斤", "待处理原文", "失败原文")) {
                 compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
                 snapshot("$it-record-$text")
             }

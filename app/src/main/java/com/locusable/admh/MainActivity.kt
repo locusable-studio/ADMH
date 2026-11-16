@@ -1,5 +1,7 @@
 package com.locusable.admh
 
+import com.locusable.admh.ui.memory.MemoryTimelineScreen
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -22,8 +24,8 @@ import com.locusable.admh.reminders.ReminderManager
 import com.locusable.admh.speech.*
 import com.locusable.admh.ui.AppContent
 import com.locusable.admh.ui.assistant.AgentHomeScreen
-import com.locusable.admh.ui.assistant.ModelDownloadCard
-import com.locusable.admh.ui.assistant.VoiceViewModel
+import com.locusable.admh.ui.settings.ModelDownloadCard
+import com.locusable.admh.ui.assistant.ConversationViewModel
 import com.locusable.admh.ui.theme.CuipTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -34,7 +36,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         internal const val ACTION_OPEN_NOTES = "com.locusable.admh.OPEN_NOTES"
         internal const val ACTION_OPEN_MEMORY = "com.locusable.admh.OPEN_MEMORY"
     }
-    private val voice by lazy { ViewModelProvider(this)[VoiceViewModel::class.java] }
+    private val voice by lazy { ViewModelProvider(this)[ConversationViewModel::class.java] }
     private var generation by mutableIntStateOf(0)
     private var memoryOpen by mutableStateOf(false)
     private var memoryBackTitle by mutableStateOf("")

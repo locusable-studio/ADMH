@@ -1,5 +1,14 @@
 package com.locusable.admh.capture
 
+import com.locusable.admh.application.memory.TopicPartitioner
+
+import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.memory.MemoryTopics
+import com.locusable.admh.data.memory.DailyMemoryStore
+import com.locusable.admh.application.memory.DailyMemorySummarizer
+import com.locusable.admh.data.memory.ClosedTopicSummaries
+import com.locusable.admh.application.memory.ClosedTopicSummarizer
+
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.work.*

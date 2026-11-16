@@ -1,4 +1,13 @@
-package com.locusable.admh.capture
+package com.locusable.admh.data.memory
+
+import com.locusable.admh.domain.memory.DailyMemorySummary
+import com.locusable.admh.domain.memory.DailyMemoryBatch
+
+import com.locusable.admh.domain.memory.MemorySegment
+
+import com.locusable.admh.domain.memory.MemoryDay
+
+import com.locusable.admh.capture.MemoryProcessingJob
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -20,10 +29,6 @@ internal fun SQLiteDatabase.createDailyMemorySummaries() {
     execSQL("CREATE INDEX memory_topic_day ON memory_topic(ended_at,started_at,id)")
     execSQL("CREATE INDEX memory_day_pending ON memory_day_summary(queue_id,day,zone) WHERE state='pending'")
 }
-
-internal data class DailyMemorySummary(val day: MemoryDay, val cutoff: Long, val pending: Boolean, val result: JSONObject?, val error: String)
-internal data class DailyMemoryBatch(val day: MemoryDay, val queueId: Long, val cutoff: Long, val maxRowId: Long,
-    val revision: Int, val cursorAt: Long, val cursorId: String, val previous: JSONObject?, val rows: List<MemorySegment>, val last: Boolean)
 
 internal object DailyMemoryStore {
     val changes = MutableStateFlow(0L)
@@ -102,7 +107,7 @@ internal object DailyMemoryStore {
         rawQuery("SELECT revision,cursor_at,cursor_id,state FROM memory_day_summary WHERE day=? AND zone=?",arrayOf(batch.day.date.toString(),batch.day.zone.id)).use {
             check(it.moveToFirst() && it.getInt(0)==batch.revision && it.getLong(1)==batch.cursorAt && it.getString(2)==batch.cursorId && it.getString(3)=="pending")
         }
-        DailyMemorySummarizer.validate(batch,result)
+        com.locusable.admh.domain.memory.DailySummaryValidation.validate(batch,result)
         val highlights=result.getJSONArray("highlights")
         for(i in 0 until highlights.length()) {
             val highlight=highlights.getJSONObject(i)

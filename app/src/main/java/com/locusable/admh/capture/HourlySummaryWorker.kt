@@ -1,5 +1,7 @@
 package com.locusable.admh.capture
 
+import com.locusable.admh.domain.memory.SummaryBatch
+
 import android.content.Context
 import androidx.work.*
 import com.locusable.admh.agent.skill.*

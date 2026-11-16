@@ -1,4 +1,13 @@
-package com.locusable.admh.capture
+package com.locusable.admh.ui.memory
+
+import com.locusable.admh.domain.memory.MemoryDay
+import com.locusable.admh.domain.memory.isSingleCharacterMemory
+import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.domain.memory.MemoryTimelineEntry
+import com.locusable.admh.data.memory.MemoryTopics
+import com.locusable.admh.data.memory.MemoryVectors
+
+import com.locusable.admh.capture.*
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,6 +55,7 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
     val revision by MemoryStore.changes.collectAsState()
     val vectorRevision by MemoryVectors.changes.collectAsState()
     val topicRevision by MemoryTopics.changes.collectAsState()
+    val summaryRevision by com.locusable.admh.data.memory.DailyMemoryStore.changes.collectAsState()
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val searchRevision = if (query.isNotBlank()) vectorRevision else 0L
     var memories by remember(query,day) { mutableStateOf<List<MemoryTimelineEntry>>(emptyList()) }
@@ -88,7 +98,9 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
         LazyColumn(state = listState, modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { SettingsPageTitle(appText(R.string.all_day_memory)) }
             item { com.locusable.admh.ui.components.AppSearchField(query, { query = it.take(300) }, appText(R.string.search_memory)) }
-            item(key = "day-selector") { MemoryDaySelector(day.date, today) { selectedDate = it.toString() } }
+            item(key = "day-selector") { MemoryDaySelector(day.date, today, Triple(revision, summaryRevision, zone),
+                loadMarkers = { month -> com.locusable.admh.data.memory.MemoryCalendarStore.month(context, month, zone, true) }
+            ) { selectedDate = it.toString() } }
             if (query.isBlank()) item(key = "daily-summary") { DailyMemoryCard(day) }
             if (error) item { com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ } }
             if (!loading && !error && visibleMemories.isEmpty() && memories.isEmpty()) item { com.locusable.admh.ui.components.AppEmptyState(appText(if (query.isNotBlank() || memories.isNotEmpty()) R.string.no_results else R.string.memory_empty)) }

@@ -1,5 +1,12 @@
 package com.locusable.admh
 
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.domain.memory.TopicBatch
+import com.locusable.admh.domain.memory.TopicDraft
+import com.locusable.admh.data.memory.MemoryTopics
+import com.locusable.admh.data.memory.MemoryVectors
+
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
@@ -457,7 +464,7 @@ class AllDayMemoryTest {
     @Test fun textSubmissionCanRetryWithoutDuplicatingTurnsOrTouchingRawMemory() = runBlocking {
         isolated { context ->
             val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-            val voice = com.locusable.admh.ui.assistant.VoiceViewModel(app, context)
+            val voice = com.locusable.admh.ui.assistant.ConversationViewModel(app, context)
             val first = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
             val second = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
             assertTrue(voice.sendText("查一下今天的安排", first))

@@ -2,7 +2,7 @@ package com.locusable.admh.speaker
 
 import android.content.Context
 import com.k2fsa.sherpa.onnx.*
-import com.locusable.admh.capture.MemoryTranscriptQuality
+import com.locusable.admh.domain.memory.MemoryTranscriptQuality
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock

@@ -1,5 +1,7 @@
 package com.locusable.admh.capture
 
+import com.locusable.admh.domain.memory.MemoryTextSegments
+
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

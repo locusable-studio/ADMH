@@ -1,4 +1,8 @@
-package com.locusable.admh.capture
+package com.locusable.admh.data.memory
+
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.SummaryBatch
+import com.locusable.admh.domain.memory.SummaryStatus
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -17,13 +21,6 @@ internal fun SQLiteDatabase.createMemoryTables() {
     execSQL("CREATE TABLE memory_summary (id TEXT PRIMARY KEY NOT NULL, memory_ids TEXT NOT NULL, input TEXT NOT NULL, created_at INTEGER NOT NULL, completed_at INTEGER, error TEXT NOT NULL DEFAULT '')")
     execSQL("CREATE INDEX memory_summary_pending ON memory_summary(created_at, id) WHERE completed_at IS NULL")
 }
-
-internal data class MemorySegment(val id: String, val sessionId: String, val startedAt: Long, val endedAt: Long, val text: String, val speaker: com.locusable.admh.speaker.SpeakerMatch = com.locusable.admh.speaker.SpeakerMatch(), val speakerName: String? = null, val speakerIsSelf: Boolean = false) {
-    fun json(full: Boolean = true) = JSONObject().put("id", id).put("session_id", sessionId).put("started_at", startedAt)
-        .put("speaker", speaker.json().put("name", speakerName ?: JSONObject.NULL).put("is_self", speakerIsSelf)).put("ended_at", endedAt).put("text", if (full) text else text.take(500)).put("truncated", !full && text.length > 500)
-}
-internal data class SummaryBatch(val id: String, val ids: List<String>, val input: String, val createdAt: Long)
-internal data class SummaryStatus(val pending: Boolean = false, val error: String = "")
 
 internal object MemoryStore {
     val changes = MutableStateFlow(0L)

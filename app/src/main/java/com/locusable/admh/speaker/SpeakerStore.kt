@@ -2,10 +2,9 @@ package com.locusable.admh.speaker
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import com.locusable.admh.capture.MemoryStore
+import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.harness.HarnessStore
 import com.locusable.admh.data.inTransaction
-import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 

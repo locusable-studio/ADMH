@@ -1,5 +1,8 @@
 package com.locusable.admh.ui.library
 
+import com.locusable.admh.ui.memory.MemoryDaySelector
+import com.locusable.admh.domain.memory.MemoryDay
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,7 +30,7 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
     var today by remember { mutableStateOf(java.time.LocalDate.now()) }
     var zone by remember { mutableStateOf(java.time.ZoneId.systemDefault()) }
     var selectedDate by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(today.toString()) }
-    val day = com.locusable.admh.capture.MemoryDay(java.time.LocalDate.parse(selectedDate), zone)
+    val day = com.locusable.admh.domain.memory.MemoryDay(java.time.LocalDate.parse(selectedDate), zone)
     LaunchedEffect(today,zone) {
         val next = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         kotlinx.coroutines.delay(maxOf(1L,next-System.currentTimeMillis()+100))
@@ -55,6 +58,11 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
     val notes = remember(records, archived) { records.filter {
         it.intakeComplete
     } }
+    val calendarContext = androidx.compose.ui.platform.LocalContext.current
+    val summaryRevision by com.locusable.admh.data.memory.DailyMemoryStore.changes.collectAsState()
+    val contentDays = remember(notes, zone) {
+        notes.map { java.time.Instant.ofEpochMilli(it.createdAt).atZone(zone).toLocalDate() }.toSet()
+    }
     val dayNotes = remember(notes, day) { notes.filter { day.contains(it.createdAt) } }
     val filtered = remember(dayNotes, query, color, type) {
         val term = query.trim()
@@ -77,7 +85,13 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
         }) }
         run {
             item(key = "search") { com.locusable.admh.ui.components.AppSearchField(query, { query = it }, appText(R.string.search_notes)) }
-            item(key = "day-selector") { com.locusable.admh.capture.MemoryDaySelector(day.date, today) { selectedDate = it.toString() } }
+            item(key = "day-selector") { com.locusable.admh.ui.memory.MemoryDaySelector(day.date, today, Triple(contentDays, summaryRevision, zone),
+                loadMarkers = { month ->
+                    contentDays.filter { java.time.YearMonth.from(it) == month }
+                        .associateWith { com.locusable.admh.domain.memory.CalendarDayStatus.CONTENT } +
+                        com.locusable.admh.data.memory.MemoryCalendarStore.month(calendarContext, month, zone, false)
+                }
+            ) { selectedDate = it.toString() } }
             if (notes.isNotEmpty()) item(key = "filters") {
                 NoteLibraryToolbar(notes.map(::noteColorFilter).distinct().sortedBy { it.index }, color, showFilters,
                     enabled = true, onToggleFilters = { showFilters = !showFilters },

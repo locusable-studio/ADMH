@@ -1,5 +1,10 @@
 package com.locusable.admh.capture
 
+import com.locusable.admh.domain.memory.MemoryDay
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.DailyMemoryBatch
+import com.locusable.admh.application.memory.DailyMemorySummarizer
+
 import com.locusable.admh.ai.AiConfig
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -19,18 +24,18 @@ class DailyMemorySummarizerTest {
         .put("content",JSONArray().put(JSONObject().put("type","output_text").put("text",json.toString()))))).toString()
 
     @Test fun inventedSourceAndModelSuppliedTimesAreRejected() {
-        assertThrows(IllegalArgumentException::class.java) { DailyMemorySummarizer.validate(batch,result("invented")) }
+        assertThrows(IllegalArgumentException::class.java) { com.locusable.admh.domain.memory.DailySummaryValidation.validate(batch,result("invented")) }
         val json=result("source")
         json.getJSONArray("highlights").getJSONObject(0).put("started_at",0)
-        assertThrows(Exception::class.java) { DailyMemorySummarizer.validate(batch,json) }
+        assertThrows(Exception::class.java) { com.locusable.admh.domain.memory.DailySummaryValidation.validate(batch,json) }
     }
     @Test fun laterBatchCanRetainEarlierHighlights() {
         val previous=result("earlier")
-        DailyMemorySummarizer.validate(batch.copy(previous=previous),result("earlier","source"))
+        com.locusable.admh.domain.memory.DailySummaryValidation.validate(batch.copy(previous=previous),result("earlier","source"))
     }
     @Test fun dayWithNoHighlightsStillHasAnHonestShortSummary() {
         val json=result("source").put("highlights",JSONArray())
-        DailyMemorySummarizer.validate(batch,json)
+        com.locusable.admh.domain.memory.DailySummaryValidation.validate(batch,json)
     }
     @Test fun summaryIncludesRawEvidenceEvenWhenTopicHasNotClosed() = runBlocking {
         var calls=0

@@ -1,5 +1,7 @@
 package com.locusable.admh.capture
 
+import com.locusable.admh.domain.memory.MemoryDay
+
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate

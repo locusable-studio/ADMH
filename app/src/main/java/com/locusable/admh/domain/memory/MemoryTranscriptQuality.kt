@@ -1,4 +1,4 @@
-package com.locusable.admh.capture
+package com.locusable.admh.domain.memory
 
 import kotlin.math.sqrt
 

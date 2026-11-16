@@ -1,5 +1,8 @@
 package com.locusable.admh
 
+import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.capture.MemoryVectorWorker
+
 import android.app.Application
 import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.application.intake.IntakeWorker
@@ -46,7 +49,7 @@ class CuipApplication : Application() {
             }
         }
         scope.launch {
-            combine(CardRepository.changes, com.locusable.admh.capture.MemoryStore.changes, EmbeddingModelStore.get(this@CuipApplication).state) { _, _, model -> model }
+            combine(CardRepository.changes, com.locusable.admh.data.memory.MemoryStore.changes, EmbeddingModelStore.get(this@CuipApplication).state) { _, _, model -> model }
                 .debounce(1500)
                 .collect { model ->
                     DataMigration.modelAvailable = model == EmbeddingModelState.Ready

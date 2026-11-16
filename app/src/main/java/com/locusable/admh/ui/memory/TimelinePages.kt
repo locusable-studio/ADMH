@@ -1,4 +1,6 @@
-package com.locusable.admh.capture
+package com.locusable.admh.ui.memory
+
+import com.locusable.admh.capture.*
 
 internal data class TimelinePage<T>(val rows: List<T>, val hasMore: Boolean)
 

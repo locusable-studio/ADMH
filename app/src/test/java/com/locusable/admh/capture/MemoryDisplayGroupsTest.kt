@@ -1,5 +1,11 @@
 package com.locusable.admh.capture
 
+import com.locusable.admh.ui.memory.groupMemoryTranscripts
+import com.locusable.admh.ui.memory.groupMemoryTimeline
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.MemoryTopic
+import com.locusable.admh.domain.memory.MemoryTimelineEntry
+
 import org.junit.Assert.*
 import org.junit.Test
 

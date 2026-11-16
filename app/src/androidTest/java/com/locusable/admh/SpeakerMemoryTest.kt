@@ -1,11 +1,14 @@
 package com.locusable.admh
 
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.memory.MemoryVectors
+
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
 import com.locusable.admh.capture.*
 import com.locusable.admh.speaker.*
-import com.locusable.admh.data.harness.HarnessStore
 import com.locusable.admh.speech.SpeechSegment
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*

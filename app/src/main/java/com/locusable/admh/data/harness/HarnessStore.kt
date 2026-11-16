@@ -1,5 +1,7 @@
 package com.locusable.admh.data.harness
 
+import com.locusable.admh.data.memory.MemoryStore
+
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.agent.AgentTranscript
@@ -268,7 +270,7 @@ internal object HarnessStore {
                     output?.optJSONArray("memories")?.let { memories ->
                         for (i in 0 until memories.length()) memoryIds.add(memories.getJSONObject(i).getString("id"))
                     }
-                    memoryIds.forEach { id -> com.locusable.admh.capture.MemoryStore.read(db, id)?.let { memory ->
+                    memoryIds.forEach { id -> com.locusable.admh.data.memory.MemoryStore.read(db, id)?.let { memory ->
                         val time = java.time.Instant.ofEpochMilli(memory.startedAt).atZone(java.time.ZoneId.systemDefault())
                             .format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"))
                         references["memory:$id"] = NoteReference(id, time, memory = true)

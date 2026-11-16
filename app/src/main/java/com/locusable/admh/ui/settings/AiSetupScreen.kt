@@ -21,7 +21,7 @@ import com.locusable.admh.speaker.SpeakerModelState
 import com.locusable.admh.speaker.SpeakerModelStore
 import com.locusable.admh.symbols.EmbeddingModelState
 import com.locusable.admh.symbols.EmbeddingModelStore
-import com.locusable.admh.ui.assistant.ModelDownloadCard
+import com.locusable.admh.ui.settings.ModelDownloadCard
 import kotlinx.coroutines.CancellationException
 
 @Composable

@@ -1,4 +1,4 @@
-package com.locusable.admh.capture
+package com.locusable.admh.domain.memory
 
 internal object MemoryTextSegments {
     fun join(previous: String, next: String): String {

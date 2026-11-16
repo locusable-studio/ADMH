@@ -1,4 +1,9 @@
-package com.locusable.admh.capture
+package com.locusable.admh.ui.memory
+
+import com.locusable.admh.domain.memory.CalendarDayStatus
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.CancellationException
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -23,11 +28,24 @@ import java.time.format.TextStyle
 import java.time.temporal.WeekFields
 
 @Composable
-internal fun MemoryDaySelector(selected: LocalDate, today: LocalDate, onSelect: (LocalDate) -> Unit) {
+internal fun MemoryDaySelector(
+    selected: LocalDate, today: LocalDate, markerVersion: Any?,
+    loadMarkers: suspend (YearMonth) -> Map<LocalDate, CalendarDayStatus>,
+    onSelect: (LocalDate) -> Unit,
+) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var monthText by rememberSaveable(selected.toString()) { mutableStateOf(YearMonth.from(selected).toString()) }
     val month=YearMonth.parse(monthText)
     val locale=AppLanguage.locale()
+    val loader by rememberUpdatedState(loadMarkers)
+    var markers by remember(month, markerVersion) { mutableStateOf<Map<LocalDate, CalendarDayStatus>>(emptyMap()) }
+    LaunchedEffect(expanded, month, markerVersion) {
+        if (expanded) {
+            try { markers = loader(month) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { markers = emptyMap() }
+        }
+    }
     Surface(shape=AppShapes.container,color=MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().padding(8.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -80,7 +98,15 @@ internal fun MemoryDaySelector(selected: LocalDate, today: LocalDate, onSelect: 
                                         colors=ButtonDefaults.textButtonColors(
                                             containerColor=if(date==selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent,
                                             contentColor=if(date==selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)) {
-                                        Text(number.toString())
+                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            Text(number.toString())
+                                            markers[date]?.let { status ->
+                                                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
+                                                    .size(5.dp).background(
+                                                        if (status == CalendarDayStatus.SUMMARY) Color(0xFFE5AD24)
+                                                        else Color(0xFF39A66B), CircleShape))
+                                            }
+                                        }
                                     }
                                 }
                             }

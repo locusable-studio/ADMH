@@ -1,5 +1,12 @@
 package com.locusable.admh.capture
 
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.MemoryTopic
+import com.locusable.admh.domain.memory.TopicBatch
+import com.locusable.admh.domain.memory.TopicDraft
+import com.locusable.admh.domain.memory.validateTopicDrafts
+import com.locusable.admh.domain.memory.TOPIC_GAP_MILLIS
+
 import org.junit.Assert.*
 import org.junit.Test
 

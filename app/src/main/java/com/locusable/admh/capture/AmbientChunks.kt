@@ -1,5 +1,10 @@
 package com.locusable.admh.capture
 
+import com.locusable.admh.domain.memory.MemoryTextSegments
+import com.locusable.admh.domain.memory.MemoryTranscriptQuality
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.data.memory.MemoryStore
+
 import android.content.Context
 import com.locusable.admh.speaker.*
 import com.locusable.admh.domain.text.hasTranscriptContent
@@ -22,11 +27,16 @@ internal class AmbientChunk private constructor(private val folder: File, val id
     private val metadata = AtomicFile(File(folder, "$id.json"))
     private var stream: FileOutputStream? = null
     private var syncedAt = 0L
+    private var encodingBuffer = ByteBuffer.allocate(3200).order(ByteOrder.LITTLE_ENDIAN)
     fun append(samples: ShortArray, count: Int) {
-        val bytes = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
+        require(count in 0..samples.size)
+        if (encodingBuffer.capacity() < count * 2)
+            encodingBuffer = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
+        val bytes = encodingBuffer
+        bytes.clear()
         repeat(count) { bytes.putShort(samples[it]) }
         val output = stream ?: FileOutputStream(pcm, true).also { stream = it }
-        output.write(bytes.array())
+        output.write(bytes.array(), 0, count * 2)
         if (System.currentTimeMillis() - syncedAt >= 1000) { output.fd.sync(); syncedAt = System.currentTimeMillis() }
     }
     fun markContinuation() {

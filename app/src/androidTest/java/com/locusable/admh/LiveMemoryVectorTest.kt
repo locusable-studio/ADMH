@@ -1,5 +1,8 @@
 package com.locusable.admh
 
+import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.memory.MemoryVectors
+
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.admh.capture.*
 import com.locusable.admh.symbols.*

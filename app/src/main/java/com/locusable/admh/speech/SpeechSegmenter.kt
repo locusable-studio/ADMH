@@ -12,6 +12,7 @@ internal class SpeechSegmenter(
     private val initialSilenceSamples: Int = 80_000,
     private val release: () -> Unit = {},
 ) : java.io.Closeable {
+    private val window = FloatArray(512)
     private var processed = 0
     private var availableSamples = 0
     private var firstVoice = -1
@@ -30,7 +31,8 @@ internal class SpeechSegmenter(
         require(available <= samples.size && available >= availableSamples)
         availableSamples = available
         while (processed + 512 <= available) {
-            val score = probability(samples.copyOfRange(processed, processed + 512))
+            samples.copyInto(window, 0, processed, processed + window.size)
+            val score = probability(window)
             active = score >= if (active) 0.35f else 0.5f
             speechRun = if (active) speechRun + 512 else 0
             if (speechRun >= 2560) {
