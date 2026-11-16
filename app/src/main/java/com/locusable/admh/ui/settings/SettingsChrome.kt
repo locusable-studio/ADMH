@@ -114,6 +114,7 @@ internal fun ThemeModeCard() {
                         Column(Modifier.fillMaxWidth()) {
                             ThemeMode.entries.forEach { option ->
                                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .clip(com.locusable.admh.ui.components.AppShapes.container)
                                     .selectable(mode == option, role = Role.RadioButton,
                                         onClick = { ThemePreference.setMode(context, option) })
                                     .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

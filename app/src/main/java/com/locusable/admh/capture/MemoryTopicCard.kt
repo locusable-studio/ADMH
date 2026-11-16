@@ -1,7 +1,7 @@
 package com.locusable.admh.capture
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.clickable
+import com.locusable.admh.ui.components.disclosureClick
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -87,7 +87,7 @@ internal fun MemoryTopicCard(topic: MemoryTopic, hideShort: Boolean, day: Memory
     Card(Modifier.fillMaxWidth(),shape=AppShapes.container,
         colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
         val action = appText(if (expanded) R.string.memory_topic_collapse else if (topic.title.isBlank()) R.string.memory_topic_sources else R.string.memory_topic_expand)
-        Row(Modifier.fillMaxWidth().clickable(onClickLabel = action) { expanded = !expanded }
+        Row(Modifier.fillMaxWidth().disclosureClick(action) { expanded = !expanded }
             .padding(16.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -109,9 +109,6 @@ internal fun MemoryTopicCard(topic: MemoryTopic, hideShort: Boolean, day: Memory
                 val visible = if (hideShort) rows.filterNot { isSingleCharacterMemory(it.text) } else rows
                 memoryTranscriptGroups(visible).forEach { parts ->
                     MemoryTranscriptContent(parts.first(), parts = parts)
-                }
-                if (!loading && !failed && rows.isNotEmpty() && visible.isEmpty()) {
-                    Text(appText(R.string.memory_short_filter_empty), style = MaterialTheme.typography.bodyMedium)
                 }
                 if (more) OutlinedButton(onClick = { limit += 50 }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
                     Text(appText(R.string.memory_load_more))

@@ -306,7 +306,6 @@
     <string name="note_library_description">Cards organized from all-day memories. With a large language model configured, new content is summarized about every 15 minutes. You can also create cards by typing on Home.</string>
     <string name="memory_short_filter">Hide short entries</string>
     <string name="memory_short_filter_hint">Hide entries containing a single character or repetitions of the same character after punctuation and whitespace are removed.</string>
-    <string name="memory_short_filter_empty">Entries are hidden by the short-entry filter. Turn it off to view them.</string>
     <string name="capture_on">On</string>
     <string name="capture_off">Off</string>
     <string name="capture_permissions_hint">Allow microphone access to turn on all-day memory.</string>

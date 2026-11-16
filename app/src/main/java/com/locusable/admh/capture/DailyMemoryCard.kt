@@ -1,6 +1,6 @@
 package com.locusable.admh.capture
 
-import androidx.compose.foundation.clickable
+import com.locusable.admh.ui.components.disclosureClick
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -44,7 +44,9 @@ internal fun DailyMemoryCard(day: MemoryDay) {
             if(!data?.error.isNullOrBlank()) Text(com.locusable.admh.localizedMessage(data!!.error),
                 color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodyMedium)
             run {
-                Column(Modifier.fillMaxWidth().clickable { expanded=!expanded },verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().disclosureClick(
+                    appText(if(expanded) R.string.memory_topic_collapse else R.string.memory_daily_read)
+                ) { expanded=!expanded },verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Text(result.getString("title"),style=MaterialTheme.typography.titleMedium)
                     val offset=day.zone.rules.getOffset(Instant.ofEpochMilli(day.start)).id.let { if(it=="Z") "UTC" else "UTC$it" }
                     Text(day.date.toString()+" · "+offset,

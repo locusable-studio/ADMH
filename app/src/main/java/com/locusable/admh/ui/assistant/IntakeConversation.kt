@@ -1,7 +1,6 @@
 package com.locusable.admh.ui.assistant
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.locusable.admh.ui.components.disclosureClick
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,10 +68,8 @@ internal fun ConversationBubbles(messages: List<ConversationMessage>,
     }
     val shape = RoundedCornerShape(20.dp)
     Surface(modifier.fillMaxWidth().keepPanelOpen().clip(shape)
-        .clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClickLabel = appText(if (expanded) R.string.collapse_conversation else R.string.expand_conversation)
+        .disclosureClick(
+            actionLabel = appText(if (expanded) R.string.collapse_conversation else R.string.expand_conversation)
         ) { expanded = !expanded },
         shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(if (expanded) Modifier.height(expandedHeight) else Modifier.heightIn(max = expandedHeight)) {

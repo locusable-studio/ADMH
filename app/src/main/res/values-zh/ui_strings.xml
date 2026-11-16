@@ -307,7 +307,6 @@
     <string name="note_library_description">这里保存从全天记忆整理出的卡片。配置大语言模型后，约每15分钟整理一次新内容；也可以在首页输入文字创建卡片。</string>
     <string name="memory_short_filter">短句屏蔽</string>
     <string name="memory_short_filter_hint">隐藏去掉标点和空白后只有一个字，或同一个字重复的记录。</string>
-    <string name="memory_short_filter_empty">记录已被短句屏蔽隐藏，关闭开关即可查看。</string>
     <string name="capture_on">开启</string>
     <string name="capture_off">关闭</string>
     <string name="capture_permissions_hint">允许麦克风录音后，即可开启全天记忆。</string>
