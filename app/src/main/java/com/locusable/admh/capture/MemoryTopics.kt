@@ -6,7 +6,7 @@ import com.locusable.admh.data.harness.HarnessStore
 import com.locusable.admh.data.inTransaction
 import kotlinx.coroutines.flow.MutableStateFlow
 
-internal const val TOPIC_GAP_MILLIS = 15 * 60_000L
+internal const val TOPIC_GAP_MILLIS = 5 * 60_000L
 internal data class MemoryTopic(val id: String, val title: String, val summary: String, val startedAt: Long, val endedAt: Long, val revision: Int, val closed: Boolean = false)
 internal data class MemoryTimelineEntry(val id: String, val startedAt: Long, val memory: MemorySegment? = null, val topic: MemoryTopic? = null, val hiddenByShortFilter: Boolean = false, val transcriptParts: List<MemorySegment> = emptyList())
 internal data class TopicBatch(val memories: List<MemorySegment>, val previous: MemoryTopic?, val context: List<MemorySegment>)
@@ -27,7 +27,7 @@ internal object MemoryTopics {
     }
 
     suspend fun next(context: Context, cutoff: Long): TopicBatch? = HarnessStore.locked(context) { db ->
-        val rows = db.rawQuery("SELECT m.id FROM ambient_memory m WHERE m.ended_at<=? AND NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id) ORDER BY m.started_at,m.id LIMIT 60", arrayOf(cutoff.toString())).use { c ->
+        val rows = db.rawQuery("SELECT m.id FROM ambient_memory m WHERE m.ended_at<=? AND NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id) ORDER BY m.started_at,m.rowid LIMIT 60", arrayOf(cutoff.toString())).use { c ->
             buildList { while(c.moveToNext()) add(checkNotNull(MemoryStore.read(db,c.getString(0)))) }
         }
         if (rows.isEmpty()) return@locked null
@@ -36,18 +36,26 @@ internal object MemoryTopics {
         val selected = mutableListOf<MemorySegment>()
         var length = 0
         for (row in rows) {
-            if (selected.isNotEmpty() && (java.time.Instant.ofEpochMilli(row.startedAt).atZone(zone).toLocalDate() != firstDay || length + row.text.length > 20_000 || row.startedAt - selected.last().endedAt > TOPIC_GAP_MILLIS)) break
+            if (selected.isNotEmpty() && (java.time.Instant.ofEpochMilli(row.startedAt).atZone(zone).toLocalDate() != firstDay || length + row.text.length > 20_000 || row.startedAt - selected.maxOf { it.endedAt } >= TOPIC_GAP_MILLIS)) break
             selected += row
             length += row.text.length
         }
         val first = selected.first()
-        val previous = db.rawQuery("SELECT id FROM memory_topic ORDER BY started_at DESC,id DESC LIMIT 1", null).use {
+        val candidate = db.rawQuery("SELECT id FROM memory_topic ORDER BY started_at DESC,id DESC LIMIT 1", null).use {
             if(it.moveToFirst()) topic(db,it.getString(0)) else null
-        }?.takeIf { !it.closed && java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() == firstDay && first.startedAt >= it.endedAt && first.startedAt - it.endedAt <= TOPIC_GAP_MILLIS }
-        val evidence = if(previous == null) emptyList() else db.rawQuery(
-            "SELECT m.id FROM ambient_memory m JOIN memory_topic_source s ON s.memory_id=m.id WHERE s.topic_id=? ORDER BY m.started_at DESC,m.id DESC LIMIT 8", arrayOf(previous.id)).use { c ->
-            buildList { while(c.moveToNext()) add(checkNotNull(MemoryStore.read(db,c.getString(0)))) }.reversed()
+        }?.takeIf { !it.closed && java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() == firstDay }
+        fun evidenceRows(order: String, limit: Int): List<MemorySegment> {
+            if (candidate == null) return emptyList()
+            return db.rawQuery(
+                "SELECT m.id FROM ambient_memory m JOIN memory_topic_source s ON s.memory_id=m.id WHERE s.topic_id=? ORDER BY m.started_at $order,m.rowid $order LIMIT ?",
+                arrayOf(candidate.id, limit.toString())).use { c ->
+                buildList { while (c.moveToNext()) add(checkNotNull(MemoryStore.read(db, c.getString(0)))) }
+            }
         }
+        val recent = evidenceRows("DESC", 12).reversed()
+        val previous = candidate?.takeIf { first.startedAt >= (recent.lastOrNull()?.startedAt ?: it.endedAt) && first.startedAt - it.endedAt < TOPIC_GAP_MILLIS }
+        val evidence = if (previous == null) emptyList()
+            else (evidenceRows("ASC", 3) + recent).distinctBy { it.id }
         TopicBatch(selected, previous, evidence)
     }
 
@@ -84,12 +92,12 @@ internal object MemoryTopics {
         val until = day?.end ?: Long.MAX_VALUE
         db.rawQuery("""
             SELECT entry_id, started_at, source_id, kind FROM (
-                SELECT 'topic-' || t.id AS entry_id, MAX(t.started_at,?) AS started_at, t.id AS source_id, 1 AS kind FROM memory_topic t
+                SELECT 'topic-' || t.id AS entry_id, MAX(t.started_at,CAST(? AS INTEGER)) AS started_at, t.id AS source_id, 1 AS kind FROM memory_topic t
                 WHERE t.ended_at>=? AND t.started_at<? AND EXISTS (SELECT 1 FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=t.id AND m.started_at>=? AND m.started_at<?)
                 UNION ALL
                 SELECT 'raw-' || m.id AS entry_id, m.started_at, m.id AS source_id, 0 AS kind FROM ambient_memory m
                 WHERE m.started_at>=? AND m.started_at<? AND NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id)
-            ) WHERE started_at < ? OR (started_at = ? AND entry_id < ?)
+            ) WHERE started_at < CAST(? AS INTEGER) OR (started_at = CAST(? AS INTEGER) AND entry_id < ?)
             ORDER BY started_at DESC, entry_id DESC LIMIT 50
         """.trimIndent(), arrayOf(after.toString(),after.toString(),until.toString(),after.toString(),until.toString(),after.toString(),until.toString(),before.toString(),before.toString(),beforeId)).use { c ->
             buildList {
@@ -127,8 +135,16 @@ internal fun validateTopicDrafts(batch: TopicBatch, drafts: List<TopicDraft>) {
     require(drafts.flatMap { it.sources } == batch.memories.map { it.id }) { "Sources must partition the input in chronological order" }
     drafts.forEachIndexed { index, draft ->
         require(draft.sources.isNotEmpty())
+        val rows = draft.sources.map { id -> batch.memories.first { it.id == id } }
+        var end = rows.first().endedAt
+        rows.drop(1).forEach {
+            require(it.startedAt - end < TOPIC_GAP_MILLIS) { "A topic cannot cross a gap of five minutes" }
+            end = maxOf(end, it.endedAt)
+        }
         require(!draft.continues || (index == 0 && batch.previous != null && !batch.previous.closed &&
-            batch.memories.first().startedAt >= batch.previous.endedAt &&
-            batch.memories.first().startedAt - batch.previous.endedAt <= TOPIC_GAP_MILLIS))
+            batch.memories.first().startedAt >= (batch.context.maxOfOrNull { it.startedAt } ?: batch.previous.endedAt) &&
+            batch.memories.first().startedAt - batch.previous.endedAt < TOPIC_GAP_MILLIS &&
+            java.time.Instant.ofEpochMilli(batch.memories.first().startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate() ==
+                java.time.Instant.ofEpochMilli(batch.previous.startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()))
     }
 }

@@ -43,4 +43,34 @@ class MemoryTopicsTest {
         rejects(batch.copy(previous=previous.copy(closed=true)),draft("a","b","c",continues=true))
     }
 
+    @Test fun gapJustBelowFiveMinutesCanContinueButBoundaryCannot() {
+        fun afterGap(gap: Long) = batch.copy(memories = listOf(row("a", previous.endedAt + gap)))
+        validateTopicDrafts(afterGap(TOPIC_GAP_MILLIS - 1), listOf(draft("a", continues = true)))
+        rejects(afterGap(TOPIC_GAP_MILLIS), draft("a", continues = true))
+    }
+
+    @Test fun modelCannotMergeAcrossFiveMinuteGapInsideBatch() {
+        val a = row("a", 1000)
+        val b = row("b", a.endedAt + TOPIC_GAP_MILLIS)
+        val separated = TopicBatch(listOf(a, b), null, emptyList())
+        rejects(separated, draft("a", "b"))
+        validateTopicDrafts(separated, listOf(draft("a"), draft("b")))
+    }
+
+    @Test fun sameRecordingSplitAcrossBatchesCanContinue() {
+        val priorSource = MemorySegment("chunk:1", "s", 1000, 61000, "同一录音第一句")
+        val nextSource = priorSource.copy(id = "chunk:2", text = "同一录音第二句")
+        val open = previous.copy(startedAt = 1000, endedAt = 61000)
+        validateTopicDrafts(TopicBatch(listOf(nextSource), open, listOf(priorSource)),
+            listOf(draft("chunk:2", continues = true)))
+    }
+
+    @Test fun overlappingShortRowDoesNotCreateAnArtificialGap() {
+        val long = MemorySegment("a", "s", 1000, 601000, "连续录音")
+        val short = MemorySegment("b", "s", 2000, 3000, "附和")
+        val next = MemorySegment("c", "s", 601000, 602000, "继续")
+        validateTopicDrafts(TopicBatch(listOf(long, short, next), null, emptyList()),
+            listOf(draft("a", "b", "c")))
+    }
+
 }

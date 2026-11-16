@@ -19,6 +19,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AllDayMemoryTest {
+    @Test fun topicAndRawTimelineShareNumericOrderingAndCursor() = runBlocking {
+        isolated { context ->
+            val older = MemorySegment("older", "s", 1000, 1100, "Earlier topic")
+            val topic = MemorySegment("topic", "s", 2000, 2100, "Later topic")
+            val raw = MemorySegment("raw", "s", 3000, 3100, "Newest ungrouped memory")
+            listOf(older, topic, raw).forEach { MemoryStore.save(context, it) }
+            MemoryTopics.commit(context, TopicBatch(listOf(older, topic), null, emptyList()),
+                listOf(TopicDraft(listOf(older.id), false), TopicDraft(listOf(topic.id), false)))
+            val rows = MemoryTopics.timeline(context)
+            assertEquals(listOf(3000L, 2000L, 1000L), rows.map { it.startedAt })
+            assertEquals(raw.id, rows.first().memory?.id)
+            val afterRaw = MemoryTopics.timeline(context, rows[0].startedAt, rows[0].id)
+            assertEquals(rows.drop(1).map { it.id }, afterRaw.map { it.id })
+            val afterTopic = MemoryTopics.timeline(context, rows[1].startedAt, rows[1].id)
+            assertEquals(listOf(rows.last().id), afterTopic.map { it.id })
+        }
+    }
+
     private val config = AiConfig("https://example.test/v1", "test", "scripted", true)
     @Test fun malformedChunkIsRetainedWithoutBlockingLaterMemory() = runBlocking {
         isolated { context ->
