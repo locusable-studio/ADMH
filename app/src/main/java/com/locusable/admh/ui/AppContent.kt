@@ -120,8 +120,18 @@ MaterialTheme {
         com.locusable.admh.ui.settings.SettingsBottomBack(title, navigateBack)
     }) else null) { padding ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-androidx.compose.animation.Crossfade(targetState = Triple(settings, profile, settingsPage), animationSpec = androidx.compose.animation.core.tween(300), label = "settingsPage", modifier = Modifier.fillMaxSize().graphicsLayer { val progress = backProgress.value; scaleX = 1f - 0.08f * progress; scaleY = scaleX; translationX = (if (backFromLeft) 1 else -1) * 16.dp.toPx() * progress; shape = RoundedCornerShape(32.dp * progress); clip = progress > 0f }) { (displaySettings, displayProfile, displayPage) ->
-Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+key(settings, profile, settingsPage) {
+val displaySettings = settings
+val displayProfile = profile
+val displayPage = settingsPage
+Box(Modifier.fillMaxSize().graphicsLayer {
+    val progress = backProgress.value
+    scaleX = 1f - 0.08f * progress
+    scaleY = scaleX
+    translationX = (if (backFromLeft) 1 else -1) * 16.dp.toPx() * progress
+    shape = RoundedCornerShape(32.dp * progress)
+    clip = progress > 0f
+}, contentAlignment = Alignment.TopCenter) {
 when {
     displayProfile != null -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().imePadding()
         .verticalScroll(rememberScrollState()).padding(padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {

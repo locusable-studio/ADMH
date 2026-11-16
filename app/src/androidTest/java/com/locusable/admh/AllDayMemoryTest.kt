@@ -37,6 +37,25 @@ class AllDayMemoryTest {
         }
     }
 
+    @Test fun topicQueueUsesFiftySourcesAndPreservesContinuation() = runBlocking {
+        isolated { context ->
+            val rows = (1..101).map { i ->
+                MemorySegment("batch-$i", "s", i * 1000L, i * 1000L + 100, "连续讨论$i")
+            }
+            rows.forEach { MemoryStore.save(context, it) }
+            val first = checkNotNull(MemoryTopics.next(context, 100000))
+            assertEquals(rows.take(50).map { it.id }, first.memories.map { it.id })
+            MemoryTopics.commit(context, first, listOf(TopicDraft(first.memories.map { it.id }, false)))
+            val second = checkNotNull(MemoryTopics.next(context, 100000))
+            assertEquals(rows.drop(50).take(50).map { it.id }, second.memories.map { it.id })
+            assertNotNull(second.previous)
+            MemoryTopics.commit(context, second, listOf(TopicDraft(second.memories.map { it.id }, true)))
+            val tail = checkNotNull(MemoryTopics.next(context, 100000))
+            assertEquals(listOf(rows.last().id), tail.memories.map { it.id })
+            assertEquals(second.previous?.id, tail.previous?.id)
+        }
+    }
+
     private val config = AiConfig("https://example.test/v1", "test", "scripted", true)
     @Test fun malformedChunkIsRetainedWithoutBlockingLaterMemory() = runBlocking {
         isolated { context ->
