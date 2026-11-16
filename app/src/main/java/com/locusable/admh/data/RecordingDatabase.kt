@@ -9,6 +9,7 @@ import com.locusable.admh.data.harness.createHarnessTables
 import com.locusable.admh.capture.createDailyMemorySummaries
 import com.locusable.admh.capture.createMemoryProcessingQueue
 import com.locusable.admh.capture.createMemoryTopics
+import com.locusable.admh.capture.createStandaloneMemories
 import com.locusable.admh.capture.createMemoryTables
 import com.locusable.admh.speaker.createSpeakerTables
 import com.locusable.admh.capture.createMemoryVectors
@@ -18,7 +19,7 @@ import org.json.JSONObject
 
 /** The recording store serializes access. Only one database handle is needed per app process. */
 internal class RecordingDatabase private constructor(context: Context, path: String) :
-    SQLiteOpenHelper(context, path, null, 11) {
+    SQLiteOpenHelper(context, path, null, 12) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -81,6 +82,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         db.createHarnessTables()
         db.createMemoryTables()
         db.createMemoryTopics()
+        db.createStandaloneMemories()
         db.createMemoryProcessingQueue()
         db.createDailyMemorySummaries()
         db.createMemoryVectors()
@@ -88,6 +90,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 12) db.createStandaloneMemories()
         if (oldVersion < 5) db.createMemoryTables()
         if (oldVersion < 7) db.createMemoryVectors()
         if (oldVersion < 8) db.createSpeakerTables()

@@ -38,8 +38,13 @@ data class CardRecord(
     val title: String = "",
     val tags: List<String> = emptyList(),
     val memorySources: List<String> = emptyList(),
+    val suggestedReminderAt: Long? = null,
 ) {
     val intakeComplete: Boolean get() = aiState == "ready"
     val reminderTitle: String get() = normalizeReminderTitle(reminderText)
+    val todoTitle: String get() = reminderTitle.ifBlank { title.ifBlank { text } }.trim()
+    val todoCompleted: Boolean get() = reminderState in setOf("done", "completed")
+    val todoTime: Long? get() = reminderAt?.takeIf { it > 0 } ?: suggestedReminderAt?.takeIf { it > 0 }
+    val hasActiveReminder: Boolean get() = reminderAt != null && reminderAt > 0 && reminderState in setOf("scheduled", "delivered")
 
 }

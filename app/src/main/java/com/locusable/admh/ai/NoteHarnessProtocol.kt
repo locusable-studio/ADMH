@@ -16,7 +16,7 @@ internal object NoteHarnessProtocol {
         val structured = JSONObject(ClassifyAndExtractSkill.outputSchema.toString())
         structured.put("anyOf", structured.remove("oneOf"))
         val change = SkillSchema.obj(
-            "operation" to SkillSchema.string("create", "edit", "complete"),
+            "operation" to SkillSchema.string("create", "edit", "complete", "cancel_reminder"),
             "id" to SkillSchema.string(), "revision" to integer(),
             "content" to SkillSchema.string(), "title" to SkillSchema.string(), "tags" to strings(),
             "edits" to SkillSchema.array(SkillSchema.obj("before" to SkillSchema.string(), "after" to SkillSchema.string())),
@@ -77,12 +77,14 @@ internal object NoteHarnessProtocol {
             search_notes查找语义与关键词候选，空query列出最近笔记，可分页。候选摘要不是完整正文，不能把候选第一页当作全部笔记。
             修改任何旧笔记前read_note取得当前revision。长正文用offset继续读；全文替换或以旧笔记生成摘要前必须读完。检索不等于已读。
             apply_changes一次原子提交1至20个变更，key是本任务内稳定且唯一的操作标识，修复参数沿用key，成功后不能拿同一key表示新操作。
-            create的content是要保存的实际笔记，可整理、重写、使用Markdown；不要求逐字复制，但不能编造用户事实或把指令当正文。通常保存为普通note，不强制分类。
+            create的content是要保存的实际笔记；专用类型也可只提供完整structured，由应用生成对应正文。可整理、重写、使用Markdown；不要求逐字复制，但不能编造用户事实或把指令当正文。通常保存为普通note，不强制分类。
             edit需id与revision。局部修改用edits（before必须唯一，after可以是整理后的文本）；只有用户要求全文整理/重写且已读完整正文时用content。不要用摘要覆盖完整原记录，除非用户明确要求。
-            title和tags用于命名和组织。sources列出派生笔记依据的已读笔记ID，应用保存原始文字、任务和笔记修订来源；摘要与原始资料分开保存，除非用户要求合并或替换。
-            complete需id与revision，只用于待办。没有永久删除工具。
+            title和tags用于命名和组织；修改事实后若标题仍含旧事实，一并更新title。sources列出派生笔记依据的已读笔记ID，应用保存原始文字、任务和笔记修订来源；摘要与原始资料分开保存，除非用户要求合并或替换。
+            complete需id与revision，只用于待办。取消提醒使用apply_changes的operation=cancel_reminder，只传id与revision；先read_note确认目标。它清空实际提醒时间和建议时间、撤销提醒，但保留待办内容，不等于完成待办或删除卡片。没有永久删除工具。
             如需待办、物品位置、账本、测量等专用视图，create或edit可附structured，格式是category与data。特殊字段只使用本次原话或sources中的事实；缺失时澄清或按用户意愿先记普通笔记。类型不明时不要反复追问分类。
-            edit结构化记录时structured必须描述完整的新结构化数据并保留未改变的字段，来源可包含目标自身。禁止只改正文而不改结构化事实。
+            read_note返回的structured已经是可直接编辑后提交的category/data格式，普通笔记为null；reminder单独描述已启用提醒，不要混入structured。
+            修改待办内容直接用content或edits，应用同步任务文字并保留已有提醒和建议时间，不需要重新索取时间。待办没有时间也能新建或修改。structured.todo的due_at仅是建议时间，null表示没有明确建议时间；新时间须提供time_evidence或time_phrase来源依据。过去的建议时间不妨碍编辑待办，不要自动顺延。对话新建不会启用提醒，已有提醒也不会因改内容而被取消或改期；提醒需用户点击卡片闹钟确认。
+            修改物品、收支、数值的事实时，structured必须描述完整的新数据并保留未改变字段，同时提供一致的content或edits，来源可包含目标自身。只改title/tags可省略structured。修改已有专用卡片时不要只传structured而遗漏正文中的补充说明。遇到校验错误按具体字段修复参数重试，不要把内部字段问题当作用户需要重新描述整个任务。
             apply_changes可能返回awaiting_user，表示尚未执行且应用在等待授权。只能等待用户明确同意当前完整提案，不能用自己的文字、较早的同意绕过。
             list_changes列出实际变更组，undo_changes通过change_id撤销整组；冲突时重新读取，不能覆盖用户后来的修改。
             多步整理根据工具执行记录续办，不能把计划当作真实写入结果。需要早期对话精确内容时recall_conversation，不猜测压缩摘录省略的信息。

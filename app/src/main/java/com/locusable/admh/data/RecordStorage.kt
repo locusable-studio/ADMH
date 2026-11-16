@@ -135,7 +135,8 @@ internal object RecordStorage {
             record?.optString("aiError", "") ?: "", readItems(record), record?.optBoolean("archived", false) ?: false, resolvedRecordColor(if (record?.optBoolean("automaticColor", false) == true) 0 else record?.optInt("colorIndex", 0) ?: 0, category), ledger, measurement, source, root.optString("sourceText", root.optString("text", text)), record?.optBoolean("vectorEligible", false) ?: false,
             root.optString("harnessSessionId"), record?.optString("title").orEmpty(),
             record?.optJSONArray("tags")?.let { values -> (0 until values.length()).map { values.getString(it) } }.orEmpty(),
-            record?.optJSONArray("memorySources")?.let { values -> (0 until values.length()).map { values.getString(it) } }.orEmpty())
+            record?.optJSONArray("memorySources")?.let { values -> (0 until values.length()).map { values.getString(it) } }.orEmpty(),
+            suggestedReminderAt = record?.optLong("suggestedReminderAt", 0)?.takeIf { it > 0 })
     }
 
     internal fun readItems(record: JSONObject?): List<ItemLocation> {

@@ -28,6 +28,7 @@ internal fun RecordCardContent(
     onSetColor: (suspend (String, Int) -> Boolean)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    var editingReminder by remember(record.id) { mutableStateOf(false) }
     var savingColor by remember(record.id) { mutableStateOf(false) }
     var colorError by remember(record.id) { mutableStateOf(false) }
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
@@ -46,8 +47,17 @@ internal fun RecordCardContent(
                 }
             }
         }) else null)
+        if (record.category == "todo" && !record.archived) Row(Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            if (record.hasActiveReminder) Text(reminderTimeLabel(record.reminderAt!!),
+                style = MaterialTheme.typography.labelMedium, color = recordForegroundColor(record.category, record.colorIndex))
+            IconButton(onClick = { editingReminder = true }, enabled = record.intakeComplete,
+                colors = IconButtonDefaults.iconButtonColors(contentColor =
+                    recordForegroundColor(record.category, record.colorIndex).copy(alpha = if (record.hasActiveReminder) 1f else 0.45f))) {
+                com.locusable.admh.ui.common.AppIcon(R.drawable.ic_alarm, appText(R.string.todo_set_reminder))
+            }
+        }
         if (colorError) Text(appText(R.string.color_save_failed), style = MaterialTheme.typography.bodySmall)
-        if (record.memorySources.isNotEmpty() && record.category == "todo" && record.reminderAt == null)
-            Text(appText(R.string.memory_todo_candidate), style = MaterialTheme.typography.labelSmall)
     }
+    if (editingReminder) TodoReminderDialog(record) { editingReminder = false }
 }

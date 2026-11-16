@@ -97,7 +97,6 @@
     <string name="archived_reminder">Archived · Reminder disabled</string>
     <string name="completed">Completed</string>
     <string name="confirming_time">Determining reminder time</string>
-    <string name="missing_time">Time unclear · No reminder set</string>
     <string name="missing_location">Location unclear</string>
     <string name="extracting_item">Identifying item and location</string>
     <string name="no_location">No item location found</string>
@@ -304,7 +303,6 @@
     <string name="search_memory">Search transcript text</string>
     <string name="memory_empty">No memories yet</string>
     <string name="memory_load_more">Load earlier memories</string>
-    <string name="memory_todo_candidate">Extracted task · no reminder is set</string>
     <string name="note_library_description">Cards organized from all-day memories. With a large language model configured, new content is summarized about every 15 minutes. You can also create cards by typing on Home.</string>
     <string name="memory_short_filter">Hide short entries</string>
     <string name="memory_short_filter_hint">Hide entries containing a single character or repetitions of the same character after punctuation and whitespace are removed.</string>
@@ -313,4 +311,14 @@
     <string name="capture_off">Off</string>
     <string name="capture_permissions_hint">Allow microphone access to turn on all-day memory.</string>
     <string name="feature_settings">Features</string>
+    <string name="todo_set_reminder">Set reminder</string>
+    <string name="todo_date">Date</string>
+    <string name="todo_time">Time</string>
+    <string name="todo_confirm_reminder">Confirm reminder</string>
+    <string name="todo_future_time">Choose a time in the future.</string>
+    <string name="todo_reminder_save_failed">Could not save. Retry, or reopen if the card has changed.</string>
+    <string name="todo_notification_required">Enable reminder notifications before confirming.</string>
+    <string name="todo_cancel_reminder">Cancel reminder</string>
+    <string name="todo_choose_date">Choose date</string>
+    <string name="todo_choose_time">Choose time</string>
 </resources>

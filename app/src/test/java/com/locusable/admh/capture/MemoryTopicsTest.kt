@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MemoryTopicsTest {
+    @Test fun permitsStandaloneBatchAndMixedDecisionsWithoutSkippingSources() {
+        validateTopicDrafts(batch, listOf(TopicDraft(listOf("a","b","c"), false, true)))
+        validateTopicDrafts(batch, listOf(draft("a", continues=true),
+            TopicDraft(listOf("b"), false, true), draft("c")))
+        rejects(drafts=arrayOf(TopicDraft(listOf("a"), true, true),draft("b","c")))
+        rejects(drafts=arrayOf(TopicDraft(listOf("a"), false, true),draft("b","c",continues=true)))
+    }
     private fun row(id: String, at: Long) = MemorySegment(id,"session",at,at+100,"原文$id")
     private val previous=MemoryTopic("last","已有主题","摘要",100,900,1)
     private val batch=TopicBatch(listOf(row("a",1000),row("b",2000),row("c",3000)),previous,emptyList())

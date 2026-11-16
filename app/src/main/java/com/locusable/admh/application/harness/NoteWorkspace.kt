@@ -32,21 +32,26 @@ internal class NoteWorkspace(private val context: Context) {
             val change = changes.getJSONObject(index)
             val structured = change.optJSONObject("structured") ?: continue
             require(structured.getString("category") != "note") { "普通笔记直接提供content" }
+            var previous: com.locusable.admh.domain.card.CardRecord? = null
             val evidence = com.locusable.admh.data.harness.HarnessStore.locked(context) { db ->
                 val ids = sourceIds(change) + listOfNotNull(change.optString("id").takeIf { it.isNotBlank() })
-                source.text + "\n" + memorySourceIds(change).joinToString("\n") { id ->
+                val turns = RecordStorage.metadata(context, run.sourceId)?.optJSONArray("conversationTurns")
+                val userText = if (turns == null) source.text else (0 until turns.length()).joinToString("\n") { turns.getJSONObject(it).getString("text") }
+                userText + "\n" + memorySourceIds(change).joinToString("\n") { id ->
                     val memory = checkNotNull(com.locusable.admh.capture.MemoryStore.read(db, id)) { "来源记忆不存在" }
                     requireRead(db, run, "memory:$id", 0, memory.text.length, full = true)
                     memory.text
                 } + "\n" + ids.distinct().joinToString("\n") { id ->
                     val record = checkNotNull(RecordStorage.read(context, id)) { "来源笔记不存在" }
                     requireRead(db, run, id, record.revision, record.text.length, full = true)
-                    com.locusable.admh.data.index.ContentVectors.source(record)
+                    if (id == change.optString("id")) previous = record
+                    com.locusable.admh.data.index.ContentVectors.source(record) + "\n" + HarnessCardDrafts.editable(record)?.toString().orEmpty()
                 }
             }
             result[index] = ClassifyAndExtractSkill.execute(ExtractionInput(evidence, structured, null) { text, draft, _ ->
-                DraftPreparer.prepare(context, source.copy(text = text), draft)
-            }).also { require(it.optString("reminderState") != "needs_time") { "提醒缺少明确时间，请先澄清" } }
+                if (draft.getString("category") == "todo") HarnessCardDrafts.todo(draft.getJSONObject("data"), text, previous)
+                else DraftPreparer.prepare(context, source.copy(text = text), draft).put("suggestedReminderAt", 0)
+            })
         }
         return result
     }
@@ -70,7 +75,8 @@ internal class NoteWorkspace(private val context: Context) {
             .put("category", record.category).put("archived", record.archived).put("content", record.text.substring(offset, end))
             .put("offset", offset).put("next_offset", end).put("total_characters", record.text.length).put("has_more", end < record.text.length)
             .put("title", note.optString("title")).put("tags", note.optJSONArray("tags") ?: JSONArray())
-            .put("structured", JSONObject(note.toString()).apply { remove("text"); remove("noteText") }))
+            .put("structured", HarnessCardDrafts.editable(record) ?: JSONObject.NULL)
+            .put("reminder", JSONObject().put("at", record.reminderAt ?: JSONObject.NULL).put("state", record.reminderState)))
     }
 
     fun plan(db: SQLiteDatabase, run: HarnessRun, call: HarnessCall, prepared: Map<Int, JSONObject>): JSONObject {
@@ -125,9 +131,13 @@ internal class NoteWorkspace(private val context: Context) {
             }
             when (operation) {
                 "create", "edit" -> {
-                    if (creating) require(change.has("content") && !change.has("edits")) { "新建必须提供完整content" }
-                    if (!creating && record!!.category != "note" && (change.has("content") || change.has("edits")))
+                    if (creating) require((change.has("content") || prepared.containsKey(index)) && !change.has("edits")) { "新建须提供content或完整structured" }
+                    if (!creating && record!!.category !in setOf("note", "todo") && (change.has("content") || change.has("edits")))
                         require(change.has("structured")) { "修改专用视图内容时必须同时提供完整structured，不能仅改正文" }
+                    if (!creating && change.has("structured") && !change.has("content") && !change.has("edits"))
+                        require(HarnessCardDrafts.editable(record!!)?.let { canonicalJson(it) } == canonicalJson(change.getJSONObject("structured"))) {
+                            "修改结构化事实时请同时提供更新后的完整content或edits，保留其他说明，避免正文与字段不一致"
+                        }
                     if (change.has("content")) {
                         require(!change.has("edits")) { "局部编辑与全文替换不能同时使用" }
                         val content = change.getString("content")
@@ -135,7 +145,7 @@ internal class NoteWorkspace(private val context: Context) {
                         NoteText.validate(content, record?.text.orEmpty())
                         note.put("text", content).put("noteText", content)
                     } else if (change.has("edits")) {
-                        require(record!!.category == "note")
+                        require(record != null)
                         val ranges = readRanges(db, run, id, record.revision)
                         var observed = record.text
                         val coverage = MutableList(observed.length) { position -> (0 until ranges.length()).any { rangeIndex ->
@@ -159,8 +169,15 @@ internal class NoteWorkspace(private val context: Context) {
                         note.put("text", content).put("noteText", content)
                     }
                     prepared[index]?.let { draft ->
+                        if (creating && !change.has("content")) {
+                            val text = HarnessCardDrafts.body(draft)
+                            NoteText.validate(text, "")
+                            note.put("text", text).put("noteText", text)
+                        }
                         draft.keys().forEach { field -> if (field != "text" && field != "noteText") note.put(field, draft.get(field)) }
                     }
+                    if (record?.category == "todo" && !change.has("structured") && (change.has("content") || change.has("edits")))
+                        note.put("reminderText", com.locusable.admh.domain.card.normalizeReminderTitle(note.getString("text")))
                     if (change.has("title")) { require(change.getString("title").length <= 200); note.put("title", change.getString("title").trim()) }
                     if (change.has("tags")) {
                         val tags = change.getJSONArray("tags")
@@ -179,6 +196,10 @@ internal class NoteWorkspace(private val context: Context) {
                     history.put(JSONObject().put("run_id", run.id).put("source_id", run.sourceId).put("call_id", call.id)
                         .put("sources", JSONArray(provenance)).put("at", System.currentTimeMillis()))
                     note.put("provenance", history).put("vectorEligible", true)
+                }
+                "cancel_reminder" -> {
+                    requireOnlyOperation(change)
+                    com.locusable.admh.domain.card.TodoReminderActions.clear(note)
                 }
                 "complete" -> {
                     requireOnlyOperation(change)

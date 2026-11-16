@@ -28,8 +28,8 @@ internal fun LedgerCardContent(record: CardRecord) {
             if (entry.people.isNotEmpty()) LedgerAssociation(R.drawable.ic_nav_profile, appText(R.string.people), entry.people.joinToString("、"))
             if (entry.items.isNotEmpty()) LedgerAssociation(R.drawable.ic_inventory, appText(R.string.related_items), entry.items.joinToString("、"))
         }
-        HorizontalDivider(color = foreground.copy(alpha = 0.18f))
-        Text(record.displayText, style = MaterialTheme.typography.bodyMedium, color = foreground.copy(alpha = 0.75f))
+        val supporting = ledgerSupportingText(record)
+        if (supporting.isNotBlank()) Text(supporting, style = MaterialTheme.typography.bodyMedium, color = foreground.copy(alpha = 0.75f))
     }
 }
 

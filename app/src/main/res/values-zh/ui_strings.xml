@@ -97,7 +97,6 @@
     <string name="archived_reminder">已归档 · 不再提醒</string>
     <string name="completed">已完成</string>
     <string name="confirming_time">正在确认提醒时间</string>
-    <string name="missing_time">时间未明确 · 未设置提醒</string>
     <string name="missing_location">位置未明确</string>
     <string name="extracting_item">正在识别物品和位置</string>
     <string name="no_location">尚未提取到物品位置</string>
@@ -305,7 +304,6 @@
     <string name="search_memory">搜索记忆中的文字</string>
     <string name="memory_empty">暂无记忆</string>
     <string name="memory_load_more">加载更早的记忆</string>
-    <string name="memory_todo_candidate">自动提取的待办 · 尚未设置提醒</string>
     <string name="note_library_description">这里保存从全天记忆整理出的卡片。配置大语言模型后，约每15分钟整理一次新内容；也可以在首页输入文字创建卡片。</string>
     <string name="memory_short_filter">短句屏蔽</string>
     <string name="memory_short_filter_hint">隐藏去掉标点和空白后只有一个字，或同一个字重复的记录。</string>
@@ -314,4 +312,14 @@
     <string name="capture_off">关闭</string>
     <string name="capture_permissions_hint">允许麦克风录音后，即可开启全天记忆。</string>
     <string name="feature_settings">功能</string>
+    <string name="todo_set_reminder">设置提醒</string>
+    <string name="todo_date">日期</string>
+    <string name="todo_time">时间</string>
+    <string name="todo_confirm_reminder">确认提醒</string>
+    <string name="todo_future_time">请选择未来的时间。</string>
+    <string name="todo_reminder_save_failed">保存失败，请重试；若卡片已变更，请重新打开。</string>
+    <string name="todo_notification_required">请开启提醒通知后再确认。</string>
+    <string name="todo_cancel_reminder">取消提醒</string>
+    <string name="todo_choose_date">选择日期</string>
+    <string name="todo_choose_time">选择时间</string>
 </resources>

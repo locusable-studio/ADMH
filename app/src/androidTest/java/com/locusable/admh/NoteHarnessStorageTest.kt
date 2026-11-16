@@ -294,4 +294,112 @@ class NoteHarnessStorageTest {
     }
 
 
+    @Test fun timelessTodoSupportsCreateRewriteAndPartialEditWithoutLosingAlarm() = runBlocking {
+        isolated { context, _, run, workspace ->
+            suspend fun apply(change: JSONObject): JSONObject {
+                val tool = call(context, run, "apply_changes", JSONObject().put("key", UUID.randomUUID().toString()).put("changes", JSONArray().put(change)))
+                val prepared = workspace.prepare(tool, run)
+                return HarnessStore.execute(context, run, tool) { db, active ->
+                    workspace.apply(db, active, tool, workspace.plan(db, active, tool, prepared))
+                }.output
+            }
+            val structured = JSONObject().put("category", "todo").put("data", JSONObject()
+                .put("content", "提交报告").put("due_at", JSONObject.NULL).put("needs_confirmation", true).put("time_complete", false))
+            val created = apply(JSONObject().put("operation", "create").put("structured", structured))
+            val id = created.getJSONArray("notes").getJSONObject(0).getString("id")
+            val initial = checkNotNull(CardRepository.get(context, id))
+            assertEquals("提交报告", initial.text)
+            assertEquals("none", initial.reminderState)
+            assertNull(initial.reminderAt)
+            val oldSuggestion = 1_700_000_000_000L
+            val alarm = System.currentTimeMillis() + 3_600_000
+            HarnessStore.locked(context) {
+                val root = checkNotNull(RecordStorage.metadata(context, id))
+                root.put("suggestedReminderAt", oldSuggestion).put("reminderAt", alarm).put("reminderState", "scheduled")
+                RecordStorage.persist(context, id, root)
+                RecordStorage.markChanged(context, id)
+            }
+            val read = read(context, run, workspace, id)
+            val draft = read.getJSONObject("structured")
+            assertTrue(draft.has("data"))
+            draft.getJSONObject("data").put("content", "提交修订报告")
+            apply(JSONObject().put("operation", "edit").put("id", id).put("revision", read.getInt("revision"))
+                .put("content", "提交修订报告").put("structured", draft))
+            val revised = checkNotNull(CardRepository.get(context, id))
+            assertEquals("提交修订报告", revised.reminderText)
+            assertEquals(alarm, revised.reminderAt)
+            assertEquals(oldSuggestion, revised.suggestedReminderAt)
+            val next = read(context, run, workspace, id)
+            apply(JSONObject().put("operation", "edit").put("id", id).put("revision", next.getInt("revision"))
+                .put("edits", JSONArray().put(JSONObject().put("before", "修订").put("after", "最终"))))
+            val final = checkNotNull(CardRepository.get(context, id))
+            assertEquals("提交最终报告", final.text)
+            assertEquals(final.text, final.reminderText)
+            assertEquals("scheduled", final.reminderState)
+            assertEquals(alarm, final.reminderAt)
+        }
+    }
+
+    @Test fun measurementAndLedgerSupportStructuredCreateAndPartialEdits() = runBlocking {
+        isolated { context, _, run, workspace ->
+            val (sourceId, _) = create(context, run, workspace, "体重65 kg，午餐支出30元，小王付款。")
+            read(context, run, workspace, sourceId)
+            val drafts = listOf(
+                JSONObject().put("category", "measurement").put("data", JSONObject().put("entry",
+                    JSONObject().put("metric", "体重").put("value", "65").put("unit", "kg"))),
+                JSONObject().put("category", "ledger").put("data", JSONObject().put("entry",
+                    JSONObject().put("amount", "30").put("amount_text", "30元").put("direction", "expense").put("currency", "CNY")
+                        .put("people", JSONArray(listOf("小王"))).put("items", JSONArray(listOf("午餐"))))))
+            for (draft in drafts) {
+                val creation = call(context, run, "apply_changes", JSONObject().put("key", UUID.randomUUID().toString())
+                    .put("changes", JSONArray().put(JSONObject().put("operation", "create").put("structured", draft).put("sources", JSONArray(listOf(sourceId))))))
+                val prepared = workspace.prepare(creation, run)
+                val result = HarnessStore.execute(context, run, creation) { db, active ->
+                    workspace.apply(db, active, creation, workspace.plan(db, active, creation, prepared))
+                }
+                val id = result.output.getJSONArray("notes").getJSONObject(0).getString("id")
+                val original = read(context, run, workspace, id)
+                val text = original.getString("content")
+                val change = call(context, run, "apply_changes", JSONObject().put("key", UUID.randomUUID().toString())
+                    .put("changes", JSONArray().put(JSONObject().put("operation", "edit").put("id", id).put("revision", original.getInt("revision"))
+                        .put("structured", original.getJSONObject("structured"))
+                        .put("edits", JSONArray().put(JSONObject().put("before", text).put("after", text + "\n已核对"))))))
+                val updates = workspace.prepare(change, run)
+                HarnessStore.execute(context, run, change) { db, active -> workspace.apply(db, active, change, workspace.plan(db, active, change, updates)) }
+                val saved = checkNotNull(CardRepository.get(context, id))
+                assertEquals(draft.getString("category"), saved.category)
+                assertTrue(saved.text.endsWith("已核对"))
+                assertTrue(saved.measurementEntry != null || saved.ledgerEntry != null)
+            }
+        }
+    }
+
+    @Test fun dialogueCanCancelReminderWithoutCompletingOrDeletingTask() = runBlocking {
+        isolated { context, _, run, workspace ->
+            val (id, _) = create(context, run, workspace, "提交报告")
+            HarnessStore.locked(context) {
+                val root = checkNotNull(RecordStorage.metadata(context, id))
+                root.put("category", "todo").put("reminderText", "提交报告")
+                    .put("reminderAt", System.currentTimeMillis() + 3_600_000).put("suggestedReminderAt", 100)
+                    .put("reminderState", "scheduled")
+                RecordStorage.persist(context, id, root)
+                RecordStorage.markChanged(context, id)
+            }
+            val task = read(context, run, workspace, id)
+            val tool = call(context, run, "apply_changes", JSONObject().put("key", "cancel-reminder")
+                .put("changes", JSONArray().put(JSONObject().put("operation", "cancel_reminder").put("id", id).put("revision", task.getInt("revision")))))
+            val result = HarnessStore.execute(context, run, tool) { db, active ->
+                workspace.apply(db, active, tool, workspace.plan(db, active, tool, emptyMap()))
+            }
+            assertEquals("committed", result.output.getString("status"))
+            val saved = checkNotNull(CardRepository.get(context, id))
+            assertEquals("提交报告", saved.text)
+            assertEquals("todo", saved.category)
+            assertFalse(saved.archived)
+            assertNull(saved.reminderAt)
+            assertNull(saved.suggestedReminderAt)
+            assertEquals("none", saved.reminderState)
+        }
+    }
+
 }

@@ -2,7 +2,6 @@ package com.locusable.admh.capture
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,7 +53,8 @@ internal fun DailyMemoryCard(day: MemoryDay) {
                         style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
                 }
                 if(expanded) {
-                    SelectionContainer { Text(result.getString("body"),style=MaterialTheme.typography.bodyMedium) }
+                    com.locusable.admh.ui.assistant.ConversationMessageText(
+                        content=result.getString("body"),fromUser=false,style=MaterialTheme.typography.bodyMedium)
                     val highlights=result.getJSONArray("highlights")
                     if(highlights.length()>0) {
                         Text(appText(R.string.memory_daily_highlights),style=MaterialTheme.typography.titleSmall)

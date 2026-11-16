@@ -57,10 +57,12 @@ internal fun AgentHomeScreen(voice: VoiceViewModel, padding: PaddingValues, onOp
     var input by rememberSaveable { mutableStateOf("") }
     var inputId by rememberSaveable { mutableStateOf("${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}") }
     var sending by remember { mutableStateOf(false) }
+    var cancelling by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val current = content.conversation
+    val running = current?.aiState == "pending"
     val messages = content.completedMessages + content.conversationMessages + if (current != null) listOf(ConversationMessage(
         when (current.aiState) {
             "pending" -> current.aiError.ifBlank { appText(R.string.conversation_processing) }
@@ -98,7 +100,7 @@ internal fun AgentHomeScreen(voice: VoiceViewModel, padding: PaddingValues, onOp
         }
     }
     fun send() {
-        if (sending || input.isBlank()) return
+        if (!content.loaded || sending || running || cancelling || input.isBlank()) return
         val text = input.trim()
         sending = true
         error = ""
@@ -156,21 +158,29 @@ internal fun AgentHomeScreen(voice: VoiceViewModel, padding: PaddingValues, onOp
             }
         }
         }
-        if (current?.aiState == "pending") Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            IconButton(onClick = { scope.launch {
-                try { voice.cancelTask(current) }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { error = appText(R.string.cancel_task_failed) }
-            } }) { AppIcon(R.drawable.ic_stop, appText(R.string.cancel_task)) }
-        }
         if (error.isNotBlank() || content.failed) Text(error.ifBlank { appText(R.string.read_failed) }, color = MaterialTheme.colorScheme.error)
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             com.locusable.admh.ui.components.AppTextField(input, { if (it.length <= 12_000) { input = it; inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}" } }, Modifier.weight(1f).testTag("chat-input"),
                 enabled = !sending,
                 placeholder = { Text(appText(R.string.memory_chat_placeholder)) }, maxLines = inputLines,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }))
-            FilledIconButton(onClick = ::send, enabled = !sending && input.isNotBlank(), modifier = Modifier.size(52.dp).testTag("chat-send")) {
-                AppIcon(R.drawable.ic_send, appText(R.string.chat_send))
+                keyboardOptions = KeyboardOptions(imeAction = if (running) ImeAction.Default else ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }))
+            FilledIconButton(onClick = {
+                if (running && current != null) {
+                    if (!cancelling) {
+                        cancelling = true
+                        error = ""
+                        scope.launch {
+                            try { voice.cancelTask(current) }
+                            catch (cancelled: CancellationException) { throw cancelled }
+                            catch (_: Exception) { error = appText(R.string.cancel_task_failed) }
+                            finally { cancelling = false }
+                        }
+                    }
+                } else send()
+            }, enabled = content.loaded && !sending && !cancelling && (running || input.isNotBlank()),
+                modifier = Modifier.size(52.dp).testTag(if (running) "chat-stop" else "chat-send")) {
+                AppIcon(if (running) R.drawable.ic_stop else R.drawable.ic_send,
+                    appText(if (running) R.string.cancel_task else R.string.chat_send))
             }
         }
     }

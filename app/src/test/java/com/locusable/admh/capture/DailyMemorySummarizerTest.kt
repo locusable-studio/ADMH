@@ -13,7 +13,7 @@ class DailyMemorySummarizerTest {
     private val day=MemoryDay(LocalDate.parse("2026-11-16"),ZoneId.of("Asia/Shanghai"))
     private val batch=DailyMemoryBatch(day,1,day.end,10,1,-1,"",null,
         listOf(MemorySegment("source","s",day.start+1000,day.start+2000,"讨论 MongoDB 修复")),true)
-    private fun result(vararg ids: String)=JSONObject().put("title","MongoDB 修复的一天").put("body","讨论了数据库故障与修复方案。")
+    private fun result(vararg ids: String)=JSONObject().put("title","MongoDB 修复的一天").put("body","## 数据库故障与修复讨论\n\n讨论了数据库故障与修复方案。")
         .put("highlights",JSONArray().put(JSONObject().put("text","讨论数据库修复").put("sources",JSONArray(ids.toList()))))
     private fun response(json: JSONObject)=JSONObject().put("status","completed").put("output",JSONArray().put(JSONObject().put("type","message")
         .put("content",JSONArray().put(JSONObject().put("type","output_text").put("text",json.toString()))))).toString()
@@ -37,6 +37,10 @@ class DailyMemorySummarizerTest {
         val config=AiConfig("https://example.test/v1","test","scripted",true)
         val output=DailyMemorySummarizer.summarize(batch,config) { _,_,body ->
             calls++
+            val instructions=body.getString("instructions")
+            assertTrue(instructions.contains("Markdown 二级标题"))
+            assertTrue(instructions.contains("没有固定章节数量和最低字数"))
+            assertTrue(instructions.contains("不能推断因果、动机、情绪"))
             val input=JSONObject(body.getJSONArray("input").getJSONObject(0).getString("content"))
             assertEquals("2026-11-16",input.getString("date"))
             assertEquals("Asia/Shanghai",input.getString("timezone"))
