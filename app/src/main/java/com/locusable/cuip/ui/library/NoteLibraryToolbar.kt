@@ -1,4 +1,4 @@
-package com.locusable.cuip.ui.assistant
+package com.locusable.cuip.ui.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,7 +20,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.locusable.cuip.R
 import com.locusable.cuip.appText
@@ -28,13 +27,12 @@ import com.locusable.cuip.domain.card.CardRecord
 import com.locusable.cuip.ui.cards.customRecordColor
 import com.locusable.cuip.ui.cards.customRecordForeground
 import com.locusable.cuip.ui.cards.recordColorNames
-import com.locusable.cuip.ui.settings.SettingsAttentionDot
 import com.locusable.cuip.ui.settings.settingLabel
 
-internal data class CapsuleColorFilter(val index: Int)
-internal fun capsuleColorFilter(record: CardRecord) = CapsuleColorFilter(record.colorIndex)
+internal data class NoteColorFilter(val index: Int)
+internal fun noteColorFilter(record: CardRecord) = NoteColorFilter(record.colorIndex)
 
-internal enum class CapsuleTypeFilter(val category: String, val icon: Int, val label: Int) {
+internal enum class NoteTypeFilter(val category: String, val icon: Int, val label: Int) {
     ITEM("item", R.drawable.ic_inventory, R.string.item),
     TODO("todo", R.drawable.ic_reminder, R.string.todo),
     LEDGER("ledger", R.drawable.ic_ledger, R.string.ledger),
@@ -42,20 +40,17 @@ internal enum class CapsuleTypeFilter(val category: String, val icon: Int, val l
     NOTE("note", R.drawable.ic_note, R.string.note),
 }
 
-internal fun capsuleTypeFilter(record: CardRecord) =
-    CapsuleTypeFilter.entries.firstOrNull { it.category == record.category } ?: CapsuleTypeFilter.NOTE
+internal fun noteTypeFilter(record: CardRecord) =
+    NoteTypeFilter.entries.firstOrNull { it.category == record.category } ?: NoteTypeFilter.NOTE
 
 @Composable
-internal fun CapsuleToolbar(
-    colors: List<CapsuleColorFilter>, selected: CapsuleColorFilter?, showFilters: Boolean,
-    allExpanded: Boolean, enabled: Boolean, onToggleFilters: () -> Unit,
-    onFilter: (CapsuleColorFilter?) -> Unit, onToggleExpanded: () -> Unit,
-    onOpenSettings: (() -> Unit)? = null,
-    settingsEnabled: Boolean = enabled,
-    settingsNeedsAction: Boolean = false,
-    types: List<CapsuleTypeFilter> = emptyList(),
-    selectedType: CapsuleTypeFilter? = null,
-    onTypeFilter: (CapsuleTypeFilter?) -> Unit = {},
+internal fun NoteLibraryToolbar(
+    colors: List<NoteColorFilter>, selected: NoteColorFilter?, showFilters: Boolean,
+    enabled: Boolean, onToggleFilters: () -> Unit,
+    onFilter: (NoteColorFilter?) -> Unit,
+    types: List<NoteTypeFilter> = emptyList(),
+    selectedType: NoteTypeFilter? = null,
+    onTypeFilter: (NoteTypeFilter?) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val ink = scheme.onSurfaceVariant
@@ -76,24 +71,6 @@ internal fun CapsuleToolbar(
                         )
                     ) {
                         Icon(painterResource(R.drawable.ic_color_filter), appText(R.string.filter_cards), Modifier.size(20.dp))
-                    }
-                    IconButton(onClick = onToggleExpanded, enabled = enabled, colors = IconButtonDefaults.iconButtonColors(contentColor = ink)) {
-                        Icon(painterResource(if (allExpanded) R.drawable.ic_collapse_all else R.drawable.ic_expand_all),
-                            appText(if (allExpanded) R.string.collapse_all else R.string.expand_all), Modifier.size(20.dp))
-                    }
-
-                }
-                if (onOpenSettings != null) {
-                    IconButton(onClick = onOpenSettings, enabled = settingsEnabled,
-                        modifier = Modifier.semantics {
-                            if (settingsNeedsAction) stateDescription = appText(R.string.settings_needs_action)
-                        },
-                        colors = IconButtonDefaults.iconButtonColors(contentColor = ink)) {
-                        BadgedBox(badge = {
-                            if (settingsNeedsAction) SettingsAttentionDot(scheme.primary)
-                        }) {
-                            Icon(painterResource(R.drawable.ic_settings), appText(R.string.settings), Modifier.size(20.dp))
-                        }
                     }
                 }
             }
@@ -133,7 +110,7 @@ internal fun CapsuleToolbar(
                     if (types.isNotEmpty()) {
                         Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            (listOf<CapsuleTypeFilter?>(null) + types).forEach { type ->
+                            (listOf<NoteTypeFilter?>(null) + types).forEach { type ->
                                 val active = selectedType == type
                                 Box(Modifier.size(48.dp).clip(CircleShape)
                                     .selectable(active, enabled = enabled, role = Role.RadioButton,

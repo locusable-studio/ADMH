@@ -18,8 +18,8 @@ import com.locusable.cuip.domain.card.LedgerEntry
 import com.locusable.cuip.domain.card.MeasurementEntry
 import com.locusable.cuip.speech.*
 import com.locusable.cuip.ui.AppContent
-import com.locusable.cuip.ui.assistant.CapsuleColorFilter
-import com.locusable.cuip.ui.assistant.CapsuleToolbar
+import com.locusable.cuip.ui.library.NoteColorFilter
+import com.locusable.cuip.ui.library.NoteLibraryToolbar
 import com.locusable.cuip.ui.assistant.VoiceCaptureContent
 import com.locusable.cuip.ui.assistant.VoiceState
 import com.locusable.cuip.ui.cards.RecordCardContent
@@ -58,7 +58,7 @@ class AllPagesLayoutTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
                 MaterialTheme(colorScheme = if (dark) CuipDarkColors else CuipLightColors, typography = Typography) {
                     Box(Modifier.width(320.dp).height(600.dp)) {
-                        AppContent(false, emptyList(), {}, {}, notificationsAllowed = false, exactAllowed = false)
+                        AppContent(false, emptyList(), {}, {}, initialSettings = true, notificationsAllowed = false, exactAllowed = false)
                     }
                 }
             }
@@ -101,17 +101,18 @@ class AllPagesLayoutTest {
             snapshot("$it-search-keyboard")
             compose.onNodeWithContentDescription("搜索归档记录").performImeAction()
             back(); back()
-            compose.onNodeWithContentDescription("权限").performClick()
+            tap("权限")
             for (label in listOf("麦克风", "提醒通知", "准时提醒", "默认数字助理"))
                 compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithContentDescription("关于").performClick()
+            back()
+            tap("关于")
             compose.onNodeWithText("版本").performScrollTo().assertIsDisplayed()
             snapshot("$it-about")
             tap(appText(R.string.language))
             compose.onNodeWithText("English").assertIsDisplayed()
             snapshot("$it-language")
             compose.onNodeWithText(appText(R.string.cancel)).performClick()
-            compose.onNodeWithContentDescription("设置").performClick()
+            back()
             compose.runOnIdle { dark = true }
         }
     }
@@ -134,7 +135,7 @@ class AllPagesLayoutTest {
                         records.forEach { record -> Surface(color = recordContainerColor(record.category, record.colorIndex), contentColor = recordForegroundColor(record.category, record.colorIndex)) {
                             RecordCardContent(record, {}, showColors = true)
                         } }
-                        CapsuleToolbar(listOf(CapsuleColorFilter(1), CapsuleColorFilter(3)), null, true, false, true, {}, {}, {})
+                        NoteLibraryToolbar(listOf(NoteColorFilter(1), NoteColorFilter(3)), null, true, true, {}, {})
                         VoiceCaptureContent(VoiceState.Transcribing, "语音转写文字", 0f, {}, {})
                         VoiceCaptureContent(VoiceState.Failed("麦克风权限未开启，请在应用设置中开启。"), "", 0f, {}, {})
                     }

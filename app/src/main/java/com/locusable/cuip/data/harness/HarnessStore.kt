@@ -10,6 +10,7 @@ import com.locusable.cuip.agent.canonicalJson
 import com.locusable.cuip.data.RecordStorage
 import com.locusable.cuip.data.inTransaction
 import com.locusable.cuip.domain.card.CardRecord
+import com.locusable.cuip.domain.conversation.NoteReference
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,7 @@ internal data class HarnessRun(
 )
 
 internal data class HarnessResult(val output: JSONObject, val state: RunState = RunState.RUNNING, val message: String = "")
+internal data class HarnessMessage(val text: String, val fromUser: Boolean, val references: List<NoteReference> = emptyList())
 
 /** All methods ending in Locked run under RecordStorage.mutex. */
 internal object HarnessStore {
@@ -218,20 +220,65 @@ internal object HarnessStore {
     }
 
     fun eventsLocked(db: SQLiteDatabase, session: String): JSONArray = db.rawQuery(
-        "SELECT position, payload FROM harness_event WHERE session_id = ? ORDER BY position", arrayOf(session)
-    ).use { cursor -> JSONArray().apply { while (cursor.moveToNext()) put(JSONObject(cursor.getString(1)).put("journal_position", cursor.getLong(0))) } }
+        "SELECT position, payload, run_id FROM harness_event WHERE session_id = ? ORDER BY position", arrayOf(session)
+    ).use { cursor -> JSONArray().apply { while (cursor.moveToNext()) put(JSONObject(cursor.getString(1))
+        .put("journal_position", cursor.getLong(0)).put("journal_run_id", cursor.getString(2))) } }
 
-    fun visibleMessagesLocked(context: Context): List<Pair<String, Boolean>> {
+    fun visibleMessagesLocked(context: Context): List<HarnessMessage> {
         val db = RecordStorage.database(context).readableDatabase
         val session = db.rawQuery("SELECT id FROM harness_session WHERE closed_at IS NULL AND created_at > ? ORDER BY created_at DESC LIMIT 1", arrayOf(closedAt(context).toString())).use {
             if (it.moveToFirst()) it.getString(0) else return emptyList()
         }
         val events = eventsLocked(db, session)
+        val references = linkedMapOf<String, NoteReference>()
+        var referenceRun = ""
         return (0 until events.length()).mapNotNull { index -> events.getJSONObject(index).let { event ->
             val role = event.optString("role")
+            val eventRun = event.getString("journal_run_id")
+            if (referenceRun != eventRun) { references.clear(); referenceRun = eventRun }
+            if (role == "tool") {
+                val output = runCatching { JSONObject(event.getString("content")) }.getOrNull()
+                if (output?.optString("status") in setOf("ok", "committed")) {
+                    val ids = mutableListOf<String>()
+                    if (event.optString("tool") == "read_note") output?.optString("id")?.let(ids::add)
+                    output?.optJSONArray("notes")?.let { notes ->
+                        for (noteIndex in 0 until notes.length()) notes.getJSONObject(noteIndex).optString("id").takeIf { it.isNotBlank() }?.let(ids::add)
+                    }
+                    ids.forEach { id -> RecordStorage.read(context, id)?.takeIf { it.intakeComplete }?.let { note ->
+                        references[id] = NoteReference(id, note.title.ifBlank { note.text }.take(80))
+                    } }
+                }
+            }
             if (role == "user" || role == "assistant" && !event.has("responseItems"))
-                event.optString("content").takeIf { it.isNotBlank() }?.let { it to (role == "user") } else null
+                event.optString("content").takeIf { it.isNotBlank() }?.let {
+                    HarnessMessage(it, role == "user", if (role == "assistant") references.values.toList() else emptyList())
+                } else null
         } }
+    }
+
+    suspend fun cancel(context: Context, source: CardRecord): Boolean = locked(context) { db ->
+        db.inTransaction {
+            val root = RecordStorage.metadata(context, source.id) ?: return@inTransaction false
+            if (root.optInt("revision") != source.revision || root.optBoolean("archived")) return@inTransaction false
+            val message = "任务已取消，已完成的笔记修改保留。"
+            var run = findLocked(db, source.id)
+            if (run == null) {
+                val session = root.getString("harnessSessionId")
+                if (!sessionOpenLocked(context, db, session)) return@inTransaction false
+                val id = UUID.randomUUID().toString()
+                val turns = root.optJSONArray("conversationTurns") ?: JSONArray().put(JSONObject().put("text", root.getString("text")))
+                val now = System.currentTimeMillis()
+                db.execSQL("""INSERT INTO harness_run
+                    (id, session_id, source_id, source_revision, input_count, state, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, 'RUNNING', ?, ?)""", arrayOf(id, session, source.id, source.revision, turns.length(), now, now))
+                for (index in 0 until turns.length()) appendLocked(db, session, id,
+                    JSONObject().put("role", "user").put("content", turns.getJSONObject(index).getString("text")))
+                run = checkNotNull(findLocked(db, source.id))
+            }
+            settleLocked(context, db, run, RunState.CANCELLED, message)
+            db.execSQL("UPDATE harness_run SET proposal = NULL WHERE id = ?", arrayOf(run.id))
+            true
+        }
     }
 
     fun closeLocked(context: Context, cutoff: Long) {

@@ -97,32 +97,35 @@ private val SettingsHeadingFont = FontFamily(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SettingsPageTitle(title: String, onBack: (() -> Unit)? = null) {
+internal fun SettingsPageTitle(title: String, onBack: (() -> Unit)? = null, actions: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null && WindowInsets.isImeVisible) {
+        if (onBack != null) {
             IconButton(onClick = onBack) { AppIcon(R.drawable.ic_back, appText(R.string.back)) }
         }
         Text(title, Modifier.weight(1f).semantics { heading() },
             style = MaterialTheme.typography.headlineLarge.copy(fontFamily = SettingsHeadingFont),
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+        actions?.invoke()
     }
 }
 
 @Composable
-internal fun AboutSettingsPage(contentPadding: PaddingValues) {
+internal fun AboutSettingsPage(contentPadding: PaddingValues, onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     val info = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0) }
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
         .verticalScroll(rememberScrollState()).padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (onBack != null) SettingsPageTitle(settingLabel("关于"), onBack)
 
         Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                 Icon(painterResource(R.mipmap.ic_launcher_monochrome), null, Modifier.size(104.dp), tint = MaterialTheme.colorScheme.primary)
             }
-            Text("Cuip Assistant", Modifier.padding(top = 16.dp).semantics { heading() }, style = MaterialTheme.typography.headlineMedium,
+            Text(appText(R.string.app_name), Modifier.padding(top = 16.dp).semantics { heading() }, style = MaterialTheme.typography.headlineMedium,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
             Text(appText(R.string.about_tagline), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

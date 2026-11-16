@@ -1,4 +1,14 @@
 <resources>
+    <string name="assistant_conversation">Conversation</string>
+    <string name="assistant_conversation_hint">Speak to capture, find, or organize your notes.</string>
+    <string name="open_notes">Open notes</string>
+    <string name="open_note_named">Open: %1$s</string>
+    <string name="cancel_task">Cancel task</string>
+    <string name="cancel_task_failed">Unable to cancel the task. Try again.</string>
+    <string name="note_library">Notes</string>
+    <string name="search_notes">Search notes</string>
+    <string name="empty_notes">No notes yet</string>
+    <string name="empty_notes_hint">Capture a note with the voice assistant. Your saved notes appear here.</string>
     <string name="conversation_rounds">%1$d turns</string>
     <string name="language">Language</string>
     <string name="system_language">System default</string>
@@ -37,7 +47,7 @@
     <string name="appearance_summary">Theme and dynamic colors</string>
     <string name="voice_summary">Recording options and speech model</string>
     <string name="models_summary">General AI and embeddings</string>
-    <string name="records_summary">Archive and export</string>
+    <string name="records_summary">Notes, archive, and export</string>
     <string name="manage_speech">Manage the local speech recognition model</string>
     <string name="manage_embedding">Manage the local embedding model</string>
     <string name="speech_downloaded">SenseVoice · Downloaded</string>
@@ -52,7 +62,7 @@
     <string name="exact_permission">Exact alarms</string>
     <string name="exact_description">Allow reminders at the scheduled time</string>
     <string name="assistant_permission">Default digital assistant</string>
-    <string name="assistant_description">Open Cuip with the system assistant shortcut</string>
+    <string name="assistant_description">Open Note Harness with the system assistant shortcut</string>
     <string name="microphone">Microphone</string>
     <string name="microphone_description">Allow voice recording</string>
     <string name="allow_microphone">Allow microphone access</string>
@@ -92,7 +102,7 @@
     <string name="classifying">Classifying</string>
     <string name="organizing">Organizing</string>
     <string name="analysis_incomplete">Analysis incomplete</string>
-    <string name="recording_capsule">Recording capsule</string>
+    <string name="recording_capsule">Voice input</string>
     <string name="saving">Saving</string>
     <string name="transcribing">Transcribing</string>
     <string name="stop_recording">Stop recording</string>
@@ -111,16 +121,16 @@
     <string name="playback_failed">Playback failed. Try again.</string>
     <string name="cannot_play">Could not play this recording</string>
     <string name="cannot_open_audio">Could not open recording</string>
-    <string name="select_assistant">Select Cuip in the default apps settings</string>
+    <string name="select_assistant">Select Note Harness in the default apps settings</string>
     <string name="archive_failed">Could not archive. Try again.</string>
     <string name="not_assistant">Not the default digital assistant</string>
-    <string name="assistant_help">Set Cuip as your default digital assistant to record using the system shortcut.</string>
+    <string name="assistant_help">Set Note Harness as your default digital assistant to record using the system shortcut.</string>
     <string name="system_settings">Open system settings</string>
     <string name="later">Later</string>
     <string name="archive_failed_period">Could not archive. Try again.</string>
     <string name="archive_partial">Some records could not be archived. Try again.</string>
     <string name="read_failed">Could not load records. Reopen the capsules.</string>
-    <string name="close_capsules">Close capsules</string>
+    <string name="close_capsules">Dismiss assistant</string>
     <string name="loading_records">Loading records</string>
     <string name="no_color_records">No matching records · Show all</string>
     <string name="collapse_content">Collapse content</string>

@@ -65,7 +65,7 @@ internal fun VoiceCaptureContent(
             is VoiceState.Empty -> state.message
             else -> null
         }
-        if (!processing && !conversationVisible && message != null) {
+        if (!processing && message != null) {
             Surface(modifier = Modifier.keepPanelOpen(), shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {

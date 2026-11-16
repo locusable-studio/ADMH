@@ -19,7 +19,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.locusable.cuip.data.settings.AssistantPreferences
 import com.locusable.cuip.speech.*
-import com.locusable.cuip.ui.assistant.CapsuleAssistant
+import com.locusable.cuip.ui.assistant.ConversationAssistant
 import com.locusable.cuip.ui.assistant.VoiceState
 import com.locusable.cuip.ui.assistant.VoiceViewModel
 import com.locusable.cuip.ui.theme.CuipTheme
@@ -70,12 +70,14 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
                         CuipTheme {
                             val autoRecord = AssistantPreferences.load(context).autoRecord
                             var autoListen by remember { mutableStateOf(autoRecord) }
-                            CapsuleAssistant(voice, onClose = { finishDismissal(presentation) },
+                            ConversationAssistant(voice, onClose = { finishDismissal(presentation) },
                                 onDismissing = { if (shown && generation == presentation) closeRequested = true },
                                 dismissRequested = closeRequested,
                                 autoStartRequest = recordingRequest.takeIf { autoRecord },
                                 autoListen = autoListen,
                                 onStartRecording = { autoListen = true; voice.start() },
+                                onOpenNotes = { openApp(MainActivity.ACTION_OPEN_NOTES) },
+                                onOpenNote = { id -> openApp(MainActivity.ACTION_OPEN_NOTES, id) },
                                 onOpenSettings = {
                                     startAssistantActivity(Intent(context, MainActivity::class.java)
                                         .setAction(MainActivity.ACTION_OPEN_SETTINGS)
@@ -87,6 +89,13 @@ class CuipVoiceSession(context: Context) : VoiceInteractionSession(context),
                 }
             }
         }
+    }
+
+    private fun openApp(action: String, noteId: String? = null) {
+        startAssistantActivity(Intent(context, MainActivity::class.java).setAction(action)
+            .putExtra("recordId", noteId)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        hide()
     }
 
     override fun onShow(args: Bundle?, showFlags: Int) {

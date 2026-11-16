@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     companion object {
         internal const val ACTION_OPEN_SETTINGS = "com.locusable.cuip.OPEN_SETTINGS"
+        internal const val ACTION_OPEN_NOTES = "com.locusable.cuip.OPEN_NOTES"
         private const val STATE_SETTINGS_GENERATION = "settings_generation"
     }
 
@@ -41,6 +42,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         setIntent(intent)
         targetRecordId = intent.getStringExtra("recordId")
         if (intent.action == ACTION_OPEN_SETTINGS) openSettingsHome()
+        else if (intent.action == ACTION_OPEN_NOTES) settingsGeneration++
     }
     private var notificationsAllowed by mutableStateOf(false)
     private var exactAllowed by mutableStateOf(false)
@@ -128,6 +130,8 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                     }) {
                     key(settingsGeneration) {
                         AppContent(
+                                initialSettings = intent.action == ACTION_OPEN_SETTINGS,
+                                onSetColor = voice::setRecordColor,
                                 targetRecordId = targetRecordId,
                                 onTargetHandled = { targetRecordId = null },
                                 assistantEnabled = assistantEnabled,

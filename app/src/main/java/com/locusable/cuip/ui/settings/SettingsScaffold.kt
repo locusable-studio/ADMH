@@ -24,7 +24,7 @@ internal fun SettingsScaffold(
     val topFadeHeight = statusInset + 40.dp
     val background = MaterialTheme.colorScheme.surfaceContainer
     val padding = PaddingValues(start = 20.dp, end = 20.dp, top = topFadeHeight + 8.dp,
-        bottom = if (bottomBar != null && !keyboardVisible) navigationInset + 96.dp else 16.dp)
+        bottom = if (bottomBar != null && !keyboardVisible) navigationInset + 96.dp else navigationInset + 16.dp)
     Box(Modifier.fillMaxSize().background(background).imePadding()) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
             content(padding)

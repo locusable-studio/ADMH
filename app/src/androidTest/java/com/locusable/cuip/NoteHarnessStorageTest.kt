@@ -202,6 +202,64 @@ class NoteHarnessStorageTest {
         }
     }
 
+    @Test fun cancellingTaskPreservesSavedNotesAndRejectsOutstandingCalls() = runBlocking {
+        isolated { context, source, run, workspace ->
+            val (id, _) = create(context, run, workspace, "已经保存的内容")
+            val queued = call(context, run, "read_note", JSONObject().put("id", id))
+            HarnessStore.cancel(context, source)
+            assertEquals("已经保存的内容", CardRepository.get(context, id)?.text)
+            assertTrue(runCatching { HarnessStore.execute(context, run, queued) { db, active -> workspace.read(db, active, queued.arguments) } }
+                .exceptionOrNull() is CancellationException)
+            val messages = ConversationCoordinator.harnessMessages(context)
+            assertTrue(messages.last().text.contains("已取消"))
+            assertEquals(id, messages.last().references.single().id)
+        }
+    }
+
+    @Test fun cancellingBeforeWorkerStartsStillJournalsTheConversation() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val directory = File(app.cacheDir, "cancel-before-worker-${UUID.randomUUID()}").apply { mkdirs() }
+        val context = object : ContextWrapper(app) { override fun getFilesDir() = directory }
+        try {
+            val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "暂时取消这次整理", harness = true))
+            HarnessStore.cancel(context, checkNotNull(CardRepository.get(context, id)))
+            val messages = ConversationCoordinator.harnessMessages(context)
+            assertEquals("暂时取消这次整理", messages.first().text)
+            assertTrue(messages.last().text.contains("已取消"))
+            assertTrue(CardRepository.list(context).isEmpty())
+        } finally { directory.deleteRecursively() }
+    }
+
+    @Test fun staleCancelDoesNotStopANewerUserInput() = runBlocking {
+        isolated { context, source, _, _ ->
+            val interrupted = checkNotNull(HarnessStore.interruptForInput(context, source))
+            ConversationCoordinator.appendConversation(context, source.id, interrupted.revision,
+                "${System.currentTimeMillis()}-${UUID.randomUUID()}", floatArrayOf(0f), "补充新的要求")
+            assertFalse(HarnessStore.cancel(context, source))
+            val current = checkNotNull(CardRepository.get(context, source.id))
+            assertFalse(current.archived)
+            assertEquals("pending", current.aiState)
+        }
+    }
+
+    @Test fun noteReferencesSurviveContinuationAndDoNotLeakIntoTheNextTask() = runBlocking {
+        isolated { context, source, run, workspace ->
+            val (id, _) = create(context, run, workspace, "独立笔记")
+            HarnessStore.pause(context, run, "等待补充")
+            val waiting = checkNotNull(CardRepository.get(context, source.id))
+            ConversationCoordinator.appendConversation(context, source.id, waiting.revision,
+                "${System.currentTimeMillis()}-${UUID.randomUUID()}", floatArrayOf(0f), "继续")
+            val resumed = HarnessStore.attach(context, checkNotNull(CardRepository.get(context, source.id)))
+            val finish = call(context, resumed, "finish", JSONObject().put("message", "完成"))
+            HarnessStore.execute(context, resumed, finish) { _, _ -> HarnessResult(JSONObject(), RunState.COMPLETED, "完成") }
+            assertEquals(id, ConversationCoordinator.harnessMessages(context).last().references.single().id)
+            val nextId = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "另一个问题", harness = true))
+            val next = HarnessStore.attach(context, checkNotNull(CardRepository.get(context, nextId)))
+            HarnessStore.pause(context, next, "请补充")
+            assertTrue(ConversationCoordinator.harnessMessages(context).last().references.isEmpty())
+        }
+    }
+
     @Test fun emptyInterruptionPreservesThePendingCallButNewInputSupersedesIt() = runBlocking {
         isolated { context, source, run, _ ->
             val queued = call(context, run, "read_note", JSONObject().put("id", "pending"))

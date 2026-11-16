@@ -8,7 +8,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.cuip.data.settings.AssistantPreferences
 import com.locusable.cuip.domain.card.CardRecord
-import com.locusable.cuip.ui.assistant.CapsuleSummary
 import com.locusable.cuip.ui.cards.RecordContent
 import com.locusable.cuip.ui.settings.VoiceOptions
 import com.locusable.cuip.ui.theme.CuipTheme
@@ -23,7 +22,7 @@ class AssistantImprovementsTest {
         var pending by mutableStateOf(true)
         val record = CardRecord("preview", File("unused"), "测试记录", 0, category = "pending", aiState = "pending")
         compose.setContent { CuipTheme { Column {
-            CapsuleSummary(if (pending) record else record.copy(category = "note", aiState = "ready"))
+            if (pending) com.locusable.cuip.ui.cards.ClassificationIndicator()
             RecordContent(record.copy(category = "todo", aiState = "ready", archived = true,
                 reminderText = "买牛奶", reminderAt = System.currentTimeMillis() + 3600000, reminderState = "scheduled"))
         } } }

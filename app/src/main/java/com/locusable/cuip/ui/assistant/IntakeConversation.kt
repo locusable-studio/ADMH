@@ -36,7 +36,8 @@ internal fun clarificationQuestion(issue: String): String {
 internal fun IntakeConversationContent(record: CardRecord, question: String, modifier: Modifier = Modifier,
     confirmationDetails: String = "", messages: List<ConversationMessage> = emptyList(),
     expandedHeight: androidx.compose.ui.unit.Dp = 320.dp,
-    expansion: MutableState<Boolean>? = null, onNewConversation: (() -> Unit)? = null) {
+    expansion: MutableState<Boolean>? = null, onNewConversation: (() -> Unit)? = null,
+    onOpenNote: ((String) -> Unit)? = null) {
     val showingAuthorization = record.aiState == "needs_confirmation" && confirmationDetails.isNotBlank()
     val response = if (showingAuthorization) listOf(question, confirmationDetails, appText(R.string.operation_confirm)).joinToString("\n")
         else when (record.aiState) {
@@ -50,14 +51,14 @@ internal fun IntakeConversationContent(record: CardRecord, question: String, mod
         ConversationMessage(response, false),
         modifier.testTag("intake-conversation"), expandedHeight, record.id, expansion,
         turnLimit = if (record.harnessSessionId.isNotBlank()) null else ConversationLimit.MAX_TURNS,
-        onNewConversation = onNewConversation)
+        onNewConversation = onNewConversation, onOpenNote = onOpenNote)
 }
 
 @Composable
 internal fun ConversationBubbles(messages: List<ConversationMessage>,
     modifier: Modifier = Modifier, expandedHeight: androidx.compose.ui.unit.Dp = 320.dp, sessionId: String = "",
     expansion: MutableState<Boolean>? = null, turnLimit: Int? = ConversationLimit.MAX_TURNS,
-    onNewConversation: (() -> Unit)? = null) {
+    onOpenNote: ((String) -> Unit)? = null, onNewConversation: (() -> Unit)? = null) {
     val localExpansion = remember(sessionId) { mutableStateOf(false) }
     var expanded by expansion ?: localExpansion
     val scroll = rememberScrollState()
@@ -98,9 +99,17 @@ internal fun ConversationBubbles(messages: List<ConversationMessage>,
                         shape = RoundedCornerShape(16.dp),
                         color = if (message.fromUser) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                         contentColor = if (message.fromUser) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface) {
-                        Text(message.text, Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Text(message.text, Modifier
                             .semantics { if (!message.fromUser) liveRegion = LiveRegionMode.Polite },
                             style = MaterialTheme.typography.bodyMedium)
+                        if (!message.fromUser && onOpenNote != null) message.references.forEach { reference ->
+                            TextButton(onClick = { onOpenNote(reference.id) }, contentPadding = PaddingValues(vertical = 4.dp)) {
+                                Text(appText(R.string.open_note_named, reference.label), maxLines = 2,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
+                        }
+                        }
                     }
                 }
             }

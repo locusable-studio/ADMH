@@ -47,7 +47,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
     }
 
     private var presentation = 0L
-    private var usesHarness = false
+    private var usesHarness = true
 
     internal fun closeAssistant() {
         stop()
@@ -55,8 +55,10 @@ class VoiceViewModel internal constructor(application: Application, private val 
         mutableState.value = VoiceState.Idle
         mutableDraft.value = ""
         mutableLevel.value = 0f
-        if (!usesHarness) ConversationCoordinator.closeConversation(recordsContext)
-        closeConfirmationSession()
+        if (!usesHarness) {
+            ConversationCoordinator.closeConversation(recordsContext)
+            closeConfirmationSession()
+        }
     }
 
     internal fun startNewConversation() {
@@ -67,21 +69,17 @@ class VoiceViewModel internal constructor(application: Application, private val 
     }
 
     val models = SpeechModelStore.get(application)
-    internal fun cachedCards() = CardRepository.cachedList(recordsContext)
-        ?.filter { !it.archived && it.intakeComplete }
-
     internal val recordings = CardRepository.changes.map { CardRepository.list(recordsContext) }
-    internal val capsuleRecords = kotlinx.coroutines.flow.combine(CardRepository.changes, ConversationCoordinator.confirmationSessions, ConversationCoordinator.sessionChanges) { _, _, _ ->
+    internal val assistantContent = kotlinx.coroutines.flow.combine(CardRepository.changes, ConversationCoordinator.confirmationSessions, ConversationCoordinator.sessionChanges) { _, _, _ ->
         try {
             ConversationCoordinator.discardClosedConfirmations(recordsContext)
             val records = CardRepository.list(recordsContext)
             val conversation = ConversationCoordinator.visibleConversation(recordsContext, records)
             val harnessMessages = ConversationCoordinator.harnessMessages(recordsContext, conversation)
-                .map { ConversationMessage(it.text, it.fromUser) }
+                .map { ConversationMessage(it.text, it.fromUser, it.references) }
             val harness = conversation?.harnessSessionId?.isNotBlank() == true || harnessMessages.isNotEmpty()
             usesHarness = harness || (recording?.isCompleted == false && usesHarness)
             AssistantContentState(
-                records.filter { !it.archived && it.intakeComplete },
                 conversation,
                 conversation?.let { ConversationCoordinator.conversationIssue(recordsContext, it.id) }.orEmpty(),
                 confirmationDetails = conversation?.let { ConversationCoordinator.confirmationDetails(recordsContext, it.id) }.orEmpty(),
@@ -90,7 +88,7 @@ class VoiceViewModel internal constructor(application: Application, private val 
                 completedMessages = if (harness) {
                     if (conversation == null) harnessMessages else emptyList()
                 } else ConversationCoordinator.messages(recordsContext).map { ConversationMessage(it.text, it.fromUser) },
-                conversationMessages = if (harness) {
+                conversationMessages = if (harness && conversation == null) emptyList() else if (harness) {
                     val question = conversation?.let { ConversationCoordinator.conversationIssue(recordsContext, it.id) }
                     if (harnessMessages.lastOrNull()?.let { !it.fromUser && it.text == question } == true) harnessMessages.dropLast(1)
                     else harnessMessages
@@ -114,6 +112,13 @@ class VoiceViewModel internal constructor(application: Application, private val 
     internal suspend fun expireConfirmations() = ConversationCoordinator.discardClosedConfirmations(recordsContext)
     internal suspend fun archiveRecord(id: String) = CardRepository.archive(recordsContext, id)
     internal suspend fun setRecordColor(id: String, color: Int) = CardRepository.setColor(recordsContext, id, color)
+    internal suspend fun cancelTask(record: com.locusable.cuip.domain.card.CardRecord) {
+        if (record.harnessSessionId.isNotBlank()) {
+            if (com.locusable.cuip.data.harness.HarnessStore.cancel(recordsContext, record))
+                androidx.work.WorkManager.getInstance(recordsContext).cancelUniqueWork("analyze-${record.id}")
+        }
+        else CardRepository.archive(recordsContext, record.id)
+    }
     private val mutableState = MutableStateFlow<VoiceState>(VoiceState.Idle)
     val state = mutableState.asStateFlow()
     private val mutableLevel = MutableStateFlow(0f)

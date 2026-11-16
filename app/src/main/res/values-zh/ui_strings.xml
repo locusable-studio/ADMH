@@ -1,4 +1,14 @@
 <resources>
+    <string name="assistant_conversation">会话</string>
+    <string name="assistant_conversation_hint">说话即可记录、查找或整理笔记。</string>
+    <string name="open_notes">打开笔记</string>
+    <string name="open_note_named">打开：%1$s</string>
+    <string name="cancel_task">取消任务</string>
+    <string name="cancel_task_failed">取消任务失败，请重试。</string>
+    <string name="note_library">笔记</string>
+    <string name="search_notes">搜索笔记</string>
+    <string name="empty_notes">还没有笔记</string>
+    <string name="empty_notes_hint">通过语音助手记录，保存的笔记会显示在这里。</string>
     <string name="conversation_rounds">%1$d 轮对话</string>
     <string name="language">语言</string>
     <string name="system_language">跟随系统</string>
@@ -37,7 +47,7 @@
     <string name="appearance_summary">主题模式、动态配色</string>
     <string name="voice_summary">录音选项、语音模型</string>
     <string name="models_summary">通用模型、向量模型</string>
-    <string name="records_summary">归档记录、数据导出</string>
+    <string name="records_summary">笔记、归档记录与数据导出</string>
     <string name="manage_speech">管理本地语音识别模型</string>
     <string name="manage_embedding">管理本地向量模型</string>
     <string name="speech_downloaded">SenseVoice · 已下载</string>
@@ -52,7 +62,7 @@
     <string name="exact_permission">准时提醒</string>
     <string name="exact_description">允许在指定时间发送提醒</string>
     <string name="assistant_permission">默认数字助理</string>
-    <string name="assistant_description">通过系统助手入口打开 Cuip</string>
+    <string name="assistant_description">通过系统助手入口打开 Note Harness</string>
     <string name="microphone">麦克风</string>
     <string name="microphone_description">允许录制语音</string>
     <string name="allow_microphone">允许使用麦克风</string>
@@ -92,7 +102,7 @@
     <string name="classifying">正在分类</string>
     <string name="organizing">正在整理</string>
     <string name="analysis_incomplete">分析未完成</string>
-    <string name="recording_capsule">录音胶囊</string>
+    <string name="recording_capsule">语音输入</string>
     <string name="saving">正在保存</string>
     <string name="transcribing">正在转写</string>
     <string name="stop_recording">结束录音</string>
@@ -111,16 +121,16 @@
     <string name="playback_failed">播放失败，请重试</string>
     <string name="cannot_play">无法播放这条录音</string>
     <string name="cannot_open_audio">无法打开录音</string>
-    <string name="select_assistant">请在系统设置的默认应用中选择 Cuip</string>
+    <string name="select_assistant">请在系统设置的默认应用中选择 Note Harness</string>
     <string name="archive_failed">归档失败，请重试</string>
     <string name="not_assistant">未设为默认数字助理</string>
-    <string name="assistant_help">在系统设置中将 Cuip 设为默认数字助理，即可通过系统快捷方式录音。</string>
+    <string name="assistant_help">在系统设置中将 Note Harness 设为默认数字助理，即可通过系统快捷方式录音。</string>
     <string name="system_settings">打开系统设置</string>
     <string name="later">稍后</string>
     <string name="archive_failed_period">归档失败，请重试。</string>
     <string name="archive_partial">部分记录归档失败，请重试。</string>
     <string name="read_failed">无法读取记录，请重新打开胶囊。</string>
-    <string name="close_capsules">关闭胶囊</string>
+    <string name="close_capsules">收起助手</string>
     <string name="loading_records">正在读取记录</string>
     <string name="no_color_records">无此颜色的记录 · 显示全部</string>
     <string name="collapse_content">收起内容</string>

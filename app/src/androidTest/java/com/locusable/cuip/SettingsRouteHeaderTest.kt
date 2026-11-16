@@ -22,7 +22,7 @@ class SettingsRouteHeaderTest {
     @Test fun archiveUsesSameHeaderAsRecordsAndSearchRemainsUsable() {
         compose.setContent {
             CuipTheme {
-                AppContent(true, emptyList(), {}, {})
+                AppContent(true, emptyList(), {}, {}, initialSettings = true)
             }
         }
         compose.onNodeWithText(settingLabel("记录")).performClick()
@@ -45,7 +45,7 @@ class SettingsRouteHeaderTest {
     }
 
     @Test fun allSettingsRoutesExposeTheSharedHeading() {
-        compose.setContent { CuipTheme { AppContent(true, emptyList(), {}, {}) } }
+        compose.setContent { CuipTheme { AppContent(true, emptyList(), {}, {}, initialSettings = true) } }
         val routes = listOf(
             listOf("外观"), listOf("语音输入"), listOf("语音输入", "语音模型"),
             listOf("模型设置"), listOf("模型设置", "通用模型"),
@@ -55,11 +55,12 @@ class SettingsRouteHeaderTest {
             heading(settingLabel(route.last())).assertIsDisplayed()
             if (route.last() == "通用模型") capture("ai-input-reference.png")
             repeat(route.size) { compose.onNodeWithContentDescription(appText(R.string.back)).performClick() }
-            heading("Cuip Assistant").assertIsDisplayed()
+            heading(appText(R.string.settings)).assertIsDisplayed()
         }
         for (page in listOf("权限", "关于")) {
-            compose.onNodeWithContentDescription(settingLabel(page)).performClick()
-            heading(if (page == "关于") "Cuip Assistant" else settingLabel(page)).assertIsDisplayed()
+            compose.onNodeWithText(settingLabel(page)).performScrollTo().performClick()
+            heading(if (page == "关于") appText(R.string.app_name) else settingLabel(page)).assertIsDisplayed()
+            compose.onNodeWithContentDescription(appText(R.string.back)).performClick()
         }
     }
 
@@ -82,9 +83,9 @@ class SettingsRouteHeaderTest {
     }
 
     @Test fun aboutLanguageDialogKeepsSelectionAndCanDismiss() {
-        compose.setContent { CuipTheme { AppContent(true, emptyList(), {}, {}) } }
-        compose.onNodeWithContentDescription(settingLabel("关于")).performClick()
-        heading("Cuip Assistant").assertIsDisplayed()
+        compose.setContent { CuipTheme { AppContent(true, emptyList(), {}, {}, initialSettings = true) } }
+        compose.onNodeWithText(settingLabel("关于")).performScrollTo().performClick()
+        heading(appText(R.string.app_name)).assertIsDisplayed()
         capture("about-reference.png")
         compose.onNodeWithText(appText(R.string.language)).performScrollTo().performClick()
         compose.onNode(hasText("English") and hasAnyAncestor(isDialog())).assertIsDisplayed()
@@ -93,7 +94,7 @@ class SettingsRouteHeaderTest {
         capture("language-reference.png", dialog = true)
         compose.onNodeWithText(appText(R.string.cancel)).performClick()
         compose.onNodeWithText(appText(R.string.cancel)).assertDoesNotExist()
-        heading("Cuip Assistant").assertIsDisplayed()
+        heading(appText(R.string.app_name)).assertIsDisplayed()
     }
 
     private fun capture(name: String, dialog: Boolean = false) {

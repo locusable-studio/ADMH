@@ -2,10 +2,10 @@ package com.locusable.cuip.ui.assistant
 
 import com.locusable.cuip.domain.card.CardRecord
 
-internal data class ConversationMessage(val text: String, val fromUser: Boolean)
+internal data class ConversationMessage(val text: String, val fromUser: Boolean,
+    val references: List<com.locusable.cuip.domain.conversation.NoteReference> = emptyList())
 
 internal data class AssistantContentState(
-    val cards: List<CardRecord> = emptyList(),
     val conversation: CardRecord? = null,
     val issue: String = "",
     val confirmationDetails: String = "",

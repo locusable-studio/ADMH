@@ -1,6 +1,10 @@
-# Cuip
+# Note Harness
 
-A voice-first AI notebook for Android, with a persistent agent harness for capturing, finding, organizing, and revising notes through conversation. The assistant responds with text and presents saved information as capsule cards.
+A voice-first AI notebook for Android, with a persistent agent harness for capturing, finding, organizing, and revising notes through conversation. The assistant presents the conversation; the app manages saved notes.
+
+The system assistant presents one conversation card for voice input, task progress, clarification, authorization, and results. Saved notes live in the app's Notes library, with search, type and color filters, archive, and export. The assistant can open the library or a specific note referenced by a tool result; it does not display a second note collection. Dismissing a harness conversation preserves its progress and pending proposal. Starting a new conversation and cancelling the current task are separate actions, and cancellation preserves committed note changes.
+
+The Notes library opens settings from its top-right button. Appearance, voice input, models, data management, permissions, and About all live inside that settings page; subpages use the top back button and system back navigation.
 
 This is a private development repository owned by **locusable-studio**.
 
@@ -40,7 +44,7 @@ domain/         Card domain objects and rules
 data/           SQLite, repositories, card memory, and indexing jobs
 speech/         Audio capture, segmentation, recognition, and speech model management
 symbols/        Local embeddings and icon matching
-ui/             Capsules, conversations, settings, and other Compose screens
+ui/             Conversation assistant, note library, settings, and other Compose screens
 ```
 
 Other directories:

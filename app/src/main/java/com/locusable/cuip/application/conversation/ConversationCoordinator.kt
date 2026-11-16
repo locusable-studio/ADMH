@@ -29,7 +29,7 @@ import org.json.JSONObject
 internal object ConversationCoordinator {
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     internal suspend fun harnessMessages(context: Context, current: CardRecord? = null): List<Message> = HarnessStore.locked(context) { db ->
-        val messages = HarnessStore.visibleMessagesLocked(context).mapTo(mutableListOf()) { (text, user) -> Message(text, user) }
+        val messages = HarnessStore.visibleMessagesLocked(context).mapTo(mutableListOf()) { Message(it.text, it.fromUser, it.references) }
         if (current?.harnessSessionId?.isNotBlank() == true) {
             val root = metadata(context, current.id)
             if (root != null && !root.optBoolean("archived")) {
@@ -42,7 +42,8 @@ internal object ConversationCoordinator {
     }
     internal data class OperationNotice(val directory: String, val message: String, val at: Long = System.currentTimeMillis())
     internal val sessionChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
-    internal data class Message(val text: String, val fromUser: Boolean)
+    internal data class Message(val text: String, val fromUser: Boolean,
+        val references: List<com.locusable.cuip.domain.conversation.NoteReference> = emptyList())
 
     internal fun messages(context: Context): List<Message> {
         val history = history(context)

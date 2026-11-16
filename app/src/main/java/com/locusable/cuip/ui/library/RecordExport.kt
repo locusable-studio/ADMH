@@ -137,7 +137,7 @@ internal fun rememberRecordExport(): RecordExportAction {
     }
     return RecordExportAction(model.status, launch = {
         try {
-            launcher.launch("Cuip-records-${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))}.zip")
+            launcher.launch("${appText(R.string.app_name)}-records-${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))}.zip")
         } catch (_: android.content.ActivityNotFoundException) { model.unavailable() }
     }, cancel = model::cancel)
 }
