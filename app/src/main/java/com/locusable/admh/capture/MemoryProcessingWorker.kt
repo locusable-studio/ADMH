@@ -69,6 +69,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                             val topics = TopicPartitioner.partition(batch,config)
                             checkConfig()
                             MemoryTopics.commit(applicationContext,batch,topics)
+                            Log.i("MemoryProcessing", "partition sources=${batch.memories.size} groups=${topics.size} continues=${topics.first().continues}")
                             false
                         }
                     }

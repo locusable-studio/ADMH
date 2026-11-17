@@ -129,7 +129,6 @@ displayProfile != null || displayPage != null || displaySettings ->
         settingsAttention, settingsScroll, { settingsPage = it }, { profile = it })
                 else -> com.locusable.admh.ui.library.NoteLibraryScreen(recordings, false,
                     padding, onArchive, navigateBack, onSetColor,
-                    onOpenSettings = { settings = true; profile = null; settingsPage = null },
                     showBack = home != null)
             }
             }

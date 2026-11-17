@@ -19,7 +19,7 @@ class TopicSummarizerTest {
     private fun response(vararg sources: List<String>): String {
         val json=JSONObject().put("topics",JSONArray(sources.map {
             JSONObject()
-                .put("is_other",false).put("sources",JSONArray(it)).put("continues_previous",false)
+                .put("title","数据库讨论").put("sources",JSONArray(it)).put("continues_previous",false)
         }))
         return JSONObject().put("status","completed").put("output",JSONArray().put(JSONObject().put("type","message")
             .put("content",JSONArray().put(JSONObject().put("type","output_text").put("text",json.toString()))))).toString()
@@ -31,8 +31,9 @@ class TopicSummarizerTest {
             val content=JSONObject(body.getJSONArray("input").getJSONObject(0).getString("content"))
             assertEquals(2,content.getJSONArray("new_sources").length())
             val schema=body.getJSONObject("text").getJSONObject("format").getJSONObject("schema")
-            assertFalse(schema.toString().contains("title"))
+            assertTrue(schema.toString().contains("title"))
             assertFalse(schema.toString().contains("summary"))
+            assertFalse(schema.toString().contains("is_other"))
             if(calls==1) response(listOf("b","a")) else response(listOf("a"),listOf("b"))
         }
         assertEquals(2,calls)

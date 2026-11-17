@@ -13,9 +13,9 @@ internal object MemoryTopicTools {
         val count = db.rawQuery("SELECT COUNT(*) FROM memory_topic_source WHERE topic_id=?", arrayOf(topic.id)).use {
             it.moveToFirst(); it.getLong(0)
         }
-        return JSONObject().put("id", topic.id).put("title", if(topic.isOther) com.locusable.admh.appText(com.locusable.admh.R.string.memory_topic_other) else topic.title).put("is_other", topic.isOther).put("summary", topic.summary)
+        return JSONObject().put("id", topic.id).put("title", topic.displayTitle).put("summary", topic.summary)
             .put("started_at", topic.startedAt).put("ended_at", topic.endedAt).put("revision", topic.revision)
-            .put("state", if (topic.isOther) "other" else if (!topic.closed) "open" else if (topic.title.isBlank()) "pending_summary" else "summarized")
+            .put("state", if (!topic.closed) "open" else if (topic.title.isBlank()) "pending_summary" else "summarized")
             .put("source_count", count)
     }
 
@@ -25,7 +25,7 @@ internal object MemoryTopicTools {
         val ids = if (before == after) emptyList() else db.rawQuery("""
             SELECT t.id FROM memory_topic t
             WHERE t.started_at<? AND t.ended_at>=?
-              AND (?='' OR instr(lower(t.title),lower(?))>0 OR instr(lower(t.summary),lower(?))>0
+              AND (?='' OR instr(lower(t.title || ' ' || t.provisional_title),lower(?))>0 OR instr(lower(t.summary),lower(?))>0
                 OR EXISTS (SELECT 1 FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id
                   WHERE s.topic_id=t.id AND instr(lower(m.text),lower(?))>0))
             ORDER BY t.started_at DESC,t.id DESC LIMIT ? OFFSET ?

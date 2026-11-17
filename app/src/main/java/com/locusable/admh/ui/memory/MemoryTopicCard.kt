@@ -96,25 +96,28 @@ internal fun MemoryTopicCard(topic: MemoryTopic, hideShort: Boolean, day: Memory
     }
     Card(Modifier.fillMaxWidth(),shape=AppShapes.container,
         colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
-        val action = appText(if (expanded) R.string.memory_topic_collapse else if (topic.title.isBlank()) R.string.memory_topic_sources else R.string.memory_topic_expand)
+        val action = appText(if (expanded) R.string.memory_topic_collapse else R.string.memory_topic_sources)
         Row(Modifier.fillMaxWidth().disclosureClick(action) { expanded = !expanded }
-            .padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+            .padding(com.locusable.admh.ui.components.CollectionCardPadding), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val sameDay = memoryTime(topic.startedAt, "yyyy-MM-dd") == memoryTime(topic.endedAt, "yyyy-MM-dd")
                 Text(memoryTime(topic.startedAt, "MM-dd HH:mm") + "–" +
                     memoryTime(topic.endedAt, if (sameDay) "HH:mm" else "MM-dd HH:mm"),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(if (topic.isOther) appText(R.string.memory_topic_other) else topic.title.ifBlank { appText(R.string.memory_topic_untitled) }, style = MaterialTheme.typography.titleMedium)
+                Text(topic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }, style = MaterialTheme.typography.titleMedium)
             }
             Box(Modifier.rotate(if (expanded) 90f else 0f)) {
                 com.locusable.admh.ui.common.AppIcon(R.drawable.ic_chevron)
             }
         }
+        if (topic.summary.isNotBlank()) SelectionContainer {
+            Text(topic.summary, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (expanded) {
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (topic.summary.isNotBlank()) SelectionContainer { Text(topic.summary, style = MaterialTheme.typography.bodyMedium) }
                 if (failed) com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ }
                 val visible = rows.filter { com.locusable.admh.domain.text.hasTranscriptContent(it.text) &&
                     (!hideShort || !isSingleCharacterMemory(it.text)) }

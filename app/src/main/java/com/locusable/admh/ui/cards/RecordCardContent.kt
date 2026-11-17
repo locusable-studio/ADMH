@@ -31,7 +31,7 @@ internal fun RecordCardContent(
     var editingReminder by remember(record.id) { mutableStateOf(false) }
     var savingColor by remember(record.id) { mutableStateOf(false) }
     var colorError by remember(record.id) { mutableStateOf(false) }
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+    Column(Modifier.padding(com.locusable.admh.ui.components.CollectionCardPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         RecordContent(record, colorControl = if (showColors && !record.archived) ({
             RecordColorControl(record.category, record.colorIndex, !savingColor && onSetColor != null) { color ->

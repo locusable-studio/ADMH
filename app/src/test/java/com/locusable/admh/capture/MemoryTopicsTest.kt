@@ -79,29 +79,11 @@ class MemoryTopicsTest {
         val next = MemorySegment("c", "s", 601000, 602000, "继续")
         validateTopicDrafts(TopicBatch(listOf(long, short, next), null, emptyList()),
             listOf(draft("a", "b", "c")))
-    }
-    @Test fun mergesAdjacentOtherGroupsAndContinuesPreviousOtherAcrossBatches() {
-        val otherBatch = batch.copy(previous = previous.copy(isOther = true))
-        val result = com.locusable.admh.application.memory.mergeOtherTopicDrafts(otherBatch,
-            listOf(TopicDraft(listOf("a"), false, true), TopicDraft(listOf("b", "c"), false, true)))
-        assertEquals(listOf(TopicDraft(listOf("a", "b", "c"), true, true)), result)
-    }
-
-    @Test fun otherGroupsNeverMergeAcrossImportantTopics() {
-        val drafts = listOf(TopicDraft(listOf("a"), false, true),
-            TopicDraft(listOf("b"), false, false), TopicDraft(listOf("c"), false, true))
-        assertEquals(drafts, com.locusable.admh.application.memory.mergeOtherTopicDrafts(batch, drafts))
+    }    @Test fun provisionalTitleIsVisibleUntilFinalTitleExists() {
+        val open = previous.copy(title = "", provisionalTitle = "数据库故障排查")
+        assertEquals("数据库故障排查", open.displayTitle)
+        assertEquals("数据库恢复与验证", open.copy(closed = true, title = "数据库恢复与验证").displayTitle)
+        assertEquals("数据库故障排查", open.copy(closed = true).displayTitle)
     }
 
-    @Test fun continuationCannotChangeTopicKind() {
-        rejects(drafts = arrayOf(TopicDraft(listOf("a", "b", "c"), true, true)))
-    }
-
-    @Test fun otherGroupsDoNotContinueAcrossDays() {
-        val later = batch.copy(previous = previous.copy(isOther = true), memories = batch.memories.map {
-            it.copy(startedAt = it.startedAt + 86_400_000L, endedAt = it.endedAt + 86_400_000L)
-        })
-        val drafts = listOf(TopicDraft(listOf("a", "b", "c"), false, true))
-        assertEquals(drafts, com.locusable.admh.application.memory.mergeOtherTopicDrafts(later, drafts))
-    }
 }

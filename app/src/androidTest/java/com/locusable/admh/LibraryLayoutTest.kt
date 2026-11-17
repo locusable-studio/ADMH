@@ -40,7 +40,7 @@ class LibraryLayoutTest {
                 CardRecord("ledger", File("unused"), "午餐支出", 3, category = "ledger",
                     ledgerEntry = LedgerEntry("35", "expense", items = listOf("咖啡")))), {}, {})
         } }
-        val search = compose.onNodeWithContentDescription(appText(R.string.search_notes))
+        val search = compose.onNodeWithContentDescription(appText(R.string.collection_search))
         search.performTextInput("厨房")
         compose.onNodeWithText("正文").assertIsDisplayed()
         compose.onNodeWithText("午餐支出").assertDoesNotExist()

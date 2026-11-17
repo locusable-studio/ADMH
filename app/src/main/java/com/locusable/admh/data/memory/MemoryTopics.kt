@@ -23,7 +23,7 @@ internal fun SQLiteDatabase.createStandaloneMemories() {
 }
 
 internal fun SQLiteDatabase.createMemoryTopics() {
-    execSQL("CREATE TABLE memory_topic (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, revision INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0, is_other INTEGER NOT NULL DEFAULT 0)")
+    execSQL("CREATE TABLE memory_topic (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, revision INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0, provisional_title TEXT NOT NULL DEFAULT '')")
     execSQL("CREATE INDEX memory_topic_time ON memory_topic(started_at, id)")
     execSQL("CREATE TABLE memory_topic_source (memory_id TEXT PRIMARY KEY NOT NULL REFERENCES ambient_memory(id) ON DELETE CASCADE, topic_id TEXT NOT NULL REFERENCES memory_topic(id) ON DELETE CASCADE)")
     execSQL("CREATE INDEX memory_topic_source_topic ON memory_topic_source(topic_id, memory_id)")
@@ -32,8 +32,8 @@ internal fun SQLiteDatabase.createMemoryTopics() {
 internal object MemoryTopics {
     val changes = MutableStateFlow(0L)
     internal fun topic(db: SQLiteDatabase, id: String): MemoryTopic? = db.rawQuery(
-        "SELECT id,title,summary,started_at,ended_at,revision,closed,is_other FROM memory_topic WHERE id=?", arrayOf(id)).use {
-        if (it.moveToFirst()) MemoryTopic(it.getString(0),it.getString(1),it.getString(2),it.getLong(3),it.getLong(4),it.getInt(5),it.getInt(6) == 1,it.getInt(7) == 1) else null
+        "SELECT id,title,summary,started_at,ended_at,revision,closed,provisional_title FROM memory_topic WHERE id=?", arrayOf(id)).use {
+        if (it.moveToFirst()) MemoryTopic(it.getString(0),it.getString(1),it.getString(2),it.getLong(3),it.getLong(4),it.getInt(5),it.getInt(6) == 1,it.getString(7)) else null
     }
 
     suspend fun next(context: Context, cutoff: Long): TopicBatch? = HarnessStore.locked(context) { db ->
@@ -88,8 +88,8 @@ internal object MemoryTopics {
                 val id = prior?.id ?: rows.first().id
                 val start = prior?.startedAt ?: rows.minOf { it.startedAt }
                 val end = maxOf(prior?.endedAt ?: 0, rows.maxOf { it.endedAt })
-                execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,is_other) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ended_at=excluded.ended_at,revision=excluded.revision",
-                    arrayOf(id,"","",start,end,(prior?.revision ?: 0)+1,if(draft.isOther) 1 else 0))
+                execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,provisional_title) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ended_at=excluded.ended_at,revision=excluded.revision,provisional_title=excluded.provisional_title",
+                    arrayOf(id,"","",start,end,(prior?.revision ?: 0)+1,draft.provisionalTitle))
                 rows.forEach { execSQL("INSERT INTO memory_topic_source(memory_id,topic_id) VALUES (?,?)", arrayOf(it.id,id)) }
             }
             execSQL("UPDATE memory_topic SET closed=1 WHERE closed=0 AND id != (SELECT id FROM memory_topic ORDER BY started_at DESC,id DESC LIMIT 1)")
@@ -120,7 +120,7 @@ internal object MemoryTopics {
                         val original=checkNotNull(topic(db,id))
                         val clipped=original.startedAt < after || original.endedAt > until
                         val topic=original.copy(startedAt=maxOf(original.startedAt,after),endedAt=minOf(original.endedAt,until),
-                            title=if(clipped) "" else original.title,summary=if(clipped) "" else original.summary)
+                            title=if(clipped) "" else original.title,provisionalTitle=if(clipped) "" else original.provisionalTitle,summary=if(clipped) "" else original.summary)
                         val hidden=db.rawQuery("SELECT m.text FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=? AND m.started_at>=? AND m.started_at<?",arrayOf(id,after.toString(),until.toString())).use { rows ->
                             var allShort=true
                             var hasContent=false

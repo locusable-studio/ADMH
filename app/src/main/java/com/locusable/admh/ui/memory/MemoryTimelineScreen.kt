@@ -10,7 +10,7 @@ import com.locusable.admh.capture.*
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -95,24 +95,28 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
     MaterialTheme {
 
     SettingsScaffold(bottomBar = { SettingsBottomBack(backTitle, onBack) }) { padding ->
-        LazyColumn(state = listState, modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { SettingsPageTitle(appText(R.string.all_day_memory)) }
-            item { com.locusable.admh.ui.components.AppSearchField(query, { query = it.take(300) }, appText(R.string.search_memory)) }
-            item(key = "day-selector") { MemoryDaySelector(day.date, today, Triple(revision, summaryRevision, zone),
+        com.locusable.admh.ui.components.AppCollectionList(listState, padding, header = {
+            SettingsPageTitle(appText(R.string.all_day_memory))
+            com.locusable.admh.ui.components.AppSearchField(query, { query = it.take(300) }, appText(R.string.collection_search))
+            MemoryDaySelector(day.date, today, Triple(revision, summaryRevision, zone),
                 loadMarkers = { month -> com.locusable.admh.data.memory.MemoryCalendarStore.month(context, month, zone, true) }
-            ) { selectedDate = it.toString() } }
-            if (query.isBlank()) item(key = "daily-summary") { DailyMemoryCard(day) }
+            ) { selectedDate = it.toString() }
+        }) {
+            if (query.isBlank() && visibleMemories.isEmpty()) item(key = "daily-summary") { DailyMemoryCard(day) }
             if (error) item { com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ } }
-            if (!loading && !error && visibleMemories.isEmpty() && memories.isEmpty()) item { com.locusable.admh.ui.components.AppEmptyState(appText(if (query.isNotBlank() || memories.isNotEmpty()) R.string.no_results else R.string.memory_empty)) }
-            items(visibleMemories, key = { "$selectedDate-${it.id}" }) { entry ->
+            if (!loading && !error && visibleMemories.isEmpty() && memories.isEmpty()) item { com.locusable.admh.ui.components.AppEmptyState(appText(if (query.isNotBlank() || memories.isNotEmpty()) R.string.no_results else R.string.collection_empty)) }
+            itemsIndexed(visibleMemories, key = { _, entry -> "$selectedDate-${entry.id}" }) { index, entry ->
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (index == 0 && query.isBlank()) DailyMemoryCard(day)
                 val topic = entry.topic
                 if (topic != null) MemoryTopicCard(topic, hideShort, day)
                 else {
                     Card(Modifier.fillMaxWidth(), shape = com.locusable.admh.ui.components.AppShapes.container,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Box(Modifier.padding(16.dp)) { CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) { MemoryTranscriptContent(checkNotNull(entry.memory), parts = entry.transcriptParts) } }
+                        Box(Modifier.padding(com.locusable.admh.ui.components.CollectionCardPadding)) { CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) { MemoryTranscriptContent(checkNotNull(entry.memory), parts = entry.transcriptParts) } }
                     }
                 }
+            }
             }
             if (more) item { OutlinedButton(onClick = { requestedPages = maxOf(requestedPages, (memories.size + 49) / 50) + 1 }, enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text(appText(R.string.memory_load_more)) } }
         }

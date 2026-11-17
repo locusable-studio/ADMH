@@ -10,23 +10,24 @@ internal data class SummaryBatch(val id: String, val ids: List<String>, val inpu
 internal data class SummaryStatus(val pending: Boolean = false, val error: String = "")
 
 internal const val TOPIC_BATCH_SIZE = 100
-internal data class MemoryTopic(val id: String, val title: String, val summary: String, val startedAt: Long, val endedAt: Long, val revision: Int, val closed: Boolean = false, val isOther: Boolean = false)
+internal data class MemoryTopic(val id: String, val title: String, val summary: String, val startedAt: Long, val endedAt: Long, val revision: Int, val closed: Boolean = false, val provisionalTitle: String = "") { val displayTitle: String get() = title.ifBlank { provisionalTitle } }
 internal data class MemoryTimelineEntry(val id: String, val startedAt: Long, val memory: MemorySegment? = null, val topic: MemoryTopic? = null, val hiddenByShortFilter: Boolean = false, val transcriptParts: List<MemorySegment> = emptyList(), val hasContent: Boolean = true)
 internal data class TopicBatch(val memories: List<MemorySegment>, val previous: MemoryTopic?, val context: List<MemorySegment>)
-internal data class TopicDraft(val sources: List<String>, val continues: Boolean, val isOther: Boolean = false)
+internal data class TopicDraft(val sources: List<String>, val continues: Boolean, val provisionalTitle: String = "")
 
 internal fun validateTopicDrafts(batch: TopicBatch, drafts: List<TopicDraft>) {
     require(drafts.isNotEmpty() && drafts.size <= batch.memories.size)
     require(drafts.flatMap { it.sources } == batch.memories.map { it.id }) { "Sources must partition the input in chronological order" }
     drafts.forEachIndexed { index, draft ->
         require(draft.sources.isNotEmpty())
+        require(draft.provisionalTitle.length <= 100)
         val rows = draft.sources.map { id -> batch.memories.first { it.id == id } }
         val zone = java.time.ZoneId.systemDefault()
         val day = java.time.Instant.ofEpochMilli(rows.first().startedAt).atZone(zone).toLocalDate()
         require(rows.all { java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() == day }) {
             "A topic cannot cross calendar days"
         }
-        require(!draft.continues || (index == 0 && batch.previous != null && !batch.previous.closed && draft.isOther == batch.previous.isOther &&
+        require(!draft.continues || (index == 0 && batch.previous != null && !batch.previous.closed &&
             batch.memories.first().startedAt >= (batch.context.maxOfOrNull { it.startedAt } ?: batch.previous.endedAt) &&
             java.time.Instant.ofEpochMilli(batch.memories.first().startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate() ==
                 java.time.Instant.ofEpochMilli(batch.previous.startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()))

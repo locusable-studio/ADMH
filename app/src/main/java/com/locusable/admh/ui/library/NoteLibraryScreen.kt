@@ -25,7 +25,6 @@ import com.locusable.admh.ui.settings.SettingsPageTitle
 internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
     padding: PaddingValues, onArchive: (CardRecord) -> Unit, onBack: () -> Unit,
     onSetColor: (suspend (String, Int) -> Boolean)? = null,
-    onOpenSettings: (() -> Unit)? = null,
     showBack: Boolean = false) {
     var today by remember { mutableStateOf(java.time.LocalDate.now()) }
     var zone by remember { mutableStateOf(java.time.ZoneId.systemDefault()) }
@@ -95,33 +94,26 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(day, query, color, type) { listState.scrollToItem(0) }
-    LazyColumn(state = listState, modifier = Modifier.widthIn(max = 720.dp).fillMaxSize().imePadding().testTag("note-library"),
-        contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item(key = "title") { SettingsPageTitle(appText(R.string.note_library), actions = {
-            if (onOpenSettings != null) IconButton(onClick = onOpenSettings) {
-                AppIcon(R.drawable.ic_settings, appText(R.string.settings))
+    com.locusable.admh.ui.components.AppCollectionList(listState, padding, Modifier.testTag("note-library"), header = {
+        SettingsPageTitle(appText(R.string.note_library))
+        com.locusable.admh.ui.components.AppSearchField(query, { query = it }, appText(R.string.collection_search))
+        MemoryDaySelector(day.date, today, Triple(contentDays, summaryRevision, zone),
+            loadMarkers = { month ->
+                contentDays.filter { java.time.YearMonth.from(it) == month }
+                    .associateWith { com.locusable.admh.domain.memory.CalendarDayStatus.CONTENT } +
+                    com.locusable.admh.data.memory.MemoryCalendarStore.month(calendarContext, month, zone, false)
             }
-        }) }
-        run {
-            item(key = "search") { com.locusable.admh.ui.components.AppSearchField(query, { query = it }, appText(R.string.search_notes)) }
-            item(key = "day-selector") { com.locusable.admh.ui.memory.MemoryDaySelector(day.date, today, Triple(contentDays, summaryRevision, zone),
-                loadMarkers = { month ->
-                    contentDays.filter { java.time.YearMonth.from(it) == month }
-                        .associateWith { com.locusable.admh.domain.memory.CalendarDayStatus.CONTENT } +
-                        com.locusable.admh.data.memory.MemoryCalendarStore.month(calendarContext, month, zone, false)
-                }
-            ) { selectedDate = it.toString() } }
-            if (matchingNotes.isNotEmpty()) item(key = "filters") {
-                NoteLibraryToolbar(colors, selectedColor, showFilters,
-                    enabled = true, onToggleFilters = { showFilters = !showFilters },
-                    onFilter = { color = it },
-                    types = types, selectedType = selectedType,
-                    onTypeFilter = { type = it })
-            }
+        ) { selectedDate = it.toString() }
+        if (matchingNotes.isNotEmpty()) {
+            NoteLibraryToolbar(colors, selectedColor, showFilters,
+                enabled = true, onToggleFilters = { showFilters = !showFilters },
+                onFilter = { color = it }, types = types, selectedType = selectedType,
+                onTypeFilter = { type = it })
         }
+    }) {
         if (filtered.isEmpty()) item(key = "empty") {
             com.locusable.admh.ui.components.AppEmptyState(
-                appText(if (query.isNotBlank() || selectedColor != null || selectedType != null) R.string.no_results else R.string.empty_notes))
+                appText(if (query.isNotBlank() || selectedColor != null || selectedType != null) R.string.no_results else R.string.collection_empty))
         }
             items(filtered, key = { it.id }) { note ->
                 Surface(Modifier.fillMaxWidth().testTag("note-${note.id}"), shape = com.locusable.admh.ui.components.AppShapes.container,

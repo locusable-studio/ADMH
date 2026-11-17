@@ -9,8 +9,6 @@
     <string name="cancel_task">Cancel task</string>
     <string name="cancel_task_failed">Unable to cancel the task. Try again.</string>
     <string name="note_library">Recollections</string>
-    <string name="search_notes">Search recollections</string>
-    <string name="empty_notes">No recollections yet</string>
     <string name="conversation_rounds">%1$d turns</string>
     <string name="language">Language</string>
     <string name="system_language">System default</string>
@@ -293,9 +291,7 @@
     <string name="memory_chat_placeholder">Ask about your memories…</string>
     <string name="chat_send">Send</string>
     <string name="chat_send_failed">Could not send. Your text is still here.</string>
-    <string name="search_memory">Search transcript text</string>
-    <string name="memory_empty">No memories yet</string>
-    <string name="memory_load_more">Load earlier memories</string>
+    <string name="memory_load_more">Load more</string>
     <string name="memory_short_filter">Hide short entries</string>
     <string name="memory_short_filter_hint">Hide single-character and repeated-character entries</string>
     <string name="capture_on">On</string>
@@ -322,4 +318,6 @@
     <string name="chat_voice_too_long">The draft exceeds 12,000 characters. Shorten it and try again.</string>
     <string name="capture_resume_title">Resume all-day memory</string>
     <string name="capture_resume_message">Your phone has restarted. Tap to open the app and resume recording nearby conversations and transcribing locally.</string>
+    <string name="collection_search">Search content</string>
+    <string name="collection_empty">No content yet</string>
 </resources>

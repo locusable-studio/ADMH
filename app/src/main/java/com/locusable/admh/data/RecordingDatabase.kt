@@ -20,7 +20,7 @@ import org.json.JSONObject
 
 /** The recording store serializes access. Only one database handle is needed per app process. */
 internal class RecordingDatabase private constructor(context: Context, path: String) :
-    SQLiteOpenHelper(context, path, null, 14) {
+    SQLiteOpenHelper(context, path, null, 16) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -97,6 +97,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         if (oldVersion < 7) db.createMemoryVectors()
         if (oldVersion < 8) db.createSpeakerTables()
         if (oldVersion < 9) db.createMemoryTopics()
+        if (oldVersion in 9..15) db.execSQL("ALTER TABLE memory_topic ADD COLUMN provisional_title TEXT NOT NULL DEFAULT ''")
         if (oldVersion in 9..12) db.execSQL("ALTER TABLE memory_topic ADD COLUMN is_other INTEGER NOT NULL DEFAULT 0")
         if (oldVersion < 10) {
             if (oldVersion >= 9) {
@@ -118,6 +119,18 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         }
         if (oldVersion < 4) db.createHarnessTables()
         if (oldVersion < 14) db.createConversationVectors()
+        if (oldVersion < 15) {
+            val now = System.currentTimeMillis()
+            db.execSQL("DELETE FROM memory_topic_draft")
+            db.execSQL("DELETE FROM memory_topic_source")
+            db.execSQL("DELETE FROM memory_topic")
+            val pending = db.rawQuery("SELECT id FROM memory_processing_queue WHERE stage!='done' ORDER BY id LIMIT 1", null).use {
+                if (it.moveToFirst()) it.getLong(0) else null
+            }
+            if (pending != null) db.execSQL("UPDATE memory_processing_queue SET stage='partition',cutoff=MAX(cutoff,?) WHERE id=?", arrayOf(now, pending))
+            else db.execSQL("INSERT INTO memory_processing_queue(slot,cutoff,stage) VALUES (?,?,'partition') ON CONFLICT(slot) DO UPDATE SET cutoff=excluded.cutoff,stage='partition'",
+                arrayOf(now / (15 * 60_000L), now))
+        }
         if (oldVersion < 3) db.execSQL("ALTER TABLE conversation_turn ADD COLUMN replyTo TEXT NOT NULL DEFAULT ''")
         if (oldVersion < 2) {
             db.createRecordingDetails()
