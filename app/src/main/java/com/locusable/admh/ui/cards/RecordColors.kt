@@ -61,23 +61,24 @@ internal fun RecordColorPicker(category: String, selected: Int, enabled: Boolean
 @Composable
 internal fun RecordColorControl(category: String, selected: Int, enabled: Boolean, onSelect: (Int) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    BoxWithConstraints(Modifier.fillMaxWidth().requiredHeight(48.dp), contentAlignment = Alignment.CenterEnd) {
-        val width by androidx.compose.animation.core.animateDpAsState(
-            if (expanded) maxWidth else 48.dp,
-            animationSpec = androidx.compose.animation.core.tween(180), label = "cardColorWidth")
-        Surface(Modifier.width(width).height(48.dp), shape = MaterialTheme.shapes.extraLarge,
-            color = if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (expanded) Box(Modifier.weight(1f)) {
-                    RecordColorPicker(category, selected, enabled) {
-                        expanded = false
-                        onSelect(it)
-                    }
-                } else Spacer(Modifier.weight(1f))
-                IconButton(onClick = { expanded = !expanded }, enabled = enabled, modifier = Modifier.width(48.dp).testTag("record-color-toggle")) {
-                    Box(Modifier.size(20.dp).background(recordContainerColor(category, selected), CircleShape)
-                        .border(1.dp, recordForegroundColor(category, selected).copy(alpha = 0.5f), CircleShape)
-                        .semantics { contentDescription = appText(R.string.change_card_color, settingLabel(recordColorNames[selected.coerceIn(1, recordColorNames.size) - 1])) })
+    Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.CenterEnd) {
+        Box {
+            IconButton(onClick = { expanded = !expanded }, enabled = enabled,
+                modifier = Modifier.size(48.dp).testTag("record-color-toggle")) {
+                Box(Modifier.size(20.dp).background(recordContainerColor(category, selected), CircleShape)
+                    .border(1.dp, recordForegroundColor(category, selected).copy(alpha = 0.5f), CircleShape)
+                    .semantics { contentDescription = appText(R.string.change_card_color, settingLabel(recordColorNames[selected.coerceIn(1, recordColorNames.size) - 1])) })
+            }
+            DropdownMenu(
+                expanded = expanded && enabled,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.width(320.dp),
+                shape = com.locusable.admh.ui.components.AppShapes.container,
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                RecordColorPicker(category, selected, enabled) {
+                    expanded = false
+                    onSelect(it)
                 }
             }
         }

@@ -28,6 +28,8 @@ import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.ui.components.AppShapes
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -36,8 +38,9 @@ internal fun memoryTime(at: Long, pattern: String = "MM-dd HH:mm:ss"): String =
     Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(pattern))
 
 @Composable
-internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = true, parts: List<MemorySegment> = listOf(memory)) {
-    val speakerRecognition = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled()
+internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = true, parts: List<MemorySegment> = listOf(memory),
+    speakerRecognition: Boolean = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled(),
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val speakerLabel = if (!speakerRecognition) "" else when(memory.speaker.status) {
             "matched" -> memory.speakerName?.takeIf { it.isNotBlank() } ?: appText(R.string.speaker_other)
@@ -75,20 +78,31 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
 internal fun MemoryTopicCard(topic: MemoryTopic, hideShort: Boolean, day: MemoryDay? = null) {
     val context=LocalContext.current
     var expanded by rememberSaveable(topic.id,day) { mutableStateOf(false) }
-    var limit by remember(topic.id,day) { mutableIntStateOf(50) }
-    var rows by remember(topic.id,day) { mutableStateOf<List<MemorySegment>>(emptyList()) }
+    var limit by remember(topic.id,day) { mutableIntStateOf(10) }
+    var groups by remember(topic.id,day) { mutableStateOf<List<List<MemorySegment>>>(emptyList()) }
     var failed by remember(topic.id,day) { mutableStateOf(false) }
     var loading by remember(topic.id,day) { mutableStateOf(false) }
     var more by remember(topic.id,day) { mutableStateOf(false) }
     var retry by remember(topic.id,day) { mutableIntStateOf(0) }
+    val speakerRecognition = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled()
+    var loadedKey by remember(topic.id, day) { mutableStateOf<List<Any>?>(null) }
     val memoryRevision by MemoryStore.changes.collectAsState()
-    LaunchedEffect(expanded,topic.revision,limit,retry,memoryRevision,day) {
+    LaunchedEffect(expanded,topic.revision,limit,retry,memoryRevision,day,hideShort) {
         if(!expanded) return@LaunchedEffect
+        val requestKey = listOf(topic.revision, limit, retry, memoryRevision, hideShort)
+        if (loadedKey == requestKey) return@LaunchedEffect
         loading=true
         try {
             val result=MemoryTopics.sources(context,topic.id,limit+1,day)
+            val prepared = withContext(Dispatchers.Default) {
+                memoryTranscriptGroups(result.take(limit).filter {
+                    com.locusable.admh.domain.text.hasTranscriptContent(it.text) &&
+                        (!hideShort || !isSingleCharacterMemory(it.text))
+                })
+            }
             more=result.size>limit
-            rows=result.take(limit)
+            groups=prepared
+            loadedKey=requestKey
             failed=false
         } catch(e: CancellationException) { throw e }
         catch(_: Exception) { failed=true }
@@ -119,12 +133,12 @@ internal fun MemoryTopicCard(topic: MemoryTopic, hideShort: Boolean, day: Memory
             Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (failed) com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ }
-                val visible = rows.filter { com.locusable.admh.domain.text.hasTranscriptContent(it.text) &&
-                    (!hideShort || !isSingleCharacterMemory(it.text)) }
-                memoryTranscriptGroups(visible).forEach { parts ->
-                    MemoryTranscriptContent(parts.first(), parts = parts)
+                groups.forEach { parts ->
+                    key(parts.first().id) {
+                        MemoryTranscriptContent(parts.first(), parts = parts, speakerRecognition = speakerRecognition)
+                    }
                 }
-                if (more) OutlinedButton(onClick = { limit += 50 }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
+                if (more) OutlinedButton(onClick = { limit += 10 }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
                     Text(appText(R.string.memory_load_more))
                 }
             }
