@@ -20,3 +20,24 @@ internal fun speakerIntervals(turns: List<SpeakerTurn>, sampleCount: Int): List<
     }
     return result
 }
+
+internal fun transcriptionIntervals(
+    intervals: List<SpeakerInterval>, turns: List<SpeakerTurn>, maxPauseSamples: Int = 4800,
+): List<SpeakerInterval> {
+    val result = mutableListOf<SpeakerInterval>()
+    intervals.forEachIndexed { index, interval ->
+        val previous = result.lastOrNull()
+        val next = intervals.getOrNull(index + 1)
+        val silent = interval.speaker == null && turns.none {
+            it.start.isFinite() && it.end.isFinite() &&
+                (it.start * 16000).toInt() < interval.end && (it.end * 16000).toInt() > interval.start
+        }
+        val speaker = if (silent && interval.end - interval.start <= maxPauseSamples &&
+            previous?.speaker != null && previous.speaker == next?.speaker &&
+            previous.end == interval.start && next.start == interval.end) previous.speaker else interval.speaker
+        if (previous != null && previous.speaker == speaker && previous.end == interval.start)
+            result[result.lastIndex] = previous.copy(end = interval.end)
+        else result.add(interval.copy(speaker = speaker))
+    }
+    return result
+}

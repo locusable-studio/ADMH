@@ -37,8 +37,9 @@ internal fun memoryTime(at: Long, pattern: String = "MM-dd HH:mm:ss"): String =
 
 @Composable
 internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = true, parts: List<MemorySegment> = listOf(memory)) {
+    val speakerRecognition = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val speakerLabel = when(memory.speaker.status) {
+        val speakerLabel = if (!speakerRecognition) "" else when(memory.speaker.status) {
             "matched" -> memory.speakerName?.takeIf { it.isNotBlank() } ?: appText(R.string.speaker_other)
             "other", "unidentified" -> appText(R.string.speaker_other)
             else -> ""

@@ -118,6 +118,7 @@ displayPage != null -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
             Column(Modifier.padding(16.dp)) { ModelDownloadCard(models, standalone = true) }
         } else if (displayPage == "声纹模型") com.locusable.admh.ui.settings.SpeakerModelCard() else com.locusable.admh.ui.settings.EmbeddingModelCard()
         if (displayPage == "语音模型") SettingsGroup { VoiceOptions(showAutoRecord = false) }
+        if (displayPage == "声纹模型") SettingsGroup { SpeakerOptions() }
     }
 
 displaySettings -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(settingsScroll)
@@ -128,11 +129,11 @@ displaySettings -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().vertical
         onPage("向量模型")
     }
     SettingsGroup {
-        SettingsRow(settingLabel("功能设置"), appText(R.string.memory_short_filter), icon = R.drawable.ic_settings) { onPage("功能设置") }
+        SettingsRow(settingLabel("功能设置"), appText(R.string.features_summary), icon = R.drawable.ic_settings) { onPage("功能设置") }
         SettingsRow(settingLabel("外观"), appText(R.string.appearance_summary), icon = R.drawable.ic_appearance) { onPage("外观") }
-        SettingsRow(settingLabel("模型设置"), appText(if (settingsAttention.models) R.string.settings_models_need_action else R.string.models_summary),
+        SettingsRow(settingLabel("模型设置"), appText(R.string.models_summary),
             icon = R.drawable.ic_ai) { onPage("模型设置") }
-SettingsRow(settingLabel("权限"), appText(if (permissionsNeedAction) R.string.settings_permissions_need_action else R.string.permissions_ready),
+SettingsRow(settingLabel("权限"), appText(R.string.permissions_summary),
     icon = R.drawable.ic_nav_permission) { onPage("权限") }
 SettingsRow(settingLabel("声纹"), appText(R.string.speaker_manage), R.drawable.ic_mic) { onPage("声纹") }
 SettingsRow(settingLabel("关于"), icon = R.drawable.ic_nav_profile) { onPage("关于") }

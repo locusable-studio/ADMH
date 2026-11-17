@@ -37,7 +37,7 @@ internal object MemoryTopics {
     }
 
     suspend fun next(context: Context, cutoff: Long): TopicBatch? = HarnessStore.locked(context) { db ->
-        val rows = db.rawQuery("SELECT m.id FROM ambient_memory m WHERE m.ended_at<=? AND NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id) AND NOT EXISTS (SELECT 1 FROM memory_topic_standalone u WHERE u.memory_id=m.id) ORDER BY m.started_at,m.rowid LIMIT ?", arrayOf(cutoff.toString(), TOPIC_BATCH_SIZE.toString())).use { c ->
+        val rows = db.rawQuery("SELECT m.id FROM ambient_memory m WHERE m.ended_at<=? AND NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id) ORDER BY m.started_at,m.rowid LIMIT ?", arrayOf(cutoff.toString(), TOPIC_BATCH_SIZE.toString())).use { c ->
             buildList { while(c.moveToNext()) add(checkNotNull(MemoryStore.read(db,c.getString(0)))) }
         }
         if (rows.isEmpty()) return@locked null
@@ -63,14 +63,7 @@ internal object MemoryTopics {
             }
         }
         val recent = evidenceRows("DESC", 12).reversed()
-        val lastAssignedTopic = db.rawQuery("""
-            SELECT s.topic_id FROM ambient_memory m
-            LEFT JOIN memory_topic_source s ON s.memory_id=m.id
-            LEFT JOIN memory_topic_standalone u ON u.memory_id=m.id
-            WHERE s.memory_id IS NOT NULL OR u.memory_id IS NOT NULL
-            ORDER BY m.started_at DESC,m.rowid DESC LIMIT 1
-        """.trimIndent(), null).use { if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null }
-        val previous = candidate?.takeIf { it.id == lastAssignedTopic && first.startedAt >= (recent.lastOrNull()?.startedAt ?: it.endedAt) && first.startedAt - it.endedAt < TOPIC_GAP_MILLIS }
+        val previous = candidate?.takeIf { first.startedAt >= (recent.lastOrNull()?.startedAt ?: it.endedAt) && first.startedAt - it.endedAt < TOPIC_GAP_MILLIS }
         val evidence = if (previous == null) emptyList()
             else (evidenceRows("ASC", 3) + recent).distinctBy { it.id }
         TopicBatch(selected, previous, evidence)
@@ -79,7 +72,7 @@ internal object MemoryTopics {
     suspend fun commit(context: Context, batch: TopicBatch, drafts: List<TopicDraft>) = HarnessStore.locked(context) { db ->
         validateTopicDrafts(batch, drafts)
         db.inTransaction {
-            val assigned = batch.memories.any { row -> rawQuery("SELECT 1 FROM memory_topic_source WHERE memory_id=? UNION ALL SELECT 1 FROM memory_topic_standalone WHERE memory_id=?", arrayOf(row.id,row.id)).use { it.moveToFirst() } }
+            val assigned = batch.memories.any { row -> rawQuery("SELECT 1 FROM memory_topic_source WHERE memory_id=?", arrayOf(row.id)).use { it.moveToFirst() } }
             if (assigned) return@inTransaction
             if(drafts.first().continues) {
                 val previous = checkNotNull(batch.previous)
@@ -91,10 +84,6 @@ internal object MemoryTopics {
             val sources = batch.memories.associateBy { it.id }
             drafts.forEach { draft ->
                 val rows = draft.sources.map { sources.getValue(it) }
-                if (draft.standalone) {
-                    rows.forEach { execSQL("INSERT INTO memory_topic_standalone(memory_id) VALUES (?)", arrayOf(it.id)) }
-                    return@forEach
-                }
                 val prior = batch.previous?.takeIf { draft.continues }
                 val id = prior?.id ?: rows.first().id
                 val start = prior?.startedAt ?: rows.minOf { it.startedAt }

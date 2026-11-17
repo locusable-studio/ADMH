@@ -16,10 +16,10 @@ class TopicSummarizerTest {
     private val config=AiConfig("https://example.test/v1","test","scripted",true)
     private val batch=TopicBatch(listOf(MemorySegment("a","s",1000,1100,"讨论红包金额"),
         MemorySegment("b","s",2000,2100,"数据库宕机需要排查")),null,emptyList())
-    private fun response(vararg sources: List<String>, standalone: Boolean = false): String {
+    private fun response(vararg sources: List<String>): String {
         val json=JSONObject().put("topics",JSONArray(sources.map {
             JSONObject()
-                .put("sources",JSONArray(it)).put("continues_previous",false).put("standalone",standalone)
+                .put("sources",JSONArray(it)).put("continues_previous",false)
         }))
         return JSONObject().put("status","completed").put("output",JSONArray().put(JSONObject().put("type","message")
             .put("content",JSONArray().put(JSONObject().put("type","output_text").put("text",json.toString()))))).toString()
@@ -37,15 +37,6 @@ class TopicSummarizerTest {
         }
         assertEquals(2,calls)
         assertEquals(listOf(listOf("a"),listOf("b")),result.map { it.sources })
-    }
-    @Test fun wholeBatchMayRemainStandalone() = runBlocking {
-        val result = TopicPartitioner.partition(batch,config) { _,_,body ->
-            assertTrue(body.getString("instructions").contains("不强行归组"))
-            response(listOf("a","b"), standalone=true)
-        }
-        assertEquals(1,result.size)
-        assertTrue(result.single().standalone)
-        assertFalse(result.single().continues)
     }
     @Test fun invalidOutputNeverReturnsPartiallyAcceptedTopics() = runBlocking {
         var calls=0

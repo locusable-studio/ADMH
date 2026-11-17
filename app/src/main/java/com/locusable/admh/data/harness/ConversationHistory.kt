@@ -3,7 +3,7 @@ package com.locusable.admh.data.harness
 import android.database.sqlite.SQLiteDatabase
 import org.json.JSONObject
 
-internal data class HistoryMessage(val position: Long, val text: String, val fromUser: Boolean)
+internal data class HistoryMessage(val position: Long, val text: String, val fromUser: Boolean, val at: Long = 0L)
 internal data class HistoryPage(val messages: List<HistoryMessage>, val hasOlder: Boolean)
 
 internal object ConversationHistory {
@@ -20,7 +20,7 @@ internal object ConversationHistory {
             buildList {
                 while (cursor.moveToNext()) {
                     val event = JSONObject(cursor.getString(1))
-                    add(HistoryMessage(cursor.getLong(0), event.getString("content"), event.getString("role") == "user"))
+                    add(HistoryMessage(cursor.getLong(0), event.getString("content"), event.getString("role") == "user", event.optLong("at")))
                 }
             }
         }

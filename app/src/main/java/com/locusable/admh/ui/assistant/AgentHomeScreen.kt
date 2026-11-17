@@ -73,27 +73,16 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             else -> current.aiError
         }, false, key = "status:${current.id}")) else emptyList()
     val scroll = remember { androidx.compose.foundation.lazy.LazyListState() }
-    var firstScroll by remember { mutableStateOf(true) }
     val messageKeys = messages.mapIndexed { index, message -> message.key.ifBlank { "legacy:$index" } }
     val messageIndices = messageKeys.withIndex().associate { it.value to it.index }
     val prerequisitesMissing = speechState != com.locusable.admh.speech.ModelState.Ready || !capturePermissionsAllowed
-    LaunchedEffect(messageKeys.lastOrNull(), typing, content.loaded) {
-        val firstVisible = scroll.firstVisibleItemIndex
-        val nearBottom = scroll.layoutInfo.totalItemsCount > 0 && firstVisible <= 1
-        if (content.loaded && messages.isNotEmpty() && (firstScroll || nearBottom || sending)) {
-            if (firstScroll) {
-                scroll.scrollToItem(0)
-                firstScroll = false
-            } else scroll.scrollToItem(0)
-        }
-    }
     LaunchedEffect(content.historySession, content.oldestMessage, content.hasOlderMessages) {
         val session = content.historySession ?: return@LaunchedEffect
         val before = content.oldestMessage ?: return@LaunchedEffect
         if (!content.hasOlderMessages) return@LaunchedEffect
         snapshotFlow {
             val index = scroll.layoutInfo.visibleItemsInfo.minOfOrNull { messageIndices[it.key] ?: Int.MAX_VALUE } ?: Int.MAX_VALUE
-            !firstScroll && scroll.isScrollInProgress && index < 5
+            scroll.isScrollInProgress && index < 5
         }.distinctUntilChanged().filter { it }.collect {
             try { voice.loadOlderMessages(session, before) }
             catch (cancelled: CancellationException) { throw cancelled }
@@ -153,6 +142,13 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                         color = if (message.fromUser) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface) {
                         Column(Modifier.padding(12.dp)) {
                             ConversationMessageText(message.text, message.fromUser)
+                            if (message.at > 0) Text(
+                                java.time.Instant.ofEpochMilli(message.at).atZone(java.time.ZoneId.systemDefault())
+                                    .format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm", com.locusable.admh.AppLanguage.locale())),
+                                modifier = Modifier.align(Alignment.End).padding(top = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+
                         }
                     }
                 }

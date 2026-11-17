@@ -31,7 +31,7 @@ internal class ConversationController(private val recordsContext: Context) {
             if (page?.session != null && page.oldest != null && window?.first != page.session)
                 historyWindow.value = page.session to page.oldest
             val harnessMessages = (page?.messages ?: ConversationCoordinator.harnessMessages(recordsContext, conversation))
-                .map { ConversationMessage(it.text, it.fromUser, it.references, it.key) }
+                .map { ConversationMessage(it.text, it.fromUser, it.references, it.key, it.at) }
             val harness = conversation?.harnessSessionId?.isNotBlank() == true || harnessMessages.isNotEmpty()
             AssistantContentState(
                 conversation,

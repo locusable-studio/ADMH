@@ -14,7 +14,7 @@ internal const val TOPIC_BATCH_SIZE = 50
 internal data class MemoryTopic(val id: String, val title: String, val summary: String, val startedAt: Long, val endedAt: Long, val revision: Int, val closed: Boolean = false)
 internal data class MemoryTimelineEntry(val id: String, val startedAt: Long, val memory: MemorySegment? = null, val topic: MemoryTopic? = null, val hiddenByShortFilter: Boolean = false, val transcriptParts: List<MemorySegment> = emptyList())
 internal data class TopicBatch(val memories: List<MemorySegment>, val previous: MemoryTopic?, val context: List<MemorySegment>)
-internal data class TopicDraft(val sources: List<String>, val continues: Boolean, val standalone: Boolean = false)
+internal data class TopicDraft(val sources: List<String>, val continues: Boolean)
 
 internal fun validateTopicDrafts(batch: TopicBatch, drafts: List<TopicDraft>) {
     require(drafts.isNotEmpty() && drafts.size <= batch.memories.size)
@@ -22,8 +22,6 @@ internal fun validateTopicDrafts(batch: TopicBatch, drafts: List<TopicDraft>) {
     drafts.forEachIndexed { index, draft ->
         require(draft.sources.isNotEmpty())
         val rows = draft.sources.map { id -> batch.memories.first { it.id == id } }
-        require(!draft.standalone || !draft.continues) { "Standalone memories cannot continue a topic" }
-        if (draft.standalone) return@forEachIndexed
         var end = rows.first().endedAt
         rows.drop(1).forEach {
             require(it.startedAt - end < TOPIC_GAP_MILLIS) { "A topic cannot cross a gap of five minutes" }

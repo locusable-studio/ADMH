@@ -22,7 +22,10 @@ class CuipApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level != TRIM_MEMORY_UI_HIDDEN) SenseVoiceEngine.releaseForMemoryPressure()
+        if (level != TRIM_MEMORY_UI_HIDDEN) {
+            SenseVoiceEngine.releaseForMemoryPressure()
+            com.locusable.admh.speaker.SpeakerEngine.releaseForMemoryPressure()
+        }
     }
 
     @OptIn(FlowPreview::class)
@@ -65,6 +68,16 @@ class CuipApplication : Application() {
                 catch (error: CancellationException) { throw error }
                 catch (_: Exception) { }
                 catch (_: LinkageError) { }
+            }
+        }
+        scope.launch {
+            combine(AssistantPreferences.revisions, com.locusable.admh.speaker.SpeakerModelStore.get(this@CuipApplication).state) { _, model ->
+                AssistantPreferences.load(this@CuipApplication).warmSpeaker && model == com.locusable.admh.speaker.SpeakerModelState.Ready
+            }.distinctUntilChanged().collect { enabled ->
+                try { com.locusable.admh.speaker.SpeakerEngine.setWarm(this@CuipApplication, enabled) }
+                catch (error: CancellationException) { throw error }
+                catch (error: Exception) { android.util.Log.w("SpeakerPreload", "Failed: ${error.javaClass.simpleName}") }
+                catch (_: LinkageError) { android.util.Log.w("SpeakerPreload", "Native library unavailable") }
             }
         }
         ReminderManager.createChannel(this)

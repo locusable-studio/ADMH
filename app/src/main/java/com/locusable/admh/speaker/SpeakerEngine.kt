@@ -14,11 +14,59 @@ internal object SpeakerEngine {
     private val enrollmentRunner = SpeakerCheckRunner()
     private var extractor: SpeakerEmbeddingExtractor? = null
     private var diarizer: OfflineSpeakerDiarization? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var releaseJob: Job? = null
+    private var keepWarm = false
+
+    suspend fun setWarm(context: Context, enabled: Boolean) = withContext(Dispatchers.Default) {
+        lock.withLock {
+            keepWarm = enabled
+            releaseJob?.cancel()
+            try {
+                if (enabled) {
+                    loadDiarizer(context)
+                    loadExtractor(context)
+                }
+            } catch (error: Exception) {
+                releaseModels()
+                throw error
+            } catch (error: LinkageError) {
+                releaseModels()
+                throw error
+            } finally { scheduleRelease() }
+        }
+    }
+
+    fun releaseForMemoryPressure() {
+        scope.launch { lock.withLock {
+            releaseJob?.cancel()
+            releaseModels()
+        } }
+    }
+
+    private fun releaseModels() {
+        diarizer?.release()
+        diarizer = null
+        extractor?.release()
+        extractor = null
+    }
+
+    private fun scheduleRelease() {
+        releaseJob?.cancel()
+        if (keepWarm) return
+        releaseJob = scope.launch {
+            delay(120_000)
+            lock.withLock { releaseModels() }
+        }
+    }
+
+    private fun loadExtractor(context: Context): SpeakerEmbeddingExtractor =
+        extractor ?: SpeakerEmbeddingExtractor(config = embeddingConfig(context)).also { extractor = it }
     private fun embeddingConfig(context: Context) = SpeakerEmbeddingExtractorConfig(
         model = SpeakerModelStore.get(context).model.absolutePath, numThreads = 1, provider = "cpu")
     private fun extract(context: Context, samples: FloatArray): FloatArray? {
         if (samples.size < 16_000 * 2 || !MemoryTranscriptQuality.audible(samples, 0, samples.size)) return null
-        val engine = extractor ?: SpeakerEmbeddingExtractor(config = embeddingConfig(context)).also { extractor = it }
+        val engine = loadExtractor(context)
         val stream = engine.createStream()
         return try {
             stream.acceptWaveform(samples, 16_000)
@@ -26,32 +74,56 @@ internal object SpeakerEngine {
             if (engine.isReady(stream)) SpeakerMath.normalize(engine.compute(stream)) else null
         } finally { stream.release() }
     }
-    private fun turns(context: Context, samples: FloatArray): Array<OfflineSpeakerDiarizationSegment> {
-        val engine = diarizer ?: OfflineSpeakerDiarization(config = OfflineSpeakerDiarizationConfig(
+    private fun loadDiarizer(context: Context): OfflineSpeakerDiarization =
+        diarizer ?: OfflineSpeakerDiarization(config = OfflineSpeakerDiarizationConfig(
             segmentation = OfflineSpeakerSegmentationModelConfig(
                 pyannote = OfflineSpeakerSegmentationPyannoteModelConfig(model = SpeakerModelStore.get(context).segmentation.absolutePath), numThreads = 1),
             embedding = embeddingConfig(context), clustering = FastClusteringConfig(numClusters = -1, threshold = 0.5f),
             minDurationOn = 0.2f, minDurationOff = 0.3f)).also { diarizer = it }
-        return engine.process(samples).sortedBy { it.start }.toTypedArray()
-    }
+    private fun turns(context: Context, samples: FloatArray): Array<OfflineSpeakerDiarizationSegment> =
+        loadDiarizer(context).process(samples).sortedBy { it.start }.toTypedArray()
     suspend fun identify(context: Context, samples: FloatArray): List<SpeakerSpan> {
         val profiles = SpeakerStore.list(context)
         if (SpeakerModelStore.get(context).state.value != SpeakerModelState.Ready || profiles.isEmpty())
             return listOf(SpeakerSpan(0, samples.size, SpeakerMatch()))
         if (profiles.none { SpeakerMath.normalize(it.embedding) != null }) return listOf(SpeakerSpan(0,samples.size,SpeakerMatch(status="unidentified")))
         return withContext(Dispatchers.IO) { lock.withLock {
+            releaseJob?.cancel()
             try {
+                val started = android.os.SystemClock.elapsedRealtime()
                 val raw = turns(context, samples)
+                val separated = android.os.SystemClock.elapsedRealtime()
+
                 if (raw.isEmpty()) return@withLock listOf(SpeakerSpan(0, samples.size, SpeakerMatch(status = "unidentified")))
-                val merged = speakerIntervals(raw.map { SpeakerTurn(it.start,it.end,it.speaker) }, samples.size)
-                merged.map { (start, end, speaker) ->
+                val turns = raw.map { SpeakerTurn(it.start,it.end,it.speaker) }
+                val merged = speakerIntervals(turns, samples.size)
+                val matches = speakerSamples(samples, merged).mapValues { (speaker, audio) ->
+                    val vector = extract(context, audio)
+                    val match = SpeakerMath.match(vector, profiles)
+                    val scores = if (vector == null) emptyList() else profiles.map {
+                        SpeakerMath.cosine(vector, it.embedding)
+                    }.sortedDescending()
+                    android.util.Log.i("SpeakerIdentify",
+                        "cluster=$speaker audioMs=${audio.size / 16} vector=${vector != null} status=${match.status} best=${scores.firstOrNull()} second=${scores.getOrNull(1)}")
+                    match
+                }
+
+                android.util.Log.i("SpeakerIdentify",
+                    "audioMs=${samples.size / 16} separationMs=${separated - started} matchingMs=${android.os.SystemClock.elapsedRealtime() - separated} speakers=${matches.size} matched=${matches.values.count { it.status == "matched" }}")
+                transcriptionIntervals(merged, turns).map { (start, end, speaker) ->
+
                     val match = if (speaker == null) SpeakerMatch(status = "unidentified")
-                        else SpeakerMath.match(extract(context, samples.copyOfRange(start, end)), profiles)
+                        else matches.getValue(speaker)
                     SpeakerSpan(start, end, match)
                 }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { listOf(SpeakerSpan(0, samples.size, SpeakerMatch(status = "unidentified"))) }
+            catch (error: Exception) {
+                android.util.Log.w("SpeakerIdentify", "Failed: ${error.javaClass.simpleName}")
+                listOf(SpeakerSpan(0, samples.size, SpeakerMatch(status = "unidentified")))
+            }
+
             catch (_: LinkageError) { listOf(SpeakerSpan(0, samples.size, SpeakerMatch(status = "unidentified"))) }
+            finally { scheduleRelease() }
         } }
     }
     suspend fun enroll(context: Context, samples: FloatArray): FloatArray =

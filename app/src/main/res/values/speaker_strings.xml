@@ -1,7 +1,7 @@
 <resources>
     <string name="speakers">Voiceprints</string>
     <string name="speaker_model">Speaker model</string>
-    <string name="speaker_manage">Name and recognize people by their voices</string>
+    <string name="speaker_manage">Manage speaker identities</string>
     <string name="speaker_add">Add voiceprint</string>
     <string name="speaker_name">Name</string>
     <string name="speaker_self">This is me</string>
@@ -35,4 +35,7 @@
     <string name="speaker_check_timeout">The voiceprint check took too long. Your recordings are retained for retry or re-recording.</string>
     <string name="speaker_check_busy">The previous voiceprint computation is still finishing. Please retry shortly.</string>
     <string name="speaker_check_failed">The voiceprint model failed. Your recordings are retained. Please retry.</string>
+    <string name="speaker_recognition">Speaker recognition</string>
+    <string name="warm_speaker_model">Preload speaker model</string>
+    <string name="warm_speaker_description">Reduce initial processing delay, using more memory</string>
 </resources>

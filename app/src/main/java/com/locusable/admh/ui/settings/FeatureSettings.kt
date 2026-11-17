@@ -12,7 +12,11 @@ import com.locusable.admh.capture.rememberHideShortMemories
 internal fun FeatureSettings() {
     val context = LocalContext.current
     val hideShort = rememberHideShortMemories()
+    val speakerRecognition = rememberSpeakerRecognitionEnabled()
     SettingsGroup {
+        OptionSwitch(appText(R.string.speaker_recognition), "", speakerRecognition) {
+            com.locusable.admh.data.settings.SpeakerRecognitionPreferences.setEnabled(context, it)
+        }
         OptionSwitch(appText(R.string.memory_short_filter), appText(R.string.memory_short_filter_hint), hideShort) {
             memoryDisplayPreferences(context).edit().putBoolean(HIDE_SHORT_MEMORIES, it).apply()
         }

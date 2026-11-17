@@ -46,13 +46,13 @@ internal object ConversationCoordinator {
         val session = HarnessStore.currentSessionLocked(context) ?: return@locked MessagePage(null, emptyList(), null, false)
         val page = com.locusable.admh.data.harness.ConversationHistory.page(db, session,
             oldest = oldest.takeIf { session == windowSession })
-        val messages = page.messages.mapTo(mutableListOf()) { Message(it.text, it.fromUser, key = "event:${it.position}") }
+        val messages = page.messages.mapTo(mutableListOf()) { Message(it.text, it.fromUser, key = "event:${it.position}", at = it.at) }
         if (current?.harnessSessionId == session) {
             val root = metadata(context, current.id)
             if (root != null && !root.optBoolean("archived")) {
                 val turns = root.optJSONArray("conversationTurns") ?: org.json.JSONArray().put(JSONObject().put("text", root.getString("text")))
                 val consumed = HarnessStore.findLocked(db, current.id)?.inputCount ?: 0
-                for (index in consumed until turns.length()) messages.add(Message(turns.getJSONObject(index).getString("text"), true, key = "pending:${current.id}:$index"))
+                for (index in consumed until turns.length()) messages.add(Message(turns.getJSONObject(index).getString("text"), true, key = "pending:${current.id}:$index", at = turns.getJSONObject(index).optLong("at", root.optLong("createdAt"))))
             }
         }
         MessagePage(session, messages, page.messages.firstOrNull()?.position, page.hasOlder)
@@ -61,7 +61,7 @@ internal object ConversationCoordinator {
     internal data class OperationNotice(val directory: String, val message: String, val at: Long = System.currentTimeMillis())
     internal val sessionChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
     internal data class Message(val text: String, val fromUser: Boolean,
-        val references: List<com.locusable.admh.domain.conversation.NoteReference> = emptyList(), val key: String = "")
+        val references: List<com.locusable.admh.domain.conversation.NoteReference> = emptyList(), val key: String = "", val at: Long = 0L)
 
     internal fun messages(context: Context): List<Message> {
         val history = history(context)

@@ -6,7 +6,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 internal data class AssistantOptions(
     val autoRecord: Boolean = true,
-    val warmSpeech: Boolean = false
+    val warmSpeech: Boolean = false,
+    val warmSpeaker: Boolean = false
 )
 
 internal object AssistantPreferences {
@@ -14,11 +15,12 @@ internal object AssistantPreferences {
     val revisions = changes.asStateFlow()
     fun load(context: Context): AssistantOptions {
         val prefs = context.getSharedPreferences("assistant-options", Context.MODE_PRIVATE)
-        return AssistantOptions(prefs.getBoolean("auto-record", true), prefs.getBoolean("warm-speech", false))
+        return AssistantOptions(prefs.getBoolean("auto-record", true), prefs.getBoolean("warm-speech", false), prefs.getBoolean("warm-speaker", false))
     }
     fun save(context: Context, options: AssistantOptions) {
         context.getSharedPreferences("assistant-options", Context.MODE_PRIVATE).edit()
             .putBoolean("auto-record", options.autoRecord).putBoolean("warm-speech", options.warmSpeech)
+            .putBoolean("warm-speaker", options.warmSpeaker)
             .remove("reminder-day").remove("reminder-minute").apply()
         changes.value += 1
     }

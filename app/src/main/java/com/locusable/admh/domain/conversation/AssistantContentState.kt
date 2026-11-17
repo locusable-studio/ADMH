@@ -3,7 +3,7 @@ package com.locusable.admh.domain.conversation
 import com.locusable.admh.domain.card.CardRecord
 
 internal data class ConversationMessage(val text: String, val fromUser: Boolean,
-    val references: List<com.locusable.admh.domain.conversation.NoteReference> = emptyList(), val key: String = "")
+    val references: List<com.locusable.admh.domain.conversation.NoteReference> = emptyList(), val key: String = "", val at: Long = 0L)
 
 internal data class AssistantContentState(
     val conversation: CardRecord? = null,

@@ -45,9 +45,9 @@
     <string name="unverified">未验证</string>
     <string name="theme_mode">主题模式</string>
     <string name="dynamic_colors">动态配色</string>
-    <string name="appearance_summary">主题模式、动态配色</string>
+    <string name="appearance_summary">调整应用的视觉风格</string>
     <string name="voice_summary">录音转文字、语音识别模型</string>
-    <string name="models_summary">大语言模型、语音识别模型、向量模型、声纹模型</string>
+    <string name="models_summary">管理智能处理能力</string>
     <string name="records_summary">查看已保存的笔记卡片</string>
     <string name="archive_records">归档记录</string>
     <string name="search_archive">搜索归档记录</string>
@@ -312,4 +312,6 @@
     <string name="todo_cancel_reminder">取消提醒</string>
     <string name="todo_choose_date">选择日期</string>
     <string name="todo_choose_time">选择时间</string>
+    <string name="features_summary">按需调整应用行为</string>
+    <string name="permissions_summary">管理应用的系统访问权限</string>
 </resources>

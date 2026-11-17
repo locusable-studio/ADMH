@@ -26,47 +26,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AllDayMemoryTest {
-    @Test fun standaloneDecisionsRemainVisibleAndDoNotRepeatOrBridgeTopics() = runBlocking {
+    @Test fun previouslyStandaloneMemoriesReturnToGroupingQueue() = runBlocking {
         isolated { context ->
-            val a=MemorySegment("topic-a","s",1000,1100,"讨论数据库修复")
-            val b=MemorySegment("standalone-b","s",2000,2100,"零散无关内容")
-            listOf(a,b).forEach { MemoryStore.save(context,it) }
-            val first=checkNotNull(MemoryTopics.next(context,3000))
-            val decisions=listOf(TopicDraft(listOf(a.id),false),TopicDraft(listOf(b.id),false,true))
-            MemoryTopics.commit(context,first,decisions)
-            MemoryTopics.commit(context,first,decisions)
-            assertNull(MemoryTopics.next(context,3000))
-            val timeline=MemoryTopics.timeline(context)
-            assertEquals(listOf(b.id),timeline.mapNotNull { it.memory?.id })
-            assertEquals(1,timeline.count { it.topic!=null })
-            val c=MemorySegment("standalone-c","s",3000,3100,"另一段零散内容")
-            MemoryStore.save(context,c)
-            val next=checkNotNull(MemoryTopics.next(context,4000))
-            assertNull(next.previous)
-            MemoryTopics.commit(context,next,listOf(TopicDraft(listOf(c.id),false,true)))
-            assertNull(MemoryTopics.next(context,4000))
-            assertEquals(2,MemoryTopics.timeline(context).count { it.memory!=null })
+            val row = MemorySegment("previously-standalone", "s", 1000, 1100, "历史内容")
+            MemoryStore.save(context, row)
+            HarnessStore.locked(context) { db ->
+                db.execSQL("INSERT INTO memory_topic_standalone(memory_id) VALUES (?)", arrayOf(row.id))
+            }
+            val batch = checkNotNull(MemoryTopics.next(context, 2000))
+            assertEquals(listOf(row.id), batch.memories.map { it.id })
+            MemoryTopics.commit(context, batch, listOf(TopicDraft(listOf(row.id), false)))
+            assertNull(MemoryTopics.next(context, 2000))
+            assertEquals(row.id, MemoryTopics.timeline(context).single().topic?.id)
         }
     }
 
-    @Test fun versionElevenMigrationPreservesTopicsAndSupportsStandaloneMemories() = runBlocking {
-        isolated { context ->
-            val a=MemorySegment("migration-a","s",1000,1100,"已有主题")
-            MemoryStore.save(context,a)
-            MemoryTopics.commit(context,TopicBatch(listOf(a),null,emptyList()),listOf(TopicDraft(listOf(a.id),false)))
-            HarnessStore.locked(context) { db ->
-                db.execSQL("DROP TABLE memory_topic_standalone")
-                db.version=11
-                com.locusable.admh.data.RecordStorage.database(context).close()
-            }
-            assertEquals(a.id,MemoryTopics.timeline(context).single().topic?.id)
-            val b=MemorySegment("migration-b","s",2000,2100,"独立内容")
-            MemoryStore.save(context,b)
-            val next=checkNotNull(MemoryTopics.next(context,3000))
-            MemoryTopics.commit(context,next,listOf(TopicDraft(listOf(b.id),false,true)))
-            assertNull(MemoryTopics.next(context,3000))
-        }
-    }
     @Test fun topicAndRawTimelineShareNumericOrderingAndCursor() = runBlocking {
         isolated { context ->
             val older = MemorySegment("older", "s", 1000, 1100, "Earlier topic")

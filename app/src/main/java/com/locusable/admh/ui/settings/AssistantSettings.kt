@@ -34,6 +34,15 @@ internal fun VoiceOptions(showAutoRecord: Boolean = true) {
 }
 
 @Composable
+internal fun SpeakerOptions() {
+    val context = LocalContext.current
+    val value = options()
+    OptionSwitch(appText(R.string.warm_speaker_model), appText(R.string.warm_speaker_description), value.warmSpeaker) {
+        AssistantPreferences.save(context, value.copy(warmSpeaker = it))
+    }
+}
+
+@Composable
 internal fun OptionSwitch(title: String, description: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

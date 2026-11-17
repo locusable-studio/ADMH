@@ -132,7 +132,12 @@ val tail = if (tailFile.baseFile.exists()) try { JSONObject(String(tailFile.read
                 val voice = (if (samples.isEmpty()) null else segment(samples))?.takeIf {
                     MemoryTranscriptQuality.audible(samples, it.start, it.end)
                 }
-                val spans = if (voice == null) emptyList() else identify(samples.copyOfRange(voice.start, voice.end))
+                val spans = if (voice == null) emptyList() else identifyEnabledAudio(
+                    samples.copyOfRange(voice.start, voice.end),
+                    meta.getLong("started_at") + voice.start / 16,
+                    { com.locusable.admh.data.settings.SpeakerRecognitionPreferences.enabledSince(context) },
+                    identify)
+
                 val rows = org.json.JSONArray()
                 var pendingText = tail.optString("text")
                 var pendingSpeaker = SpeakerMatch.from(tail.optJSONObject("speaker"))
@@ -150,7 +155,11 @@ spans.forEachIndexed { index, span ->
                         pendingText = ""
                     }
                     val audio = samples.copyOfRange(voice!!.start + span.start, voice.start + span.end)
+                    val recognitionStarted = android.os.SystemClock.elapsedRealtime()
                     val text = if (MemoryTranscriptQuality.audible(audio,0,audio.size)) recognize(audio).trim() else ""
+                    android.util.Log.i("AmbientTranscription",
+                        "audioMs=${audio.size / 16} transcriptionMs=${android.os.SystemClock.elapsedRealtime() - recognitionStarted}")
+
                     if (!hasTranscriptContent(text)) return@forEachIndexed
                     val start = meta.getLong("started_at") + (voice.start + span.start) / 16
                     val end = meta.getLong("started_at") + (voice.start + span.end) / 16

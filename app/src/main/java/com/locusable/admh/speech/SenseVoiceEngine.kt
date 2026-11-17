@@ -42,11 +42,14 @@ object SenseVoiceEngine {
     }
 
     suspend fun transcribe(models: SpeechModelStore, samples: FloatArray): String = withContext(Dispatchers.Default) {
+        val requested = android.os.SystemClock.elapsedRealtime()
         mutex.withLock {
             ensureActive()
             releaseJob?.cancel()
             try {
+                val acquired = android.os.SystemClock.elapsedRealtime()
                 val engine = load(models)
+                val loaded = android.os.SystemClock.elapsedRealtime()
                 ensureActive()
                 val stream = engine.createStream()
                 try {
@@ -54,10 +57,21 @@ object SenseVoiceEngine {
                     engine.decode(stream)
                     ensureActive()
                     engine.getResult(stream).text.trim()
-                } finally { stream.release() }
+                } finally {
+                    stream.release()
+                    android.util.Log.i("SpeechInference", "audioMs=${samples.size / 16} waitMs=${acquired - requested} loadMs=${loaded - acquired} decodeMs=${android.os.SystemClock.elapsedRealtime() - loaded}")
+                }
             } finally { scheduleRelease() }
         }
     }
+
+suspend fun <T> withInferencePaused(block: () -> T): T = withContext(Dispatchers.Default) {
+    mutex.withLock {
+        ensureActive()
+        releaseJob?.cancel()
+        try { block() } finally { scheduleRelease() }
+    }
+}
 
 suspend fun <T> withRecognizerReleased(restoreWarm: Boolean = false, block: () -> T): T = withContext(Dispatchers.Default) {
     mutex.withLock {

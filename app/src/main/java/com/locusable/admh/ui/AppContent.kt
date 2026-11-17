@@ -40,7 +40,6 @@ internal fun AppContent(
     home: (@Composable (PaddingValues, () -> Unit, () -> Unit, (String) -> Unit) -> Unit)? = null,
 ) {
     var libraryRequested by rememberSaveable { mutableStateOf(false) }
-    val homeState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var settings by rememberSaveable { mutableStateOf(initialSettings) }
 
     var profile by rememberSaveable { mutableStateOf<AiProfile?>(null) }
@@ -85,7 +84,17 @@ androidx.activity.compose.PredictiveBackHandler(enabled = detailOpen) { events -
     }
 }
 MaterialTheme {
-    SettingsScaffold(bottomBar = if (detailOpen) ({
+    Box(Modifier.fillMaxSize()) {
+        if (home != null) {
+            Box(Modifier.fillMaxSize().then(if (detailOpen) Modifier.clearAndSetSemantics { } else Modifier)) {
+                SettingsScaffold { homePadding ->
+                    home(homePadding, { focusManager.clearFocus(); settings = true; settingsPage = null },
+                        { focusManager.clearFocus(); libraryRequested = true },
+                        { page -> focusManager.clearFocus(); settings = true; settingsPage = page })
+                }
+            }
+        }
+    if (detailOpen || home == null) SettingsScaffold(bottomBar = if (detailOpen) ({
         val title = when {
             settingsPage == "声纹" && speakerEdit != null -> appText(R.string.speakers)
             profile != null -> settingLabel("模型设置")
@@ -118,11 +127,7 @@ displayProfile != null || displayPage != null || displaySettings ->
         microphoneAllowed, { microphoneAllowed = it }, notificationsAllowed, exactAllowed,
         onNotifications, onExactAlarm, speakerEdit, { speakerEdit = it },
         settingsAttention, settingsScroll, { settingsPage = it }, { profile = it })
-                else -> if (home != null && !libraryRequested)
-                    homeState.SaveableStateProvider("agent-home") {
-                        home(padding, { settings = true; settingsPage = null }, { libraryRequested = true }, { page -> settings = true; settingsPage = page })
-                    }
-                else com.locusable.admh.ui.library.NoteLibraryScreen(recordings, false,
+                else -> com.locusable.admh.ui.library.NoteLibraryScreen(recordings, false,
                     padding, onArchive, navigateBack, onSetColor,
                     onOpenSettings = { settings = true; profile = null; settingsPage = null },
                     showBack = home != null)
@@ -132,6 +137,8 @@ displayProfile != null || displayPage != null || displaySettings ->
 
         }
     }
+}
+
 }
 
 }

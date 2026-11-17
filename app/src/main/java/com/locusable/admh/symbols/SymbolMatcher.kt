@@ -32,7 +32,7 @@ internal object SymbolMatcher {
             if (store.state.value != EmbeddingModelState.Ready) return@withLock fallback
             try {
                 ensureActive()
-                val vectors = SenseVoiceEngine.withRecognizerReleased(restoreWarm = true) {
+                val vectors = SenseVoiceEngine.withInferencePaused {
                     EmbeddingNative.encode(store.model.absolutePath.toByteArray(Charsets.UTF_8),
                         store.tokenizer.absolutePath.toByteArray(Charsets.UTF_8),
                         names.map { it.take(200).toByteArray(Charsets.UTF_8) }.toTypedArray())
@@ -51,7 +51,7 @@ internal object SymbolMatcher {
         mutex.withLock {
             if (store.state.value != EmbeddingModelState.Ready) return@withLock null
             ensureActive()
-            val vector = SenseVoiceEngine.withRecognizerReleased(restoreWarm = true) {
+            val vector = SenseVoiceEngine.withInferencePaused {
                 EmbeddingNative.encodeContent(store.model.absolutePath.toByteArray(Charsets.UTF_8),
                     store.tokenizer.absolutePath.toByteArray(Charsets.UTF_8), arrayOf(text.toByteArray(Charsets.UTF_8)))
             }
