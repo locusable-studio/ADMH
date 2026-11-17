@@ -314,4 +314,10 @@
     <string name="features_summary">Choose how memories are recognized and displayed</string>
     <string name="permissions_summary">Control how ADMH accesses system features</string>
     <string name="chat_scroll_to_bottom">Scroll to bottom</string>
+    <string name="chat_voice_input">Voice input</string>
+    <string name="chat_voice_listening">Listening…</string>
+    <string name="chat_voice_transcribing">Transcribing…</string>
+    <string name="chat_voice_empty">No speech detected. Try again.</string>
+    <string name="chat_voice_failed">Voice input failed. Try again.</string>
+    <string name="chat_voice_too_long">The draft exceeds 12,000 characters. Shorten it and try again.</string>
 </resources>

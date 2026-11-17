@@ -4,6 +4,9 @@ import com.locusable.admh.domain.conversation.ConversationMessage
 import com.locusable.admh.domain.conversation.AssistantContentState
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
@@ -58,6 +61,17 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     }
     var input by rememberSaveable { mutableStateOf("") }
     var inputId by rememberSaveable { mutableStateOf("${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}") }
+    var voiceInputOpen by remember { mutableStateOf(false) }
+    var voiceFinishRequested by remember { mutableStateOf(false) }
+    val sendInteractions = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    LaunchedEffect(sendInteractions) {
+        sendInteractions.interactions.collect { interaction ->
+            if (voiceInputOpen && !voiceFinishRequested) when (interaction) {
+                is androidx.compose.foundation.interaction.PressInteraction.Release -> voiceFinishRequested = true
+                is androidx.compose.foundation.interaction.PressInteraction.Cancel -> voiceInputOpen = false
+            }
+        }
+    }
     var sending by remember { mutableStateOf(false) }
     var cancelling by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -102,7 +116,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         }
     }
     fun send() {
-        if (!content.loaded || sending || running || cancelling || input.isBlank()) return
+        if (!content.loaded || sending || running || cancelling || voiceInputOpen || input.isBlank()) return
         val text = input.trim()
         sending = true
         error = ""
@@ -177,14 +191,37 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                 }
             }
         }
+        if (voiceInputOpen) ChatVoiceInput(
+            finishRequested = voiceFinishRequested,
+            onDismiss = { voiceInputOpen = false },
+            onResult = { transcript ->
+                val draft = if (input.isBlank()) transcript else input.trimEnd() + "\n" + transcript
+                if (draft.length <= 12_000) {
+                    input = draft
+                    inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
+                    error = ""
+                } else { error = appText(R.string.chat_voice_too_long); voiceInputOpen = false }
+            },
+            onComplete = { voiceInputOpen = false },
+            onError = { error = it; voiceInputOpen = false },
+        )
         if (error.isNotBlank() || content.failed) Text(error.ifBlank { appText(R.string.read_failed) }, color = MaterialTheme.colorScheme.error)
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             com.locusable.admh.ui.components.AppTextField(input, { if (it.length <= 12_000) { input = it; inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}" } }, Modifier.weight(1f).testTag("chat-input"),
                 enabled = !sending,
                 placeholder = { Text(appText(R.string.memory_chat_placeholder)) }, maxLines = inputLines,
                 keyboardOptions = KeyboardOptions(imeAction = if (running) ImeAction.Default else ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }))
-            FilledIconButton(onClick = {
-                if (running && current != null) {
+            val actionEnabled = content.loaded && !sending && !cancelling
+            Surface(shape = CircleShape,
+                color = if (actionEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                contentColor = if (actionEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                modifier = Modifier.size(52.dp).testTag(if (running) "chat-stop" else "chat-send")
+                    .combinedClickable(enabled = actionEnabled, role = Role.Button, interactionSource = sendInteractions, indication = androidx.compose.material3.ripple(),
+                        onLongClickLabel = if (running) null else appText(R.string.chat_voice_input),
+                        onLongClick = if (running) null else ({ if (!voiceInputOpen) { error = ""; voiceFinishRequested = false; voiceInputOpen = true } }),
+                        onClick = {
+
+                if (voiceInputOpen) Unit else if (running && current != null) {
                     if (!cancelling) {
                         cancelling = true
                         error = ""
@@ -196,11 +233,10 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                         }
                     }
                 } else send()
-            }, enabled = content.loaded && !sending && !cancelling && (running || input.isNotBlank()),
-                modifier = Modifier.size(52.dp).testTag(if (running) "chat-stop" else "chat-send")) {
+            })) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 AppIcon(if (running) R.drawable.ic_stop else R.drawable.ic_send,
                     appText(if (running) R.string.cancel_task else R.string.chat_send))
-            }
+            } }
         }
     }
 }

@@ -54,6 +54,7 @@ internal object SpeakerEnrollment {
             }
             return result
         }
+        @Synchronized fun snapshotAvailable(from: Int): FloatArray = if (from <= count) snapshot(from) else FloatArray(0)
         @Synchronized fun sampleCount(): Int = count
         @Synchronized fun stopPart(): FloatArray { recording=false; return snapshot().also { parts.clear();count=0 } }
         fun interrupt() { interrupted=true }

@@ -315,4 +315,10 @@
     <string name="features_summary">选择记忆的识别与显示方式</string>
     <string name="permissions_summary">控制 ADMH 对系统能力的访问</string>
     <string name="chat_scroll_to_bottom">滚动到底部</string>
+    <string name="chat_voice_input">语音输入</string>
+    <string name="chat_voice_listening">正在听…</string>
+    <string name="chat_voice_transcribing">正在转写…</string>
+    <string name="chat_voice_empty">未识别到语音，请重试。</string>
+    <string name="chat_voice_failed">语音输入失败，请重试。</string>
+    <string name="chat_voice_too_long">草稿超过 12000 字，请缩短后重试。</string>
 </resources>
