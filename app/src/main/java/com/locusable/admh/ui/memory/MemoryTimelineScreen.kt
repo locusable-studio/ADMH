@@ -61,6 +61,7 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
     var retry by remember { mutableIntStateOf(0) }
     var more by remember(query,day,topicsOnly) { mutableStateOf(false) }
     var error by remember(query,day,topicsOnly) { mutableStateOf(false) }
+    var loadedRevision by remember(query,day,topicsOnly) { mutableStateOf<Pair<Long, Long>?>(null) }
     var requestGeneration by remember { mutableLongStateOf(0) }
     var loading by remember(query,day,topicsOnly) { mutableStateOf(true) }
     LaunchedEffect(query, day, topicsOnly, revision, topicRevision, requestedPages, retry) {
@@ -71,11 +72,13 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
             val keepThrough = if (query.isBlank()) memories.lastOrNull() else null
             val page = loadTimelinePages(requestedPages, 50, keepThrough,
                 reached = { row, old -> row.startedAt < old.startedAt || (row.startedAt == old.startedAt && row.id <= old.id) },
+                initialRows = if (loadedRevision == (revision to topicRevision)) memories else emptyList(),
                 fetch = { offset, cursor ->
                     MemoryTopics.timeline(context, cursor?.startedAt ?: Long.MAX_VALUE, cursor?.id ?: "\uffff", day, topicsOnly, query.trim())
                 })
             val newMemories = page.rows.distinctBy { it.id }
             memories = newMemories
+            loadedRevision = revision to topicRevision
             more = page.hasMore
             error = false
         } catch (cancelled: CancellationException) { throw cancelled }
@@ -90,19 +93,25 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
                 (!hideShort || !entry.hiddenByShortFilter)
         })
     }
+    com.locusable.admh.ui.components.AutoPagination(listState,
+        enabled = more && !loading && !error, pageKey = listOf(day, query, topicsOnly, memories.lastOrNull()?.id)) {
+        loading = true
+        requestedPages = maxOf(requestedPages, (memories.size + 49) / 50) + 1
+    }
     MaterialTheme {
+
 
     SettingsScaffold(bottomBar = { SettingsBottomBack(backTitle, onBack) }) { padding ->
         com.locusable.admh.ui.components.AppCollectionList(listState, padding, header = {
             SettingsPageTitle(appText(R.string.all_day_memory), actions = { MemoryViewSwitch(topicsOnly) { topicsOnly = it } })
-            com.locusable.admh.ui.components.AppSearchField(query, { query = it.take(300) }, appText(R.string.collection_search))
             MemoryDaySelector(day.date, today, Triple(revision, summaryRevision, zone),
+                query = query, onQueryChange = { query = it.take(300) },
                 loadMarkers = { month -> com.locusable.admh.data.memory.MemoryCalendarStore.month(context, month, zone, true) }
             ) { selectedDate = it.toString() }
         }) {
             if (topicsOnly && query.isBlank() && visibleMemories.isEmpty()) item(key = "daily-summary") { DailyMemoryCard(day) }
             if (error) item { com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ } }
-            if (!loading && !error && visibleMemories.isEmpty()) item { com.locusable.admh.ui.components.AppEmptyState(appText(if (query.isNotBlank() || memories.isNotEmpty()) R.string.no_results else if (topicsOnly) R.string.memory_topics_empty else R.string.collection_empty)) }
+            if (!loading && !error && !more && visibleMemories.isEmpty()) item { com.locusable.admh.ui.components.AppEmptyState(appText(if (query.isNotBlank() || memories.isNotEmpty()) R.string.no_results else if (topicsOnly) R.string.memory_topics_empty else R.string.collection_empty)) }
             itemsIndexed(visibleMemories, key = { _, entry -> "$selectedDate-${entry.id}" }) { index, entry ->
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (topicsOnly && index == 0 && query.isBlank()) DailyMemoryCard(day)
@@ -116,7 +125,11 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
                 }
             }
             }
-            if (more) item { OutlinedButton(onClick = { requestedPages = maxOf(requestedPages, (memories.size + 49) / 50) + 1 }, enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text(appText(R.string.memory_load_more)) } }
+            if (loading || more) item(key = "pagination") {
+                Box(Modifier.fillMaxWidth().height(32.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                }
+            }
         }
     }
     }

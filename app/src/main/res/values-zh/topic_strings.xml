@@ -1,5 +1,5 @@
 <resources>
     <string name="memory_topic_collapse">收起</string>
-    <string name="memory_topic_sources">展开原文</string>
+    <string name="memory_topic_sources">查看原文</string>
     <string name="memory_topic_untitled">暂无主题</string>
 </resources>

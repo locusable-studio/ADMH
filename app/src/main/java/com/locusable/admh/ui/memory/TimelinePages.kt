@@ -9,12 +9,13 @@ internal suspend fun <T> loadTimelinePages(
     pageSize: Int,
     keepThrough: T?,
     reached: (T, T) -> Boolean,
+    initialRows: List<T> = emptyList(),
     fetch: suspend (offset: Int, cursor: T?) -> List<T>,
 ): TimelinePage<T> {
     require(requestedPages > 0 && pageSize > 0)
-    val rows = mutableListOf<T>()
-    var cursor: T? = null
-    var page = 0
+    val rows = initialRows.toMutableList()
+    var cursor: T? = rows.lastOrNull()
+    var page = (rows.size + pageSize - 1) / pageSize
     while (true) {
         val next = fetch(rows.size, cursor)
         rows.addAll(next)

@@ -1,7 +1,5 @@
 package com.locusable.admh.ui.cards
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.rememberScrollState
@@ -43,11 +41,11 @@ internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
     val initial = remember(record.id) { record.todoTime?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime() } }
     var date by remember(record.id) { mutableStateOf(initial?.toLocalDate()) }
     var time by remember(record.id) { mutableStateOf(initial?.toLocalTime()?.withSecond(0)?.withNano(0)) }
-    var picker by remember { mutableStateOf<android.app.Dialog?>(null) }
+    var picker by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var needsNotifications by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) { onDispose { picker?.dismiss() } }
+
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(appText(R.string.todo_set_reminder)) },
@@ -56,20 +54,10 @@ internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
                 Text(record.todoTitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 ReminderTimeRow(label = appText(R.string.todo_date), value = date?.format(DateTimeFormatter.ofPattern("yyyy-MM-dd", AppLanguage.locale())) ?: appText(R.string.todo_choose_date), index = 0, enabled = !busy, onClick = {
-                    picker?.dismiss()
-                    val shown = date ?: java.time.LocalDate.now(zone)
-                    picker = DatePickerDialog(context, { _, year, month, day ->
-                        date = java.time.LocalDate.of(year, month + 1, day)
-                        error = ""
-                    }, shown.year, shown.monthValue - 1, shown.dayOfMonth).also { it.show() }
+                    picker = "date"
                 })
                 ReminderTimeRow(label = appText(R.string.todo_time), value = time?.format(DateTimeFormatter.ofPattern("HH:mm", AppLanguage.locale())) ?: appText(R.string.todo_choose_time), index = 1, enabled = !busy, onClick = {
-                    picker?.dismiss()
-                    val shown = time ?: java.time.LocalTime.now(zone).plusHours(1)
-                    picker = TimePickerDialog(context, { _, hour, minute ->
-                        time = java.time.LocalTime.of(hour, minute)
-                        error = ""
-                    }, shown.hour, shown.minute, android.text.format.DateFormat.is24HourFormat(context)).also { it.show() }
+                    picker = "time"
                 })
                 }
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
@@ -129,6 +117,10 @@ internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
             }
         } },
     )
+    if (picker == "date") ReminderDatePicker(date ?: java.time.LocalDate.now(zone),
+        onDismiss = { picker = null }, onSelect = { date = it; error = ""; picker = null })
+    if (picker == "time") ReminderTimePicker(time ?: java.time.LocalTime.now(zone).plusHours(1),
+        onDismiss = { picker = null }, onSelect = { time = it; error = ""; picker = null })
 }
 
 @Composable

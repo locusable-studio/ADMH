@@ -53,50 +53,45 @@ if (result == null) {
         }
         return
     }
-    Surface(shape=AppShapes.container,color=MaterialTheme.colorScheme.primaryContainer,
-        contentColor=MaterialTheme.colorScheme.onPrimaryContainer) {
-        Column(Modifier.fillMaxWidth().padding(com.locusable.admh.ui.components.CollectionCardPadding),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            Surface(shape = androidx.compose.foundation.shape.CircleShape,
-                color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_note), null, Modifier.size(16.dp))
-                    Text(appText(R.string.memory_daily_summary), style = MaterialTheme.typography.labelMedium)
-                }
+    val offset = day.zone.rules.getOffset(Instant.ofEpochMilli(day.start)).id.let { if (it == "Z") "UTC" else "UTC$it" }
+    val subtitle = day.date.toString() + " · " + offset
+    Surface(shape = AppShapes.container, color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+        Column(Modifier.fillMaxWidth().disclosureClick(appText(R.string.memory_daily_read)) { expanded = true }
+            .padding(com.locusable.admh.ui.components.CollectionCardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(appText(R.string.memory_daily_summary), style = MaterialTheme.typography.labelMedium)
+            Text(result.getString("title"), style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f))
+            val preview = remember(result.toString()) {
+                result.getString("body").lineSequence().map { it.trim() }
+                    .firstOrNull { it.isNotBlank() && !it.startsWith("#") }.orEmpty()
             }
-            if(!data?.error.isNullOrBlank()) Text(com.locusable.admh.localizedMessage(data!!.error),
-                color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodyMedium)
-            run {
-                Column(Modifier.fillMaxWidth().disclosureClick(
-                    appText(if(expanded) R.string.memory_topic_collapse else R.string.memory_daily_read)
-                ) { expanded=!expanded },verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Text(result.getString("title"),style=MaterialTheme.typography.titleMedium)
-                    val offset=day.zone.rules.getOffset(Instant.ofEpochMilli(day.start)).id.let { if(it=="Z") "UTC" else "UTC$it" }
-                    Text(day.date.toString()+" · "+offset,
-                        style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha=0.75f))
-                    Text(appText(if(expanded) R.string.memory_topic_collapse else R.string.memory_daily_read),
-                        style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
-                }
-                if(expanded) {
-                    com.locusable.admh.ui.assistant.ConversationMessageText(
-                        content=result.getString("body"),fromUser=false,style=MaterialTheme.typography.bodyMedium)
-                    val highlights=result.getJSONArray("highlights")
-                    if(highlights.length()>0) {
-                        Text(appText(R.string.memory_daily_highlights),style=MaterialTheme.typography.titleSmall)
-                        Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                            repeat(highlights.length()) { index ->
-                                val highlight=highlights.getJSONObject(index)
-                                fun time(key: String)=Instant.ofEpochMilli(highlight.getLong(key)).atZone(day.zone)
-                                    .format(DateTimeFormatter.ofPattern("HH:mm"))
-                                Surface(shape=AppShapes.groupedItem(index,highlights.length()),color=MaterialTheme.colorScheme.surfaceContainer) {
-                                    Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                                        Text(time("started_at")+"–"+time("ended_at"),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(highlight.getString("text"),style=MaterialTheme.typography.bodyMedium)
-                                    }
-                                }
-                            }
-                        }
+            if (preview.isNotBlank()) Text(preview, style = MaterialTheme.typography.bodyMedium,
+                maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (!data?.error.isNullOrBlank()) Text(com.locusable.admh.localizedMessage(data!!.error),
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    if (expanded) MemoryReadingDialog(result.getString("title"), subtitle, onDismiss = { expanded = false }) {
+        item(key = "body") {
+            com.locusable.admh.ui.assistant.ConversationMessageText(
+                content = result.getString("body"), fromUser = false, style = MaterialTheme.typography.bodyMedium)
+        }
+        val highlights = result.getJSONArray("highlights")
+        if (highlights.length() > 0) {
+            item(key = "highlight-title") {
+                Text(appText(R.string.memory_daily_highlights), style = MaterialTheme.typography.titleSmall)
+            }
+            items(highlights.length(), key = { "highlight-$it" }) { index ->
+                val highlight = highlights.getJSONObject(index)
+                fun time(key: String) = Instant.ofEpochMilli(highlight.getLong(key)).atZone(day.zone)
+                    .format(DateTimeFormatter.ofPattern("HH:mm"))
+                Surface(shape = AppShapes.groupedItem(index, highlights.length()), color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(time("started_at") + "–" + time("ended_at"), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(highlight.getString("text"), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }

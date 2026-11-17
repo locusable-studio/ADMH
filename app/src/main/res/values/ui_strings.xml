@@ -291,7 +291,6 @@
     <string name="memory_chat_placeholder">Ask about your memories…</string>
     <string name="chat_send">Send</string>
     <string name="chat_send_failed">Could not send. Your text is still here.</string>
-    <string name="memory_load_more">Load more</string>
     <string name="memory_short_filter">Hide short entries</string>
     <string name="memory_short_filter_hint">Hide single-character and repeated-character entries</string>
     <string name="capture_on">On</string>
@@ -329,4 +328,6 @@
     <string name="memory_view_original">Original</string>
     <string name="memory_topics_empty">No topics yet</string>
     <string name="warm_embedding_model">Preload embedding model</string>
+    <string name="collection_close_search">Close search</string>
+    <string name="confirm_selection">OK</string>
 </resources>

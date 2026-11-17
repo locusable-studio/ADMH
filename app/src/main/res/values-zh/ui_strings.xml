@@ -292,7 +292,6 @@
     <string name="memory_chat_placeholder">输入问题，查找或整理记忆…</string>
     <string name="chat_send">发送</string>
     <string name="chat_send_failed">发送失败，输入内容已保留。</string>
-    <string name="memory_load_more">加载更多</string>
     <string name="memory_short_filter">短句屏蔽</string>
     <string name="memory_short_filter_hint">隐藏单字及同字重复的记录</string>
     <string name="capture_on">开启</string>
@@ -330,4 +329,6 @@
     <string name="memory_view_original">原文</string>
     <string name="memory_topics_empty">暂无主题</string>
     <string name="warm_embedding_model">提前加载向量模型</string>
+    <string name="collection_close_search">退出搜索</string>
+    <string name="confirm_selection">确定</string>
 </resources>

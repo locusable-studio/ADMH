@@ -40,6 +40,7 @@ internal fun memoryTime(at: Long, pattern: String = "MM-dd HH:mm:ss"): String =
 @Composable
 internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = true, parts: List<MemorySegment> = listOf(memory),
     speakerRecognition: Boolean = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled(),
+    groupOffset: Int = 0, groupSize: Int = parts.size,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val speakerLabel = if (!speakerRecognition) "" else when(memory.speaker.status) {
@@ -62,7 +63,7 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             parts.forEachIndexed { index, part ->
-                Surface(modifier = Modifier.fillMaxWidth(), shape = AppShapes.groupedItem(index, parts.size),
+                Surface(modifier = Modifier.fillMaxWidth(), shape = AppShapes.groupedItem(index + groupOffset, groupSize),
                     color = MaterialTheme.colorScheme.surfaceContainer) {
                     SelectionContainer {
                         Text(com.locusable.admh.ui.components.searchHighlight(part.text), Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -76,73 +77,96 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
 
 @Composable
 internal fun MemoryTopicCard(topic: MemoryTopic, hideShort: Boolean, day: MemoryDay? = null) {
-    val context=LocalContext.current
-    var expanded by rememberSaveable(topic.id,day) { mutableStateOf(false) }
-    var limit by remember(topic.id,day) { mutableIntStateOf(10) }
-    var groups by remember(topic.id,day) { mutableStateOf<List<List<MemorySegment>>>(emptyList()) }
-    var failed by remember(topic.id,day) { mutableStateOf(false) }
-    var loading by remember(topic.id,day) { mutableStateOf(false) }
-    var more by remember(topic.id,day) { mutableStateOf(false) }
-    var retry by remember(topic.id,day) { mutableIntStateOf(0) }
-    val speakerRecognition = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled()
-    var loadedKey by remember(topic.id, day) { mutableStateOf<List<Any>?>(null) }
-    val memoryRevision by MemoryStore.changes.collectAsState()
-    LaunchedEffect(expanded,topic.revision,limit,retry,memoryRevision,day,hideShort) {
-        if(!expanded) return@LaunchedEffect
-        val requestKey = listOf(topic.revision, limit, retry, memoryRevision, hideShort)
-        if (loadedKey == requestKey) return@LaunchedEffect
-        loading=true
-        try {
-            val result=MemoryTopics.sources(context,topic.id,limit+1,day)
-            val prepared = withContext(Dispatchers.Default) {
-                memoryTranscriptGroups(result.take(limit).filter {
-                    com.locusable.admh.domain.text.hasTranscriptContent(it.text) &&
-                        (!hideShort || !isSingleCharacterMemory(it.text))
-                })
-            }
-            more=result.size>limit
-            groups=prepared
-            loadedKey=requestKey
-            failed=false
-        } catch(e: CancellationException) { throw e }
-        catch(_: Exception) { failed=true }
-        finally { loading=false }
-    }
-    Card(Modifier.fillMaxWidth(),shape=AppShapes.container,
-        colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
-        val action = appText(if (expanded) R.string.memory_topic_collapse else R.string.memory_topic_sources)
-        Row(Modifier.fillMaxWidth().disclosureClick(action) { expanded = !expanded }
+    var reading by rememberSaveable(topic.id, day) { mutableStateOf(false) }
+    val title = topic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }
+    val sameDay = memoryTime(topic.startedAt, "yyyy-MM-dd") == memoryTime(topic.endedAt, "yyyy-MM-dd")
+    val time = memoryTime(topic.startedAt, "MM-dd HH:mm") + "–" + memoryTime(topic.endedAt, if (sameDay) "HH:mm" else "MM-dd HH:mm")
+    Card(Modifier.fillMaxWidth(), shape = AppShapes.container,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().disclosureClick(appText(R.string.memory_topic_sources)) { reading = true }
             .padding(com.locusable.admh.ui.components.CollectionCardPadding), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val sameDay = memoryTime(topic.startedAt, "yyyy-MM-dd") == memoryTime(topic.endedAt, "yyyy-MM-dd")
-                Text(memoryTime(topic.startedAt, "MM-dd HH:mm") + "–" +
-                    memoryTime(topic.endedAt, if (sameDay) "HH:mm" else "MM-dd HH:mm"),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(com.locusable.admh.ui.components.searchHighlight(topic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }), style = MaterialTheme.typography.titleMedium)
+                Text(time, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(com.locusable.admh.ui.components.searchHighlight(title), style = MaterialTheme.typography.titleMedium)
             }
-            Box(Modifier.rotate(if (expanded) 90f else 0f)) {
-                com.locusable.admh.ui.common.AppIcon(R.drawable.ic_chevron)
-            }
+            com.locusable.admh.ui.common.AppIcon(R.drawable.ic_chevron)
         }
         if (topic.summary.isNotBlank()) SelectionContainer {
-            Text(com.locusable.admh.ui.components.searchHighlight(topic.summary), Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+            Text(com.locusable.admh.ui.components.searchHighlight(topic.summary),
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (expanded) {
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (failed) com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ }
-                groups.forEach { parts ->
-                    key(parts.first().id) {
-                        MemoryTranscriptContent(parts.first(), parts = parts, speakerRecognition = speakerRecognition)
-                    }
-                }
-                if (more) OutlinedButton(onClick = { limit += 10 }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
-                    Text(appText(R.string.memory_load_more))
+    }
+    if (reading) TopicTranscriptDialog(topic, hideShort, day, title, time) { reading = false }
+}
+
+@Composable
+private fun TopicTranscriptDialog(topic: MemoryTopic, hideShort: Boolean, day: MemoryDay?,
+    title: String, time: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var pages by remember(topic.id, day) { mutableIntStateOf(1) }
+    var rows by remember(topic.id, day) { mutableStateOf<List<MemorySegment>>(emptyList()) }
+    var groups by remember(topic.id, day) { mutableStateOf<List<List<MemorySegment>>>(emptyList()) }
+    var failed by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
+    var more by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    var loadedRevision by remember { mutableStateOf<Pair<Int, Long>?>(null) }
+    val memoryRevision by MemoryStore.changes.collectAsState()
+    val speakerRecognition = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(topic.id, day, topic.revision, memoryRevision, pages, retry) {
+        loading = true
+        try {
+            val revision = topic.revision to memoryRevision
+            val page = loadTimelinePages(pages, 25, rows.lastOrNull(),
+                reached = { a, b -> a.startedAt > b.startedAt || (a.startedAt == b.startedAt && a.id >= b.id) },
+                initialRows = if (loadedRevision == revision) rows else emptyList()) { _, cursor ->
+                MemoryTopics.sources(context, topic.id, 25, day, cursor)
+            }
+            rows = page.rows
+            more = page.hasMore
+            loadedRevision = revision
+            failed = false
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { failed = true }
+        finally { loading = false }
+    }
+    var preparing by remember { mutableStateOf(true) }
+    LaunchedEffect(rows, hideShort) {
+        preparing = true
+        try {
+            groups = withContext(Dispatchers.Default) {
+                memoryTranscriptGroups(rows.filter { com.locusable.admh.domain.text.hasTranscriptContent(it.text) &&
+                    (!hideShort || !isSingleCharacterMemory(it.text)) })
+            }
+        } finally { preparing = false }
+    }
+    com.locusable.admh.ui.components.AutoPagination(listState,
+        enabled = more && !loading && !preparing && !failed, pageKey = rows.lastOrNull()?.id) {
+        loading = true
+        pages = maxOf(pages, (rows.size + 24) / 25) + 1
+    }
+    MemoryReadingDialog(title, time, onDismiss, listState) {
+        groups.forEach { parts ->
+            parts.forEachIndexed { index, part ->
+                item(key = part.id, contentType = "transcript") {
+                    MemoryTranscriptContent(part, showTime = index == 0,
+                        speakerRecognition = speakerRecognition && index == 0, groupOffset = index, groupSize = parts.size)
                 }
             }
         }
-
+        if (failed) item(key = "error") {
+            com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ }
+        }
+        if (loading || preparing || more) item(key = "loading") {
+            Box(Modifier.fillMaxWidth().height(32.dp), contentAlignment = Alignment.Center) {
+                if (loading || preparing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            }
+        }
+        if (!loading && !preparing && !failed && groups.isEmpty() && !more) item(key = "empty") {
+            com.locusable.admh.ui.components.AppEmptyState(appText(R.string.collection_empty))
+        }
     }
 }

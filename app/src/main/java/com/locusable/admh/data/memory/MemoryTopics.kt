@@ -152,9 +152,9 @@ internal object MemoryTopics {
             }
         }
     }
-    suspend fun sources(context: Context, id: String, limit: Int, day: MemoryDay? = null): List<MemorySegment> = HarnessStore.locked(context) { db ->
+    suspend fun sources(context: Context, id: String, limit: Int, day: MemoryDay? = null, after: MemorySegment? = null): List<MemorySegment> = HarnessStore.locked(context) { db ->
         require(limit > 0)
-        db.rawQuery("SELECT m.id FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=? AND m.started_at>=? AND m.started_at<? ORDER BY m.started_at,m.id LIMIT ?", arrayOf(id,(day?.start ?: 0L).toString(),(day?.end ?: Long.MAX_VALUE).toString(),limit.toString())).use { c ->
+        db.rawQuery("SELECT m.id FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=? AND m.started_at>=? AND m.started_at<? AND (m.started_at>? OR (m.started_at=? AND m.id>?)) ORDER BY m.started_at,m.id LIMIT ?", arrayOf(id,(day?.start ?: 0L).toString(),(day?.end ?: Long.MAX_VALUE).toString(),(after?.startedAt ?: -1L).toString(),(after?.startedAt ?: -1L).toString(),after?.id.orEmpty(),limit.toString())).use { c ->
             buildList { while(c.moveToNext()) add(checkNotNull(MemoryStore.read(db,c.getString(0)))) }
         }
     }

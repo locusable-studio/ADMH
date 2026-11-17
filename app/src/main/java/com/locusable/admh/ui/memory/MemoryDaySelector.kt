@@ -1,6 +1,16 @@
 package com.locusable.admh.ui.memory
 
 import com.locusable.admh.domain.memory.CalendarDayStatus
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.CancellationException
@@ -32,13 +42,25 @@ import java.time.temporal.WeekFields
 @Composable
 internal fun MemoryDaySelector(
     selected: LocalDate, today: LocalDate, markerVersion: Any?,
+    query: String, onQueryChange: (String) -> Unit,
     loadMarkers: suspend (YearMonth) -> Map<LocalDate, CalendarDayStatus>,
     onSelect: (LocalDate) -> Unit,
 ) {
+    var searching by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val closeSearch = {
+        onQueryChange("")
+        searching = false
+        focusManager.clearFocus()
+    }
+    BackHandler(enabled = searching) { closeSearch() }
+    LaunchedEffect(searching) { if (searching) focusRequester.requestFocus() }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var monthText by rememberSaveable(selected.toString()) { mutableStateOf(YearMonth.from(selected).toString()) }
     var anchorWidth by remember { mutableIntStateOf(0) }
     val popupWidth = with(LocalDensity.current) { anchorWidth.toDp() }
+    val calendarRowHeight = maxOf(48.dp, (22 * LocalDensity.current.fontScale + 18).dp)
     val month=YearMonth.parse(monthText)
     val locale=AppLanguage.locale()
     val loader by rememberUpdatedState(loadMarkers)
@@ -52,21 +74,51 @@ internal fun MemoryDaySelector(
     }
     Box(Modifier.fillMaxWidth().onSizeChanged { anchorWidth = it.width }) {
         Surface(shape=AppShapes.container,color=MaterialTheme.colorScheme.surface) {
-            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment=Alignment.CenterVertically) {
-                IconButton(onClick={onSelect(selected.minusDays(1))}) {
-                    Box(Modifier.rotate(180f)) { AppIcon(R.drawable.ic_chevron,appText(R.string.memory_previous_day)) }
-                }
-                TextButton(onClick={ if (!expanded) monthText=YearMonth.from(selected).toString(); expanded=!expanded },modifier=Modifier.weight(1f)) {
-                    Text(selected.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)))
-                    Spacer(Modifier.width(4.dp))
-                    Box(Modifier.rotate(if(expanded) 270f else 90f)) {
-                        AppIcon(R.drawable.ic_chevron,appText(if(expanded) R.string.memory_calendar_close else R.string.memory_calendar_open))
+            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment=Alignment.CenterVertically) {
+                if (searching) {
+                    IconButton(onClick = { closeSearch() }) {
+                        Box(Modifier.rotate(180f)) { AppIcon(R.drawable.ic_chevron, appText(R.string.collection_close_search)) }
+                    }
+                    BasicTextField(
+                        value = query, onValueChange = onQueryChange,
+                        modifier = Modifier.weight(1f).fillMaxHeight().focusRequester(focusRequester)
+                            .semantics { contentDescription = appText(R.string.collection_search) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                        decorationBox = { input ->
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                                if (query.isEmpty()) Text(appText(R.string.collection_search),
+                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                input()
+                            }
+                        },
+                    )
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        if (query.isNotEmpty()) IconButton(onClick = { onQueryChange("") }) {
+                            AppIcon(R.drawable.ic_close, appText(R.string.clear_search))
+                        }
+                    }
+                } else {
+                    TextButton(onClick={ if (!expanded) monthText=YearMonth.from(selected).toString(); expanded=!expanded },
+                        modifier=Modifier.weight(1f).height(48.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(selected.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            Spacer(Modifier.width(4.dp))
+                            Box(Modifier.rotate(if(expanded) 270f else 90f)) {
+                                AppIcon(R.drawable.ic_chevron,appText(if(expanded) R.string.memory_calendar_close else R.string.memory_calendar_open))
+                            }
+                        }
+                    }
+                    IconButton(onClick = { expanded = false; searching = true }) {
+                        AppIcon(R.drawable.ic_search, appText(R.string.collection_search))
                     }
                 }
-                IconButton(onClick={onSelect(selected.plusDays(1))},enabled=selected<today) {
-                    AppIcon(R.drawable.ic_chevron,appText(R.string.memory_next_day))
-                }
             }
+
         }
         DropdownMenu(
             expanded = expanded,
@@ -99,7 +151,7 @@ internal fun MemoryDaySelector(
                     Row(Modifier.fillMaxWidth()) {
                         repeat(7) { weekday ->
                             val number=week*7+weekday-offset+1
-                            Box(Modifier.weight(1f).aspectRatio(1f),contentAlignment=Alignment.Center) {
+                            Box(Modifier.weight(1f).height(calendarRowHeight),contentAlignment=Alignment.Center) {
                                 if(number in 1..month.lengthOfMonth()) {
                                     val date=month.atDay(number)
                                     TextButton(onClick={onSelect(date); expanded=false},enabled=date<=today,

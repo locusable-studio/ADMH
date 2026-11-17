@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -111,7 +112,7 @@ internal fun ThemeModeCard() {
                 BoxWithConstraints(Modifier.padding(4.dp)) {
                     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
                     if (maxWidth < (270 * fontScale).dp) {
-                        Column(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().selectableGroup()) {
                             ThemeMode.entries.forEach { option ->
                                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                     .clip(com.locusable.admh.ui.components.AppShapes.container)
@@ -125,22 +126,12 @@ internal fun ThemeModeCard() {
                             }
                         }
                     } else {
-                    val width = (maxWidth - 8.dp) / 3
-
-                    val position by animateFloatAsState(mode.ordinal.toFloat(), spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow), label = "themeSelection")
-                    Box(Modifier.offset(x = (width + 4.dp) * position).width(width).height(48.dp).clip(com.locusable.admh.ui.components.AppShapes.container).background(MaterialTheme.colorScheme.primary))
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ThemeMode.entries.forEach { option ->
-                            val foreground by animateColorAsState(
-                                if (mode == option) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                spring(stiffness = Spring.StiffnessMedium), label = "themeText")
-                            Box(Modifier.weight(1f).height(48.dp).selectable(mode == option, role = Role.RadioButton, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
-                                onClick = { ThemePreference.setMode(context, option) }), contentAlignment = Alignment.Center) {
-                                Text(if (option == ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(option.label), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium,
-                                    color = foreground, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
+                        com.locusable.admh.ui.components.AppSingleChoice(
+                            labels = ThemeMode.entries.map { if (it == ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(it.label) },
+                            selectedIndex = mode.ordinal,
+                            onSelect = { ThemePreference.setMode(context, ThemeMode.entries[it]) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
