@@ -321,4 +321,9 @@
     <string name="capture_resume_message">手机已重启，全天记忆尚未恢复。点按打开应用，继续记录周围对话并转成文字。</string>
     <string name="collection_search">搜索内容</string>
     <string name="collection_empty">暂无内容</string>
+    <string name="custom_vocabulary">自定义词汇</string>
+    <string name="custom_vocabulary_hint">每行一个词。用于新转写的中文同音纠正和英文大小写规范。</string>
+    <string name="custom_vocabulary_placeholder">人名、公司名或专业术语</string>
+    <string name="custom_vocabulary_invalid">每个词 2–64 个字符，最多 500 个。</string>
+    <string name="custom_vocabulary_failed">保存失败，请重试。</string>
 </resources>

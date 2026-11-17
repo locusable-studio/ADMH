@@ -56,7 +56,7 @@ internal fun NoteLibraryToolbar(
     val ink = scheme.onSurfaceVariant
     val shape = com.locusable.admh.ui.components.AppShapes.container
 
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
+    Box(contentAlignment = Alignment.TopEnd) {
         Box {
         Surface(shape = shape, color = scheme.surface, contentColor = ink, shadowElevation = 0.dp) {
             Row(Modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {

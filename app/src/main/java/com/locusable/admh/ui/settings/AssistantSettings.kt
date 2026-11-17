@@ -47,7 +47,7 @@ internal fun OptionSwitch(title: String, description: String, checked: Boolean, 
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(title, style = MaterialTheme.typography.bodyMedium)
                 if (description.isNotEmpty()) com.locusable.admh.ui.components.AppSupportingText(description)
             }
             Spacer(Modifier.width(12.dp))

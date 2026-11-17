@@ -63,7 +63,7 @@ internal fun PermissionStatusCard(icon: Int, title: String, description: String,
             Icon(painterResource(icon), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(title, style = MaterialTheme.typography.bodyMedium)
                 com.locusable.admh.ui.components.AppSupportingText(description)
             }
             Spacer(Modifier.width(12.dp))
@@ -84,7 +84,7 @@ internal fun SettingsRow(title: String, subtitle: String? = null, icon: Int? = n
                 Spacer(Modifier.width(20.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(title, style = MaterialTheme.typography.bodyMedium)
                 if (!subtitle.isNullOrBlank()) com.locusable.admh.ui.components.AppSupportingText(subtitle)
             }
             Spacer(Modifier.width(12.dp))

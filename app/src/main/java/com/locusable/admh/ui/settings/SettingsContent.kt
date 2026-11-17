@@ -60,7 +60,7 @@ if (!permissionsNeedAction) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Icon(painterResource(R.drawable.ic_granted), null, Modifier.size(28.dp))
             Column {
-                Text(appText(R.string.ready), style = MaterialTheme.typography.titleMedium)
+                Text(appText(R.string.ready), style = MaterialTheme.typography.bodyMedium)
                 Text(appText(R.string.permissions_ready), style = MaterialTheme.typography.labelMedium)
             }
         }
@@ -76,12 +76,13 @@ Column(Modifier.fillMaxWidth().clip(com.locusable.admh.ui.components.AppShapes.c
 }
 }
 displayPage == "声纹" -> com.locusable.admh.ui.settings.SpeakersScreen(padding, speakerEdit) { onSpeakerEdit(it) }
+displayPage == "自定义词汇" -> CustomVocabularyPage(padding)
 displayPage == "关于" -> AboutSettingsPage(padding)
     displayPage in listOf("外观", "模型设置", "功能设置") -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
         .verticalScroll(rememberScrollState()).padding(padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsPageTitle(settingLabel(checkNotNull(displayPage)))
         when (displayPage) {
-"功能设置" -> com.locusable.admh.ui.settings.FeatureSettings()
+"功能设置" -> com.locusable.admh.ui.settings.FeatureSettings { onPage("自定义词汇") }
 "外观" -> SettingsGroup {
 ThemeModeCard()
         if (android.os.Build.VERSION.SDK_INT >= 31) {
@@ -90,7 +91,7 @@ ThemeModeCard()
         Row(Modifier.fillMaxWidth().toggleable(value = dynamic, role = Role.Switch,
             onValueChange = { ThemePreference.setDynamic(context, it) }).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(appText(R.string.dynamic_colors), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(appText(R.string.dynamic_colors), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             }
             Switch(checked = dynamic, onCheckedChange = null)
         }

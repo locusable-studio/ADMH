@@ -18,7 +18,7 @@ internal fun LocalModelContent(
     val megabytes = kotlin.math.round(size / 1_000_000.0).toLong()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!compact) {
-            Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             AppDescription(if (ready) appText(R.string.local_model_downloaded, megabytes) else "$megabytes MB")
         }
         when {

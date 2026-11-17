@@ -95,7 +95,14 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(day, query, color, type) { listState.scrollToItem(0) }
     com.locusable.admh.ui.components.AppCollectionList(listState, padding, Modifier.testTag("note-library"), header = {
-        SettingsPageTitle(appText(R.string.note_library))
+        SettingsPageTitle(appText(R.string.note_library), actions = {
+        if (matchingNotes.isNotEmpty()) {
+            NoteLibraryToolbar(colors, selectedColor, showFilters,
+                enabled = true, onToggleFilters = { showFilters = !showFilters },
+                onFilter = { color = it }, types = types, selectedType = selectedType,
+                onTypeFilter = { type = it })
+        }
+        })
         com.locusable.admh.ui.components.AppSearchField(query, { query = it }, appText(R.string.collection_search))
         MemoryDaySelector(day.date, today, Triple(contentDays, summaryRevision, zone),
             loadMarkers = { month ->
@@ -104,12 +111,7 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
                     com.locusable.admh.data.memory.MemoryCalendarStore.month(calendarContext, month, zone, false)
             }
         ) { selectedDate = it.toString() }
-        if (matchingNotes.isNotEmpty()) {
-            NoteLibraryToolbar(colors, selectedColor, showFilters,
-                enabled = true, onToggleFilters = { showFilters = !showFilters },
-                onFilter = { color = it }, types = types, selectedType = selectedType,
-                onTypeFilter = { type = it })
-        }
+
     }) {
         if (filtered.isEmpty()) item(key = "empty") {
             com.locusable.admh.ui.components.AppEmptyState(

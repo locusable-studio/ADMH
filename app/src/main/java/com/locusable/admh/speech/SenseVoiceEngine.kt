@@ -59,7 +59,10 @@ object SenseVoiceEngine {
                     engine.decode(stream)
                     ensureActive()
                     val result = engine.getResult(stream)
-                    timedTranscript(result.text.trim(), result.tokens, result.timestamps, samples.size)
+                    val transcript = timedTranscript(result.text.trim(), result.tokens, result.timestamps, samples.size)
+                    try { com.locusable.admh.data.settings.CustomVocabulary.correct(models.applicationContext, transcript) }
+                    catch (error: CancellationException) { throw error }
+                    catch (_: Exception) { transcript }
                 } finally {
                     stream.release()
                     android.util.Log.i("SpeechInference", "audioMs=${samples.size / 16} waitMs=${acquired - requested} loadMs=${loaded - acquired} decodeMs=${android.os.SystemClock.elapsedRealtime() - loaded}")

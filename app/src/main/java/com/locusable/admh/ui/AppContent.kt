@@ -63,6 +63,7 @@ val navigateBack: () -> Unit = {
         settingsPage == "语音模型" -> settingsPage = "模型设置"
         settingsPage == "声纹模型" -> settingsPage = "模型设置"
         settingsPage == "向量模型" -> settingsPage = "模型设置"
+        settingsPage == "自定义词汇" -> settingsPage = "功能设置"
         settingsPage != null -> settingsPage = null
         else -> settings = false
     }
@@ -101,6 +102,7 @@ MaterialTheme {
             settings && settingsPage == "语音模型" -> settingLabel("模型设置")
             settings && settingsPage == "声纹模型" -> settingLabel("模型设置")
             settings && settingsPage == "向量模型" -> settingLabel("模型设置")
+            settings && settingsPage == "自定义词汇" -> settingLabel("功能设置")
             settings && settingsPage != null -> appText(R.string.settings)
             settings && libraryRequested -> appText(R.string.note_library)
             else -> appText(R.string.home)

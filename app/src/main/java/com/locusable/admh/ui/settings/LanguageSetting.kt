@@ -44,7 +44,7 @@ internal fun LanguageSetting() {
                             AppLanguage.select(tag)
                         })) {
                         Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                             if (selected == tag) Icon(painterResource(R.drawable.ic_language_selected), null, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
