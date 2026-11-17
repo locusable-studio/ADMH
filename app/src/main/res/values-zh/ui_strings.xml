@@ -293,7 +293,7 @@
     <string name="chat_send">发送</string>
     <string name="chat_send_failed">发送失败，输入内容已保留。</string>
     <string name="memory_short_filter">短句屏蔽</string>
-    <string name="memory_short_filter_hint">隐藏单字及同字重复的记录</string>
+    <string name="memory_short_filter_hint">隐藏单字、同字重复、英语/俄语/法语等语言的单个词及两字以内的日语和韩语记录，标点不计</string>
     <string name="capture_on">开启</string>
     <string name="capture_off">关闭</string>
     <string name="capture_permissions_hint">需要麦克风权限</string>

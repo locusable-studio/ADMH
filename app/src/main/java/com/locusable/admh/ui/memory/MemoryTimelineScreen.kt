@@ -30,6 +30,7 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
     var zone by remember { mutableStateOf(java.time.ZoneId.systemDefault()) }
     var selectedDate by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(today.toString()) }
     val day = MemoryDay(java.time.LocalDate.parse(selectedDate), zone)
+    var resumeRevision by remember { mutableIntStateOf(0) }
     LaunchedEffect(today,zone) {
         val next = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         kotlinx.coroutines.delay(maxOf(1L,next-System.currentTimeMillis()+100))
@@ -41,6 +42,7 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
     DisposableEffect(owner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                resumeRevision++
                 val current = java.time.LocalDate.now()
                 if (selectedDate == today.toString()) selectedDate = current.toString()
                 today = current
@@ -61,10 +63,12 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
     var retry by remember { mutableIntStateOf(0) }
     var more by remember(query,day,topicsOnly) { mutableStateOf(false) }
     var error by remember(query,day,topicsOnly) { mutableStateOf(false) }
-    var loadedRevision by remember(query,day,topicsOnly) { mutableStateOf<Pair<Long, Long>?>(null) }
+    var loadedRevision by remember(query,day,topicsOnly) { mutableStateOf<Triple<Long, Long, Int>?>(null) }
     var requestGeneration by remember { mutableLongStateOf(0) }
     var loading by remember(query,day,topicsOnly) { mutableStateOf(true) }
-    LaunchedEffect(query, day, topicsOnly, revision, topicRevision, requestedPages, retry) {
+    val listState = remember(day, query, topicsOnly) { androidx.compose.foundation.lazy.LazyListState() }
+    var initiallyPositioned by remember(day, query, topicsOnly) { mutableStateOf(false) }
+    LaunchedEffect(query, day, topicsOnly, revision, topicRevision, resumeRevision, requestedPages, retry) {
         val request = ++requestGeneration
         loading = true
         try {
@@ -72,21 +76,26 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
             val keepThrough = if (query.isBlank()) memories.lastOrNull() else null
             val page = loadTimelinePages(requestedPages, 50, keepThrough,
                 reached = { row, old -> row.startedAt < old.startedAt || (row.startedAt == old.startedAt && row.id <= old.id) },
-                initialRows = if (loadedRevision == (revision to topicRevision)) memories else emptyList(),
+                initialRows = if (loadedRevision == Triple(revision, topicRevision, resumeRevision)) memories else emptyList(),
                 fetch = { offset, cursor ->
                     MemoryTopics.timeline(context, cursor?.startedAt ?: Long.MAX_VALUE, cursor?.id ?: "\uffff", day, topicsOnly, query.trim())
                 })
             val newMemories = page.rows.distinctBy { it.id }
+            val resumed = loadedRevision?.third != resumeRevision
+            val stayAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
             memories = newMemories
-            loadedRevision = revision to topicRevision
+            if (!initiallyPositioned || resumed || stayAtTop) {
+                listState.requestScrollToItem(0)
+                initiallyPositioned = true
+            }
+
+            loadedRevision = Triple(revision, topicRevision, resumeRevision)
             more = page.hasMore
             error = false
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { error = true }
         finally { if (requestGeneration == request) loading = false }
     }
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(day,query,topicsOnly) { listState.scrollToItem(0) }
     val visibleMemories = remember(memories, hideShort) {
         groupMemoryTimeline(memories.filter { entry ->
             entry.hasContent && (entry.memory?.let { com.locusable.admh.domain.text.hasTranscriptContent(it.text) } ?: true) &&

@@ -292,7 +292,7 @@
     <string name="chat_send">Send</string>
     <string name="chat_send_failed">Could not send. Your text is still here.</string>
     <string name="memory_short_filter">Hide short entries</string>
-    <string name="memory_short_filter_hint">Hide single-character and repeated-character entries</string>
+    <string name="memory_short_filter_hint">Hide single or repeated characters, single words in English, Russian, French and similar languages, and Japanese or Korean entries of up to two characters, excluding punctuation</string>
     <string name="capture_on">On</string>
     <string name="capture_off">Off</string>
     <string name="capture_permissions_hint">Microphone permission required</string>

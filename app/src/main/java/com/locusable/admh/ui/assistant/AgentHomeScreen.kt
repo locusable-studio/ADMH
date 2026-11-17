@@ -256,19 +256,14 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
 
 @Composable
 private fun HomeNavigationButton(title: String, icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier) {
-        val showIcon = maxWidth >= (104 * androidx.compose.ui.platform.LocalDensity.current.fontScale).dp
-        FilledTonalButton(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            shape = CircleShape,
-            colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
-            if (showIcon) {
-                Icon(androidx.compose.ui.res.painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(title, style = MaterialTheme.typography.labelLarge,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        }
+    FilledTonalButton(onClick = onClick, modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
+        shape = CircleShape,
+        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
+        Icon(androidx.compose.ui.res.painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(title, style = MaterialTheme.typography.labelLarge,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
