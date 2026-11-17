@@ -19,7 +19,7 @@ class TopicSummarizerTest {
     private fun response(vararg sources: List<String>): String {
         val json=JSONObject().put("topics",JSONArray(sources.map {
             JSONObject()
-                .put("sources",JSONArray(it)).put("continues_previous",false)
+                .put("is_other",false).put("sources",JSONArray(it)).put("continues_previous",false)
         }))
         return JSONObject().put("status","completed").put("output",JSONArray().put(JSONObject().put("type","message")
             .put("content",JSONArray().put(JSONObject().put("type","output_text").put("text",json.toString()))))).toString()
@@ -46,8 +46,8 @@ class TopicSummarizerTest {
         } catch(_: IllegalArgumentException) { }
         assertEquals(3,calls)
     }
-    @Test fun fiftySourcesAreJudgedInOneRequestIncludingInterruption() = runBlocking {
-        val rows = (1..50).map { i ->
+    @Test fun hundredSourcesAreJudgedInOneRequestIncludingInterruption() = runBlocking {
+        val rows = (1..100).map { i ->
             MemorySegment("m$i", "s", i * 1000L, i * 1000L + 100,
                 if (i == 8) "没听清刚刚那句话" else "继续讨论数据库修复步骤$i")
         }
@@ -55,7 +55,7 @@ class TopicSummarizerTest {
         val result = TopicPartitioner.partition(TopicBatch(rows, null, emptyList()), config) { _, _, body ->
             calls++
             val input = JSONObject(body.getJSONArray("input").getJSONObject(0).getString("content"))
-            assertEquals(50, input.getJSONArray("new_sources").length())
+            assertEquals(100, input.getJSONArray("new_sources").length())
             response(rows.map { it.id })
         }
         assertEquals(1, calls)

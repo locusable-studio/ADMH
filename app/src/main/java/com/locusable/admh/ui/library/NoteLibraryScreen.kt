@@ -67,10 +67,7 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
     val matchingNotes = remember(dayNotes, query) {
         val term = query.trim()
         dayNotes.filter { note ->
-                (listOf(note.text, note.title, note.reminderTitle, note.measurementEntry?.metric.orEmpty(),
-                    note.measurementEntry?.quantity.orEmpty(), note.ledgerEntry?.amountLabel.orEmpty(),
-                    note.ledgerEntry?.people?.joinToString().orEmpty(), note.ledgerEntry?.items?.joinToString().orEmpty()) +
-                    note.tags + note.items.flatMap { listOf(it.name, it.location) }).any { it.contains(term, ignoreCase = true) }
+            com.locusable.admh.ui.cards.cardSearchText(note).any { it.contains(term, ignoreCase = true) }
         }
     }
     val selectedType = type?.takeIf { value -> matchingNotes.any { noteTypeFilter(it) == value } }
@@ -129,7 +126,9 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
             items(filtered, key = { it.id }) { note ->
                 Surface(Modifier.fillMaxWidth().testTag("note-${note.id}"), shape = com.locusable.admh.ui.components.AppShapes.container,
                     color = recordContainerColor(note.category, note.colorIndex), contentColor = recordForegroundColor(note.category, note.colorIndex)) {
-                    RecordCardContent(note, onArchive, showColors = !note.archived, onSetColor = onSetColor)
+                    CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
+                        RecordCardContent(note, onArchive, showColors = !note.archived, onSetColor = onSetColor)
+                    }
                 }
             }
     }

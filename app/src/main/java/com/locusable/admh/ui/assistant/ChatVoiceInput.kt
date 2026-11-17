@@ -2,6 +2,9 @@ package com.locusable.admh.ui.assistant
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -33,6 +36,9 @@ internal fun ChatVoiceInput(finishRequested: Boolean, onDismiss: () -> Unit, onR
     val permitted = remember { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
     var session by remember { mutableStateOf<SpeakerEnrollment.Session?>(null) }
     var transcribing by remember { mutableStateOf(false) }
+    var remainingSeconds by remember { mutableIntStateOf(30) }
+    var timedOut by remember { mutableStateOf(false) }
+    val finishing = finishRequested || timedOut
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) dismiss() else failure(appText(R.string.microphone_denied))
     }
@@ -43,8 +49,8 @@ internal fun ChatVoiceInput(finishRequested: Boolean, onDismiss: () -> Unit, onR
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer); session?.close() }
     }
-    LaunchedEffect(finishRequested, session) {
-        if (finishRequested) session?.finishPart()
+    LaunchedEffect(finishing, session) {
+        if (finishing) session?.finishPart()
     }
     LaunchedEffect(Unit) {
         val model = SpeechModelStore.get(context)
@@ -61,13 +67,22 @@ internal fun ChatVoiceInput(finishRequested: Boolean, onDismiss: () -> Unit, onR
             owned = SpeakerEnrollment.begin()
             owned.startPart()
             session = owned
-            val limit = launch { delay(60_000); owned.finishPart() }
-            val emitted = try {
+            val limit = launch {
+                val deadline = android.os.SystemClock.elapsedRealtime() + 30_000L
+                while (true) {
+                    val remaining = deadline - android.os.SystemClock.elapsedRealtime()
+                    remainingSeconds = ((remaining.coerceAtLeast(0) + 999) / 1_000).toInt()
+                    if (remaining <= 0) break
+                    delay(minOf(remaining, 1_000L))
+                }
+                timedOut = true
+            }
+            try {
                 com.locusable.admh.speech.LiveVoiceInput.transcribe(context, owned,
                     onAudioFinished = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { session = null; transcribing = true } },
                     onText = { text -> result(text) })
             } finally { limit.cancel() }
-            if (emitted) complete() else failure(appText(R.string.chat_voice_empty))
+            complete()
         } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
             failure(appText(R.string.chat_voice_failed))
         } catch (cancelled: CancellationException) {
@@ -78,16 +93,28 @@ internal fun ChatVoiceInput(finishRequested: Boolean, onDismiss: () -> Unit, onR
             failure(appText(R.string.chat_voice_failed))
         } finally { owned?.close(); session = null }
     }
-    Surface(shape = com.locusable.admh.ui.components.AppShapes.container) {
-        androidx.compose.foundation.layout.Row(
-            androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        ) {
-            Text(appText(if (transcribing || finishRequested) R.string.chat_voice_transcribing else R.string.chat_voice_listening),
-                modifier = androidx.compose.ui.Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            IconButton(onClick = onDismiss) {
-                com.locusable.admh.ui.common.AppIcon(R.drawable.ic_close, appText(R.string.cancel))
-            }
+    Surface(shape = androidx.compose.foundation.shape.CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 2.dp) {
+    Row(
+        androidx.compose.ui.Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (transcribing || finishing) {
+            CircularProgressIndicator(modifier = androidx.compose.ui.Modifier.size(14.dp), strokeWidth = 1.5.dp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_mic), contentDescription = null,
+                modifier = androidx.compose.ui.Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Text(appText(if (transcribing || finishing) R.string.chat_voice_transcribing else R.string.chat_voice_listening),
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!transcribing && !finishing) {
+            Text("0:%02d".format(java.util.Locale.ROOT, remainingSeconds),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
     }
 }

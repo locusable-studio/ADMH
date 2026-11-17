@@ -61,7 +61,7 @@ if (!permissionsNeedAction) {
             Icon(painterResource(R.drawable.ic_granted), null, Modifier.size(28.dp))
             Column {
                 Text(appText(R.string.ready), style = MaterialTheme.typography.titleMedium)
-                Text(appText(R.string.permissions_ready), style = MaterialTheme.typography.bodySmall)
+                Text(appText(R.string.permissions_ready), style = MaterialTheme.typography.labelMedium)
             }
         }
     }

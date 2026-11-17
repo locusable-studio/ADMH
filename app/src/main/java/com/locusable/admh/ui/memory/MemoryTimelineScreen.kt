@@ -5,7 +5,6 @@ import com.locusable.admh.domain.memory.isSingleCharacterMemory
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.domain.memory.MemoryTimelineEntry
 import com.locusable.admh.data.memory.MemoryTopics
-import com.locusable.admh.data.memory.MemoryVectors
 
 import com.locusable.admh.capture.*
 
@@ -53,11 +52,9 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
     }
     val hideShort = rememberHideShortMemories()
     val revision by MemoryStore.changes.collectAsState()
-    val vectorRevision by MemoryVectors.changes.collectAsState()
     val topicRevision by MemoryTopics.changes.collectAsState()
     val summaryRevision by com.locusable.admh.data.memory.DailyMemoryStore.changes.collectAsState()
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-    val searchRevision = if (query.isNotBlank()) vectorRevision else 0L
     var memories by remember(query,day) { mutableStateOf<List<MemoryTimelineEntry>>(emptyList()) }
     var requestedPages by remember(query,day) { mutableIntStateOf(1) }
     var retry by remember { mutableIntStateOf(0) }
@@ -65,7 +62,7 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
     var error by remember(query,day) { mutableStateOf(false) }
     var requestGeneration by remember { mutableLongStateOf(0) }
     var loading by remember(query,day) { mutableStateOf(true) }
-    LaunchedEffect(query, day, revision, searchRevision, topicRevision, requestedPages, retry) {
+    LaunchedEffect(query, day, revision, topicRevision, requestedPages, retry) {
         val request = ++requestGeneration
         loading = true
         try {
@@ -74,7 +71,7 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
             val page = loadTimelinePages(requestedPages, 50, keepThrough,
                 reached = { row, old -> row.startedAt < old.startedAt || (row.startedAt == old.startedAt && row.id <= old.id) },
                 fetch = { offset, cursor ->
-                    if (query.isNotBlank()) MemoryVectors.search(context, query.trim(), after = day.start, before = day.end, offset = offset, limit = 50).map {
+                    if (query.isNotBlank()) com.locusable.admh.data.harness.HarnessStore.locked(context) { db -> MemoryStore.search(db, query.trim(), day.start, day.end, offset, 50) }.map {
                         MemoryTimelineEntry("raw-${it.id}", it.startedAt, memory = it, hiddenByShortFilter = isSingleCharacterMemory(it.text))
                     }
                     else MemoryTopics.timeline(context, cursor?.startedAt ?: Long.MAX_VALUE, cursor?.id ?: "\uffff", day)
@@ -113,7 +110,7 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
                 else {
                     Card(Modifier.fillMaxWidth(), shape = com.locusable.admh.ui.components.AppShapes.container,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Box(Modifier.padding(16.dp)) { MemoryTranscriptContent(checkNotNull(entry.memory), parts = entry.transcriptParts) }
+                        Box(Modifier.padding(16.dp)) { CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) { MemoryTranscriptContent(checkNotNull(entry.memory), parts = entry.transcriptParts) } }
                     }
                 }
             }

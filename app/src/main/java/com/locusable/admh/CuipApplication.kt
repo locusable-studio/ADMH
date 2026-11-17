@@ -41,6 +41,15 @@ class CuipApplication : Application() {
             com.locusable.admh.capture.MemoryProcessingWorker.recover(this@CuipApplication)
         }
         scope.launch {
+            combine(com.locusable.admh.data.harness.ConversationVectors.changes,
+                EmbeddingModelStore.get(this@CuipApplication).state) { _, model -> model }
+                .debounce(1500)
+                .collect { model ->
+                    if (model == EmbeddingModelState.Ready)
+                        com.locusable.admh.data.harness.ConversationVectorWorker.enqueue(this@CuipApplication)
+                }
+        }
+        scope.launch {
             AiSettings.changes.collect {
                 val ready = AiSettings.ready(this@CuipApplication)
                 CardRepository.list(this@CuipApplication).filter { !it.archived && (it.aiState in setOf("pending", "awaiting_model") ||

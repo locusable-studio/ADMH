@@ -9,11 +9,11 @@ internal data class MemorySegment(val id: String, val sessionId: String, val sta
 internal data class SummaryBatch(val id: String, val ids: List<String>, val input: String, val createdAt: Long)
 internal data class SummaryStatus(val pending: Boolean = false, val error: String = "")
 
-internal const val TOPIC_BATCH_SIZE = 50
-internal data class MemoryTopic(val id: String, val title: String, val summary: String, val startedAt: Long, val endedAt: Long, val revision: Int, val closed: Boolean = false)
+internal const val TOPIC_BATCH_SIZE = 100
+internal data class MemoryTopic(val id: String, val title: String, val summary: String, val startedAt: Long, val endedAt: Long, val revision: Int, val closed: Boolean = false, val isOther: Boolean = false)
 internal data class MemoryTimelineEntry(val id: String, val startedAt: Long, val memory: MemorySegment? = null, val topic: MemoryTopic? = null, val hiddenByShortFilter: Boolean = false, val transcriptParts: List<MemorySegment> = emptyList(), val hasContent: Boolean = true)
 internal data class TopicBatch(val memories: List<MemorySegment>, val previous: MemoryTopic?, val context: List<MemorySegment>)
-internal data class TopicDraft(val sources: List<String>, val continues: Boolean)
+internal data class TopicDraft(val sources: List<String>, val continues: Boolean, val isOther: Boolean = false)
 
 internal fun validateTopicDrafts(batch: TopicBatch, drafts: List<TopicDraft>) {
     require(drafts.isNotEmpty() && drafts.size <= batch.memories.size)
@@ -26,7 +26,7 @@ internal fun validateTopicDrafts(batch: TopicBatch, drafts: List<TopicDraft>) {
         require(rows.all { java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() == day }) {
             "A topic cannot cross calendar days"
         }
-        require(!draft.continues || (index == 0 && batch.previous != null && !batch.previous.closed &&
+        require(!draft.continues || (index == 0 && batch.previous != null && !batch.previous.closed && draft.isOther == batch.previous.isOther &&
             batch.memories.first().startedAt >= (batch.context.maxOfOrNull { it.startedAt } ?: batch.previous.endedAt) &&
             java.time.Instant.ofEpochMilli(batch.memories.first().startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate() ==
                 java.time.Instant.ofEpochMilli(batch.previous.startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()))

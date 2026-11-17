@@ -29,25 +29,40 @@ internal object AmbientRecorder {
     internal val mutableState = MutableStateFlow(CaptureState())
     val state = mutableState.asStateFlow()
     private fun prefs(context: Context) = context.getSharedPreferences("ambient-capture", Context.MODE_PRIVATE)
+    internal val recoveryCompleted = CompletableDeferred<Unit>()
+    internal fun requested(context: Context): Boolean = prefs(context).getBoolean("enabled", prefs(context).getBoolean("active", false))
+    internal fun rememberEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("enabled", enabled).apply()
+        if (!enabled) MemoryRecoveryReceiver.dismiss(context)
+    }
+    fun resumeIfEnabled(context: Context) {
+        if (requested(context) && canToggleMemoryCapture(context)) start(context)
+    }
     fun recover(context: Context) {
-        if (prefs(context).getBoolean("active", false) && !state.value.recording) {
-            mutableState.value = CaptureState(error = appText(R.string.capture_interrupted))
-            persist(context, false, appText(R.string.capture_interrupted))
-        } else if (!state.value.recording) mutableState.value = CaptureState(error = prefs(context).getString("error", "").orEmpty())
-        if (!state.value.recording) AmbientChunk.finishInterruptedSessions(context)
-        AmbientChunk.pending(context).forEach { AmbientChunk.enqueue(context, it) }
+        try {
+            if (!prefs(context).contains("enabled")) rememberEnabled(context, prefs(context).getBoolean("active", false))
+            if (prefs(context).getBoolean("active", false) && !state.value.recording) {
+                mutableState.value = CaptureState(error = appText(R.string.capture_interrupted))
+                persist(context, false, appText(R.string.capture_interrupted))
+            } else if (!state.value.recording) mutableState.value = CaptureState(error = prefs(context).getString("error", "").orEmpty())
+            if (!state.value.recording) AmbientChunk.finishInterruptedSessions(context)
+            AmbientChunk.pending(context).forEach { AmbientChunk.enqueue(context, it) }
+        } finally { recoveryCompleted.complete(Unit) }
     }
     fun start(context: Context) {
         if (state.value.recording || state.value.stopping || SpeakerEnrollment.isActive()) return
+        rememberEnabled(context, true)
         ContextCompat.startForegroundService(context, Intent(context, AmbientCaptureService::class.java))
     }
     suspend fun stop(context: Context) {
+        rememberEnabled(context, false)
         if (!state.value.recording && !state.value.stopping) return
         context.startService(Intent(context, AmbientCaptureService::class.java).setAction(AmbientCaptureService.STOP))
         withTimeout(5000) { state.first { !it.recording && !it.stopping } }
     }
     internal fun persist(context: Context, active: Boolean, error: String = "") {
         prefs(context).edit().putBoolean("active", active).putString("error", error).apply()
+        if (active) MemoryRecoveryReceiver.dismiss(context)
     }
 }
 
@@ -64,6 +79,7 @@ class AmbientCaptureService : Service() {
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) {
+            AmbientRecorder.rememberEnabled(this, false)
             explicitStop = true
             AmbientRecorder.mutableState.value = AmbientRecorder.state.value.copy(stopping = true)
             job?.cancel() ?: finish("")

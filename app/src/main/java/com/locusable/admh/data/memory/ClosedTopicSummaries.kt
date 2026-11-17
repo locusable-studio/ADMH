@@ -13,7 +13,7 @@ import com.locusable.admh.data.inTransaction
 
 internal object ClosedTopicSummaries {
     suspend fun next(context: Context): ClosedTopicBatch? = HarnessStore.locked(context) { db ->
-        val topic = db.rawQuery("SELECT id FROM memory_topic WHERE closed=1 AND title='' ORDER BY started_at,id LIMIT 1",null).use {
+        val topic = db.rawQuery("SELECT id FROM memory_topic WHERE closed=1 AND is_other=0 AND title='' ORDER BY started_at,id LIMIT 1",null).use {
             if (it.moveToFirst()) checkNotNull(MemoryTopics.topic(db,it.getString(0))) else return@locked null
         }
         var at = -1L

@@ -238,6 +238,7 @@ internal object HarnessStore {
 
     fun appendLocked(db: SQLiteDatabase, session: String, run: String, event: JSONObject) {
         db.execSQL("INSERT INTO harness_event(session_id, run_id, payload) VALUES (?, ?, ?)", arrayOf(session, run, JSONObject(event.toString()).apply { if (!has("at")) put("at", System.currentTimeMillis()) }.toString()))
+        ConversationVectors.changes.value++
     }
 
     fun eventsLocked(db: SQLiteDatabase, session: String): JSONArray = db.rawQuery(

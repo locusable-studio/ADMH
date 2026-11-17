@@ -26,3 +26,10 @@ internal fun ledgerSupportingText(record: CardRecord): String {
     val displayed = cardStructuredText(record) + cardHeading(record)
     return text.takeUnless { candidate -> displayed.any { comparableCardText(it) == comparableCardText(candidate) } }.orEmpty()
 }
+
+internal fun cardSearchText(record: CardRecord): List<String> =
+    listOf(cardHeading(record)) + cardStructuredText(record) + record.tags + when (record.category) {
+        "ledger" -> listOf(ledgerSupportingText(record))
+        "todo", "item", "measurement" -> emptyList()
+        else -> listOf(record.displayText)
+    }

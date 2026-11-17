@@ -13,9 +13,9 @@ internal object MemoryTopicTools {
         val count = db.rawQuery("SELECT COUNT(*) FROM memory_topic_source WHERE topic_id=?", arrayOf(topic.id)).use {
             it.moveToFirst(); it.getLong(0)
         }
-        return JSONObject().put("id", topic.id).put("title", topic.title).put("summary", topic.summary)
+        return JSONObject().put("id", topic.id).put("title", if(topic.isOther) com.locusable.admh.appText(com.locusable.admh.R.string.memory_topic_other) else topic.title).put("is_other", topic.isOther).put("summary", topic.summary)
             .put("started_at", topic.startedAt).put("ended_at", topic.endedAt).put("revision", topic.revision)
-            .put("state", if (!topic.closed) "open" else if (topic.title.isBlank()) "pending_summary" else "summarized")
+            .put("state", if (topic.isOther) "other" else if (!topic.closed) "open" else if (topic.title.isBlank()) "pending_summary" else "summarized")
             .put("source_count", count)
     }
 

@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.locusable.admh.data.harness.createHarnessTables
+import com.locusable.admh.data.harness.createConversationVectors
 import com.locusable.admh.data.memory.createDailyMemorySummaries
 import com.locusable.admh.capture.createMemoryProcessingQueue
 import com.locusable.admh.data.memory.createMemoryTopics
@@ -19,7 +20,7 @@ import org.json.JSONObject
 
 /** The recording store serializes access. Only one database handle is needed per app process. */
 internal class RecordingDatabase private constructor(context: Context, path: String) :
-    SQLiteOpenHelper(context, path, null, 12) {
+    SQLiteOpenHelper(context, path, null, 14) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -80,6 +81,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         db.execSQL("CREATE INDEX indexed_term_lookup ON indexed_term(term, card_id)")
         db.createRecordingDetails()
         db.createHarnessTables()
+        db.createConversationVectors()
         db.createMemoryTables()
         db.createMemoryTopics()
         db.createStandaloneMemories()
@@ -95,6 +97,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         if (oldVersion < 7) db.createMemoryVectors()
         if (oldVersion < 8) db.createSpeakerTables()
         if (oldVersion < 9) db.createMemoryTopics()
+        if (oldVersion in 9..12) db.execSQL("ALTER TABLE memory_topic ADD COLUMN is_other INTEGER NOT NULL DEFAULT 0")
         if (oldVersion < 10) {
             if (oldVersion >= 9) {
                 db.execSQL("ALTER TABLE memory_topic ADD COLUMN closed INTEGER NOT NULL DEFAULT 1")
@@ -114,6 +117,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
             db.createDailyMemorySummaries()
         }
         if (oldVersion < 4) db.createHarnessTables()
+        if (oldVersion < 14) db.createConversationVectors()
         if (oldVersion < 3) db.execSQL("ALTER TABLE conversation_turn ADD COLUMN replyTo TEXT NOT NULL DEFAULT ''")
         if (oldVersion < 2) {
             db.createRecordingDetails()

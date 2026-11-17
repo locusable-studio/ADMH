@@ -121,6 +121,8 @@ internal class NoteHarnessRunner(
                 com.locusable.admh.data.memory.MemoryVectors.search(context, args.getString("query"),
                     queryWindow.after, queryWindow.before, args.optInt("offset", 0), limit + 1, speaker = args.optString("speaker"))
             } else null
+            val conversationVector = if (call.name == "recall_conversation")
+                com.locusable.admh.data.harness.ConversationVectors.embedQuery(context, call.arguments) else null
             val search = if (call.name == "search_notes") search(call.arguments, queryWindow) else null
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
@@ -193,7 +195,7 @@ internal class NoteHarnessRunner(
                             if (more) changes.remove(20)
                             HarnessResult(JSONObject().put("status", "ok").put("changes", changes).put("has_more", more).put("next_offset", offset + changes.length()))
                         }
-                        "recall_conversation" -> HarnessResult(ConversationRecall.query(db, active.sessionId, call.arguments, queryWindow))
+                        "recall_conversation" -> HarnessResult(ConversationRecall.query(db, active.sessionId, call.arguments, queryWindow, conversationVector))
                         "update_task" -> {
                             require(call.arguments.toString().length <= 8000)
                             db.execSQL("UPDATE harness_run SET task = ?, updated_at = ? WHERE id = ?", arrayOf(call.arguments.toString(), System.currentTimeMillis(), active.id))

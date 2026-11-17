@@ -50,7 +50,7 @@ internal fun SettingsBackPill(title: String, onBack: () -> Unit) {
             Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_back), null, tint = MaterialTheme.colorScheme.primary)
             }
-            Text(title, Modifier.weight(1f, fill = false).padding(end = 20.dp), fontWeight = FontWeight.Medium,
+            Text(title, Modifier.weight(1f, fill = false).padding(end = 20.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
@@ -120,7 +120,7 @@ internal fun ThemeModeCard() {
                                     .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     RadioButton(selected = mode == option, onClick = null)
                                     Spacer(Modifier.width(8.dp))
-                                    Text(if (option == ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(option.label), Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                                    Text(if (option == ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(option.label), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
                                 }
                             }
                         }
@@ -136,7 +136,7 @@ internal fun ThemeModeCard() {
                                 spring(stiffness = Spring.StiffnessMedium), label = "themeText")
                             Box(Modifier.weight(1f).height(48.dp).selectable(mode == option, role = Role.RadioButton, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
                                 onClick = { ThemePreference.setMode(context, option) }), contentAlignment = Alignment.Center) {
-                                Text(if (option == ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(option.label), fontWeight = FontWeight.Medium,
+                                Text(if (option == ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(option.label), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium,
                                     color = foreground, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             }
                         }

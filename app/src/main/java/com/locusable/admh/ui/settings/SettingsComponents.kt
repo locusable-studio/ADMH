@@ -139,7 +139,7 @@ internal fun AboutSettingsPage(contentPadding: PaddingValues, onBack: (() -> Uni
                 Column(Modifier.padding(20.dp)) {
                     Text(appText(R.string.version), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(info.versionName ?: "—", style = MaterialTheme.typography.displaySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text(appText(R.string.build_number, info.longVersionCode), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(appText(R.string.build_number, info.longVersionCode), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             LanguageSetting()

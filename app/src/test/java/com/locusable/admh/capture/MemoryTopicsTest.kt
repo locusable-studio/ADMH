@@ -80,5 +80,28 @@ class MemoryTopicsTest {
         validateTopicDrafts(TopicBatch(listOf(long, short, next), null, emptyList()),
             listOf(draft("a", "b", "c")))
     }
+    @Test fun mergesAdjacentOtherGroupsAndContinuesPreviousOtherAcrossBatches() {
+        val otherBatch = batch.copy(previous = previous.copy(isOther = true))
+        val result = com.locusable.admh.application.memory.mergeOtherTopicDrafts(otherBatch,
+            listOf(TopicDraft(listOf("a"), false, true), TopicDraft(listOf("b", "c"), false, true)))
+        assertEquals(listOf(TopicDraft(listOf("a", "b", "c"), true, true)), result)
+    }
 
+    @Test fun otherGroupsNeverMergeAcrossImportantTopics() {
+        val drafts = listOf(TopicDraft(listOf("a"), false, true),
+            TopicDraft(listOf("b"), false, false), TopicDraft(listOf("c"), false, true))
+        assertEquals(drafts, com.locusable.admh.application.memory.mergeOtherTopicDrafts(batch, drafts))
+    }
+
+    @Test fun continuationCannotChangeTopicKind() {
+        rejects(drafts = arrayOf(TopicDraft(listOf("a", "b", "c"), true, true)))
+    }
+
+    @Test fun otherGroupsDoNotContinueAcrossDays() {
+        val later = batch.copy(previous = previous.copy(isOther = true), memories = batch.memories.map {
+            it.copy(startedAt = it.startedAt + 86_400_000L, endedAt = it.endedAt + 86_400_000L)
+        })
+        val drafts = listOf(TopicDraft(listOf("a", "b", "c"), false, true))
+        assertEquals(drafts, com.locusable.admh.application.memory.mergeOtherTopicDrafts(later, drafts))
+    }
 }

@@ -62,7 +62,7 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
                 Surface(modifier = Modifier.fillMaxWidth(), shape = AppShapes.groupedItem(index, parts.size),
                     color = MaterialTheme.colorScheme.surfaceContainer) {
                     SelectionContainer {
-                        Text(part.text, Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        Text(com.locusable.admh.ui.components.searchHighlight(part.text), Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                             style = MaterialTheme.typography.bodyMedium)
                     }
                 }
@@ -105,7 +105,7 @@ internal fun MemoryTopicCard(topic: MemoryTopic, hideShort: Boolean, day: Memory
                 Text(memoryTime(topic.startedAt, "MM-dd HH:mm") + "–" +
                     memoryTime(topic.endedAt, if (sameDay) "HH:mm" else "MM-dd HH:mm"),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(topic.title.ifBlank { appText(R.string.memory_topic_untitled) }, style = MaterialTheme.typography.titleMedium)
+                Text(if (topic.isOther) appText(R.string.memory_topic_other) else topic.title.ifBlank { appText(R.string.memory_topic_untitled) }, style = MaterialTheme.typography.titleMedium)
             }
             Box(Modifier.rotate(if (expanded) 90f else 0f)) {
                 com.locusable.admh.ui.common.AppIcon(R.drawable.ic_chevron)

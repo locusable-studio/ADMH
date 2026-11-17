@@ -20,16 +20,16 @@ internal fun LedgerCardContent(record: CardRecord) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(shape = MaterialTheme.shapes.small, color = foreground.copy(alpha = 0.08f), contentColor = foreground) {
-                Text(settingLabel(entry.typeLabel), Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                Text(com.locusable.admh.ui.components.searchHighlight(settingLabel(entry.typeLabel)), Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             }
-            Text(entry.amountLabel, style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+            Text(com.locusable.admh.ui.components.searchHighlight(entry.amountLabel), style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Bold, color = foreground)
             if (entry.people.isNotEmpty()) LedgerAssociation(R.drawable.ic_nav_profile, appText(R.string.people), entry.people.joinToString("、"))
             if (entry.items.isNotEmpty()) LedgerAssociation(R.drawable.ic_inventory, appText(R.string.related_items), entry.items.joinToString("、"))
         }
         val supporting = ledgerSupportingText(record)
-        if (supporting.isNotBlank()) Text(supporting, style = MaterialTheme.typography.bodyMedium, color = foreground.copy(alpha = 0.75f))
+        if (supporting.isNotBlank()) Text(com.locusable.admh.ui.components.searchHighlight(supporting), style = MaterialTheme.typography.bodyMedium, color = foreground.copy(alpha = 0.75f))
     }
 }
 
@@ -37,6 +37,6 @@ internal fun LedgerCardContent(record: CardRecord) {
 private fun LedgerAssociation(icon: Int, label: String, value: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(painterResource(icon), label, Modifier.size(18.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+        Text(com.locusable.admh.ui.components.searchHighlight(value), style = MaterialTheme.typography.bodyMedium)
     }
 }

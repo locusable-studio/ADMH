@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun AppDescription(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier, style = MaterialTheme.typography.bodyMedium,
+    Text(text, modifier, style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -25,7 +25,7 @@ internal fun AppEmptyState(title: String, description: String? = null) {
 
 @Composable
 internal fun AppSupportingText(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier, style = MaterialTheme.typography.bodySmall,
+    Text(text, modifier, style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 

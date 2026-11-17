@@ -28,7 +28,7 @@ internal fun LocalModelContent(
                 LinearProgressIndicator(progress = { (progress.toFloat() / size).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text(appText(R.string.download_progress, progress / 1_000_000, megabytes), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Text(appText(R.string.download_progress, progress / 1_000_000, megabytes), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                     if (onCancel != null) TextButton(onClick = onCancel) { Text(appText(R.string.cancel)) }
                 }
             }

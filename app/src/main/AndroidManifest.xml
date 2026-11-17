@@ -39,11 +39,16 @@
         <service android:name=".capture.AmbientCaptureService" android:exported="false" android:foregroundServiceType="microphone" android:stopWithTask="false" />
         <service android:name=".capture.MemoryCaptureTile"
             android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
-            android:icon="@drawable/ic_mic" android:label="@string/all_day_memory">
+            android:icon="@drawable/ic_mic" android:label="@string/memory_capture_label">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+        <receiver android:name=".capture.MemoryRecoveryReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".reminders.ReminderReceiver" android:exported="false" />
         <receiver android:name=".reminders.ReminderRecoveryReceiver" android:exported="false">
             <intent-filter>

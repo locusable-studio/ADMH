@@ -16,7 +16,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -76,7 +75,6 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     var cancelling by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val focus = LocalFocusManager.current
     val current = content.conversation
     val running = current?.aiState == "pending"
     val messages = content.completedMessages + content.conversationMessages + if (current != null) listOf(ConversationMessage(
@@ -122,7 +120,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         error = ""
         scope.launch {
             try {
-                if (voice.sendText(text, inputId)) { followSentConversation = true; input = ""; inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"; focus.clearFocus() }
+                if (voice.sendText(text, inputId)) { followSentConversation = true; input = ""; inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}" }
                 else error = appText(R.string.chat_send_failed)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { error = appText(R.string.chat_send_failed) }
@@ -134,6 +132,12 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     Column(Modifier.fillMaxSize().testTag("agent-home"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
 
         SettingsPageTitle(appText(R.string.app_name), actions = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(appText(R.string.memory_capture_label), style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Switch(capture.recording, onCheckedChange = onCapture, enabled = captureAllowed && !capture.stopping,
+                    modifier = Modifier.semantics { contentDescription = appText(R.string.memory_capture_label) })
+            }
             IconButton(onClick = onOpenSettings) { AppIcon(R.drawable.ic_settings, appText(R.string.settings)) }
         })
         if (prerequisitesMissing) { SettingsGroup {
@@ -144,15 +148,6 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             if (!capturePermissionsAllowed) SettingsRow(appText(R.string.permissions), appText(R.string.capture_permissions_hint), R.drawable.ic_nav_permission,
                 enabled = true) { onOpenPrerequisite("权限") }
         }
-        }
-        Surface(shape = com.locusable.admh.ui.components.AppShapes.container, color = MaterialTheme.colorScheme.surface) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(appText(if (capture.recording) R.string.capture_on else R.string.capture_off), style = MaterialTheme.typography.titleMedium)
-                }
-                Switch(capture.recording, onCheckedChange = onCapture, enabled = captureAllowed && !capture.stopping,
-                    modifier = Modifier.semantics { contentDescription = appText(R.string.all_day_memory) })
-            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HomeNavigationButton(appText(R.string.all_day_memory), R.drawable.ic_mic, onOpenMemories, Modifier.weight(1f))
@@ -182,33 +177,34 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             }
         }
         }
+            if (voiceInputOpen) Box(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp, end = 60.dp)) {
+                ChatVoiceInput(
+                finishRequested = voiceFinishRequested,
+                onDismiss = { voiceInputOpen = false },
+                onResult = { transcript ->
+                    val draft = if (input.isBlank()) transcript else input.trimEnd() + "\n" + transcript
+                    if (draft.length <= 12_000) {
+                        input = draft
+                        inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
+                        error = ""
+                    } else { error = appText(R.string.chat_voice_too_long); voiceInputOpen = false }
+                },
+                onComplete = { voiceInputOpen = false },
+                onError = { error = it; voiceInputOpen = false },
+            )
+            }
             if (showScrollToBottom) {
                 FilledTonalIconButton(onClick = { scroll.requestScrollToItem(0) },
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(48.dp),
+                    modifier = Modifier.align(if (voiceInputOpen) Alignment.BottomEnd else Alignment.BottomCenter).padding(bottom = 4.dp).size(48.dp),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                     AppIcon(R.drawable.ic_expand, appText(R.string.chat_scroll_to_bottom))
                 }
             }
         }
-        if (voiceInputOpen) ChatVoiceInput(
-            finishRequested = voiceFinishRequested,
-            onDismiss = { voiceInputOpen = false },
-            onResult = { transcript ->
-                val draft = if (input.isBlank()) transcript else input.trimEnd() + "\n" + transcript
-                if (draft.length <= 12_000) {
-                    input = draft
-                    inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
-                    error = ""
-                } else { error = appText(R.string.chat_voice_too_long); voiceInputOpen = false }
-            },
-            onComplete = { voiceInputOpen = false },
-            onError = { error = it; voiceInputOpen = false },
-        )
         if (error.isNotBlank() || content.failed) Text(error.ifBlank { appText(R.string.read_failed) }, color = MaterialTheme.colorScheme.error)
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            com.locusable.admh.ui.components.AppTextField(input, { if (it.length <= 12_000) { input = it; inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}" } }, Modifier.weight(1f).testTag("chat-input"),
-                enabled = !sending,
+            com.locusable.admh.ui.components.AppTextField(input, { if (!sending && it.length <= 12_000) { input = it; inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}" } }, Modifier.weight(1f).testTag("chat-input"),
                 placeholder = { Text(appText(R.string.memory_chat_placeholder)) }, maxLines = inputLines,
                 keyboardOptions = KeyboardOptions(imeAction = if (running) ImeAction.Default else ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }))
             val actionEnabled = content.loaded && !sending && !cancelling

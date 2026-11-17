@@ -39,17 +39,17 @@ internal fun RecordContent(record: CardRecord, colorControl: (@Composable () -> 
             }
             if (colorControl != null) Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) { colorControl() }
         }
-        if (heading.isNotBlank()) Text(heading, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = foreground)
+        if (heading.isNotBlank()) Text(com.locusable.admh.ui.components.searchHighlight(heading), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = foreground)
         when (record.category) {
             "ledger" -> LedgerCardContent(record)
             "measurement" -> record.measurementEntry?.let { entry ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(entry.metric, style = if (heading.isBlank()) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelMedium, color = foreground)
-                    Text(entry.quantity, style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                    Text(com.locusable.admh.ui.components.searchHighlight(entry.metric), style = if (heading.isBlank()) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelMedium, color = foreground)
+                    Text(com.locusable.admh.ui.components.searchHighlight(entry.quantity), style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold, color = foreground)
                 }
             }
-            "todo" -> Text(record.todoTitle.ifBlank { appText(R.string.task) },
+            "todo" -> Text(com.locusable.admh.ui.components.searchHighlight(record.todoTitle.ifBlank { appText(R.string.task) }),
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = foreground)
             "item" -> {
                 val visibleItems = record.items.filter { record.archived || !it.archived }
@@ -58,7 +58,7 @@ internal fun RecordContent(record: CardRecord, colorControl: (@Composable () -> 
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ItemSymbol(item.symbol, size = 24.dp, tint = foreground)
-                            Text(item.name, modifier = Modifier.weight(1f),
+                            Text(com.locusable.admh.ui.components.searchHighlight(item.name), modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold, color = foreground)
                         }
@@ -69,7 +69,7 @@ internal fun RecordContent(record: CardRecord, colorControl: (@Composable () -> 
                                     Icon(painterResource(R.drawable.ic_location), null, Modifier.size(18.dp))
                                 }
                             }
-                            Text(item.location.ifBlank { appText(R.string.missing_location) },
+                            Text(com.locusable.admh.ui.components.searchHighlight(item.location.ifBlank { appText(R.string.missing_location) }),
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (item.location.isBlank()) accent else foreground)
@@ -81,14 +81,14 @@ internal fun RecordContent(record: CardRecord, colorControl: (@Composable () -> 
                     style = MaterialTheme.typography.bodyMedium, color = accent)
             }
             else -> if (record.archived) {
-                Text(record.displayText, style = MaterialTheme.typography.bodyMedium, color = foreground)
+                Text(com.locusable.admh.ui.components.searchHighlight(record.displayText), style = MaterialTheme.typography.bodyMedium, color = foreground)
             } else SelectionContainer(Modifier.fillMaxWidth()) {
-                Text(record.displayText, style = MaterialTheme.typography.bodyMedium,
+                Text(com.locusable.admh.ui.components.searchHighlight(record.displayText), style = MaterialTheme.typography.bodyMedium,
                     color = foreground)
             }
         }
         val tags = record.tags.map { it.trim() }.filter { it.isNotBlank() }.distinct()
-        if (tags.isNotEmpty()) Text(tags.joinToString("  ") { "#$it" },
+        if (tags.isNotEmpty()) Text(com.locusable.admh.ui.components.searchHighlight(tags.joinToString("  ") { "#$it" }),
             style = MaterialTheme.typography.labelMedium, color = accent)
     }
 }
