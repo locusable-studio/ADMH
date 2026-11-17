@@ -105,14 +105,14 @@ internal fun MemoryTopicCard(topic: MemoryTopic, hideShort: Boolean, day: Memory
                 Text(memoryTime(topic.startedAt, "MM-dd HH:mm") + "–" +
                     memoryTime(topic.endedAt, if (sameDay) "HH:mm" else "MM-dd HH:mm"),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(topic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }, style = MaterialTheme.typography.titleMedium)
+                Text(com.locusable.admh.ui.components.searchHighlight(topic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }), style = MaterialTheme.typography.titleMedium)
             }
             Box(Modifier.rotate(if (expanded) 90f else 0f)) {
                 com.locusable.admh.ui.common.AppIcon(R.drawable.ic_chevron)
             }
         }
         if (topic.summary.isNotBlank()) SelectionContainer {
-            Text(topic.summary, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+            Text(com.locusable.admh.ui.components.searchHighlight(topic.summary), Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (expanded) {

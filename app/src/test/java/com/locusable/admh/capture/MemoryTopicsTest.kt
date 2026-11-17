@@ -29,9 +29,9 @@ class MemoryTopicsTest {
     @Test fun rejectsCrossingChronologicalSources() {
         rejects(drafts=arrayOf(draft("a","c"),draft("b")))
     }
-    @Test fun rejectsDuplicatesMissingAndInventedSources() {
+    @Test fun rejectsDuplicatesAndInventedSources() {
         rejects(drafts=arrayOf(draft("a","a","b","c")))
-        rejects(drafts=arrayOf(draft("a","c")))
+        validateTopicDrafts(batch, listOf(draft("a", "c")))
         rejects(drafts=arrayOf(draft("a","b","invented")))
     }
     @Test fun rejectsContinuationWithoutPreviousTopicOrAcrossDays() {
@@ -43,7 +43,7 @@ class MemoryTopicsTest {
         rejects(batch.copy(previous=previous.copy(endedAt=2500)),draft("a","b","c",continues=true))
     }
     @Test fun rejectsEmptyGroups() {
-        rejects(drafts=emptyArray())
+        validateTopicDrafts(batch, emptyList())
         rejects(drafts=arrayOf(draft(),draft("a","b","c")))
     }    @Test fun closedTopicCannotBeContinued() {
         rejects(batch.copy(previous=previous.copy(closed=true)),draft("a","b","c",continues=true))

@@ -26,8 +26,11 @@ internal object NoteQueryMetadata {
             }
             time
         }
-        output.put("created_at", note.createdAt).put("updated_at", updated ?: JSONObject.NULL)
-            .put("updated_at_basis", if (updated == null) "unknown" else "last_harness_change")
+        val automaticUpdated = RecordStorage.entry(RecordStorage.metadata(context, id), id)
+            ?.takeIf { it.optInt("automaticUpdatedRevision", -1) == note.revision }?.optLong("updatedAt")?.takeIf { it > 0 }
+        output.put("created_at", note.createdAt).put("updated_at", updated ?: automaticUpdated ?: JSONObject.NULL)
+
+            .put("updated_at_basis", if (updated != null) "last_harness_change" else if (automaticUpdated != null) "automatic_update" else "unknown")
             .put("memory_sources", JSONArray(note.memorySources.mapNotNull { memoryId ->
                 MemoryStore.read(db, memoryId)?.let { memory -> JSONObject().put("id", memory.id)
                     .put("started_at", memory.startedAt).put("ended_at", memory.endedAt) }

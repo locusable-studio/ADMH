@@ -24,6 +24,18 @@ class TopicSummarizerTest {
         return JSONObject().put("status","completed").put("output",JSONArray().put(JSONObject().put("type","message")
             .put("content",JSONArray().put(JSONObject().put("type","output_text").put("text",json.toString()))))).toString()
     }
+    @Test fun allowsNoTopicsWithoutRetrying() = runBlocking {
+        var calls = 0
+        val result = TopicPartitioner.partition(batch, config) { _, _, _ -> calls++; response() }
+        assertTrue(result.isEmpty())
+        assertEquals(1, calls)
+    }
+
+    @Test fun allowsOnlyValuableSources() = runBlocking {
+        val result = TopicPartitioner.partition(batch, config) { _, _, _ -> response(listOf("b")) }
+        assertEquals(listOf("b"), result.single().sources)
+    }
+
     @Test fun sendsWholeBatchAndRepairsReorderedSources() = runBlocking {
         var calls=0
         val result=TopicPartitioner.partition(batch,config) { _,_,body ->

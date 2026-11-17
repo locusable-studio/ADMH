@@ -60,7 +60,7 @@ The Gradle configuration is the source of truth for build requirements:
 - Android Studio with its bundled JBR selected as the Gradle JDK.
 - Android SDK Platform **37**; minimum supported OS: Android **11 / API 30**.
 - NDK **28.2.13676358** and CMake **3.22.1**.
-- The included Gradle Wrapper. Supported native ABIs: `arm64-v8a` and `x86_64`.
+- The included Gradle Wrapper. Supported native ABI: `arm64-v8a`.
 
 Clone and build:
 

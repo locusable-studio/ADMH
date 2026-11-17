@@ -64,12 +64,12 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                 when (job.stage) {
                     "partition" -> {
                         val batch = MemoryTopics.next(applicationContext,job.cutoff)
-                        if (batch == null) true
+                        if (batch == null) { MemoryTopics.closeCompletedDays(applicationContext, job.cutoff); true }
                         else {
                             val topics = TopicPartitioner.partition(batch,config)
                             checkConfig()
                             MemoryTopics.commit(applicationContext,batch,topics)
-                            Log.i("MemoryProcessing", "partition sources=${batch.memories.size} groups=${topics.size} continues=${topics.first().continues}")
+                            Log.i("MemoryProcessing", "partition sources=${batch.memories.size} groups=${topics.size} continues=${(topics.firstOrNull()?.continues == true)}")
                             false
                         }
                     }

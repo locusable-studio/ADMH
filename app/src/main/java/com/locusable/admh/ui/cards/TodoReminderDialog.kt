@@ -79,7 +79,7 @@ internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
                 }) { Text(appText(R.string.open_settings)) }
             }
         },
-        confirmButton = { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) { Button(modifier = Modifier.fillMaxWidth(), enabled = !busy && date != null && time != null, onClick = {
+        confirmButton = { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) { Button(shape = AppShapes.container, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !busy && date != null && time != null, onClick = {
             val selected = (date ?: return@Button).atTime(time ?: return@Button)
             val at = selected.atZone(zone).toInstant().toEpochMilli()
             if (zone.rules.getValidOffsets(selected).isEmpty() || at <= System.currentTimeMillis()) {

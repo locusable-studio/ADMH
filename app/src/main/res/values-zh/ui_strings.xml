@@ -326,4 +326,7 @@
     <string name="custom_vocabulary_placeholder">人名、公司名或专业术语</string>
     <string name="custom_vocabulary_invalid">每个词 2–64 个字符，最多 500 个。</string>
     <string name="custom_vocabulary_failed">保存失败，请重试。</string>
+    <string name="memory_view_topics">主题</string>
+    <string name="memory_view_original">原文</string>
+    <string name="memory_topics_empty">暂无主题</string>
 </resources>

@@ -4,6 +4,7 @@ import com.locusable.admh.domain.text.hasTranscriptContent
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.SummaryBatch
 import com.locusable.admh.domain.memory.SummaryStatus
+import com.locusable.admh.domain.memory.MemoryCardBatch
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -78,19 +79,28 @@ internal object MemoryStore {
     }
     suspend fun nextBatch(context: Context, cutoff: Long): SummaryBatch? = HarnessStore.locked(context) { db -> db.inTransaction {
         rawQuery("SELECT id, memory_ids, input, created_at FROM memory_summary WHERE completed_at IS NULL ORDER BY created_at, id LIMIT 1", null).use {
-            if (it.moveToFirst()) return@inTransaction SummaryBatch(it.getString(0), JSONArray(it.getString(1)).let { ids -> (0 until ids.length()).map { ids.getString(it) } }, it.getString(2), it.getLong(3))
-        }
-        val memories = rawQuery("SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE summary_id IS NULL AND ended_at <= ? ORDER BY ended_at, id LIMIT 120", arrayOf(cutoff.toString())).use { cursor ->
-            val selected = mutableListOf<MemorySegment>()
-            var characters = 0
-            while (cursor.moveToNext()) {
-                val text = cursor.getString(4)
-                if (selected.isNotEmpty() && characters + text.length > 30_000) break
-                selected.add(withSpeaker(db, MemorySegment(cursor.getString(0), cursor.getString(1), cursor.getLong(2), cursor.getLong(3), text)))
-                characters += text.length
+            if (it.moveToFirst()) {
+                val id = it.getString(0)
+                val ids = JSONArray(it.getString(1))
+                val rows = (0 until ids.length()).map { index -> checkNotNull(read(this, ids.getString(index))) }
+                val selected = MemoryCardBatch.select(rows)
+                val keep = selected.map { row -> row.id }.toSet()
+                val input = JSONArray(selected.map { row -> row.json() }).toString()
+                if (selected.size != rows.size) {
+                    rows.filter { row -> row.id !in keep }.forEach { row ->
+                        execSQL("UPDATE ambient_memory SET summary_id=NULL WHERE id=? AND summary_id=?", arrayOf(row.id, id))
+                    }
+                    execSQL("UPDATE memory_summary SET memory_ids=?,input=? WHERE id=?", arrayOf(JSONArray(keep.toList()).toString(), input, id))
+                }
+                return@inTransaction SummaryBatch(id, selected.map { row -> row.id }, input, it.getLong(3))
             }
-            selected
         }
+        val memories = rawQuery("SELECT id FROM ambient_memory WHERE summary_id IS NULL AND ended_at <= ? ORDER BY started_at, id LIMIT ?",
+            arrayOf(cutoff.toString(), MemoryCardBatch.MAX_ROWS.toString())).use { cursor ->
+            val rows = buildList { while (cursor.moveToNext()) add(checkNotNull(read(this@inTransaction, cursor.getString(0)))) }
+            MemoryCardBatch.select(rows)
+        }
+
         if (memories.isEmpty()) return@inTransaction null
         val id = UUID.randomUUID().toString()
         val input = JSONArray(memories.map { it.json() }).toString()
@@ -102,9 +112,25 @@ internal object MemoryStore {
     suspend fun commit(context: Context, batch: SummaryBatch, cards: List<JSONObject>) = HarnessStore.locked(context) { db -> db.inTransaction {
         val pending = rawQuery("SELECT completed_at FROM memory_summary WHERE id = ?", arrayOf(batch.id)).use { it.moveToFirst() && it.isNull(0) }
         if (!pending) return@inTransaction
+        require(cards.mapNotNull { it.optString("_target").takeIf(String::isNotBlank) }.let { it.size == it.distinct().size })
         val records = cards.mapIndexed { index, card ->
-            val id = "${batch.createdAt}-${UUID.nameUUIDFromBytes("${batch.id}:$index".toByteArray())}"
-            id to JSONObject(card.toString()).put("id", id).put("createdAt", batch.createdAt).put("schemaVersion", 2)
+            val sourceIds = card.getJSONArray("memorySources")
+            require(sourceIds.length() > 0)
+            val sources = (0 until sourceIds.length()).map { sourceIndex ->
+                val sourceId = sourceIds.getString(sourceIndex)
+                require(sourceId in batch.ids)
+                checkNotNull(read(this, sourceId))
+            }
+            val sourceAt = sources.minOf { it.startedAt }
+            MemoryCardBatch.requireSameDay(sourceAt, sources.map { it.startedAt })
+            val target = card.optString("_target")
+            if (target.isNotBlank()) {
+                val previous = requireNotNull(RecordStorage.database(context).read(target)) { "原卡片已删除，请重新提取" }
+                MemoryCardBatch.requireSameDay(previous.getLong("createdAt"), sources.map { it.startedAt })
+                return@mapIndexed target to com.locusable.admh.domain.memory.MemoryCardUpdate.merge(previous, card).put("updatedAt", System.currentTimeMillis()).put("automaticUpdatedRevision", previous.optInt("revision") + 1)
+            }
+            val id = "${sourceAt}-${UUID.nameUUIDFromBytes("${batch.id}:$index".toByteArray())}"
+            id to JSONObject(card.toString()).put("id", id).put("createdAt", sourceAt).put("schemaVersion", 2)
                 .put("aiState", "ready").put("revision", 0).put("archived", false).put("vectorEligible", true)
                 .put("automaticColor", true).put("zoneId", java.time.ZoneId.systemDefault().id).put("summaryId", batch.id)
         }.toMap()

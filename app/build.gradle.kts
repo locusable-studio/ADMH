@@ -29,10 +29,10 @@ android {
     defaultConfig {
         applicationId = "com.locusable.admh"
         minSdk = 30
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release"; targets += listOf("cuip-whisper", "cuip-embedding") } }
         targetSdk = 37
-        versionCode = 1298
+        versionCode = 1299
         versionName = "2026.11.17"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

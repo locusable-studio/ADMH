@@ -37,7 +37,7 @@ internal object MemoryTopics {
     }
 
     suspend fun next(context: Context, cutoff: Long): TopicBatch? = HarnessStore.locked(context) { db ->
-        val rows = db.rawQuery("SELECT m.id FROM ambient_memory m WHERE m.ended_at<=? AND NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id) ORDER BY m.started_at,m.rowid LIMIT ?", arrayOf(cutoff.toString(), TOPIC_BATCH_SIZE.toString())).use { c ->
+        val rows = db.rawQuery("SELECT m.id FROM ambient_memory m WHERE m.ended_at<=? AND NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id) AND NOT EXISTS (SELECT 1 FROM memory_topic_standalone u WHERE u.memory_id=m.id) ORDER BY m.started_at,m.rowid LIMIT ?", arrayOf(cutoff.toString(), TOPIC_BATCH_SIZE.toString())).use { c ->
             buildList { while(c.moveToNext()) add(checkNotNull(MemoryStore.read(db,c.getString(0)))) }
         }
         if (rows.isEmpty()) return@locked null
@@ -72,9 +72,9 @@ internal object MemoryTopics {
     suspend fun commit(context: Context, batch: TopicBatch, drafts: List<TopicDraft>) = HarnessStore.locked(context) { db ->
         validateTopicDrafts(batch, drafts)
         db.inTransaction {
-            val assigned = batch.memories.any { row -> rawQuery("SELECT 1 FROM memory_topic_source WHERE memory_id=?", arrayOf(row.id)).use { it.moveToFirst() } }
+            val assigned = batch.memories.any { row -> rawQuery("SELECT 1 FROM memory_topic_source WHERE memory_id=? UNION ALL SELECT 1 FROM memory_topic_standalone WHERE memory_id=?", arrayOf(row.id, row.id)).use { it.moveToFirst() } }
             if (assigned) return@inTransaction
-            if(drafts.first().continues) {
+            if(drafts.firstOrNull()?.continues == true) {
                 val previous = checkNotNull(batch.previous)
                 check(topic(this,previous.id)?.let { !it.closed && it.revision == previous.revision } == true)
                 rawQuery("SELECT id FROM memory_topic ORDER BY started_at DESC,id DESC LIMIT 1", null).use {
@@ -92,24 +92,39 @@ internal object MemoryTopics {
                     arrayOf(id,"","",start,end,(prior?.revision ?: 0)+1,draft.provisionalTitle))
                 rows.forEach { execSQL("INSERT INTO memory_topic_source(memory_id,topic_id) VALUES (?,?)", arrayOf(it.id,id)) }
             }
+            val included = drafts.flatMap { it.sources }.toSet()
+            batch.memories.filter { it.id !in included }.forEach {
+                execSQL("INSERT INTO memory_topic_standalone(memory_id) VALUES (?)", arrayOf(it.id))
+            }
             execSQL("UPDATE memory_topic SET closed=1 WHERE closed=0 AND id != (SELECT id FROM memory_topic ORDER BY started_at DESC,id DESC LIMIT 1)")
         }
         changes.value++
     }
 
-    suspend fun timeline(context: Context, before: Long = Long.MAX_VALUE, beforeId: String = "\uffff", day: MemoryDay? = null): List<MemoryTimelineEntry> = HarnessStore.locked(context) { db ->
+    suspend fun closeCompletedDays(context: Context, cutoff: Long) = HarnessStore.locked(context) { db ->
+        val boundary = com.locusable.admh.domain.memory.MemoryCardBatch.day(cutoff).start
+        val count = db.update("memory_topic", android.content.ContentValues().apply { put("closed", 1) },
+            "closed=0 AND started_at<?", arrayOf(boundary.toString()))
+        if (count > 0) changes.value++
+    }
+
+    suspend fun timeline(context: Context, before: Long = Long.MAX_VALUE, beforeId: String = "\uffff", day: MemoryDay? = null, topicsOnly: Boolean? = null, query: String = ""): List<MemoryTimelineEntry> = HarnessStore.locked(context) { db ->
         val after = day?.start ?: 0L
         val until = day?.end ?: Long.MAX_VALUE
+        val mode = when (topicsOnly) { true -> 1; false -> 0; null -> -1 }
         db.rawQuery("""
             SELECT entry_id, started_at, source_id, kind FROM (
                 SELECT 'topic-' || t.id AS entry_id, MAX(t.started_at,CAST(? AS INTEGER)) AS started_at, t.id AS source_id, 1 AS kind FROM memory_topic t
-                WHERE t.ended_at>=? AND t.started_at<? AND EXISTS (SELECT 1 FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=t.id AND m.started_at>=? AND m.started_at<?)
+                WHERE ? != '0' AND t.ended_at>=? AND t.started_at<? AND EXISTS (SELECT 1 FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=t.id AND m.started_at>=? AND m.started_at<?)
+                AND (? = '' OR instr(lower(t.title || ' ' || t.provisional_title || ' ' || t.summary), lower(?)) > 0
+                    OR EXISTS (SELECT 1 FROM memory_topic_source q JOIN ambient_memory a ON a.id=q.memory_id WHERE q.topic_id=t.id AND a.started_at>=? AND a.started_at<? AND instr(lower(a.text),lower(?))>0))
                 UNION ALL
+
                 SELECT 'raw-' || m.id AS entry_id, m.started_at, m.id AS source_id, 0 AS kind FROM ambient_memory m
-                WHERE m.started_at>=? AND m.started_at<? AND NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id)
+                WHERE ? != '1' AND m.started_at>=? AND m.started_at<? AND (? = '0' OR NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id)) AND (? = '' OR instr(lower(m.text),lower(?))>0)
             ) WHERE started_at < CAST(? AS INTEGER) OR (started_at = CAST(? AS INTEGER) AND entry_id < ?)
             ORDER BY started_at DESC, entry_id DESC LIMIT 50
-        """.trimIndent(), arrayOf(after.toString(),after.toString(),until.toString(),after.toString(),until.toString(),after.toString(),until.toString(),before.toString(),before.toString(),beforeId)).use { c ->
+        """.trimIndent(), arrayOf(after.toString(),mode.toString(),after.toString(),until.toString(),after.toString(),until.toString(),query,query,after.toString(),until.toString(),query,mode.toString(),after.toString(),until.toString(),mode.toString(),query,query,before.toString(),before.toString(),beforeId)).use { c ->
             buildList {
                 while(c.moveToNext()) {
                     val id=c.getString(2)

@@ -16,8 +16,10 @@ internal data class TopicBatch(val memories: List<MemorySegment>, val previous: 
 internal data class TopicDraft(val sources: List<String>, val continues: Boolean, val provisionalTitle: String = "")
 
 internal fun validateTopicDrafts(batch: TopicBatch, drafts: List<TopicDraft>) {
-    require(drafts.isNotEmpty() && drafts.size <= batch.memories.size)
-    require(drafts.flatMap { it.sources } == batch.memories.map { it.id }) { "Sources must partition the input in chronological order" }
+    require(drafts.size <= batch.memories.size)
+val positions = batch.memories.mapIndexed { index, row -> row.id to index }.toMap()
+    val selected = drafts.flatMap { it.sources }.map { requireNotNull(positions[it]) { "Unknown source" } }
+    require(selected.zipWithNext().all { (a, b) -> a < b }) { "Sources must be unique and chronological" }
     drafts.forEachIndexed { index, draft ->
         require(draft.sources.isNotEmpty())
         require(draft.provisionalTitle.length <= 100)

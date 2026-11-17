@@ -43,7 +43,16 @@ internal fun DailyMemoryCard(day: MemoryDay) {
         com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ }
         return
     }
-    if(result==null) return
+if (result == null) {
+        if (!data?.error.isNullOrBlank()) {
+            Surface(shape = AppShapes.container, color = MaterialTheme.colorScheme.errorContainer) {
+                Text(com.locusable.admh.localizedMessage(data!!.error),
+                    Modifier.fillMaxWidth().padding(com.locusable.admh.ui.components.CollectionCardPadding),
+                    color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        return
+    }
     Surface(shape=AppShapes.container,color=MaterialTheme.colorScheme.primaryContainer,
         contentColor=MaterialTheme.colorScheme.onPrimaryContainer) {
         Column(Modifier.fillMaxWidth().padding(com.locusable.admh.ui.components.CollectionCardPadding),verticalArrangement=Arrangement.spacedBy(12.dp)) {

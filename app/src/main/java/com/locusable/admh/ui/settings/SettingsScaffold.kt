@@ -21,9 +21,9 @@ internal fun SettingsScaffold(
     val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navigationInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val keyboardVisible = WindowInsets.isImeVisible
-    val topFadeHeight = statusInset + 40.dp
+    val topFadeHeight = statusInset + 8.dp
     val background = MaterialTheme.colorScheme.surfaceContainer
-    val padding = PaddingValues(start = 20.dp, end = 20.dp, top = topFadeHeight + 8.dp,
+    val padding = PaddingValues(start = 20.dp, end = 20.dp, top = topFadeHeight,
         bottom = if (bottomBar != null && !keyboardVisible) navigationInset + 96.dp else if (keyboardVisible) 16.dp else navigationInset + 16.dp)
     Box(Modifier.fillMaxSize().background(background).imePadding()) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {

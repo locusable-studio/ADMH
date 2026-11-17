@@ -34,7 +34,7 @@ internal fun CustomVocabularyPage(padding: PaddingValues) {
             enabled = !saving, placeholder = { Text(appText(R.string.custom_vocabulary_placeholder)) }, maxLines = 12)
         if (!valid) Text(appText(R.string.custom_vocabulary_invalid), color = MaterialTheme.colorScheme.error)
         if (failed) Text(appText(R.string.custom_vocabulary_failed), color = MaterialTheme.colorScheme.error)
-        Button(onClick = {
+        com.locusable.admh.ui.components.AppPrimaryButton(text = appText(R.string.save), enabled = valid && text != saved && !saving, onClick = {
             val draft = text
             saving = true
             scope.launch {
@@ -46,8 +46,6 @@ internal fun CustomVocabularyPage(padding: PaddingValues) {
                 catch (_: Exception) { failed = true }
                 finally { saving = false }
             }
-        }, enabled = valid && text != saved && !saving, modifier = Modifier.fillMaxWidth()) {
-            Text(appText(R.string.save))
-        }
+        })
     }
 }

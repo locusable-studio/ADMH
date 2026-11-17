@@ -325,4 +325,7 @@
     <string name="custom_vocabulary_placeholder">Names, companies, or technical terms</string>
     <string name="custom_vocabulary_invalid">Use 2–64 characters per term, up to 500 terms.</string>
     <string name="custom_vocabulary_failed">Could not save. Try again.</string>
+    <string name="memory_view_topics">Topics</string>
+    <string name="memory_view_original">Original</string>
+    <string name="memory_topics_empty">No topics yet</string>
 </resources>
