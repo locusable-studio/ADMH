@@ -113,8 +113,8 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
     SettingsScaffold(bottomBar = { SettingsBottomBack(backTitle, onBack) }) { padding ->
         com.locusable.admh.ui.components.AppCollectionList(listState, padding, header = {
             SettingsPageTitle(appText(R.string.all_day_memory), actions = { MemoryViewSwitch(topicsOnly) { topicsOnly = it } })
+            com.locusable.admh.ui.components.AppSearchField(query, { query = it.take(300) }, appText(R.string.collection_search))
             MemoryDaySelector(day.date, today, Triple(revision, summaryRevision, zone),
-                query = query, onQueryChange = { query = it.take(300) },
                 loadMarkers = { month -> com.locusable.admh.data.memory.MemoryCalendarStore.month(context, month, zone, true) }
             ) { selectedDate = it.toString() }
         }) {

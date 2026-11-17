@@ -51,15 +51,15 @@
     <string name="search_archive">Search archived records</string>
     <string name="clear_search">Clear search</string>
     <string name="ready">Ready</string>
-    <string name="permissions_ready">Microphone access is enabled; other permissions are optional</string>
+    <string name="permissions_ready">Microphone access is enabled</string>
     <string name="notification_permission">Notifications</string>
-    <string name="notification_description">Optional · Status and reminders</string>
+    <string name="notification_description">Status and reminders</string>
     <string name="exact_permission">Exact alarms</string>
-    <string name="exact_description">Optional · On-time reminders</string>
+    <string name="exact_description">On-time reminders</string>
     <string name="assistant_permission">Default digital assistant</string>
     <string name="assistant_description">Open ADMH with the system assistant shortcut</string>
     <string name="microphone">Microphone</string>
-    <string name="microphone_description">Required</string>
+    <string name="microphone_description">All-day recording and voice input</string>
     <string name="allow_microphone">Allow microphone access</string>
     <string name="microphone_settings">Allow microphone access in system settings.</string>
     <string name="open_settings">Open settings</string>
@@ -330,4 +330,5 @@
     <string name="warm_embedding_model">Preload embedding model</string>
     <string name="collection_close_search">Close search</string>
     <string name="confirm_selection">OK</string>
+    <string name="permission_required">Required</string>
 </resources>

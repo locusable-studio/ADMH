@@ -14,26 +14,25 @@ import com.locusable.admh.R
 import com.locusable.admh.appText
 
 @Composable
-internal fun BackgroundPermissionRows() {
+internal fun rememberBatteryExemption(): Boolean {
     val context = LocalContext.current
     val power = remember(context) { context.getSystemService(PowerManager::class.java) }
-    var powerSaving by remember { mutableStateOf(power.isPowerSaveMode) }
-    var exempt by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
+    var exempt by remember(context) { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        powerSaving = power.isPowerSaveMode
         exempt = power.isIgnoringBatteryOptimizations(context.packageName)
     }
-    PermissionStatusCard(R.drawable.ic_nav_permission, appText(R.string.battery_saver_permission),
-        appText(R.string.battery_saver_description), !powerSaving, actionLabel = appText(R.string.open_settings)) {
-        openBackgroundSettings(context, Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
-    }
+    return exempt
+}
+
+@Composable
+internal fun BackgroundPermissionRows() {
+    val context = LocalContext.current
+    val exempt = rememberBatteryExemption()
     PermissionStatusCard(R.drawable.ic_nav_permission, appText(R.string.battery_optimization_permission),
-        appText(R.string.battery_optimization_description), exempt, actionLabel = appText(R.string.open_settings)) {
-        val action = if (power.isIgnoringBatteryOptimizations(context.packageName)) {
-            "android.settings.VIEW_ADVANCED_POWER_USAGE_DETAIL"
-        } else {
-            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
-        }
+        appText(R.string.battery_optimization_description), exempt, required = true,
+        actionLabel = appText(R.string.open_settings)) {
+        val action = if (exempt) "android.settings.VIEW_ADVANCED_POWER_USAGE_DETAIL"
+            else Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
         openBackgroundSettings(context, Intent(action, Uri.parse("package:${context.packageName}")))
     }
 }

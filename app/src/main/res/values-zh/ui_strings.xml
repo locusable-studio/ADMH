@@ -51,15 +51,15 @@
     <string name="search_archive">搜索归档记录</string>
     <string name="clear_search">清空搜索</string>
     <string name="ready">已准备就绪</string>
-    <string name="permissions_ready">录音权限已开启，其他权限可按需设置</string>
+    <string name="permissions_ready">录音权限已开启</string>
     <string name="notification_permission">通知</string>
-    <string name="notification_description">可选 · 状态通知与待办提醒</string>
+    <string name="notification_description">状态通知与待办提醒</string>
     <string name="exact_permission">准时提醒</string>
-    <string name="exact_description">可选 · 准时提醒</string>
+    <string name="exact_description">准时提醒</string>
     <string name="assistant_permission">默认数字助理</string>
     <string name="assistant_description">通过系统助手入口打开 ADMH</string>
     <string name="microphone">麦克风</string>
-    <string name="microphone_description">必须开启</string>
+    <string name="microphone_description">全天录音与语音输入</string>
     <string name="allow_microphone">允许使用麦克风</string>
     <string name="microphone_settings">请在系统设置中允许麦克风权限。</string>
     <string name="open_settings">前往设置</string>
@@ -331,4 +331,5 @@
     <string name="warm_embedding_model">提前加载向量模型</string>
     <string name="collection_close_search">退出搜索</string>
     <string name="confirm_selection">确定</string>
+    <string name="permission_required">必需</string>
 </resources>

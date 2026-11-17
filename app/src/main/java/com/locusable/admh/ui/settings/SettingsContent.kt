@@ -44,7 +44,7 @@ internal fun SettingsContent(
 ) {
     val context = LocalContext.current
     val models = remember { SpeechModelStore.get(context) }
-    val permissionsNeedAction = !microphoneAllowed
+    val permissionsNeedAction = !microphoneAllowed || !rememberBatteryExemption()
     when {
     displayProfile != null -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().imePadding()
         .verticalScroll(rememberScrollState()).padding(padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {

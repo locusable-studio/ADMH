@@ -103,8 +103,8 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
                 onTypeFilter = { type = it })
         }
         })
+        com.locusable.admh.ui.components.AppSearchField(query, { query = it }, appText(R.string.collection_search))
         MemoryDaySelector(day.date, today, Triple(contentDays, summaryRevision, zone),
-            query = query, onQueryChange = { query = it },
             loadMarkers = { month ->
                 contentDays.filter { java.time.YearMonth.from(it) == month }
                     .associateWith { com.locusable.admh.domain.memory.CalendarDayStatus.CONTENT } +

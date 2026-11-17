@@ -36,13 +36,19 @@ internal fun AiSetupGate(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun AiSetupScreen(onFinish: () -> Unit) {
+internal fun AiSetupScreen(initialStep: Int = 0, onFinish: () -> Unit) {
     val context = LocalContext.current
     val speech = remember(context) { SpeechModelStore.get(context) }
     val speechState by speech.state.collectAsState()
     val embeddingState by EmbeddingModelStore.get(context).state.collectAsState()
     val speakerState by SpeakerModelStore.get(context).state.collectAsState()
-    var step by rememberSaveable { mutableIntStateOf(0) }
+    var step by rememberSaveable { mutableIntStateOf(initialStep.coerceIn(0, 4)) }
+    var microphoneAllowed by rememberMicrophoneAllowed()
+    val batteryExempt = rememberBatteryExemption()
+    val titles = listOf(R.string.speech_model, R.string.embedding_model, R.string.speaker_model,
+        R.string.general_model, R.string.permissions)
+    val modelsReady = speechState == ModelState.Ready && embeddingState == EmbeddingModelState.Ready &&
+        speakerState == SpeakerModelState.Ready
     val revision by AiSettings.changes.collectAsState()
     var aiReady by remember { mutableStateOf(false) }
     LaunchedEffect(revision) {
@@ -53,23 +59,14 @@ internal fun AiSetupScreen(onFinish: () -> Unit) {
     BackHandler { if (step > 0) step-- }
     MaterialTheme {
         SettingsScaffold(bottomBar = if (step > 0) ({
-            SettingsBottomBack(appText(when (step) {
-                1 -> R.string.speech_model
-                2 -> R.string.embedding_model
-                else -> R.string.speaker_model
-            })) { step-- }
+            SettingsBottomBack(appText(titles[step - 1])) { step-- }
         }) else null) { padding ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
                     .verticalScroll(key(step) { rememberScrollState() }).padding(padding),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SettingsPageTitle(appText(when (step) {
-                        0 -> R.string.speech_model
-                        1 -> R.string.embedding_model
-                        2 -> R.string.speaker_model
-                        else -> R.string.general_model
-                    }))
-                    Text(appText(R.string.setup_step, step + 1, 4),
+                    SettingsPageTitle(appText(titles[step]))
+                    Text(appText(R.string.setup_step, step + 1, titles.size),
                         Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     when (step) {
@@ -82,23 +79,23 @@ internal fun AiSetupScreen(onFinish: () -> Unit) {
                             EmbeddingModelCard()
                         }
                         2 -> SpeakerModelCard()
-                        else -> AiSettingsCard(AiProfile.GENERAL, showAction = false)
+                        3 -> AiSettingsCard(AiProfile.GENERAL, showAction = false)
+                        4 -> SetupPermissionsPage(microphoneAllowed) { microphoneAllowed = it }
                     }
-                    if (step < 3) {
-                        com.locusable.admh.ui.components.AppPrimaryButton(
-                            text = appText(R.string.next),
+                    when (step) {
+                        3 -> AiSettingsAction(continueLabel = appText(R.string.next),
+                            onContinue = if (aiReady && modelsReady) ({ step++ }) else null)
+                        else -> com.locusable.admh.ui.components.AppPrimaryButton(
+                            text = appText(if (step == 4) R.string.finish_setup else R.string.next),
                             enabled = when (step) {
                                 0 -> speechState == ModelState.Ready
                                 1 -> embeddingState == EmbeddingModelState.Ready
-                                else -> speakerState == SpeakerModelState.Ready
+                                2 -> speakerState == SpeakerModelState.Ready
+                                else -> microphoneAllowed && batteryExempt && aiReady && modelsReady
                             },
-                            onClick = { step++ })
-                    } else {
-                        AiSettingsAction(continueLabel = appText(R.string.finish_setup),
-                            onContinue = if (aiReady && speechState == ModelState.Ready &&
-                                embeddingState == EmbeddingModelState.Ready &&
-                                speakerState == SpeakerModelState.Ready) onFinish else null)
+                            onClick = { if (step == 4) onFinish() else step++ })
                     }
+
                 }
             }
         }

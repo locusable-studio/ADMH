@@ -129,10 +129,16 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     }
     BoxWithConstraints(Modifier.widthIn(max = 720.dp).fillMaxSize().padding(padding)) {
     val inputLines = if (maxHeight < 360.dp) 2 else 4
-    val stackNavigation = maxWidth < (280 * androidx.compose.ui.platform.LocalDensity.current.fontScale).dp
     Column(Modifier.fillMaxSize().testTag("agent-home"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
 
         SettingsPageTitle(appText(R.string.app_name), actions = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(appText(R.string.memory_capture_label), style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Switch(capture.recording, onCheckedChange = onCapture, enabled = captureAllowed && !capture.stopping,
+                    modifier = Modifier.semantics { contentDescription = appText(R.string.memory_capture_label) })
+            }
+            Spacer(Modifier.width(8.dp))
             FilledTonalIconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp),
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.surface,
@@ -150,23 +156,10 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                 enabled = true) { onOpenPrerequisite("权限") }
         }
         }
-        FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = if (stackNavigation) 1 else 2,
-            itemVerticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HomeNavigationButton(appText(R.string.all_day_memory), R.drawable.ic_mic, onOpenMemories, Modifier.weight(1f))
-                HomeNavigationButton(appText(R.string.note_cards), R.drawable.ic_note, onOpenNotes, Modifier.weight(1f))
-            }
-            Row(if (stackNavigation) Modifier.fillMaxWidth() else Modifier,
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
-                Text(appText(R.string.memory_capture_label), modifier = Modifier.widthIn(max = 80.dp),
-                    style = MaterialTheme.typography.labelMedium, maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Switch(capture.recording, onCheckedChange = onCapture, enabled = captureAllowed && !capture.stopping,
-                    modifier = Modifier.semantics { contentDescription = appText(R.string.memory_capture_label) })
-            }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HomeNavigationButton(appText(R.string.all_day_memory), R.drawable.ic_mic, onOpenMemories, Modifier.weight(1f))
+            HomeNavigationButton(appText(R.string.note_cards), R.drawable.ic_note, onOpenNotes, Modifier.weight(1f))
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(state = scroll, reverseLayout = true, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {

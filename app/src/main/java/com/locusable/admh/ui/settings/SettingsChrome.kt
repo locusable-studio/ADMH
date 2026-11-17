@@ -58,13 +58,17 @@ internal fun SettingsBackPill(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-internal fun PermissionStatusCard(icon: Int, title: String, description: String, granted: Boolean?, actionLabel: String = appText(R.string.grant), onClick: () -> Unit) {
+internal fun PermissionStatusCard(icon: Int, title: String, description: String, granted: Boolean?, required: Boolean = false, actionLabel: String = appText(R.string.grant), onClick: () -> Unit) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(icon), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(title, style = MaterialTheme.typography.bodyMedium)
+                    if (required) Text(appText(R.string.permission_required),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
                 com.locusable.admh.ui.components.AppSupportingText(description)
             }
             Spacer(Modifier.width(12.dp))

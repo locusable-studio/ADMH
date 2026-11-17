@@ -70,7 +70,7 @@ internal fun MicrophonePermissionRow(allowed: Boolean, onPermissionChanged: (Boo
             !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
     }
     LaunchedEffect(allowed) { if (allowed) showSettings = false }
-    PermissionStatusCard(R.drawable.ic_mic, appText(R.string.microphone), appText(R.string.microphone_description), allowed) {
+    PermissionStatusCard(R.drawable.ic_mic, appText(R.string.microphone), appText(R.string.microphone_description), allowed, required = true) {
         requestPermission.launch(permission)
     }
     if (showSettings) AlertDialog(
