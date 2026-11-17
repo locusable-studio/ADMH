@@ -36,7 +36,7 @@ class MemoryCaptureTile : TileService() {
     private fun render(state: CaptureState) {
         qsTile?.apply {
             label = appText(R.string.memory_capture_label)
-            subtitle = appText(if (state.recording) R.string.capture_on else R.string.capture_off)
+            subtitle = ""
             this.state = if (!canToggleMemoryCapture(this@MemoryCaptureTile)) Tile.STATE_UNAVAILABLE
                 else if (state.recording) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             updateTile()
