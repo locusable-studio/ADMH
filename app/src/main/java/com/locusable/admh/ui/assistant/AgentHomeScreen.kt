@@ -138,7 +138,14 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                 Switch(capture.recording, onCheckedChange = onCapture, enabled = captureAllowed && !capture.stopping,
                     modifier = Modifier.semantics { contentDescription = appText(R.string.memory_capture_label) })
             }
-            IconButton(onClick = onOpenSettings) { AppIcon(R.drawable.ic_settings, appText(R.string.settings)) }
+            Spacer(Modifier.width(8.dp))
+            FilledTonalIconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_settings),
+                    appText(R.string.settings), Modifier.size(20.dp))
+            }
         })
         if (prerequisitesMissing) { SettingsGroup {
             if (speechState != com.locusable.admh.speech.ModelState.Ready)
