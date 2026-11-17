@@ -2,6 +2,7 @@ package com.locusable.admh
 
 import com.locusable.admh.ui.memory.MemoryTimelineScreen
 
+import androidx.lifecycle.withResumed
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -58,7 +59,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         refreshPermissions()
         lifecycleScope.launch {
             AmbientRecorder.recoveryCompleted.await()
-            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            lifecycle.withResumed {
                 try { AmbientRecorder.resumeIfEnabled(this@MainActivity) }
                 catch (error: Exception) { AmbientRecorder.mutableState.value = CaptureState(error = error.message ?: appText(R.string.capture_interrupted)) }
             }
