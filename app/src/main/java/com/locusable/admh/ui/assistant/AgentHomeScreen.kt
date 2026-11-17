@@ -214,7 +214,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             com.locusable.admh.ui.components.AppTextField(input, { if (!sending && it.length <= 12_000) { input = it; inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}" } }, Modifier.weight(1f).testTag("chat-input"),
                 placeholder = { Text(appText(R.string.memory_chat_placeholder)) }, maxLines = inputLines,
-                keyboardOptions = KeyboardOptions(imeAction = if (running) ImeAction.Default else ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }))
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }))
             val actionEnabled = content.loaded && !sending && !cancelling
             Surface(shape = CircleShape,
                 color = if (actionEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
@@ -249,7 +249,8 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
 
 @Composable
 private fun HomeNavigationButton(title: String, icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    FilledTonalButton(onClick = onClick, modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    FilledTonalButton(onClick = { focus.clearFocus(); onClick() }, modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
         shape = CircleShape,
         colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface),
