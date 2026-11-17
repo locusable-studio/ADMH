@@ -23,6 +23,29 @@ internal object SymbolMatcher {
     private val mutex = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var releaseJob: Job? = null
+    private var keepWarm = false
+
+    suspend fun setWarm(context: Context, enabled: Boolean) = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            if (!enabled && !keepWarm) return@withLock
+            keepWarm = enabled
+            releaseJob?.cancel()
+            try {
+                val store = EmbeddingModelStore.get(context)
+                if (enabled && store.state.value == EmbeddingModelState.Ready) {
+                    EmbeddingNative.encodeContent(store.model.absolutePath.toByteArray(Charsets.UTF_8),
+                        store.tokenizer.absolutePath.toByteArray(Charsets.UTF_8),
+                        arrayOf(" ".toByteArray(Charsets.UTF_8)))
+                }
+            } catch (error: Exception) {
+                keepWarm = false
+                throw error
+            } catch (error: LinkageError) {
+                keepWarm = false
+                throw error
+            } finally { scheduleRelease() }
+        }
+    }
 
     fun releaseForMemoryPressure() {
         scope.launch { mutex.withLock {
@@ -33,9 +56,10 @@ internal object SymbolMatcher {
 
     private fun scheduleRelease() {
         releaseJob?.cancel()
+        if (keepWarm) return
         releaseJob = scope.launch {
             delay(120_000)
-            mutex.withLock { EmbeddingNative.release() }
+            mutex.withLock { if (!keepWarm) EmbeddingNative.release() }
         }
     }
     suspend fun <T> exclusive(block: () -> T): T = mutex.withLock { block() }

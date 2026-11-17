@@ -13,6 +13,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.AppLanguage
@@ -35,6 +37,8 @@ internal fun MemoryDaySelector(
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var monthText by rememberSaveable(selected.toString()) { mutableStateOf(YearMonth.from(selected).toString()) }
+    var anchorWidth by remember { mutableIntStateOf(0) }
+    val popupWidth = with(LocalDensity.current) { anchorWidth.toDp() }
     val month=YearMonth.parse(monthText)
     val locale=AppLanguage.locale()
     val loader by rememberUpdatedState(loadMarkers)
@@ -46,13 +50,13 @@ internal fun MemoryDaySelector(
             catch (_: Exception) { markers = emptyMap() }
         }
     }
-    Surface(shape=AppShapes.container,color=MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth().padding(8.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
+    Box(Modifier.fillMaxWidth().onSizeChanged { anchorWidth = it.width }) {
+        Surface(shape=AppShapes.container,color=MaterialTheme.colorScheme.surface) {
+            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick={onSelect(selected.minusDays(1))}) {
                     Box(Modifier.rotate(180f)) { AppIcon(R.drawable.ic_chevron,appText(R.string.memory_previous_day)) }
                 }
-                TextButton(onClick={expanded=!expanded},modifier=Modifier.weight(1f)) {
+                TextButton(onClick={ if (!expanded) monthText=YearMonth.from(selected).toString(); expanded=!expanded },modifier=Modifier.weight(1f)) {
                     Text(selected.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)))
                     Spacer(Modifier.width(4.dp))
                     Box(Modifier.rotate(if(expanded) 270f else 90f)) {
@@ -63,7 +67,15 @@ internal fun MemoryDaySelector(
                     AppIcon(R.drawable.ic_chevron,appText(R.string.memory_next_day))
                 }
             }
-            if(expanded) {
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.width(popupWidth),
+            shape = AppShapes.container,
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     IconButton(onClick={monthText=month.minusMonths(1).toString()}) {
                         Box(Modifier.rotate(180f)) { AppIcon(R.drawable.ic_chevron,appText(R.string.memory_previous_month)) }

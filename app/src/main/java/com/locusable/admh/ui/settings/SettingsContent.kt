@@ -120,6 +120,7 @@ displayPage != null -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
         } else if (displayPage == "声纹模型") com.locusable.admh.ui.settings.SpeakerModelCard() else com.locusable.admh.ui.settings.EmbeddingModelCard()
         if (displayPage == "语音模型") SettingsGroup { VoiceOptions(showAutoRecord = false) }
         if (displayPage == "声纹模型") SettingsGroup { SpeakerOptions() }
+        if (displayPage == "向量模型") SettingsGroup { EmbeddingOptions() }
     }
 
 displaySettings -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(settingsScroll)

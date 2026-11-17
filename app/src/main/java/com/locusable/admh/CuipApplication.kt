@@ -92,7 +92,18 @@ class CuipApplication : Application() {
                 catch (_: LinkageError) { android.util.Log.w("SpeakerPreload", "Native library unavailable") }
             }
         }
+        scope.launch {
+            combine(AssistantPreferences.revisions, EmbeddingModelStore.get(this@CuipApplication).state) { _, model ->
+                AssistantPreferences.load(this@CuipApplication).warmEmbedding && model == EmbeddingModelState.Ready
+            }.distinctUntilChanged().collect { enabled ->
+                try { SymbolMatcher.setWarm(this@CuipApplication, enabled) }
+                catch (error: CancellationException) { throw error }
+                catch (error: Exception) { android.util.Log.w("EmbeddingPreload", "Failed: ${error.javaClass.simpleName}") }
+                catch (_: LinkageError) { android.util.Log.w("EmbeddingPreload", "Native library unavailable") }
+            }
+        }
         ReminderManager.createChannel(this)
+
 
         androidx.work.WorkManager.getInstance(this).cancelUniqueWork("refresh-item-symbols")
         scope.launch {
