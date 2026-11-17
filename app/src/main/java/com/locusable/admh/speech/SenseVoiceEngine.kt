@@ -44,6 +44,9 @@ object SenseVoiceEngine {
     suspend fun transcribe(models: SpeechModelStore, samples: FloatArray): String = transcribeTimed(models, samples).text
 
     internal suspend fun transcribeTimed(models: SpeechModelStore, samples: FloatArray): TimedTranscript = withContext(Dispatchers.Default) {
+        if (!com.locusable.admh.domain.memory.MemoryTranscriptQuality.audible(samples, 0, samples.size)) {
+            return@withContext TimedTranscript("", emptyList(), true)
+        }
         val requested = android.os.SystemClock.elapsedRealtime()
         mutex.withLock {
             ensureActive()

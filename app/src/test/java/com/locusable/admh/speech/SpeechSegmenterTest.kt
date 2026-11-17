@@ -4,6 +4,37 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SpeechSegmenterTest {
+    @Test fun briefTriggerFollowedByUncertainNoiseIsNotSpeech() {
+        var frame = 0
+        val detector = SpeechSegmenter(probability = { if (frame++ == 0) 0.8f else 0.4f })
+        detector.accept(FloatArray(16000), 16000)
+        assertNull(detector.finish(16000))
+        detector.close()
+    }
+
+    @Test fun confirmedSpeechKeepsQuietEnding() {
+        var frame = 0
+        val detector = SpeechSegmenter(probability = { if (frame++ < 5) 0.8f else 0.4f })
+        detector.accept(FloatArray(16000), 16000)
+        assertEquals(16000, detector.finish(16000)!!.end)
+        detector.close()
+    }
+
+    @Test fun newSpeechRunMustBeConfirmedAgain() {
+        var frame = 0
+        val detector = SpeechSegmenter(probability = {
+            when (frame++) {
+                in 0..4 -> 0.8f
+                5 -> 0f
+                6 -> 0.8f
+                else -> 0.4f
+            }
+        })
+        detector.accept(FloatArray(16000), 16000)
+        assertEquals(2560 + 3200, detector.finish(16000)!!.end)
+        detector.close()
+    }
+
     @Test fun unevenReadsDeliverExactlyTheOriginalWindows() {
         val samples = FloatArray(4097) { it / 4097f }
         val windows = mutableListOf<FloatArray>()

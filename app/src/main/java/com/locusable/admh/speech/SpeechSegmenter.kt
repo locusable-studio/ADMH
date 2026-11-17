@@ -19,6 +19,7 @@ internal class SpeechSegmenter(
     private var lastVoiceEnd = 0
     private var speechRun = 0
     private var active = false
+    private var confirmed = false
     private var finished = false
     private var closed = false
 
@@ -33,9 +34,11 @@ internal class SpeechSegmenter(
         while (processed + 512 <= available) {
             samples.copyInto(window, 0, processed, processed + window.size)
             val score = probability(window)
-            active = score >= if (active) 0.35f else 0.5f
+            active = score >= if (confirmed) 0.35f else 0.5f
+            if (!active) confirmed = false
             speechRun = if (active) speechRun + 512 else 0
             if (speechRun >= 2560) {
+                confirmed = true
                 if (firstVoice < 0) firstVoice = maxOf(0, processed + 512 - speechRun - 3200)
                 lastVoiceEnd = processed + 512
             }
