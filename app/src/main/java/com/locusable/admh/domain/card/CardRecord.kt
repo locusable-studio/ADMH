@@ -2,13 +2,11 @@ package com.locusable.admh.domain.card
 
 import java.io.File
 
-internal const val RECORD_COLOR_COUNT = 12
 
 private val reminderTitlePrefix = Regex("""^提醒用户[\s：:，,]*""")
 
 internal fun normalizeReminderTitle(text: String): String = text.trim().replaceFirst(reminderTitlePrefix, "")
 
-internal fun resolvedRecordColor(index: Int, category: String): Int = index.takeIf { it in 1..RECORD_COLOR_COUNT } ?: when (category) { "todo" -> 1; "item" -> 4; "ledger" -> 3; "measurement" -> 7; else -> 6 }
 
 data class ItemLocation(val name: String, val location: String, val archived: Boolean = false, val symbol: String = "inventory_2")
 

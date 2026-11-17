@@ -17,8 +17,6 @@ import com.locusable.admh.data.index.ContentVectors
 import com.locusable.admh.domain.authorization.ConfirmationSession
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.ConversationLimit
-import com.locusable.admh.domain.card.RECORD_COLOR_COUNT
-import com.locusable.admh.domain.card.resolvedRecordColor
 import com.locusable.admh.domain.text.hasTranscriptContent
 import com.locusable.admh.reminders.ReminderManager
 import java.io.File
@@ -73,29 +71,11 @@ internal object CardRepository {
             .put("createdAt", id.substringBefore('-').toLong())
             .put("durationMillis", durationMillis)
             .put("schemaVersion", 1).put("confirmationSession", ConfirmationSession.current).put("vectorEligible", true).put("category", "pending").put("aiState", if (aiReady) "pending" else "awaiting_model")
-            .put("colorIndex", 6).put("automaticColor", true).put("revision", 0).put("zoneId", java.time.ZoneId.systemDefault().id)
+            .put("revision", 0).put("zoneId", java.time.ZoneId.systemDefault().id)
         if (harness) record.put("harnessSessionId", com.locusable.admh.data.harness.HarnessStore.sessionLocked(context))
         else if (conversationHistory != null) record.put("conversationHistory", org.json.JSONArray(conversationHistory))
         persist(context, id, record)
         markChanged(context, id)
-    }
-
-    suspend fun setColor(context: Context, id: String, colorIndex: Int): Boolean = withContext(Dispatchers.IO) {
-        require(colorIndex in 1..RECORD_COLOR_COUNT)
-        mutex.withLock {
-            if (!validId(id)) return@withLock false
-            val current = read(context, id) ?: return@withLock false
-            val root = metadata(context, id) ?: JSONObject().put("id", id).put("text", current.text).put("createdAt", current.createdAt)
-            val json = entry(root, id) ?: return@withLock false
-            json.put("colorIndex", colorIndex).put("automaticColor", false)
-            if (json === root) root.optJSONArray("cards")?.let { cards ->
-                for (index in 0 until cards.length()) cards.getJSONObject(index).takeUnless { it.optBoolean("deleted") }
-                    ?.put("colorIndex", colorIndex)?.put("automaticColor", false)
-            }
-            persist(context, sourceId(id), root)
-            markChanged(context, id)
-            true
-        }
     }
 
     suspend fun update(context: Context, id: String, expectedRevision: Int? = null, transform: (JSONObject) -> Unit): Boolean = withContext(Dispatchers.IO) {
@@ -106,7 +86,6 @@ internal object CardRepository {
             val root = metadata(context, id) ?: JSONObject().put("id", id).put("text", current.text).put("createdAt", current.createdAt)
             val json = entry(root, id) ?: return@withLock false
             transform(json)
-            if (json.optBoolean("automaticColor", false)) json.put("colorIndex", resolvedRecordColor(0, json.optString("category", "note")))
             json.put("revision", current.revision + 1)
             if (json !== root) root.put("revision", root.optInt("revision") + 1)
             persist(context, sourceId(id), root)

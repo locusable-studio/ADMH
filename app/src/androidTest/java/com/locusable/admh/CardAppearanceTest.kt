@@ -17,7 +17,6 @@ import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.card.ItemLocation
 import com.locusable.admh.speech.*
 import com.locusable.admh.ui.cards.RecordCardContent
-import com.locusable.admh.ui.cards.recordColorNames
 import com.locusable.admh.ui.cards.recordContainerColor
 import com.locusable.admh.ui.cards.recordForegroundColor
 import com.locusable.admh.ui.theme.CuipDarkColors
@@ -45,18 +44,9 @@ class CardAppearanceTest {
                     Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         records.forEach { record ->
-                            for (index in 1..recordColorNames.size) {
-                                val base = recordContainerColor(record.category, index)
-                                val ink = recordForegroundColor(record.category, index)
-                                val inset = ink.copy(alpha = 0.06f).compositeOver(base)
-                                for (surface in listOf(base, inset)) {
-                                    assertTrue("Color $index contrast", ColorUtils.calculateContrast(ink.toArgb(), surface.toArgb()) >= 4.5)
-                                    assertTrue("Color $index secondary contrast", ColorUtils.calculateContrast(ink.copy(alpha = 0.8f).compositeOver(surface).toArgb(), surface.toArgb()) >= 4.5)
-                                }
-                            }
-                            val background = recordContainerColor(record.category)
+                            val background = recordContainerColor()
 
-                            val foreground = recordForegroundColor(record.category)
+                            val foreground = recordForegroundColor()
                             assertTrue(ColorUtils.calculateContrast(foreground.toArgb(), background.toArgb()) >= 4.5)
                             assertTrue(ColorUtils.calculateContrast(foreground.copy(alpha = 0.8f).compositeOver(background).toArgb(), background.toArgb()) >= 4.5)
                             Surface(shape = MaterialTheme.shapes.extraLarge, color = background, contentColor = foreground) {
@@ -68,7 +58,7 @@ class CardAppearanceTest {
             }
         }
         val visual = InstrumentationRegistry.getArguments().getString("visual") == "true"
-        compose.onAllNodesWithContentDescription(appText(R.string.archive)).assertCountEquals(3)
+        compose.onAllNodesWithTag("record-color-toggle").assertCountEquals(0)
         if (visual) Thread.sleep(20000)
         compose.runOnIdle { dark = true }
         compose.onAllNodesWithContentDescription(appText(R.string.play)).assertCountEquals(0)

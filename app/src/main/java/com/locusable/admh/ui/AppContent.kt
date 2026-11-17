@@ -36,7 +36,6 @@ internal fun AppContent(
     onNotifications: () -> Unit = {},
     onExactAlarm: () -> Unit = {},
     initialSettings: Boolean = false,
-    onSetColor: (suspend (String, Int) -> Boolean)? = null,
     home: (@Composable (PaddingValues, () -> Unit, () -> Unit, (String) -> Unit) -> Unit)? = null,
 ) {
     var libraryRequested by rememberSaveable { mutableStateOf(false) }
@@ -130,7 +129,7 @@ displayProfile != null || displayPage != null || displaySettings ->
         onNotifications, onExactAlarm, speakerEdit, { speakerEdit = it },
         settingsAttention, settingsScroll, { settingsPage = it }, { profile = it })
                 else -> com.locusable.admh.ui.library.NoteLibraryScreen(recordings, false,
-                    padding, onArchive, navigateBack, onSetColor,
+                    padding, onArchive, navigateBack,
                     showBack = home != null)
             }
             }

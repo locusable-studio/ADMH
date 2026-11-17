@@ -24,7 +24,6 @@ import com.locusable.admh.ui.settings.SettingsPageTitle
 @Composable
 internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
     padding: PaddingValues, onArchive: (CardRecord) -> Unit, onBack: () -> Unit,
-    onSetColor: (suspend (String, Int) -> Boolean)? = null,
     showBack: Boolean = false) {
     var today by remember { mutableStateOf(java.time.LocalDate.now()) }
     var zone by remember { mutableStateOf(java.time.ZoneId.systemDefault()) }
@@ -51,9 +50,6 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     var query by rememberSaveable(archived) { mutableStateOf("") }
-    var color by remember { mutableStateOf<NoteColorFilter?>(null) }
-    var type by remember { mutableStateOf<NoteTypeFilter?>(null) }
-    var showFilters by remember { mutableStateOf(false) }
     val notes = remember(records, archived) { records.filter {
         it.intakeComplete
     } }
@@ -69,40 +65,11 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
             com.locusable.admh.ui.cards.cardSearchText(note).any { it.contains(term, ignoreCase = true) }
         }
     }
-    val selectedType = type?.takeIf { value -> matchingNotes.any { noteTypeFilter(it) == value } }
-    val selectedColor = color?.takeIf { value -> matchingNotes.any {
-        noteColorFilter(it) == value && (selectedType == null || noteTypeFilter(it) == selectedType)
-    } }
-    val colors = remember(matchingNotes, selectedType) {
-        matchingNotes.filter { selectedType == null || noteTypeFilter(it) == selectedType }
-            .map(::noteColorFilter).distinct().sortedBy { it.index }
-    }
-    val types = remember(matchingNotes, selectedColor) {
-        matchingNotes.filter { selectedColor == null || noteColorFilter(it) == selectedColor }
-            .map(::noteTypeFilter).distinct().sortedBy { it.ordinal }
-    }
-    LaunchedEffect(selectedColor, selectedType, matchingNotes.isEmpty()) {
-        color = selectedColor
-        type = selectedType
-        if (matchingNotes.isEmpty()) showFilters = false
-    }
-    val filtered = remember(matchingNotes, selectedColor, selectedType) {
-        matchingNotes.filter { note ->
-            (selectedColor == null || noteColorFilter(note) == selectedColor) &&
-                (selectedType == null || noteTypeFilter(note) == selectedType)
-        }
-    }
+    val filtered = matchingNotes
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(day, query, color, type) { listState.scrollToItem(0) }
+    LaunchedEffect(day, query) { listState.scrollToItem(0) }
     com.locusable.admh.ui.components.AppCollectionList(listState, padding, Modifier.testTag("note-library"), header = {
-        SettingsPageTitle(appText(R.string.note_library), actions = {
-        if (matchingNotes.isNotEmpty()) {
-            NoteLibraryToolbar(colors, selectedColor, showFilters,
-                enabled = true, onToggleFilters = { showFilters = !showFilters },
-                onFilter = { color = it }, types = types, selectedType = selectedType,
-                onTypeFilter = { type = it })
-        }
-        })
+        SettingsPageTitle(appText(R.string.note_library))
         com.locusable.admh.ui.components.AppSearchField(query, { query = it }, appText(R.string.collection_search))
         MemoryDaySelector(day.date, today, Triple(contentDays, summaryRevision, zone),
             loadMarkers = { month ->
@@ -115,13 +82,13 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
     }) {
         if (filtered.isEmpty()) item(key = "empty") {
             com.locusable.admh.ui.components.AppEmptyState(
-                appText(if (query.isNotBlank() || selectedColor != null || selectedType != null) R.string.no_results else R.string.collection_empty))
+                appText(if (query.isNotBlank()) R.string.no_results else R.string.collection_empty))
         }
             items(filtered, key = { it.id }) { note ->
                 Surface(Modifier.fillMaxWidth().testTag("note-${note.id}"), shape = com.locusable.admh.ui.components.AppShapes.container,
-                    color = recordContainerColor(note.category, note.colorIndex), contentColor = recordForegroundColor(note.category, note.colorIndex)) {
+                    color = recordContainerColor(), contentColor = recordForegroundColor()) {
                     CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
-                        RecordCardContent(note, onArchive, showColors = !note.archived, onSetColor = onSetColor)
+                        RecordCardContent(note, onArchive)
                     }
                 }
             }

@@ -139,8 +139,6 @@ class IntakeAgentTest {
             LegacyCardFixtures.archive(context, cards[0].id)
             assertTrue(CardRepository.get(context, cards[0].id)!!.archived)
             assertFalse(CardRepository.get(context, cards[1].id)!!.archived)
-            assertTrue(CardRepository.setColor(context, cards[1].id, 8))
-            assertEquals(8, CardRepository.get(context, cards[1].id)!!.colorIndex)
             CardRepository.delete(context, cards[0].id)
             assertTrue(source.audio.exists())
             assertNull(CardRepository.get(context, cards[0].id))
@@ -170,10 +168,9 @@ class IntakeAgentTest {
         try {
             CardRepository.update(context, id) { it.put("aiState", "pending") }
             val expected = CardRepository.get(context, id)!!
-            CardRepository.setColor(context, id, 8)
+            CardRepository.update(context, id) { it.put("reminderText", "metadata update") }
             assertTrue(IntakeCommitter.commitIntake(context, expected, listOf(draft("甲"))))
             assertEquals(id, CardRepository.list(context).single { it.sourceId == id }.id)
-            assertEquals(8, CardRepository.get(context, id)!!.colorIndex)
         } finally { CardRepository.delete(context, id) }
     }
 
@@ -183,8 +180,7 @@ class IntakeAgentTest {
         try {
             CardRepository.update(context, id) { it.put("aiState", "pending") }
             assertTrue(IntakeCommitter.commitIntake(context, CardRepository.get(context, id)!!, listOf(draft("甲，"), draft("乙"))))
-            assertTrue(CardRepository.setColor(context, id, 8))
-            assertTrue(CardRepository.list(context).filter { it.sourceId == id }.all { it.colorIndex == 8 })
+            assertTrue(CardRepository.update(context, id) { it.put("reminderText", "metadata update") })
             LegacyCardFixtures.archive(context, id)
             val cards = CardRepository.list(context).filter { it.sourceId == id }
             assertEquals(2, cards.size)

@@ -7,7 +7,6 @@ import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.card.ItemLocation
 import com.locusable.admh.domain.card.LedgerEntry
 import com.locusable.admh.domain.card.MeasurementEntry
-import com.locusable.admh.domain.card.resolvedRecordColor
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.asStateFlow
@@ -132,7 +131,7 @@ internal object RecordStorage {
             record?.optString("reminderText", "") ?: "", record?.optLong("reminderAt", 0)?.takeIf { it > 0 },
             record?.optString("reminderState", "none") ?: "none", record?.optInt("revision", 0) ?: 0,
             record?.optString("zoneId", java.time.ZoneId.systemDefault().id) ?: java.time.ZoneId.systemDefault().id,
-            record?.optString("aiError", "") ?: "", readItems(record), record?.optBoolean("archived", false) ?: false, resolvedRecordColor(if (record?.optBoolean("automaticColor", false) == true) 0 else record?.optInt("colorIndex", 0) ?: 0, category), ledger, measurement, source, root.optString("sourceText", root.optString("text", text)), record?.optBoolean("vectorEligible", false) ?: false,
+            record?.optString("aiError", "") ?: "", readItems(record), record?.optBoolean("archived", false) ?: false, record?.optInt("colorIndex", 0) ?: 0, ledger, measurement, source, root.optString("sourceText", root.optString("text", text)), record?.optBoolean("vectorEligible", false) ?: false,
             root.optString("harnessSessionId"), record?.optString("title").orEmpty(),
             record?.optJSONArray("tags")?.let { values -> (0 until values.length()).map { values.getString(it) } }.orEmpty(),
             record?.optJSONArray("memorySources")?.let { values -> (0 until values.length()).map { values.getString(it) } }.orEmpty(),

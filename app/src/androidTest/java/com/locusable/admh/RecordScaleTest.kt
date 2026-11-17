@@ -40,11 +40,11 @@ class RecordScaleTest {
                 val records = CardRepository.list(context)
                 val cold = (SystemClock.elapsedRealtimeNanos() - begin) / 1_000_000.0
                 assertEquals(10000, records.size)
-                CardRepository.setColor(context, records.first().id, 12)
+                CardRepository.update(context, records.first().id) { it.put("reminderText", "metadata update") }
                 val update = SystemClock.elapsedRealtimeNanos()
                 val changed = CardRepository.list(context)
                 val warm = (SystemClock.elapsedRealtimeNanos() - update) / 1_000_000.0
-                assertEquals(12, changed.first().colorIndex)
+                assertEquals("metadata update", changed.first().reminderText)
                 assertSame(records.last(), changed.last())
                 cold to warm
             }

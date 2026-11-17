@@ -29,7 +29,7 @@ class ContentVectorsTest {
             assertTrue(CardRepository.saveVector(context, original, vector))
             assertArrayEquals(vector, ContentVectors.read(CardRepository.get(context, id)!!), 0f)
             assertEquals(original.revision, CardRepository.get(context, id)!!.revision)
-            CardRepository.setColor(context, id, 3)
+            CardRepository.update(context, id) {}
             assertNotNull(ContentVectors.read(CardRepository.get(context, id)!!))
             CardRepository.update(context, id) { it.put("text", "钥匙放在背包里") }
             assertNull(ContentVectors.read(CardRepository.get(context, id)!!))

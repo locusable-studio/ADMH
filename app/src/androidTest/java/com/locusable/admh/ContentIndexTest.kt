@@ -70,7 +70,7 @@ class ContentIndexTest {
             val record = CardRepository.get(context, id)!!
             val initial = CardRepository.pendingVectors(context)
             assertEquals(listOf(id to ContentVectors.fingerprint(record)), initial)
-            CardRepository.setColor(context, id, 8)
+            CardRepository.update(context, id) {}
             assertEquals(initial, CardRepository.pendingVectors(context))
             assertEquals(initial, CardRepository.pendingVectors(context))
             val vector = FloatArray(384) { if (it == 0) 1f else 0f }

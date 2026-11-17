@@ -13,7 +13,6 @@ class ConversationViewModel internal constructor(application: Application, conte
     constructor(application: Application) : this(application, application)
 
     private val recordsContext = context
-    internal suspend fun setRecordColor(id: String, color: Int) = CardRepository.setColor(recordsContext, id, color)
     private val controller = ConversationController(context)
     val models = SpeechModelStore.get(application)
     internal val recordings = CardRepository.changes.map { CardRepository.list(context) }

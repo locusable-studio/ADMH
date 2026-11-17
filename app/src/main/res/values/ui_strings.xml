@@ -109,7 +109,6 @@
     <string name="redownload">Download again</string>
     <string name="download_model">Download model</string>
     <string name="waveform">Live recording waveform</string>
-    <string name="color_save_failed">Could not save color. Try again.</string>
     <string name="archive">Archive</string>
     <string name="playback_failed">Playback failed. Try again.</string>
     <string name="cannot_play">Could not play this recording</string>
@@ -140,7 +139,6 @@
     <string name="collapse_all">Collapse all</string>
     <string name="expand_all">Expand all</string>
     <string name="archive_all">Archive all</string>
-    <string name="all_colors">All colors</string>
     <string name="skip">Skip</string>
     <string name="general_setup">Answer questions about memories and organize transcripts into recollections.</string>
     <string name="next">Next</string>
@@ -176,19 +174,6 @@
     <string name="setup_step">Step %1$d of %2$d</string>
     <string name="confirm_archive">Confirm archive</string>
     <string name="confirm_archive_all">Confirm archive all</string>
-    <string name="filter_named_color">Filter %1$s</string>
-    <string name="color_0">Rose</string>
-    <string name="color_1">Apricot</string>
-    <string name="color_2">Wheat</string>
-    <string name="color_3">Sage</string>
-    <string name="color_4">Teal</string>
-    <string name="color_5">Mist</string>
-    <string name="color_6">Lavender</string>
-    <string name="color_7">Coral</string>
-    <string name="color_8">Lake</string>
-    <string name="color_9">Lilac</string>
-    <string name="color_10">Sandstone</string>
-    <string name="color_11">Graphite</string>
     <string name="auth_failed">Authentication failed. Check the API key and model permissions.</string>
     <string name="endpoint_missing">Endpoint not found. Check the base URL and model name.</string>
     <string name="rate_limited">Request limited. Check your quota or try again later.</string>
@@ -256,7 +241,6 @@
     <string name="operation_update">Update</string>
     <string name="operation_complete">Complete</string>
     <string name="intake_retrying">The AI connection timed out. Retrying automatically…</string>
-    <string name="change_card_color">Change color: %1$s</string>
     <string name="settings_permissions_need_action">Required permissions need attention</string>
     <string name="filter_cards">Filter recollections</string>
     <string name="all_card_types">All recollection types</string>

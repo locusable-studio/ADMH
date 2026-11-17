@@ -16,15 +16,17 @@ import com.locusable.admh.ui.settings.settingLabel
 @Composable
 internal fun LedgerCardContent(record: CardRecord) {
     val entry = record.ledgerEntry ?: return
-    val foreground = recordForegroundColor(record.category, record.colorIndex)
+    val foreground = recordForegroundColor()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Surface(shape = MaterialTheme.shapes.small, color = foreground.copy(alpha = 0.08f), contentColor = foreground) {
-                Text(com.locusable.admh.ui.components.searchHighlight(settingLabel(entry.typeLabel)), Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(com.locusable.admh.ui.components.searchHighlight(settingLabel(entry.typeLabel)),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(com.locusable.admh.ui.components.searchHighlight(entry.amountLabel),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Medium, color = foreground)
             }
-            Text(com.locusable.admh.ui.components.searchHighlight(entry.amountLabel), style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                fontWeight = FontWeight.Bold, color = foreground)
             if (entry.people.isNotEmpty()) LedgerAssociation(R.drawable.ic_nav_profile, appText(R.string.people), entry.people.joinToString("、"))
             if (entry.items.isNotEmpty()) LedgerAssociation(R.drawable.ic_inventory, appText(R.string.related_items), entry.items.joinToString("、"))
         }

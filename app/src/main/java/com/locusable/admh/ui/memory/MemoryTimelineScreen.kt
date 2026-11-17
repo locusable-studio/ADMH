@@ -52,6 +52,7 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
+    var selectedTopicId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val hideShort = rememberHideShortMemories()
     val revision by MemoryStore.changes.collectAsState()
     val topicRevision by MemoryTopics.changes.collectAsState()
@@ -110,6 +111,16 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
     MaterialTheme {
 
 
+val selectedTopic = memories.firstOrNull { it.topic?.id == selectedTopicId }?.topic
+if (selectedTopic != null) {
+    val sameDay = memoryTime(selectedTopic.startedAt, "yyyy-MM-dd") == memoryTime(selectedTopic.endedAt, "yyyy-MM-dd")
+    val time = memoryTime(selectedTopic.startedAt, "MM-dd HH:mm") + "–" +
+        memoryTime(selectedTopic.endedAt, if (sameDay) "HH:mm" else "MM-dd HH:mm")
+    CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
+        TopicTranscriptScreen(selectedTopic, hideShort, day,
+            selectedTopic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }, time) { selectedTopicId = null }
+    }
+} else {
     SettingsScaffold(bottomBar = { SettingsBottomBack(backTitle, onBack) }) { padding ->
         com.locusable.admh.ui.components.AppCollectionList(listState, padding, header = {
             SettingsPageTitle(appText(R.string.all_day_memory), actions = { MemoryViewSwitch(topicsOnly) { topicsOnly = it } })
@@ -125,11 +136,10 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (topicsOnly && index == 0 && query.isBlank()) DailyMemoryCard(day)
                 val topic = entry.topic
-                if (topic != null) CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) { MemoryTopicCard(topic, hideShort, day) }
+                if (topic != null) CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) { MemoryTopicCard(topic) { selectedTopicId = topic.id } }
                 else {
-                    Card(Modifier.fillMaxWidth(), shape = com.locusable.admh.ui.components.AppShapes.container,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Box(Modifier.padding(com.locusable.admh.ui.components.CollectionCardPadding)) { CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) { MemoryTranscriptContent(checkNotNull(entry.memory), parts = entry.transcriptParts) } }
+                    CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
+                        MemoryTranscriptCard(entry.transcriptParts)
                     }
                 }
             }
@@ -140,6 +150,7 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
                 }
             }
         }
+    }
     }
     }
 }

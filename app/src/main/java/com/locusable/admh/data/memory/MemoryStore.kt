@@ -132,7 +132,7 @@ internal object MemoryStore {
             val id = "${sourceAt}-${UUID.nameUUIDFromBytes("${batch.id}:$index".toByteArray())}"
             id to JSONObject(card.toString()).put("id", id).put("createdAt", sourceAt).put("schemaVersion", 2)
                 .put("aiState", "ready").put("revision", 0).put("archived", false).put("vectorEligible", true)
-                .put("automaticColor", true).put("zoneId", java.time.ZoneId.systemDefault().id).put("summaryId", batch.id)
+                .put("zoneId", java.time.ZoneId.systemDefault().id).put("summaryId", batch.id)
         }.toMap()
         RecordStorage.database(context).saveAll(records)
         execSQL("UPDATE memory_summary SET completed_at = ?, error = '' WHERE id = ?", arrayOf(System.currentTimeMillis(), batch.id))

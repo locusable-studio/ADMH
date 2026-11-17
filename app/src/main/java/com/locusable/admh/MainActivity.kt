@@ -103,7 +103,6 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                 AppContent(assistantEnabled = true, recordings = records,
                     onArchive = {}, onSetAssistant = {},
                     initialSettings = intent.action == ACTION_OPEN_SETTINGS,
-                    onSetColor = voice::setRecordColor,
                     notificationsAllowed = notificationsAllowed, exactAllowed = exactAllowed,
                     onNotifications = {
                         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)

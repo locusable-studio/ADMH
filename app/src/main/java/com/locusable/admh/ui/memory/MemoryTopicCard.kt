@@ -76,14 +76,24 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
 }
 
 @Composable
-internal fun MemoryTopicCard(topic: MemoryTopic, hideShort: Boolean, day: MemoryDay? = null) {
-    var reading by rememberSaveable(topic.id, day) { mutableStateOf(false) }
+internal fun MemoryTranscriptCard(parts: List<MemorySegment>,
+    speakerRecognition: Boolean = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled()) {
+    Card(Modifier.fillMaxWidth(), shape = AppShapes.container,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Box(Modifier.padding(com.locusable.admh.ui.components.CollectionCardPadding)) {
+            MemoryTranscriptContent(parts.first(), parts = parts, speakerRecognition = speakerRecognition)
+        }
+    }
+}
+
+@Composable
+internal fun MemoryTopicCard(topic: MemoryTopic, onOpen: () -> Unit) {
     val title = topic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }
     val sameDay = memoryTime(topic.startedAt, "yyyy-MM-dd") == memoryTime(topic.endedAt, "yyyy-MM-dd")
     val time = memoryTime(topic.startedAt, "MM-dd HH:mm") + "–" + memoryTime(topic.endedAt, if (sameDay) "HH:mm" else "MM-dd HH:mm")
-    Card(Modifier.fillMaxWidth(), shape = AppShapes.container,
+    Card(Modifier.fillMaxWidth().disclosureClick(appText(R.string.memory_topic_sources), onOpen), shape = AppShapes.container,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth().disclosureClick(appText(R.string.memory_topic_sources)) { reading = true }
+        Row(Modifier.fillMaxWidth()
             .padding(com.locusable.admh.ui.components.CollectionCardPadding), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -92,38 +102,42 @@ internal fun MemoryTopicCard(topic: MemoryTopic, hideShort: Boolean, day: Memory
             }
             com.locusable.admh.ui.common.AppIcon(R.drawable.ic_chevron)
         }
-        if (topic.summary.isNotBlank()) SelectionContainer {
+        if (topic.summary.isNotBlank()) {
             Text(com.locusable.admh.ui.components.searchHighlight(topic.summary),
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    if (reading) TopicTranscriptDialog(topic, hideShort, day, title, time) { reading = false }
 }
 
 @Composable
-private fun TopicTranscriptDialog(topic: MemoryTopic, hideShort: Boolean, day: MemoryDay?,
+internal fun TopicTranscriptScreen(topic: MemoryTopic, hideShort: Boolean, day: MemoryDay?,
     title: String, time: String, onDismiss: () -> Unit) {
+    var query by rememberSaveable(topic.id, day) { mutableStateOf("") }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val back: () -> Unit = { focus.clearFocus(); onDismiss() }
     val context = LocalContext.current
-    var pages by remember(topic.id, day) { mutableIntStateOf(1) }
-    var rows by remember(topic.id, day) { mutableStateOf<List<MemorySegment>>(emptyList()) }
-    var groups by remember(topic.id, day) { mutableStateOf<List<List<MemorySegment>>>(emptyList()) }
+    var pages by remember(topic.id, day, query) { mutableIntStateOf(1) }
+    var rows by remember(topic.id, day, query) { mutableStateOf<List<MemorySegment>>(emptyList()) }
+    var groups by remember(topic.id, day, query) { mutableStateOf<List<List<MemorySegment>>>(emptyList()) }
     var failed by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var more by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
-    var loadedRevision by remember { mutableStateOf<Pair<Int, Long>?>(null) }
+    var loadedRevision by remember(topic.id, day, query) { mutableStateOf<Pair<Int, Long>?>(null) }
     val memoryRevision by MemoryStore.changes.collectAsState()
     val speakerRecognition = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(topic.id, day, topic.revision, memoryRevision, pages, retry) {
+    LaunchedEffect(query) { listState.scrollToItem(0) }
+    LaunchedEffect(topic.id, day, topic.revision, memoryRevision, query, pages, retry) {
         loading = true
         try {
+            if (query.isNotBlank()) kotlinx.coroutines.delay(250)
             val revision = topic.revision to memoryRevision
             val page = loadTimelinePages(pages, 25, rows.lastOrNull(),
                 reached = { a, b -> a.startedAt > b.startedAt || (a.startedAt == b.startedAt && a.id >= b.id) },
                 initialRows = if (loadedRevision == revision) rows else emptyList()) { _, cursor ->
-                MemoryTopics.sources(context, topic.id, 25, day, cursor)
+                MemoryTopics.sources(context, topic.id, 25, day, cursor, query.trim())
             }
             rows = page.rows
             more = page.hasMore
@@ -148,12 +162,20 @@ private fun TopicTranscriptDialog(topic: MemoryTopic, hideShort: Boolean, day: M
         loading = true
         pages = maxOf(pages, (rows.size + 24) / 25) + 1
     }
-    MemoryReadingDialog(title, time, onDismiss, listState) {
+androidx.activity.compose.BackHandler(onBack = back)
+com.locusable.admh.ui.settings.SettingsScaffold(bottomBar = {
+    com.locusable.admh.ui.settings.SettingsBottomBack(appText(R.string.all_day_memory), back)
+}) { padding ->
+    com.locusable.admh.ui.components.AppCollectionList(listState, padding, header = {
+        com.locusable.admh.ui.settings.SettingsPageTitle(title)
+        com.locusable.admh.ui.components.AppSearchField(query, { query = it.take(300) }, appText(R.string.collection_search))
+        Text(time, style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }) {
         groups.forEach { parts ->
-            parts.forEachIndexed { index, part ->
-                item(key = part.id, contentType = "transcript") {
-                    MemoryTranscriptContent(part, showTime = index == 0,
-                        speakerRecognition = speakerRecognition && index == 0, groupOffset = index, groupSize = parts.size)
+            item(key = parts.first().id, contentType = "transcript") {
+                CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
+                    MemoryTranscriptCard(parts, speakerRecognition)
                 }
             }
         }
@@ -166,7 +188,8 @@ private fun TopicTranscriptDialog(topic: MemoryTopic, hideShort: Boolean, day: M
             }
         }
         if (!loading && !preparing && !failed && groups.isEmpty() && !more) item(key = "empty") {
-            com.locusable.admh.ui.components.AppEmptyState(appText(R.string.collection_empty))
+            com.locusable.admh.ui.components.AppEmptyState(appText(if (query.isBlank()) R.string.collection_empty else R.string.no_results))
         }
+    }
     }
 }

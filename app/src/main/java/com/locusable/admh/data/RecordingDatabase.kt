@@ -13,6 +13,7 @@ import com.locusable.admh.data.memory.createMemoryTopics
 import com.locusable.admh.data.memory.createStandaloneMemories
 import com.locusable.admh.data.memory.createMemoryTables
 import com.locusable.admh.speaker.createSpeakerTables
+import com.locusable.admh.speaker.allowDuplicateSpeakerNames
 import com.locusable.admh.data.memory.createMemoryVectors
 import java.io.File
 import org.json.JSONArray
@@ -20,7 +21,7 @@ import org.json.JSONObject
 
 /** The recording store serializes access. Only one database handle is needed per app process. */
 internal class RecordingDatabase private constructor(context: Context, path: String) :
-    SQLiteOpenHelper(context, path, null, 16) {
+    SQLiteOpenHelper(context, path, null, 17) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -92,6 +93,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion in 8..16) db.allowDuplicateSpeakerNames()
         if (oldVersion < 12) db.createStandaloneMemories()
         if (oldVersion < 5) db.createMemoryTables()
         if (oldVersion < 7) db.createMemoryVectors()

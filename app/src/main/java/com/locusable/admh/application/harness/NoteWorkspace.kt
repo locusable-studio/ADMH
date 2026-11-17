@@ -15,7 +15,6 @@ import com.locusable.admh.data.harness.HarnessResult
 import com.locusable.admh.data.harness.HarnessRun
 import com.locusable.admh.domain.authorization.ConfirmationSession
 import com.locusable.admh.domain.card.NoteText
-import com.locusable.admh.domain.card.resolvedRecordColor
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
@@ -107,7 +106,7 @@ internal class NoteWorkspace(private val context: Context) {
                     JSONObject().put("id", id).put("createdAt", id.substringBefore('-').toLong()).put("durationMillis", 0)
                         .put("schemaVersion", 2).put("revision", 0).put("zoneId", java.time.ZoneId.systemDefault().id)
                         .put("aiState", "ready").put("category", "note").put("archived", false)
-                        .put("vectorEligible", true).put("automaticColor", true).put("reminderState", "none")
+                        .put("vectorEligible", true).put("reminderState", "none")
                 } else {
                     val value = checkNotNull(RecordStorage.metadata(context, id)) { "目标笔记不存在" }
                     before[sourceId] = JSONObject(value.toString())
@@ -212,7 +211,6 @@ internal class NoteWorkspace(private val context: Context) {
             }
             if (record != null) note.put("revision", record.revision + 1)
             if (note !== root) root.put("revision", root.optInt("revision") + 1)
-            if (note.optBoolean("automaticColor", true)) note.put("colorIndex", resolvedRecordColor(0, note.optString("category", "note")))
             noteIds.add(id)
         }
         return JSONObject().put("key", key).put("request", canonicalJson(changes)).put("note_ids", JSONArray(noteIds))

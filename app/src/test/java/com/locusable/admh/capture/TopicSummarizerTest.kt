@@ -31,9 +31,28 @@ class TopicSummarizerTest {
         assertEquals(1, calls)
     }
 
-    @Test fun allowsOnlyValuableSources() = runBlocking {
+    @Test fun allowsPartialGrouping() = runBlocking {
         val result = TopicPartitioner.partition(batch, config) { _, _, _ -> response(listOf("b")) }
         assertEquals(listOf("b"), result.single().sources)
+    }
+
+    @Test fun sendsInterveningDiscussionAsContextButRejectsItsIdsAsNewSources() = runBlocking {
+        val old = MemorySegment("old", "s", 100, 200, "讨论A")
+        val middle = MemorySegment("middle", "s", 300, 400, "转入讨论B")
+        val previous = com.locusable.admh.domain.memory.MemoryTopic("old", "A", "", 100, 200, 1)
+        val inputBatch = batch.copy(previous = previous, context = listOf(old), interveningContext = listOf(middle))
+        var calls = 0
+        val result = TopicPartitioner.partition(inputBatch, config) { _, _, body ->
+            calls++
+            val input = JSONObject(body.getJSONArray("input").getJSONObject(0).getString("content"))
+            assertEquals("middle", input.getJSONArray("intervening_sources").getJSONObject(0).getString("id"))
+            assertEquals("old", input.getJSONObject("previous_topic").getJSONArray("representative_sources").getJSONObject(0).getString("id"))
+            assertEquals(2, input.getJSONArray("new_sources").length())
+            if (calls == 1) response(listOf("middle", "a")) else response(listOf("a", "b"))
+        }
+        assertEquals(2, calls)
+        assertEquals(listOf("a", "b"), result.single().sources)
+        assertFalse(result.single().continues)
     }
 
     @Test fun sendsWholeBatchAndRepairsReorderedSources() = runBlocking {

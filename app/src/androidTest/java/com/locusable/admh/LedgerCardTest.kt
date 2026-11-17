@@ -24,8 +24,8 @@ class LedgerCardTest {
             ledgerEntry = LedgerEntry("30", "expense", people = listOf("小王"), items = listOf("书")))
         compose.setContent {
             MaterialTheme {
-                Surface(color = recordContainerColor(record.category, record.colorIndex),
-                    contentColor = recordForegroundColor(record.category, record.colorIndex)) {
+                Surface(color = recordContainerColor(),
+                    contentColor = recordForegroundColor()) {
                     Box(Modifier.fillMaxWidth().padding(20.dp)) { RecordContent(record) }
                 }
             }

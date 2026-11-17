@@ -1,0 +1,47 @@
+package com.locusable.admh
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import com.locusable.admh.domain.memory.MemoryTopic
+import com.locusable.admh.ui.memory.TopicTranscriptScreen
+import org.junit.Rule
+import org.junit.Test
+
+class TopicDetailsNavigationTest {
+    @get:Rule val compose = createComposeRule()
+
+@Test fun summaryAreaOpensTopicAndDetailsHaveSearch() {
+    var open by mutableStateOf(false)
+    val topic = MemoryTopic("navigation-fixture", "测试主题", "点击摘要进入", 0, 1, 0)
+    compose.setContent { MaterialTheme {
+        if (open) TopicTranscriptScreen(topic, false, null, "测试主题", "10:00–10:15") { open = false }
+        else com.locusable.admh.ui.memory.MemoryTopicCard(topic) { open = true }
+    } }
+    compose.onNodeWithText("点击摘要进入", substring = true).performClick()
+    val search = compose.onNodeWithContentDescription(appText(R.string.collection_search))
+    search.assertIsDisplayed().performTextInput("查询词")
+    search.assertTextContains("查询词")
+    compose.onNodeWithContentDescription(appText(R.string.clear_search)).performClick()
+    search.assertTextContains("")
+}
+
+    @Test fun topicDetailsUsePageBackAndSystemBack() {
+        var open by mutableStateOf(true)
+        compose.setContent {
+            MaterialTheme {
+                if (open) TopicTranscriptScreen(
+                    MemoryTopic("navigation-fixture", "测试主题", "", 0, 1, 0),
+                    false, null, "测试主题", "10:00–10:15", { open = false })
+            }
+        }
+        compose.onAllNodes(isDialog()).assertCountEquals(0)
+        compose.onNodeWithText("测试主题").assertIsDisplayed()
+        compose.onNodeWithContentDescription(appText(R.string.back)).assertIsDisplayed().performClick()
+        compose.runOnIdle { org.junit.Assert.assertFalse(open); open = true }
+        compose.onNodeWithText("测试主题").assertIsDisplayed()
+        androidx.test.espresso.Espresso.pressBack()
+        compose.runOnIdle { org.junit.Assert.assertFalse(open) }
+    }
+}

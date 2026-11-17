@@ -109,7 +109,6 @@
     <string name="redownload">重新下载</string>
     <string name="download_model">下载模型</string>
     <string name="waveform">实时录音波形</string>
-    <string name="color_save_failed">颜色未保存，请重试</string>
     <string name="archive">归档</string>
     <string name="playback_failed">播放失败，请重试</string>
     <string name="cannot_play">无法播放这条录音</string>
@@ -140,7 +139,6 @@
     <string name="collapse_all">全部收起</string>
     <string name="expand_all">全部展开</string>
     <string name="archive_all">全部归档</string>
-    <string name="all_colors">全部颜色</string>
     <string name="skip">跳过</string>
     <string name="general_setup">用于回答记忆相关问题，并将记录整理为回忆。</string>
     <string name="next">下一步</string>
@@ -176,19 +174,6 @@
     <string name="setup_step">第 %1$d 步，共 %2$d 步</string>
     <string name="confirm_archive">确认归档</string>
     <string name="confirm_archive_all">确认全部归档</string>
-    <string name="filter_named_color">筛选%1$s</string>
-    <string name="color_0">玫瑰</string>
-    <string name="color_1">杏色</string>
-    <string name="color_2">麦黄</string>
-    <string name="color_3">鼠尾草</string>
-    <string name="color_4">青绿</string>
-    <string name="color_5">雾蓝</string>
-    <string name="color_6">薰衣草</string>
-    <string name="color_7">珊瑚</string>
-    <string name="color_8">湖蓝</string>
-    <string name="color_9">丁香</string>
-    <string name="color_10">砂岩</string>
-    <string name="color_11">石墨</string>
     <string name="auth_failed">鉴权失败，请检查 API 密钥和模型权限</string>
     <string name="endpoint_missing">接口不存在，请检查服务地址和模型名称</string>
     <string name="rate_limited">请求受限，请检查额度或稍后重试</string>
@@ -256,7 +241,6 @@
     <string name="operation_update">修改</string>
     <string name="operation_complete">完成</string>
     <string name="intake_retrying">AI 连接超时，正在自动重试…</string>
-    <string name="change_card_color">更改颜色：%1$s</string>
     <string name="settings_permissions_need_action">必要权限尚未全部开启</string>
     <string name="filter_cards">筛选回忆</string>
     <string name="all_card_types">全部类型</string>

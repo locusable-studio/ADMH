@@ -24,17 +24,5 @@ internal fun settingLabel(value: String): String = when (value) {
     "明天" -> appText(R.string.tomorrow)
     "收入" -> appText(R.string.income)
     "支出" -> appText(R.string.expense)
-    "玫瑰" -> appText(R.string.color_0)
-    "杏色" -> appText(R.string.color_1)
-    "麦黄" -> appText(R.string.color_2)
-    "鼠尾草" -> appText(R.string.color_3)
-    "青绿" -> appText(R.string.color_4)
-    "雾蓝" -> appText(R.string.color_5)
-    "薰衣草" -> appText(R.string.color_6)
-    "珊瑚" -> appText(R.string.color_7)
-    "湖蓝" -> appText(R.string.color_8)
-    "丁香" -> appText(R.string.color_9)
-    "砂岩" -> appText(R.string.color_10)
-    "石墨" -> appText(R.string.color_11)
     else -> value
 }

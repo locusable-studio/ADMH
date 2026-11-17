@@ -63,10 +63,19 @@ internal object MemoryTopics {
             }
         }
         val recent = evidenceRows("DESC", 12).reversed()
-        val previous = candidate?.takeIf { first.startedAt >= (recent.lastOrNull()?.startedAt ?: it.endedAt) }
+        var previous = candidate?.takeIf { first.startedAt >= (recent.lastOrNull()?.startedAt ?: it.endedAt) }
+        val intervening = if (previous == null || recent.isEmpty()) emptyList() else db.rawQuery("""
+            SELECT m.id FROM ambient_memory m
+            WHERE (m.started_at,m.rowid) > (SELECT started_at,rowid FROM ambient_memory WHERE id=?)
+              AND (m.started_at,m.rowid) < (SELECT started_at,rowid FROM ambient_memory WHERE id=?)
+            ORDER BY m.started_at,m.rowid LIMIT ?
+        """.trimIndent(), arrayOf(recent.last().id, first.id, (TOPIC_BATCH_SIZE + 1).toString())).use { c ->
+            buildList { while (c.moveToNext()) add(checkNotNull(MemoryStore.read(db, c.getString(0)))) }
+        }
+        if (intervening.size > TOPIC_BATCH_SIZE || intervening.sumOf { it.text.length.toLong() } > 20_000L) previous = null
         val evidence = if (previous == null) emptyList()
             else (evidenceRows("ASC", 3) + recent).distinctBy { it.id }
-        TopicBatch(selected, previous, evidence)
+        TopicBatch(selected, previous, evidence, if (previous == null) emptyList() else intervening)
     }
 
     suspend fun commit(context: Context, batch: TopicBatch, drafts: List<TopicDraft>) = HarnessStore.locked(context) { db ->
@@ -152,9 +161,9 @@ internal object MemoryTopics {
             }
         }
     }
-    suspend fun sources(context: Context, id: String, limit: Int, day: MemoryDay? = null, after: MemorySegment? = null): List<MemorySegment> = HarnessStore.locked(context) { db ->
+    suspend fun sources(context: Context, id: String, limit: Int, day: MemoryDay? = null, after: MemorySegment? = null, query: String = ""): List<MemorySegment> = HarnessStore.locked(context) { db ->
         require(limit > 0)
-        db.rawQuery("SELECT m.id FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=? AND m.started_at>=? AND m.started_at<? AND (m.started_at>? OR (m.started_at=? AND m.id>?)) ORDER BY m.started_at,m.id LIMIT ?", arrayOf(id,(day?.start ?: 0L).toString(),(day?.end ?: Long.MAX_VALUE).toString(),(after?.startedAt ?: -1L).toString(),(after?.startedAt ?: -1L).toString(),after?.id.orEmpty(),limit.toString())).use { c ->
+        db.rawQuery("SELECT m.id FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=? AND instr(lower(m.text),lower(?))>0 AND m.started_at>=? AND m.started_at<? AND (m.started_at>? OR (m.started_at=? AND m.id>?)) ORDER BY m.started_at,m.id LIMIT ?", arrayOf(id,query,(day?.start ?: 0L).toString(),(day?.end ?: Long.MAX_VALUE).toString(),(after?.startedAt ?: -1L).toString(),(after?.startedAt ?: -1L).toString(),after?.id.orEmpty(),limit.toString())).use { c ->
             buildList { while(c.moveToNext()) add(checkNotNull(MemoryStore.read(db,c.getString(0)))) }
         }
     }

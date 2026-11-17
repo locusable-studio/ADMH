@@ -21,7 +21,6 @@ import com.locusable.admh.data.RecordStorage.readCards
 import com.locusable.admh.data.RecordStorage.sourceId
 import com.locusable.admh.domain.card.CardPatchApplier
 import com.locusable.admh.domain.card.CardRecord
-import com.locusable.admh.domain.card.resolvedRecordColor
 import com.locusable.admh.domain.memory.CardMemory
 import com.locusable.admh.reminders.ReminderManager
 import kotlinx.coroutines.Dispatchers
@@ -186,8 +185,7 @@ internal object IntakeCommitter {
             val cards = drafts.mapIndexed { index, draft ->
                 JSONObject(draft.toString()).put("id", if (drafts.size == 1) expected.id else "${expected.id}-c$index")
                     .put("zoneId", expected.zoneId).put("revision", 0).put("aiState", if (needsConfirmation) "needs_confirmation" else "ready")
-                    .put("archived", draft.optString("operation", "create") != "create").put("automaticColor", root.optBoolean("automaticColor", true))
-                    .put("colorIndex", if (!root.optBoolean("automaticColor", true)) current.colorIndex else resolvedRecordColor(0, draft.optString("category", "note")))
+                    .put("archived", draft.optString("operation", "create") != "create")
             }
             if (cards.size == 1) {
                 val card = cards.single()

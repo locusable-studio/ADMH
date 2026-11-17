@@ -21,7 +21,14 @@ class SpeakerMemoryTest {
         val base=ApplicationProvider.getApplicationContext<Context>()
         val root=File(base.cacheDir,"speaker-test-${UUID.randomUUID()}").apply{mkdirs()}
         val context=object:ContextWrapper(base){override fun getFilesDir()=root;override fun getNoBackupFilesDir()=root;override fun getApplicationContext()=this}
-        try{block(context)}finally{root.deleteRecursively()}
+val preferences = com.locusable.admh.data.settings.SpeakerRecognitionPreferences.preferences(context)
+val key = com.locusable.admh.data.settings.SpeakerRecognitionPreferences.KEY
+val original = preferences.getLong(key, -1L)
+preferences.edit().putLong(key, 0L).commit()
+try { block(context) } finally {
+    preferences.edit().putLong(key, original).commit()
+    root.deleteRecursively()
+}
     }
     @Test fun renameSelfFilterAndDeletePreserveText()=runBlocking {
         isolated { context ->

@@ -18,8 +18,6 @@ import com.locusable.admh.domain.card.LedgerEntry
 import com.locusable.admh.domain.card.MeasurementEntry
 import com.locusable.admh.speech.*
 import com.locusable.admh.ui.AppContent
-import com.locusable.admh.ui.library.NoteColorFilter
-import com.locusable.admh.ui.library.NoteLibraryToolbar
 import com.locusable.admh.ui.cards.RecordCardContent
 import com.locusable.admh.ui.cards.recordContainerColor
 import com.locusable.admh.ui.cards.recordForegroundColor
@@ -120,10 +118,9 @@ class AllPagesLayoutTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
                 MaterialTheme(colorScheme = if (dark) CuipDarkColors else CuipLightColors) {
                     Column(Modifier.width(320.dp).height(600.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        records.forEach { record -> Surface(color = recordContainerColor(record.category, record.colorIndex), contentColor = recordForegroundColor(record.category, record.colorIndex)) {
-                            RecordCardContent(record, {}, showColors = true)
+                        records.forEach { record -> Surface(color = recordContainerColor(), contentColor = recordForegroundColor()) {
+                            RecordCardContent(record, {})
                         } }
-                        NoteLibraryToolbar(listOf(NoteColorFilter(1), NoteColorFilter(3)), null, true, true, {}, {})
                     }
                 }
             }
