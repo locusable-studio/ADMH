@@ -65,7 +65,7 @@ internal object SpeakerEngine {
     private fun embeddingConfig(context: Context) = SpeakerEmbeddingExtractorConfig(
         model = SpeakerModelStore.get(context).model.absolutePath, numThreads = 1, provider = "cpu")
     private fun extract(context: Context, samples: FloatArray): FloatArray? {
-        if (samples.size < 16_000 * 2 || !MemoryTranscriptQuality.audible(samples, 0, samples.size)) return null
+        if (samples.size < 4_000 || !MemoryTranscriptQuality.audible(samples, 0, samples.size)) return null
         val engine = loadExtractor(context)
         val stream = engine.createStream()
         return try {

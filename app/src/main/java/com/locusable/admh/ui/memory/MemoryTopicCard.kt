@@ -116,7 +116,8 @@ internal fun MemoryTopicCard(topic: MemoryTopic, hideShort: Boolean, day: Memory
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (topic.summary.isNotBlank()) SelectionContainer { Text(topic.summary, style = MaterialTheme.typography.bodyMedium) }
                 if (failed) com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ }
-                val visible = if (hideShort) rows.filterNot { isSingleCharacterMemory(it.text) } else rows
+                val visible = rows.filter { com.locusable.admh.domain.text.hasTranscriptContent(it.text) &&
+                    (!hideShort || !isSingleCharacterMemory(it.text)) }
                 memoryTranscriptGroups(visible).forEach { parts ->
                     MemoryTranscriptContent(parts.first(), parts = parts)
                 }

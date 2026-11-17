@@ -64,14 +64,36 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
         notes.map { java.time.Instant.ofEpochMilli(it.createdAt).atZone(zone).toLocalDate() }.toSet()
     }
     val dayNotes = remember(notes, day) { notes.filter { day.contains(it.createdAt) } }
-    val filtered = remember(dayNotes, query, color, type) {
+    val matchingNotes = remember(dayNotes, query) {
         val term = query.trim()
         dayNotes.filter { note ->
-            (color == null || noteColorFilter(note) == color) && (type == null || noteTypeFilter(note) == type) &&
                 (listOf(note.text, note.title, note.reminderTitle, note.measurementEntry?.metric.orEmpty(),
                     note.measurementEntry?.quantity.orEmpty(), note.ledgerEntry?.amountLabel.orEmpty(),
                     note.ledgerEntry?.people?.joinToString().orEmpty(), note.ledgerEntry?.items?.joinToString().orEmpty()) +
                     note.tags + note.items.flatMap { listOf(it.name, it.location) }).any { it.contains(term, ignoreCase = true) }
+        }
+    }
+    val selectedType = type?.takeIf { value -> matchingNotes.any { noteTypeFilter(it) == value } }
+    val selectedColor = color?.takeIf { value -> matchingNotes.any {
+        noteColorFilter(it) == value && (selectedType == null || noteTypeFilter(it) == selectedType)
+    } }
+    val colors = remember(matchingNotes, selectedType) {
+        matchingNotes.filter { selectedType == null || noteTypeFilter(it) == selectedType }
+            .map(::noteColorFilter).distinct().sortedBy { it.index }
+    }
+    val types = remember(matchingNotes, selectedColor) {
+        matchingNotes.filter { selectedColor == null || noteColorFilter(it) == selectedColor }
+            .map(::noteTypeFilter).distinct().sortedBy { it.ordinal }
+    }
+    LaunchedEffect(selectedColor, selectedType, matchingNotes.isEmpty()) {
+        color = selectedColor
+        type = selectedType
+        if (matchingNotes.isEmpty()) showFilters = false
+    }
+    val filtered = remember(matchingNotes, selectedColor, selectedType) {
+        matchingNotes.filter { note ->
+            (selectedColor == null || noteColorFilter(note) == selectedColor) &&
+                (selectedType == null || noteTypeFilter(note) == selectedType)
         }
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -92,17 +114,17 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
                         com.locusable.admh.data.memory.MemoryCalendarStore.month(calendarContext, month, zone, false)
                 }
             ) { selectedDate = it.toString() } }
-            if (notes.isNotEmpty()) item(key = "filters") {
-                NoteLibraryToolbar(notes.map(::noteColorFilter).distinct().sortedBy { it.index }, color, showFilters,
+            if (matchingNotes.isNotEmpty()) item(key = "filters") {
+                NoteLibraryToolbar(colors, selectedColor, showFilters,
                     enabled = true, onToggleFilters = { showFilters = !showFilters },
                     onFilter = { color = it },
-                    types = notes.map(::noteTypeFilter).distinct().sortedBy { it.ordinal }, selectedType = type,
+                    types = types, selectedType = selectedType,
                     onTypeFilter = { type = it })
             }
         }
         if (filtered.isEmpty()) item(key = "empty") {
             com.locusable.admh.ui.components.AppEmptyState(
-                appText(if (query.isNotBlank() || color != null || type != null) R.string.no_results else R.string.empty_notes))
+                appText(if (query.isNotBlank() || selectedColor != null || selectedType != null) R.string.no_results else R.string.empty_notes))
         }
             items(filtered, key = { it.id }) { note ->
                 Surface(Modifier.fillMaxWidth().testTag("note-${note.id}"), shape = com.locusable.admh.ui.components.AppShapes.container,

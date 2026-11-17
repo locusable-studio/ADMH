@@ -63,7 +63,7 @@ internal fun RecordColorControl(category: String, selected: Int, enabled: Boolea
     var expanded by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth().requiredHeight(48.dp), contentAlignment = Alignment.CenterEnd) {
         val width by androidx.compose.animation.core.animateDpAsState(
-            if (expanded) maxWidth else 40.dp,
+            if (expanded) maxWidth else 48.dp,
             animationSpec = androidx.compose.animation.core.tween(180), label = "cardColorWidth")
         Surface(Modifier.width(width).height(48.dp), shape = MaterialTheme.shapes.extraLarge,
             color = if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent) {
@@ -74,7 +74,7 @@ internal fun RecordColorControl(category: String, selected: Int, enabled: Boolea
                         onSelect(it)
                     }
                 } else Spacer(Modifier.weight(1f))
-                IconButton(onClick = { expanded = !expanded }, enabled = enabled, modifier = Modifier.width(40.dp).testTag("record-color-toggle")) {
+                IconButton(onClick = { expanded = !expanded }, enabled = enabled, modifier = Modifier.width(48.dp).testTag("record-color-toggle")) {
                     Box(Modifier.size(20.dp).background(recordContainerColor(category, selected), CircleShape)
                         .border(1.dp, recordForegroundColor(category, selected).copy(alpha = 0.5f), CircleShape)
                         .semantics { contentDescription = appText(R.string.change_card_color, settingLabel(recordColorNames[selected.coerceIn(1, recordColorNames.size) - 1])) })

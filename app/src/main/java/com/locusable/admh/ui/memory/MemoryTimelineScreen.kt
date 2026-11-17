@@ -90,7 +90,10 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(day,query) { listState.scrollToItem(0) }
     val visibleMemories = remember(memories, hideShort) {
-        groupMemoryTimeline(if (hideShort) memories.filterNot { it.hiddenByShortFilter } else memories)
+        groupMemoryTimeline(memories.filter { entry ->
+            entry.hasContent && (entry.memory?.let { com.locusable.admh.domain.text.hasTranscriptContent(it.text) } ?: true) &&
+                (!hideShort || !entry.hiddenByShortFilter)
+        })
     }
     MaterialTheme {
 

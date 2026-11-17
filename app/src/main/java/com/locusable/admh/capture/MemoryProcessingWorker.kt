@@ -10,6 +10,7 @@ import com.locusable.admh.data.memory.ClosedTopicSummaries
 import com.locusable.admh.application.memory.ClosedTopicSummarizer
 
 import android.content.Context
+import android.util.Log
 import android.database.sqlite.SQLiteDatabase
 import androidx.work.*
 import com.locusable.admh.ai.*
@@ -47,9 +48,10 @@ internal object MemoryProcessingQueue {
 
 class MemoryProcessingWorker(context: Context, params: WorkerParameters): CoroutineWorker(context,params) {
     override suspend fun doWork(): Result = lock.withLock {
+        var activeStage = "startup"
         try {
             MemoryProcessingQueue.enqueue(applicationContext,System.currentTimeMillis())
-            if (!AiSettings.ready(applicationContext)) return@withLock Result.success()
+            if (!AiSettings.ready(applicationContext)) { Log.i("MemoryProcessing", "paused: model not configured"); return@withLock Result.success() }
             val revision = AiSettings.changes.value
             val config = AiSettings.load(applicationContext)
             suspend fun checkConfig() { check(revision == AiSettings.changes.value && AiSettings.ready(applicationContext)) }
@@ -57,6 +59,8 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                 head = { MemoryProcessingQueue.head(applicationContext) },
                 advance = { MemoryProcessingQueue.advance(applicationContext,it) },
                 process = { job ->
+                activeStage = job.stage
+                Log.i("MemoryProcessing", "job=${job.id} stage=${job.stage} cutoff=${job.cutoff} start")
                 when (job.stage) {
                     "partition" -> {
                         val batch = MemoryTopics.next(applicationContext,job.cutoff)
@@ -103,12 +107,26 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                     else -> error("Invalid queue stage")
                 }
             })
-            if (complete) Result.success() else Result.retry()
+            Log.i("MemoryProcessing", "drain complete=$complete")
+            if (!complete) enqueueContinuation(applicationContext)
+            Result.success()
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { Result.retry() }
+        catch (e: Exception) { Log.w("MemoryProcessing", "stage=$activeStage failed type=${e.javaClass.simpleName} reason=${ResponsesClient.userMessage(e)}"); Result.retry() }
     }
     companion object {
         private val lock = Mutex()
+        suspend fun recover(context: Context) {
+            val pending = MemoryProcessingQueue.head(context) ?: return
+            Log.i("MemoryProcessing", "recover job=${pending.id} stage=${pending.stage}")
+            enqueueRecovery(context, ExistingWorkPolicy.KEEP)
+        }
+        private fun enqueueContinuation(context: Context) = enqueueRecovery(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
+        private fun enqueueRecovery(context: Context, policy: ExistingWorkPolicy) {
+            WorkManager.getInstance(context).enqueueUniqueWork("memory-processing-recovery", policy,
+                OneTimeWorkRequestBuilder<MemoryProcessingWorker>()
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setBackoffCriteria(BackoffPolicy.LINEAR,30,TimeUnit.SECONDS).build())
+        }
         fun schedule(context: Context) {
             val work = WorkManager.getInstance(context)
             work.cancelUniqueWork("hourly-memory-summary")

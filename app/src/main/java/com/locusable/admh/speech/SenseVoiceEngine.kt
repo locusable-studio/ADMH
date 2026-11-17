@@ -41,7 +41,9 @@ object SenseVoiceEngine {
         }
     }
 
-    suspend fun transcribe(models: SpeechModelStore, samples: FloatArray): String = withContext(Dispatchers.Default) {
+    suspend fun transcribe(models: SpeechModelStore, samples: FloatArray): String = transcribeTimed(models, samples).text
+
+    internal suspend fun transcribeTimed(models: SpeechModelStore, samples: FloatArray): TimedTranscript = withContext(Dispatchers.Default) {
         val requested = android.os.SystemClock.elapsedRealtime()
         mutex.withLock {
             ensureActive()
@@ -56,7 +58,8 @@ object SenseVoiceEngine {
                     stream.acceptWaveform(samples, 16_000)
                     engine.decode(stream)
                     ensureActive()
-                    engine.getResult(stream).text.trim()
+                    val result = engine.getResult(stream)
+                    timedTranscript(result.text.trim(), result.tokens, result.timestamps, samples.size)
                 } finally {
                     stream.release()
                     android.util.Log.i("SpeechInference", "audioMs=${samples.size / 16} waitMs=${acquired - requested} loadMs=${loaded - acquired} decodeMs=${android.os.SystemClock.elapsedRealtime() - loaded}")
@@ -65,13 +68,6 @@ object SenseVoiceEngine {
         }
     }
 
-suspend fun <T> withInferencePaused(block: () -> T): T = withContext(Dispatchers.Default) {
-    mutex.withLock {
-        ensureActive()
-        releaseJob?.cancel()
-        try { block() } finally { scheduleRelease() }
-    }
-}
 
 suspend fun <T> withRecognizerReleased(restoreWarm: Boolean = false, block: () -> T): T = withContext(Dispatchers.Default) {
     mutex.withLock {
@@ -100,7 +96,7 @@ private fun load(models: SpeechModelStore): OfflineRecognizer {
         return recognizer ?: OfflineRecognizer(config = OfflineRecognizerConfig(
             modelConfig = OfflineModelConfig(
                 senseVoice = OfflineSenseVoiceModelConfig(model = models.model.absolutePath,
-                    language = "zh", useInverseTextNormalization = true),
+                    language = "auto", useInverseTextNormalization = true),
                 tokens = models.tokens.absolutePath,
                 numThreads = Runtime.getRuntime().availableProcessors().coerceAtMost(4),
                 provider = "cpu"

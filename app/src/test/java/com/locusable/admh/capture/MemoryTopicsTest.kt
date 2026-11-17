@@ -5,7 +5,6 @@ import com.locusable.admh.domain.memory.MemoryTopic
 import com.locusable.admh.domain.memory.TopicBatch
 import com.locusable.admh.domain.memory.TopicDraft
 import com.locusable.admh.domain.memory.validateTopicDrafts
-import com.locusable.admh.domain.memory.TOPIC_GAP_MILLIS
 
 import org.junit.Assert.*
 import org.junit.Test
@@ -35,9 +34,9 @@ class MemoryTopicsTest {
         rejects(drafts=arrayOf(draft("a","c")))
         rejects(drafts=arrayOf(draft("a","b","invented")))
     }
-    @Test fun rejectsContinuationWithoutPreviousTopicOrAcrossLongGap() {
+    @Test fun rejectsContinuationWithoutPreviousTopicOrAcrossDays() {
         rejects(batch.copy(previous=null),draft("a","b","c",continues=true))
-        val later=batch.copy(memories=batch.memories.map { it.copy(startedAt=it.startedAt+TOPIC_GAP_MILLIS) })
+        val later=batch.copy(memories=batch.memories.map { it.copy(startedAt=it.startedAt+86_400_000L,endedAt=it.endedAt+86_400_000L) })
         rejects(later,draft("a","b","c",continues=true))
     }
     @Test fun lateTranscriptsCannotReopenHistory() {
@@ -50,18 +49,20 @@ class MemoryTopicsTest {
         rejects(batch.copy(previous=previous.copy(closed=true)),draft("a","b","c",continues=true))
     }
 
-    @Test fun gapJustBelowFiveMinutesCanContinueButBoundaryCannot() {
-        fun afterGap(gap: Long) = batch.copy(memories = listOf(row("a", previous.endedAt + gap)))
-        validateTopicDrafts(afterGap(TOPIC_GAP_MILLIS - 1), listOf(draft("a", continues = true)))
-        rejects(afterGap(TOPIC_GAP_MILLIS), draft("a", continues = true))
+    @Test fun timeGapAloneDoesNotPreventContinuation() {
+        for (gap in listOf(299_999L, 300_000L, 17*60_000L, 3*60*60_000L)) {
+            val later = batch.copy(memories = listOf(row("a", previous.endedAt + gap)))
+            validateTopicDrafts(later, listOf(draft("a", continues = true)))
+        }
     }
 
-    @Test fun modelCannotMergeAcrossFiveMinuteGapInsideBatch() {
+    @Test fun modelCanKeepSparseSourcesTogetherOrSplitRealEvents() {
         val a = row("a", 1000)
-        val b = row("b", a.endedAt + TOPIC_GAP_MILLIS)
-        val separated = TopicBatch(listOf(a, b), null, emptyList())
-        rejects(separated, draft("a", "b"))
-        validateTopicDrafts(separated, listOf(draft("a"), draft("b")))
+        val b = row("b", a.endedAt + 3*60*60_000L)
+        val sparse = TopicBatch(listOf(a, b), null, emptyList())
+        validateTopicDrafts(sparse, listOf(draft("a", "b")))
+        validateTopicDrafts(sparse, listOf(draft("a"), draft("b")))
+        rejects(TopicBatch(listOf(a,b.copy(startedAt=b.startedAt+86_400_000L,endedAt=b.endedAt+86_400_000L)),null,emptyList()),draft("a","b"))
     }
 
     @Test fun sameRecordingSplitAcrossBatchesCanContinue() {

@@ -45,9 +45,9 @@
     <string name="unverified">Not verified</string>
     <string name="theme_mode">Theme</string>
     <string name="dynamic_colors">Dynamic colors</string>
-    <string name="appearance_summary">Customize the look of the app</string>
+    <string name="appearance_summary">Customize interface colors and appearance</string>
     <string name="voice_summary">Local transcription and speech recognition</string>
-    <string name="models_summary">Manage AI capabilities</string>
+    <string name="models_summary">Manage local models and online AI services</string>
     <string name="records_summary">View saved note cards</string>
     <string name="archive_records">Archived records</string>
     <string name="search_archive">Search archived records</string>
@@ -311,6 +311,7 @@
     <string name="todo_cancel_reminder">Cancel reminder</string>
     <string name="todo_choose_date">Choose date</string>
     <string name="todo_choose_time">Choose time</string>
-    <string name="features_summary">Customize app behavior</string>
-    <string name="permissions_summary">Manage system access for the app</string>
+    <string name="features_summary">Choose how memories are recognized and displayed</string>
+    <string name="permissions_summary">Control how ADMH accesses system features</string>
+    <string name="chat_scroll_to_bottom">Scroll to bottom</string>
 </resources>

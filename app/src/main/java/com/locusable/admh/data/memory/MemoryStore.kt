@@ -1,5 +1,6 @@
 package com.locusable.admh.data.memory
 
+import com.locusable.admh.domain.text.hasTranscriptContent
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.SummaryBatch
 import com.locusable.admh.domain.memory.SummaryStatus
@@ -38,10 +39,11 @@ internal object MemoryStore {
     suspend fun exists(context: Context, id: String) = HarnessStore.locked(context) { db -> read(db, id) != null }
     suspend fun save(context: Context, segment: MemorySegment) = saveSegments(context, listOf(segment))
     suspend fun saveSegments(context: Context, segments: List<MemorySegment>) {
-        if (segments.isEmpty()) return
+        val content = segments.filter { hasTranscriptContent(it.text) }
+        if (content.isEmpty()) return
         val changed = HarnessStore.locked(context) { db -> db.inTransaction {
         val before = android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null)
-        segments.forEach { segment ->
+        content.forEach { segment ->
         require(segment.text.isNotBlank() && segment.endedAt >= segment.startedAt)
         db.execSQL("INSERT OR IGNORE INTO ambient_memory(id, session_id, started_at, ended_at, text, speaker_id, speaker_status, speaker_score) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             arrayOf(segment.id, segment.sessionId, segment.startedAt, segment.endedAt, segment.text, segment.speaker.id?.takeIf { id -> db.rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(id)).use { it.moveToFirst() } }, segment.speaker.status, segment.speaker.score))

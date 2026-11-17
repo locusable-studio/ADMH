@@ -1,7 +1,7 @@
 <resources>
     <string name="speakers">声纹</string>
     <string name="speaker_model">声纹模型</string>
-    <string name="speaker_manage">管理说话人的声音身份</string>
+    <string name="speaker_manage">让记忆中的对话关联到具体的人</string>
     <string name="speaker_add">添加声纹</string>
     <string name="speaker_name">名字</string>
     <string name="speaker_self">这是我</string>
@@ -11,7 +11,6 @@
     <string name="speaker_delete">删除声纹</string>
     <string name="speaker_delete_hint">删除后，原有说话人显示为其他人。</string>
     <string name="speaker_read_hint">用平时的声音朗读，读完点击“完成录音”。</string>
-    <string name="speaker_read_passage">《小红帽》节选</string>
     <string name="speaker_record">开始录音</string>
     <string name="speaker_checking">正在检查声纹…</string>
     <string name="speaker_ready">声纹检查通过，保存后用于后续记忆识别。</string>
@@ -25,7 +24,7 @@
     <string name="speaker_model_required">请先在“设置 → 模型 → 声纹模型”中下载模型，再录入声纹。</string>
     <string name="speaker_permission">请允许麦克风权限后录入声纹</string>
     <string name="speaker_empty">还没有声纹</string>
-    <string name="speaker_passage">从前，有一个可爱的小姑娘，见过她的人都很喜欢她，最疼爱她的是外婆。外婆送给她一顶红色天鹅绒的小帽子，她戴着十分合适，便再也不愿戴别的帽子了，因此大家都叫她小红帽。有一天，妈妈让她带上一块蛋糕和一瓶葡萄酒，去看望生病的外婆，并叮嘱她沿着小路好好走，不要乱跑。小红帽答应会小心，便出发了。</string>
+    <string name="speaker_passage">从前，有一个可爱的小姑娘，见过她的人都很喜欢她，最疼爱她的是外婆。外婆送给她一顶红色天鹅绒的小帽子，她戴着十分合适，便再也不愿戴别的帽子了，因此大家都叫她小红帽。有一天，妈妈让她带上一块蛋糕和一瓶葡萄酒，去看望生病的外婆，并叮嘱她沿着小路好好走，不要乱跑。小红帽答应会小心，便出发了。外婆住在树林那边，离村子有一段路。小红帽提着篮子，沿着林间的小路慢慢向前走。阳光从树叶间照下来，路旁开着五颜六色的花，树上的小鸟唱着歌。她想，外婆生病了，要是带一束鲜花过去，一定会让她高兴。于是她停下脚步，望了望四周，又低头看了看篮子里的东西。</string>
     <string name="speaker_save">保存</string>
     <string name="speaker_model_ready">已下载 · 34 MB</string>
     <string name="speaker_finish_recording">完成录音</string>
@@ -35,7 +34,7 @@
     <string name="speaker_check_timeout">声纹检查用时过长，录音已保留，可重试或重新录入。</string>
     <string name="speaker_check_busy">上一次声纹计算正在结束，请稍后重新检查。</string>
     <string name="speaker_check_failed">声纹模型运行失败，录音已保留，请重试。</string>
-    <string name="speaker_recognition">声纹识别</string>
+    <string name="speaker_recognition">声纹识别（Beta）</string>
     <string name="warm_speaker_model">提前加载声纹模型</string>
     <string name="warm_speaker_description">减少首次处理等待，会增加内存占用</string>
 </resources>

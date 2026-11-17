@@ -2,6 +2,8 @@
 #include <dlfcn.h>
 #include <cmath>
 #include <memory>
+#include <mutex>
+#include <sys/stat.h>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -45,7 +47,21 @@ struct Session {
         if (environment) api()->ReleaseEnv(environment);
     }
 };
+struct CachedModel {
+    Session state;
+    sentencepiece::SentencePieceProcessor tokenizer;
+    std::string identity;
+};
+std::mutex modelMutex;
+std::unique_ptr<CachedModel> cachedModel;
+std::string fileIdentity(const std::string& path) {
+    struct stat info {};
+    if (stat(path.c_str(), &info) != 0) throw std::runtime_error("Model file unavailable");
+    return path + ":" + std::to_string(info.st_ino) + ":" + std::to_string(info.st_size) +
+        ":" + std::to_string(info.st_mtim.tv_sec) + ":" + std::to_string(info.st_mtim.tv_nsec);
+}
 struct Tensors {
+
     std::vector<OrtValue*> inputs;
     OrtValue* output = nullptr;
     OrtTensorTypeAndShapeInfo* shape = nullptr;
@@ -60,12 +76,16 @@ struct Tensors {
 static jfloatArray encode(
     JNIEnv* env, jbyteArray modelPath, jbyteArray tokenizerPath, jobjectArray texts, bool fullContent) {
     try {
-        sentencepiece::SentencePieceProcessor tokenizer;
+        std::lock_guard<std::mutex> guard(modelMutex);
+        const auto identity = fileIdentity(utf8(env, modelPath)) + fileIdentity(utf8(env, tokenizerPath));
+        if (!cachedModel || cachedModel->identity != identity) {
+        auto model = std::make_unique<CachedModel>();
+        auto& tokenizer = model->tokenizer;
         if (!tokenizer.Load(utf8(env, tokenizerPath)).ok()) throw std::runtime_error("Invalid tokenizer");
-        Session state;
+        auto& state = model->state;
         check(api()->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "cuip-symbols", &state.environment));
         check(api()->CreateSessionOptions(&state.options));
-        check(api()->SetIntraOpNumThreads(state.options, 2));
+        check(api()->SetIntraOpNumThreads(state.options, 1));
         check(api()->SetInterOpNumThreads(state.options, 1));
         check(api()->SetSessionExecutionMode(state.options, ORT_SEQUENTIAL));
         check(api()->DisableCpuMemArena(state.options));
@@ -73,6 +93,12 @@ static jfloatArray encode(
         check(api()->SetSessionGraphOptimizationLevel(state.options, ORT_ENABLE_BASIC));
         check(api()->CreateSession(state.environment, utf8(env, modelPath).c_str(), state.options, &state.session));
         check(api()->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &state.memory));
+
+            model->identity = identity;
+            cachedModel = std::move(model);
+        }
+        auto& state = cachedModel->state;
+        auto& tokenizer = cachedModel->tokenizer;
         const int count = env->GetArrayLength(texts);
         if (count < 1 || count > 20) throw std::runtime_error("Invalid batch size");
         std::vector<float> result(count * 384);
@@ -152,4 +178,10 @@ extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_locusable_admh_symbols_EmbeddingNative_encodeContent(
     JNIEnv* env, jobject, jbyteArray model, jbyteArray tokenizer, jobjectArray texts) {
     return encode(env, model, tokenizer, texts, true);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_locusable_admh_symbols_EmbeddingNative_release(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> guard(modelMutex);
+    cachedModel.reset();
 }

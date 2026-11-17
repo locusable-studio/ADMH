@@ -9,10 +9,9 @@ internal data class MemorySegment(val id: String, val sessionId: String, val sta
 internal data class SummaryBatch(val id: String, val ids: List<String>, val input: String, val createdAt: Long)
 internal data class SummaryStatus(val pending: Boolean = false, val error: String = "")
 
-internal const val TOPIC_GAP_MILLIS = 5 * 60_000L
 internal const val TOPIC_BATCH_SIZE = 50
 internal data class MemoryTopic(val id: String, val title: String, val summary: String, val startedAt: Long, val endedAt: Long, val revision: Int, val closed: Boolean = false)
-internal data class MemoryTimelineEntry(val id: String, val startedAt: Long, val memory: MemorySegment? = null, val topic: MemoryTopic? = null, val hiddenByShortFilter: Boolean = false, val transcriptParts: List<MemorySegment> = emptyList())
+internal data class MemoryTimelineEntry(val id: String, val startedAt: Long, val memory: MemorySegment? = null, val topic: MemoryTopic? = null, val hiddenByShortFilter: Boolean = false, val transcriptParts: List<MemorySegment> = emptyList(), val hasContent: Boolean = true)
 internal data class TopicBatch(val memories: List<MemorySegment>, val previous: MemoryTopic?, val context: List<MemorySegment>)
 internal data class TopicDraft(val sources: List<String>, val continues: Boolean)
 
@@ -22,14 +21,13 @@ internal fun validateTopicDrafts(batch: TopicBatch, drafts: List<TopicDraft>) {
     drafts.forEachIndexed { index, draft ->
         require(draft.sources.isNotEmpty())
         val rows = draft.sources.map { id -> batch.memories.first { it.id == id } }
-        var end = rows.first().endedAt
-        rows.drop(1).forEach {
-            require(it.startedAt - end < TOPIC_GAP_MILLIS) { "A topic cannot cross a gap of five minutes" }
-            end = maxOf(end, it.endedAt)
+        val zone = java.time.ZoneId.systemDefault()
+        val day = java.time.Instant.ofEpochMilli(rows.first().startedAt).atZone(zone).toLocalDate()
+        require(rows.all { java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() == day }) {
+            "A topic cannot cross calendar days"
         }
         require(!draft.continues || (index == 0 && batch.previous != null && !batch.previous.closed &&
             batch.memories.first().startedAt >= (batch.context.maxOfOrNull { it.startedAt } ?: batch.previous.endedAt) &&
-            batch.memories.first().startedAt - batch.previous.endedAt < TOPIC_GAP_MILLIS &&
             java.time.Instant.ofEpochMilli(batch.memories.first().startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate() ==
                 java.time.Instant.ofEpochMilli(batch.previous.startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()))
     }

@@ -16,5 +16,5 @@ internal fun isSingleCharacterMemory(text: String): Boolean {
             firstCodePoint = codePoint
         }
     }
-    return firstCodePoint != null
+    return true
 }

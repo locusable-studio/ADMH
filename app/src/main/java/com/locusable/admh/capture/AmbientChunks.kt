@@ -68,7 +68,7 @@ internal class AmbientChunk private constructor(private val folder: File, val id
         private fun directory(context: Context) = File(context.noBackupFilesDir, "ambient-chunks").apply { mkdirs() }
         fun pending(context: Context): List<String> = directory(context).listFiles().orEmpty()
             .filter { it.extension == "json" && it.nameWithoutExtension !in active && !File(it.parentFile, "${it.nameWithoutExtension}.failed").exists() }.map { it.nameWithoutExtension }.sorted()
-        fun pendingBytes(context: Context): Long = directory(context).listFiles().orEmpty().filter { it.extension == "pcm" }.sumOf { it.length() }
+        fun pendingBytes(context: Context): Long = directory(context).listFiles().orEmpty().sumOf { it.length() }
         fun create(context: Context, session: String, startedAt: Long): AmbientChunk {
             val chunk = AmbientChunk(directory(context), "$startedAt-${UUID.randomUUID()}")
             active.add(chunk.id)
@@ -96,6 +96,100 @@ internal class AmbientChunk private constructor(private val folder: File, val id
             WorkManager.getInstance(context).enqueueUniqueWork("ambient-$id", ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<AmbientTranscriptionWorker>().setInputData(workDataOf("chunk" to id)).build())
         }
+        suspend fun processAligned(context: Context, id: String,
+            recognize: suspend (FloatArray) -> TimedTranscript = { SenseVoiceEngine.transcribeTimed(SpeechModelStore.get(context),it) },
+            segment: (FloatArray) -> SpeechSegment? = { samples -> SpeechSegmenter.create(context).use { it.accept(samples,samples.size); it.finish(samples.size) } },
+            enqueueSpeakers: suspend (String,FloatArray,Long,String,Long,List<MemorySegment>) -> Unit = { key,audio,start,session,enabled,rows ->
+                MemorySpeakerJobs.enqueue(context,key,audio,start,session,enabled,rows)
+            },
+        ): Boolean {
+            require(id.matches(Regex("[0-9]+-[a-fA-F0-9-]{36}")))
+            val chunk=AmbientChunk(directory(context),id)
+            val existing = if (chunk.metadata.baseFile.exists()) try { JSONObject(String(chunk.metadata.readFully())) }
+                catch (_: org.json.JSONException) { chunk.quarantine(); return true } else null
+            if (existing != null && (existing.optString("session").isBlank() || existing.optLong("started_at",-1)<0)) {
+                chunk.quarantine(); return true
+            }
+            val legacyTail = existing?.optString("session")?.takeIf { it.isNotBlank() }?.let {
+                File(directory(context),"tail-${UUID.nameUUIDFromBytes(it.toByteArray())}.state")
+            }
+            if (existing?.has("prepared") == true || legacyTail?.exists() == true)
+                return process(context,id,{ recognize(it).text },segment)
+            return processing.withLock {
+                if (id in active) return@withLock false
+                if (!chunk.metadata.baseFile.exists() || File(chunk.folder,"$id.failed").exists()) return@withLock true
+                val meta=JSONObject(String(chunk.metadata.readFully()))
+                val session=meta.getString("session")
+                if (pending(context).any { earlier -> earlier<id && runCatching {
+                    JSONObject(String(AtomicFile(File(directory(context),"$earlier.json")).readFully())).optString("session")==session
+                }.getOrDefault(false) }) return@withLock false
+                val tailFile=AtomicFile(File(directory(context),"aligned-${UUID.nameUUIDFromBytes(session.toByteArray())}.state"))
+                var prepared=meta.optJSONObject("aligned_prepared")
+                if (prepared==null) {
+                    val bytes=if(chunk.pcm.exists()) chunk.pcm.readBytes() else ByteArray(0)
+                    if (bytes.size>MAX_SAMPLES*2 || bytes.size%2!=0) { chunk.quarantine(); return@withLock true }
+                    val tail=if(tailFile.baseFile.exists()) JSONObject(String(tailFile.readFully())) else JSONObject()
+                    val prefix=if(tail.has("pcm")) android.util.Base64.decode(tail.getString("pcm"),android.util.Base64.NO_WRAP) else ByteArray(0)
+                    check(prefix.size<=MAX_SAMPLES*2 && prefix.size%2==0)
+                    val input=ByteBuffer.wrap(prefix+bytes).order(ByteOrder.LITTLE_ENDIAN)
+                    val samples=FloatArray(input.remaining()/2) { input.short/32768f }
+                    val started=if(prefix.isNotEmpty()) tail.getLong("started_at") else meta.getLong("started_at")
+                    val voice=if(samples.isEmpty()) null else segment(samples)
+                    val rows=org.json.JSONArray()
+                    var nextTail=JSONObject().put("session",session)
+                    var audio=FloatArray(0)
+                    var audioStart=started
+                    val enabledSince=com.locusable.admh.data.settings.SpeakerRecognitionPreferences.enabledSince(context)
+                    if(voice!=null && MemoryTranscriptQuality.audible(samples,voice.start,voice.end)) {
+                        audio=samples.copyOfRange(voice.start,voice.end)
+                        audioStart=started+voice.start/16
+                        val result=recognize(audio)
+                        val skip=(tail.optInt("skip_samples")-voice.start).coerceAtLeast(0)
+                        val window=transcriptWindow(result,audio.size,meta.optBoolean("continuation"),skip)
+                        android.util.Log.i("AudioPipeline","audioMs=${audio.size/16} aligned=${result.aligned} parts=${result.parts.size} retained=${window.retainedFrom!=null}")
+                        timedSentences(window.committed).forEach { part ->
+                            val index=rows.length()
+                            rows.put(MemorySegment(if(index==0) id else "$id:$index",session,
+                                audioStart+part.start/16,audioStart+part.end/16,part.text,SpeakerMatch()).json())
+                        }
+                        window.retainedFrom?.let { from ->
+                            val retainFrom=(voice.start+from-1600).coerceAtLeast(0)
+                            val buffer=ByteBuffer.allocate((samples.size-retainFrom)*2).order(ByteOrder.LITTLE_ENDIAN)
+                            for(i in retainFrom until samples.size) buffer.putShort((samples[i]*32768f).toInt().coerceIn(-32768,32767).toShort())
+                            nextTail=nextTail.put("started_at",started+retainFrom/16)
+                                .put("skip_samples",voice.start+from-retainFrom)
+                                .put("pcm",android.util.Base64.encodeToString(buffer.array(),android.util.Base64.NO_WRAP))
+                        }
+                    }
+                    val speakerBytes=ByteBuffer.allocate(audio.size*2).order(ByteOrder.LITTLE_ENDIAN)
+                    audio.forEach { speakerBytes.putShort((it*32768f).toInt().coerceIn(-32768,32767).toShort()) }
+                    prepared=JSONObject().put("rows",rows).put("tail",nextTail).put("audio_start",audioStart)
+                        .put("enabled_since",enabledSince).put("speaker_pcm",android.util.Base64.encodeToString(speakerBytes.array(),android.util.Base64.NO_WRAP))
+                    meta.put("aligned_prepared",prepared)
+                    val out=chunk.metadata.startWrite()
+                    try { out.write(meta.toString().toByteArray()); chunk.metadata.finishWrite(out) }
+                    catch(error: Throwable) { chunk.metadata.failWrite(out); throw error }
+                }
+                val rowJson=prepared.getJSONArray("rows")
+                val rows=(0 until rowJson.length()).map { index ->
+                    val row=rowJson.getJSONObject(index)
+                    MemorySegment(row.getString("id"),session,row.getLong("started_at"),row.getLong("ended_at"),row.getString("text"))
+                }.filter { hasTranscriptContent(it.text) }
+                MemoryStore.saveSegments(context,rows)
+                val speakerBytes=android.util.Base64.decode(prepared.getString("speaker_pcm"),android.util.Base64.NO_WRAP)
+                val buffer=ByteBuffer.wrap(speakerBytes).order(ByteOrder.LITTLE_ENDIAN)
+                enqueueSpeakers(id,FloatArray(speakerBytes.size/2) { buffer.short/32768f },
+                    prepared.getLong("audio_start"),session,prepared.getLong("enabled_since"),rows)
+                val next=prepared.getJSONObject("tail")
+                val out=tailFile.startWrite()
+                try { out.write(next.toString().toByteArray()); tailFile.finishWrite(out) }
+                catch(error: Throwable) { tailFile.failWrite(out); throw error }
+                chunk.delete()
+                if(!next.has("pcm")) tailFile.delete()
+                true
+            }
+        }
+
         suspend fun process(context: Context, id: String,
             recognize: suspend (FloatArray) -> String,
             segment: (FloatArray) -> SpeechSegment? = { samples -> SpeechSegmenter.create(context).use { it.accept(samples, samples.size); it.finish(samples.size) } },
@@ -144,7 +238,7 @@ val tail = if (tailFile.baseFile.exists()) try { JSONObject(String(tailFile.read
                 var pendingStart = tail.optLong("started_at", meta.getLong("started_at"))
                 var pendingEnd = tail.optLong("ended_at", pendingStart)
                 fun emit(text: String, start: Long, end: Long, speaker: SpeakerMatch) {
-                    MemoryTextSegments.split(text).forEach { part ->
+                    MemoryTextSegments.split(text).filter(::hasTranscriptContent).forEach { part ->
                         val index = rows.length()
                         rows.put(MemorySegment(if (index == 0) id else "$id:$index", session, start, maxOf(start,end), part, speaker).json())
                     }
@@ -201,7 +295,7 @@ spans.forEachIndexed { index, span ->
                 }
             } catch (_: org.json.JSONException) { chunk.quarantine(); return@withLock true }
               catch (_: IllegalArgumentException) { chunk.quarantine(); return@withLock true }
-            MemoryStore.saveSegments(context, readyRows)
+            MemoryStore.saveSegments(context, readyRows.filter { hasTranscriptContent(it.text) })
             val output = tailFile.startWrite()
             try { output.write(savedTail.toString().toByteArray()); tailFile.finishWrite(output) }
             catch (error: Throwable) { tailFile.failWrite(output); throw error }

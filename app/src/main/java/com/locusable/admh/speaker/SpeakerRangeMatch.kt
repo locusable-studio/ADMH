@@ -1,0 +1,14 @@
+package com.locusable.admh.speaker
+
+internal fun matchForRange(start: Int, end: Int, spans: List<SpeakerSpan>): SpeakerMatch {
+    val overlaps = spans.mapNotNull { span ->
+        val length = minOf(end,span.end)-maxOf(start,span.start)
+        if (length>0) span.match to length else null
+    }
+    if (overlaps.isEmpty()) return SpeakerMatch(status="unidentified")
+    if (overlaps.all { it.first.status=="disabled" }) return SpeakerMatch()
+    val identified=overlaps.filter { it.first.status=="matched" && it.first.id!=null }.groupBy { it.first.id }
+    val best=identified.maxByOrNull { (_,parts) -> parts.sumOf { it.second } }
+    if (best!=null && best.value.sumOf { it.second } >= (end-start)*0.8) return best.value.minBy { it.first.score }.first
+    return SpeakerMatch(status="unidentified")
+}

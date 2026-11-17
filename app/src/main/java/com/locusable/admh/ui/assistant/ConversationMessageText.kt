@@ -47,6 +47,9 @@ internal fun ConversationMessageText(
                 h5 = MaterialTheme.typography.titleSmall,
                 h6 = MaterialTheme.typography.titleSmall,
                 text = style, paragraph = style, ordered = style, bullet = style, list = style, quote = style,
+                table = style,
+                code = style.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                inlineCode = style.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
             ),
             padding = markdownPadding(block = 6.dp, listItemTop = 2.dp, listItemBottom = 2.dp),
             components = markdownComponents(

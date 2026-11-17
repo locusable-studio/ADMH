@@ -1,7 +1,7 @@
 package com.locusable.admh.data.memory
 
+import com.locusable.admh.domain.text.hasTranscriptContent
 import com.locusable.admh.domain.memory.MemorySegment
-import com.locusable.admh.domain.memory.TOPIC_GAP_MILLIS
 import com.locusable.admh.domain.memory.TOPIC_BATCH_SIZE
 import com.locusable.admh.domain.memory.MemoryTopic
 import com.locusable.admh.domain.memory.MemoryTimelineEntry
@@ -46,7 +46,7 @@ internal object MemoryTopics {
         val selected = mutableListOf<MemorySegment>()
         var length = 0
         for (row in rows) {
-            if (selected.isNotEmpty() && (java.time.Instant.ofEpochMilli(row.startedAt).atZone(zone).toLocalDate() != firstDay || length + row.text.length > 20_000 || row.startedAt - selected.maxOf { it.endedAt } >= TOPIC_GAP_MILLIS)) break
+            if (selected.isNotEmpty() && (java.time.Instant.ofEpochMilli(row.startedAt).atZone(zone).toLocalDate() != firstDay || length + row.text.length > 20_000)) break
             selected += row
             length += row.text.length
         }
@@ -63,7 +63,7 @@ internal object MemoryTopics {
             }
         }
         val recent = evidenceRows("DESC", 12).reversed()
-        val previous = candidate?.takeIf { first.startedAt >= (recent.lastOrNull()?.startedAt ?: it.endedAt) && first.startedAt - it.endedAt < TOPIC_GAP_MILLIS }
+        val previous = candidate?.takeIf { first.startedAt >= (recent.lastOrNull()?.startedAt ?: it.endedAt) }
         val evidence = if (previous == null) emptyList()
             else (evidenceRows("ASC", 3) + recent).distinctBy { it.id }
         TopicBatch(selected, previous, evidence)
@@ -123,10 +123,15 @@ internal object MemoryTopics {
                             title=if(clipped) "" else original.title,summary=if(clipped) "" else original.summary)
                         val hidden=db.rawQuery("SELECT m.text FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=? AND m.started_at>=? AND m.started_at<?",arrayOf(id,after.toString(),until.toString())).use { rows ->
                             var allShort=true
-                            while(rows.moveToNext()) if(!isSingleCharacterMemory(rows.getString(0))) { allShort=false; break }
-                            allShort
+                            var hasContent=false
+                            while(rows.moveToNext()) {
+                                val text=rows.getString(0)
+                                if(hasTranscriptContent(text)) hasContent=true
+                                if(!isSingleCharacterMemory(text)) allShort=false
+                            }
+                            allShort to hasContent
                         }
-                        add(MemoryTimelineEntry(c.getString(0),topic.startedAt,topic=topic,hiddenByShortFilter=hidden))
+                        add(MemoryTimelineEntry(c.getString(0),topic.startedAt,topic=topic,hiddenByShortFilter=hidden.first,hasContent=hidden.second))
                     }
                 }
             }

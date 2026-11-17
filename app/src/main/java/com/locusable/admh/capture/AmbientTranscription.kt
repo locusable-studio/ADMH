@@ -32,6 +32,6 @@ internal object AmbientTranscription {
     suspend fun process(context: Context, id: String): Boolean {
         val model = SpeechModelStore.get(context)
         check(model.state.value == ModelState.Ready) { appText(R.string.capture_model_required) }
-        return AmbientChunk.process(context, id, { SenseVoiceEngine.transcribe(model, it) })
+        return AmbientChunk.processAligned(context, id)
     }
 }

@@ -73,8 +73,20 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             else -> current.aiError
         }, false, key = "status:${current.id}")) else emptyList()
     val scroll = remember { androidx.compose.foundation.lazy.LazyListState() }
+    val showScrollToBottom by remember { derivedStateOf { scroll.canScrollBackward } }
     val messageKeys = messages.mapIndexed { index, message -> message.key.ifBlank { "legacy:$index" } }
     val messageIndices = messageKeys.withIndex().associate { it.value to it.index }
+    var followSentConversation by remember { mutableStateOf(false) }
+    LaunchedEffect(scroll) {
+        scroll.interactionSource.interactions.collect { interaction ->
+            if (interaction is androidx.compose.foundation.interaction.DragInteraction.Start) {
+                followSentConversation = false
+            }
+        }
+    }
+    LaunchedEffect(followSentConversation, messageKeys, messages.lastOrNull()?.text, typing) {
+        if (followSentConversation) scroll.scrollToItem(0)
+    }
     val prerequisitesMissing = speechState != com.locusable.admh.speech.ModelState.Ready || !capturePermissionsAllowed
     LaunchedEffect(content.historySession, content.oldestMessage, content.hasOlderMessages) {
         val session = content.historySession ?: return@LaunchedEffect
@@ -96,7 +108,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         error = ""
         scope.launch {
             try {
-                if (voice.sendText(text, inputId)) { input = ""; inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"; focus.clearFocus() }
+                if (voice.sendText(text, inputId)) { followSentConversation = true; input = ""; inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"; focus.clearFocus() }
                 else error = appText(R.string.chat_send_failed)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { error = appText(R.string.chat_send_failed) }
@@ -120,7 +132,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         }
         }
         Surface(shape = com.locusable.admh.ui.components.AppShapes.container, color = MaterialTheme.colorScheme.surface) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(appText(if (capture.recording) R.string.capture_on else R.string.capture_off), style = MaterialTheme.typography.titleMedium)
                 }
@@ -132,7 +144,8 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             HomeNavigationButton(appText(R.string.all_day_memory), R.drawable.ic_mic, onOpenMemories, Modifier.weight(1f))
             HomeNavigationButton(appText(R.string.note_cards), R.drawable.ic_note, onOpenNotes, Modifier.weight(1f))
         }
-        LazyColumn(state = scroll, reverseLayout = true, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(state = scroll, reverseLayout = true, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (messages.isEmpty()) item(key = "empty") {
             com.locusable.admh.ui.components.AppEmptyState(appText(R.string.memory_chat_title))
         } else {
@@ -141,7 +154,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                     Surface(Modifier.fillMaxWidth(0.92f), shape = com.locusable.admh.ui.components.AppShapes.container,
                         color = if (message.fromUser) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface) {
                         Column(Modifier.padding(12.dp)) {
-                            ConversationMessageText(message.text, message.fromUser)
+                            ConversationMessageText(message.text, message.fromUser, style = MaterialTheme.typography.bodyMedium)
                             if (message.at > 0) Text(
                                 java.time.Instant.ofEpochMilli(message.at).atZone(java.time.ZoneId.systemDefault())
                                     .format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm", com.locusable.admh.AppLanguage.locale())),
@@ -154,6 +167,15 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                 }
             }
         }
+        }
+            if (showScrollToBottom) {
+                FilledTonalIconButton(onClick = { scroll.requestScrollToItem(0) },
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(48.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                    AppIcon(R.drawable.ic_expand, appText(R.string.chat_scroll_to_bottom))
+                }
+            }
         }
         if (error.isNotBlank() || content.failed) Text(error.ifBlank { appText(R.string.read_failed) }, color = MaterialTheme.colorScheme.error)
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

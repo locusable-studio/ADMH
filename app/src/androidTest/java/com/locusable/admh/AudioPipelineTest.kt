@@ -1,0 +1,142 @@
+package com.locusable.admh
+
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.test.core.app.ApplicationProvider
+import com.locusable.admh.capture.AmbientChunk
+import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.speech.*
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+import java.util.UUID
+
+class AudioPipelineTest {
+    private suspend fun isolated(block: suspend (Context) -> Unit) {
+        val app=ApplicationProvider.getApplicationContext<Context>()
+        val root=File(app.cacheDir,"audio-pipeline-${UUID.randomUUID()}").apply { mkdirs() }
+        val context=object: ContextWrapper(app) {
+            override fun getSharedPreferences(name: String, mode: Int) = app.getSharedPreferences("${root.name}-$name",mode)
+            override fun getFilesDir()=File(root,"files").apply { mkdirs() }
+            override fun getNoBackupFilesDir()=File(root,"private").apply { mkdirs() }
+        }
+        try { block(context) } finally { root.deleteRecursively() }
+    }
+    @Test fun textIsSavedBeforeSpeakerWorkAndRetryDoesNotTranscribeAgain() = runBlocking {
+        isolated { context ->
+            val chunk=AmbientChunk.create(context,"test",1000)
+            chunk.append(ShortArray(16000) { 4000 },16000)
+            chunk.close()
+            var calls=0
+            try {
+                AmbientChunk.processAligned(context,chunk.id,
+                    recognize={ calls++; TimedTranscript("完整文字。",listOf(TimedText("完整文字。",0,16000)),true) },
+                    segment={ SpeechSegment(0,it.size) },
+                    enqueueSpeakers={ _,_,_,_,_,rows ->
+                        assertEquals("完整文字。",MemoryStore.list(context).single().text)
+                        assertEquals(1,rows.size)
+                        error("simulate interruption after save")
+                    })
+                fail("Expected interruption")
+            } catch (_: IllegalStateException) { }
+            assertTrue(AmbientChunk.processAligned(context,chunk.id,
+                recognize={ error("must reuse persisted transcription") },segment={ error("must not segment again") },
+                enqueueSpeakers={ _,_,_,_,_,_ -> }))
+            assertEquals(1,calls)
+            assertEquals(1,MemoryStore.list(context).size)
+            assertFalse(chunk.pcm.exists())
+        }
+    }
+    @Test fun forcedBoundaryCarriesActualAudioAndEndMarkerFlushesIt() = runBlocking {
+        isolated { context ->
+            val chunk=AmbientChunk.create(context,"test",1000)
+            chunk.append(ShortArray(64000) { 4000 },64000)
+            chunk.markContinuation(); chunk.close()
+            val words=listOf(TimedText("前文。",0,16000),TimedText("尾词",40000,48000))
+            assertTrue(AmbientChunk.processAligned(context,chunk.id,
+                recognize={ TimedTranscript("前文。尾词",timedSentences(words),true,words) },
+                segment={ SpeechSegment(0,it.size) },enqueueSpeakers={ _,_,_,_,_,_ -> }))
+            assertEquals("前文。",MemoryStore.list(context).single().text)
+            val end=AmbientChunk.create(context,"test",5000); end.close()
+            assertTrue(AmbientChunk.processAligned(context,end.id,recognize={ audio ->
+                assertEquals(25600,audio.size)
+                assertEquals(4000f/32768f,audio.first(),0f)
+                TimedTranscript("尾词完成。",listOf(TimedText("尾词完成。",1600,audio.size)),true)
+            },segment={ SpeechSegment(0,it.size) },enqueueSpeakers={ _,_,_,_,_,_ -> }))
+            assertEquals(setOf("前文。","尾词完成。"),MemoryStore.list(context).map { it.text }.toSet())
+        }
+    }    @Test fun nearbyShortAudioIsBatchedAndSpeakerResultsArePersisted() = runBlocking {
+        isolated { context ->
+            com.locusable.admh.data.settings.SpeakerRecognitionPreferences.preferences(context).edit().putLong("enabled-since",0L).commit()
+            val profile=com.locusable.admh.speaker.SpeakerStore.save(context,null,"测试",floatArrayOf(1f,0f),false)
+            val first=com.locusable.admh.domain.memory.MemorySegment("job-a","same",1000,1500,"第一句。")
+            val second=com.locusable.admh.domain.memory.MemorySegment("job-b","same",1700,2200,"第二句。")
+            MemoryStore.saveSegments(context,listOf(first,second))
+            for ((key,row) in listOf("1000-a" to first,"1700-b" to second)) {
+                com.locusable.admh.speaker.MemorySpeakerJobs.enqueue(context,key,FloatArray(8000) { .2f },row.startedAt,"same",0,listOf(row),schedule=false)
+            }
+            var calls=0
+            com.locusable.admh.speaker.MemorySpeakerJobs.drain(context) { audio ->
+                calls++
+                assertEquals(19200,audio.size)
+                listOf(com.locusable.admh.speaker.SpeakerSpan(0,audio.size,
+                    com.locusable.admh.speaker.SpeakerMatch(profile,"matched",.9f)))
+            }
+            assertEquals(1,calls)
+            assertTrue(MemoryStore.list(context).all { it.speaker.id==profile && it.speakerName=="测试" })
+        }
+    }
+
+    @Test fun togglingSpeakerOffDiscardsQueuedIdentityWithoutRemovingText() = runBlocking {
+        isolated { context ->
+            com.locusable.admh.data.settings.SpeakerRecognitionPreferences.preferences(context).edit().putLong("enabled-since",0L).commit()
+            val row=com.locusable.admh.domain.memory.MemorySegment("job-a","same",1000,1500,"保留原文。")
+            MemoryStore.save(context,row)
+            com.locusable.admh.speaker.MemorySpeakerJobs.enqueue(context,"1000-a",FloatArray(8000) { .2f },1000,"same",0,listOf(row),schedule=false)
+            com.locusable.admh.data.settings.SpeakerRecognitionPreferences.setEnabled(context,false)
+            com.locusable.admh.speaker.MemorySpeakerJobs.drain(context) { error("must not identify disabled audio") }
+            assertEquals("保留原文。",MemoryStore.list(context).single().text)
+            assertEquals("disabled",MemoryStore.list(context).single().speaker.status)
+        }
+    }
+    @Test fun existingLegacyTailIsFlushedBeforeSwitchingPipeline() = runBlocking {
+        isolated { context ->
+            val first=AmbientChunk.create(context,"legacy",1000)
+            first.append(ShortArray(16000) { 4000 },16000); first.markContinuation(); first.close()
+            assertTrue(AmbientChunk.process(context,first.id,recognize={ "旧尾句" },
+                segment={ SpeechSegment(0,it.size) },identify={ listOf(com.locusable.admh.speaker.SpeakerSpan(0,it.size,com.locusable.admh.speaker.SpeakerMatch())) }))
+            assertTrue(MemoryStore.list(context).isEmpty())
+            val next=AmbientChunk.create(context,"legacy",2000)
+            next.append(ShortArray(16000) { 4000 },16000); next.close()
+            assertTrue(AmbientChunk.processAligned(context,next.id,
+                recognize={ TimedTranscript("继续完成。",listOf(TimedText("继续完成。",0,16000)),true) },
+                segment={ SpeechSegment(0,it.size) },enqueueSpeakers={ _,_,_,_,_,_ -> }))
+            assertEquals("旧尾句继续完成。",MemoryStore.list(context).single().text)
+        }
+    }
+    @Test fun storageRejectsPunctuationButKeepsRealShortSpeech() = runBlocking {
+        isolated { context ->
+            val rows=listOf(".","。！？","嗯。","啊啊。","123").mapIndexed { i,text ->
+                com.locusable.admh.domain.memory.MemorySegment("row-$i","s",1000L+i,2000L+i,text)
+            }
+            MemoryStore.saveSegments(context,rows)
+            assertEquals(setOf("嗯。","啊啊。","123"),MemoryStore.list(context).map { it.text }.toSet())
+        }
+    }
+
+    @Test fun existingPunctuationOnlyTopicIsMarkedAsHavingNoContent() = runBlocking {
+        isolated { context ->
+            com.locusable.admh.data.harness.HarnessStore.locked(context) { db ->
+                db.execSQL("INSERT INTO ambient_memory(id,session_id,started_at,ended_at,text) VALUES ('legacy-dot','s',1000,2000,'.')")
+                db.execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision) VALUES ('legacy-topic','','',1000,2000,1)")
+                db.execSQL("INSERT INTO memory_topic_source(memory_id,topic_id) VALUES ('legacy-dot','legacy-topic')")
+            }
+            val entry=com.locusable.admh.data.memory.MemoryTopics.timeline(context).single()
+            assertFalse(entry.hasContent)
+            assertTrue(entry.hiddenByShortFilter)
+            assertEquals(".",MemoryStore.list(context).single().text)
+        }
+    }
+
+}

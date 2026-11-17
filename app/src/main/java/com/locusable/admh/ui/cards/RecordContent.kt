@@ -28,8 +28,8 @@ internal fun RecordContent(record: CardRecord, colorControl: (@Composable () -> 
     val accent = foreground.copy(alpha = 0.8f)
     val insetColor = foreground.copy(alpha = 0.06f).compositeOver(recordContainerColor(record.category, record.colorIndex))
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.fillMaxWidth().zIndex(1f)) {
-            Row(Modifier.fillMaxWidth().padding(end = if (colorControl != null) 40.dp else 0.dp), verticalAlignment = Alignment.CenterVertically,
+        Box(Modifier.fillMaxWidth().heightIn(min = if (colorControl != null) 48.dp else 24.dp).zIndex(1f), contentAlignment = Alignment.CenterStart) {
+            Row(Modifier.fillMaxWidth().padding(end = if (colorControl != null) 48.dp else 0.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (record.aiState == "pending" && !record.archived) ClassificationIndicator(size = 16.dp, color = accent)
                 else Icon(painterResource(icon), null, Modifier.size(16.dp), tint = accent)

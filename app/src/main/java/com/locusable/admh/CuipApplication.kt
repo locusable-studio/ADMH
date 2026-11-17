@@ -24,6 +24,7 @@ class CuipApplication : Application() {
         super.onTrimMemory(level)
         if (level != TRIM_MEMORY_UI_HIDDEN) {
             SenseVoiceEngine.releaseForMemoryPressure()
+            SymbolMatcher.releaseForMemoryPressure()
             com.locusable.admh.speaker.SpeakerEngine.releaseForMemoryPressure()
         }
     }
@@ -35,7 +36,9 @@ class CuipApplication : Application() {
         if (getProcessName() != packageName) return
         scope.launch {
             com.locusable.admh.capture.AmbientRecorder.recover(this@CuipApplication)
+            com.locusable.admh.speaker.MemorySpeakerJobs.kick(this@CuipApplication)
             com.locusable.admh.capture.MemoryProcessingWorker.schedule(this@CuipApplication)
+            com.locusable.admh.capture.MemoryProcessingWorker.recover(this@CuipApplication)
         }
         scope.launch {
             AiSettings.changes.collect {

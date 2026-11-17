@@ -125,7 +125,6 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onSaved: () -> Unit, onDelet
         AppDescription(appText(R.string.speaker_read_hint))
         Surface(shape = AppShapes.container, color = settingsContainerColor()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(appText(R.string.speaker_read_passage), style = MaterialTheme.typography.titleMedium)
                 Text(appText(R.string.speaker_passage))
             }
         }

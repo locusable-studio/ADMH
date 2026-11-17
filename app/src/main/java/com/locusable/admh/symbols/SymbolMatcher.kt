@@ -1,7 +1,6 @@
 package com.locusable.admh.symbols
 
 import android.content.Context
-import com.locusable.admh.speech.SenseVoiceEngine
 import java.io.FileInputStream
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
@@ -14,6 +13,7 @@ internal object EmbeddingNative {
         System.loadLibrary("onnxruntime")
         System.loadLibrary("cuip-embedding")
     }
+    external fun release()
     external fun encodeContent(model: ByteArray, tokenizer: ByteArray, texts: Array<ByteArray>): FloatArray
     external fun encode(model: ByteArray, tokenizer: ByteArray, texts: Array<ByteArray>): FloatArray
 }
@@ -21,6 +21,23 @@ internal object EmbeddingNative {
 internal object SymbolMatcher {
     const val DEFAULT = "inventory_2"
     private val mutex = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var releaseJob: Job? = null
+
+    fun releaseForMemoryPressure() {
+        scope.launch { mutex.withLock {
+            releaseJob?.cancel()
+            runCatching { EmbeddingNative.release() }
+        } }
+    }
+
+    private fun scheduleRelease() {
+        releaseJob?.cancel()
+        releaseJob = scope.launch {
+            delay(120_000)
+            mutex.withLock { EmbeddingNative.release() }
+        }
+    }
     suspend fun <T> exclusive(block: () -> T): T = mutex.withLock { block() }
 
     suspend fun match(context: Context, names: List<String>, store: EmbeddingModelStore = EmbeddingModelStore.get(context)): List<String> = withContext(Dispatchers.Default) {
@@ -32,7 +49,8 @@ internal object SymbolMatcher {
             if (store.state.value != EmbeddingModelState.Ready) return@withLock fallback
             try {
                 ensureActive()
-                val vectors = SenseVoiceEngine.withInferencePaused {
+                scheduleRelease()
+                val vectors = run {
                     EmbeddingNative.encode(store.model.absolutePath.toByteArray(Charsets.UTF_8),
                         store.tokenizer.absolutePath.toByteArray(Charsets.UTF_8),
                         names.map { it.take(200).toByteArray(Charsets.UTF_8) }.toTypedArray())
@@ -51,7 +69,8 @@ internal object SymbolMatcher {
         mutex.withLock {
             if (store.state.value != EmbeddingModelState.Ready) return@withLock null
             ensureActive()
-            val vector = SenseVoiceEngine.withInferencePaused {
+            scheduleRelease()
+            val vector = run {
                 EmbeddingNative.encodeContent(store.model.absolutePath.toByteArray(Charsets.UTF_8),
                     store.tokenizer.absolutePath.toByteArray(Charsets.UTF_8), arrayOf(text.toByteArray(Charsets.UTF_8)))
             }

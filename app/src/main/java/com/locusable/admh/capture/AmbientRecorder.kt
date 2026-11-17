@@ -126,7 +126,7 @@ class AmbientCaptureService : Service() {
             while (true) {
                 currentCoroutineContext().ensureActive()
                 check(SpeechModelStore.get(this).state.value == ModelState.Ready) { appText(R.string.capture_model_required) }
-                check(AmbientChunk.pendingBytes(this) < 128L * 1024 * 1024 && noBackupFilesDir.usableSpace > 64L * 1024 * 1024) { appText(R.string.capture_storage_full) }
+                check((AmbientChunk.pendingBytes(this) + com.locusable.admh.speaker.MemorySpeakerJobs.pendingBytes(this)) < 128L * 1024 * 1024 && noBackupFilesDir.usableSpace > 64L * 1024 * 1024) { appText(R.string.capture_storage_full) }
                 chunk = AmbientChunk.create(this, session, System.currentTimeMillis())
                 var count = 0
                 val boundary = SpeechSegmenter.create(this)

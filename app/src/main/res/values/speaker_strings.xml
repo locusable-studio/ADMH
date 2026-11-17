@@ -1,7 +1,7 @@
 <resources>
     <string name="speakers">Voiceprints</string>
     <string name="speaker_model">Speaker model</string>
-    <string name="speaker_manage">Manage speaker identities</string>
+    <string name="speaker_manage">Link conversations in your memories to people</string>
     <string name="speaker_add">Add voiceprint</string>
     <string name="speaker_name">Name</string>
     <string name="speaker_self">This is me</string>
@@ -11,7 +11,6 @@
     <string name="speaker_delete">Delete voiceprint</string>
     <string name="speaker_delete_hint">Past entries will show this speaker as Other.</string>
     <string name="speaker_read_hint">Read in your usual voice, then tap “Finish recording”.</string>
-    <string name="speaker_read_passage">The Three Little Pigs — excerpt</string>
     <string name="speaker_record">Start recording</string>
     <string name="speaker_checking">Checking voiceprint…</string>
     <string name="speaker_ready">Voiceprint checked. Save to use it for future memories.</string>
@@ -25,7 +24,7 @@
     <string name="speaker_model_required">Download the model in Settings → Models → Speaker model before enrolling a voiceprint.</string>
     <string name="speaker_permission">Allow microphone access to record a voiceprint</string>
     <string name="speaker_empty">No voiceprints yet</string>
-    <string name="speaker_passage">Once upon a time there was an old Sow with three little Pigs, and as she had not enough to keep them, she sent them out to seek their fortune. The first that went off met a Man with a bundle of straw, and said to him, “Please, Man, give me that straw to build me a house”; which the Man did, and the little Pig built a house with it.</string>
+    <string name="speaker_passage">Once upon a time there was an old Sow with three little Pigs, and as she had not enough to keep them, she sent them out to seek their fortune. The first that went off met a Man with a bundle of straw, and said to him, “Please, Man, give me that straw to build me a house”; which the Man did, and the little Pig built a house with it. Soon a wolf came along and knocked at the door. He asked the little pig to let him in, but the pig refused. The wolf took a deep breath and blew the straw house down. The second little pig built a house of sticks, while the third chose bricks. He carried them carefully, mixed the mortar, and worked until the walls were strong. When evening came, he closed the door and sat beside the fire. Outside, the wind stirred the trees. The wolf walked up the path, certain that this house would be as easy to blow down as the others.</string>
     <string name="speaker_save">Save</string>
     <string name="speaker_model_ready">Downloaded · 34 MB</string>
     <string name="speaker_finish_recording">Finish recording</string>
@@ -35,7 +34,7 @@
     <string name="speaker_check_timeout">The voiceprint check took too long. Your recordings are retained for retry or re-recording.</string>
     <string name="speaker_check_busy">The previous voiceprint computation is still finishing. Please retry shortly.</string>
     <string name="speaker_check_failed">The voiceprint model failed. Your recordings are retained. Please retry.</string>
-    <string name="speaker_recognition">Speaker recognition</string>
+    <string name="speaker_recognition">Speaker recognition (Beta)</string>
     <string name="warm_speaker_model">Preload speaker model</string>
     <string name="warm_speaker_description">Reduce initial processing delay, using more memory</string>
 </resources>
