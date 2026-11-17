@@ -53,6 +53,7 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     var selectedTopicId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedDaily by androidx.compose.runtime.saveable.rememberSaveable(day) { mutableStateOf<String?>(null) }
     val hideShort = rememberHideShortMemories()
     val revision by MemoryStore.changes.collectAsState()
     val topicRevision by MemoryTopics.changes.collectAsState()
@@ -112,7 +113,9 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
 
 
 val selectedTopic = memories.firstOrNull { it.topic?.id == selectedTopicId }?.topic
-if (selectedTopic != null) {
+if (selectedDaily != null) {
+    DailyMemoryDetail(org.json.JSONObject(selectedDaily!!), day) { selectedDaily = null }
+} else if (selectedTopic != null) {
     val sameDay = memoryTime(selectedTopic.startedAt, "yyyy-MM-dd") == memoryTime(selectedTopic.endedAt, "yyyy-MM-dd")
     val time = memoryTime(selectedTopic.startedAt, "MM-dd HH:mm") + "–" +
         memoryTime(selectedTopic.endedAt, if (sameDay) "HH:mm" else "MM-dd HH:mm")
@@ -129,12 +132,12 @@ if (selectedTopic != null) {
                 loadMarkers = { month -> com.locusable.admh.data.memory.MemoryCalendarStore.month(context, month, zone, true) }
             ) { selectedDate = it.toString() }
         }) {
-            if (topicsOnly && query.isBlank() && visibleMemories.isEmpty()) item(key = "daily-summary") { DailyMemoryCard(day) }
+            if (topicsOnly && query.isBlank() && visibleMemories.isEmpty()) item(key = "daily-summary") { DailyMemoryCard(day) { json -> selectedDaily = json } }
             if (error) item { com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ } }
             if (!loading && !error && !more && visibleMemories.isEmpty()) item { com.locusable.admh.ui.components.AppEmptyState(appText(if (query.isNotBlank() || memories.isNotEmpty()) R.string.no_results else if (topicsOnly) R.string.memory_topics_empty else R.string.collection_empty)) }
             itemsIndexed(visibleMemories, key = { _, entry -> "$selectedDate-${entry.id}" }) { index, entry ->
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (topicsOnly && index == 0 && query.isBlank()) DailyMemoryCard(day)
+                if (topicsOnly && index == 0 && query.isBlank()) DailyMemoryCard(day) { json -> selectedDaily = json }
                 val topic = entry.topic
                 if (topic != null) CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) { MemoryTopicCard(topic) { selectedTopicId = topic.id } }
                 else {

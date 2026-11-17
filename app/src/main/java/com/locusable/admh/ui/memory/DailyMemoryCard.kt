@@ -22,14 +22,13 @@ import java.time.Instant
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun DailyMemoryCard(day: MemoryDay) {
+internal fun DailyMemoryCard(day: MemoryDay, onOpen: (String) -> Unit) {
     if (day.end > System.currentTimeMillis()) return
     val context=LocalContext.current
     val revision by DailyMemoryStore.changes.collectAsState()
     var summary by remember(day) { mutableStateOf<DailyMemorySummary?>(null) }
     var failed by remember(day) { mutableStateOf(false) }
     var retry by remember(day) { mutableIntStateOf(0) }
-    var expanded by rememberSaveable(day.date.toString(),day.zone.id) { mutableStateOf(false) }
     LaunchedEffect(day,revision,retry) {
         try {
             summary=DailyMemoryStore.read(context,day)
@@ -53,27 +52,30 @@ if (result == null) {
         }
         return
     }
-    val offset = day.zone.rules.getOffset(Instant.ofEpochMilli(day.start)).id.let { if (it == "Z") "UTC" else "UTC$it" }
-    val subtitle = day.date.toString() + " · " + offset
-    Surface(shape = AppShapes.container, color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-        Column(Modifier.fillMaxWidth().disclosureClick(appText(R.string.memory_daily_read)) { expanded = true }
-            .padding(com.locusable.admh.ui.components.CollectionCardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(appText(R.string.memory_daily_summary), style = MaterialTheme.typography.labelMedium)
-            Text(result.getString("title"), style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f))
-            val preview = remember(result.toString()) {
-                result.getString("body").lineSequence().map { it.trim() }
-                    .firstOrNull { it.isNotBlank() && !it.startsWith("#") }.orEmpty()
-            }
-            if (preview.isNotBlank()) Text(preview, style = MaterialTheme.typography.bodyMedium,
-                maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            if (!data?.error.isNullOrBlank()) Text(com.locusable.admh.localizedMessage(data!!.error),
-                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-        }
+    val preview = remember(result.toString()) {
+        result.getString("body").lineSequence().map { it.trim() }
+            .firstOrNull { it.isNotBlank() && !it.startsWith("#") }.orEmpty()
     }
-    if (expanded) MemoryReadingDialog(result.getString("title"), subtitle, onDismiss = { expanded = false }) {
+    MemorySummaryCard(result.getString("title"), preview, { onOpen(result.toString()) },
+        overline = appText(R.string.memory_daily_summary),
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
+    if (!data?.error.isNullOrBlank()) Text(com.locusable.admh.localizedMessage(data!!.error),
+        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+internal fun DailyMemoryDetail(result: org.json.JSONObject, day: MemoryDay, onBack: () -> Unit) {
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val back: () -> Unit = { focus.clearFocus(); onBack() }
+    androidx.activity.compose.BackHandler(onBack = back)
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    com.locusable.admh.ui.settings.SettingsScaffold(bottomBar = {
+        com.locusable.admh.ui.settings.SettingsBottomBack(appText(R.string.all_day_memory), back)
+    }) { padding ->
+        com.locusable.admh.ui.components.AppCollectionList(state, padding, header = {
+            com.locusable.admh.ui.settings.SettingsPageTitle(result.getString("title"))
+        }) {
         item(key = "body") {
             com.locusable.admh.ui.assistant.ConversationMessageText(
                 content = result.getString("body"), fromUser = false, style = MaterialTheme.typography.bodyMedium)
@@ -95,6 +97,7 @@ if (result == null) {
                     }
                 }
             }
+        }
         }
     }
 }

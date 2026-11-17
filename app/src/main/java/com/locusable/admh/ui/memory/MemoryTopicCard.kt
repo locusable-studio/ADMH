@@ -87,27 +87,38 @@ internal fun MemoryTranscriptCard(parts: List<MemorySegment>,
 }
 
 @Composable
+internal fun MemorySummaryCard(title: String, summary: String, onOpen: () -> Unit,
+    overline: String? = null,
+    containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface,
+    contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface) {
+    Card(Modifier.fillMaxWidth().disclosureClick(appText(R.string.memory_topic_sources), onOpen),
+        shape = AppShapes.container,
+        colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = contentColor)) {
+        Column(Modifier.padding(com.locusable.admh.ui.components.CollectionCardPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!overline.isNullOrBlank()) Text(overline, style = MaterialTheme.typography.labelMedium,
+                        color = contentColor.copy(alpha = .7f))
+                    Text(com.locusable.admh.ui.components.searchHighlight(title),
+                        style = MaterialTheme.typography.titleMedium)
+                }
+                com.locusable.admh.ui.common.AppIcon(R.drawable.ic_chevron)
+            }
+            if (summary.isNotBlank()) Text(com.locusable.admh.ui.components.searchHighlight(summary),
+                style = MaterialTheme.typography.bodyMedium, color = contentColor.copy(alpha = .75f),
+                maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
 internal fun MemoryTopicCard(topic: MemoryTopic, onOpen: () -> Unit) {
     val title = topic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }
     val sameDay = memoryTime(topic.startedAt, "yyyy-MM-dd") == memoryTime(topic.endedAt, "yyyy-MM-dd")
     val time = memoryTime(topic.startedAt, "MM-dd HH:mm") + "–" + memoryTime(topic.endedAt, if (sameDay) "HH:mm" else "MM-dd HH:mm")
-    Card(Modifier.fillMaxWidth().disclosureClick(appText(R.string.memory_topic_sources), onOpen), shape = AppShapes.container,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth()
-            .padding(com.locusable.admh.ui.components.CollectionCardPadding), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(time, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(com.locusable.admh.ui.components.searchHighlight(title), style = MaterialTheme.typography.titleMedium)
-            }
-            com.locusable.admh.ui.common.AppIcon(R.drawable.ic_chevron)
-        }
-        if (topic.summary.isNotBlank()) {
-            Text(com.locusable.admh.ui.components.searchHighlight(topic.summary),
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+    MemorySummaryCard(title, topic.summary, onOpen, overline = time)
 }
 
 @Composable
