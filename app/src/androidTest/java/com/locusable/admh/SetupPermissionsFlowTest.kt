@@ -20,7 +20,7 @@ class SetupPermissionsFlowTest {
         compose.setContent { MaterialTheme { AiSetupScreen(initialStep = 4) { finished = true } } }
         compose.onNodeWithText(appText(R.string.setup_step, 5, 5)).assertIsDisplayed()
         compose.onNodeWithText(appText(R.string.microphone)).assertIsDisplayed()
-        compose.onAllNodesWithText(appText(R.string.permission_required)).assertCountEquals(2)
+        compose.onAllNodesWithText(appText(R.string.permission_required)).assertCountEquals(3)
         compose.onNodeWithText(appText(R.string.battery_saver_permission)).assertDoesNotExist()
         compose.onNodeWithText(appText(R.string.finish_setup)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(appText(R.string.next)).assertDoesNotExist()

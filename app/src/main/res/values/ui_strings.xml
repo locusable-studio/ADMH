@@ -51,7 +51,7 @@
     <string name="search_archive">Search archived records</string>
     <string name="clear_search">Clear search</string>
     <string name="ready">Ready</string>
-    <string name="permissions_ready">Microphone access is enabled</string>
+    <string name="permissions_ready">All files access, microphone access and unrestricted battery use are enabled</string>
     <string name="notification_permission">Notifications</string>
     <string name="notification_description">Status and reminders</string>
     <string name="exact_permission">Exact alarms</string>
@@ -266,7 +266,7 @@
     <string name="capture_notification">Recording nearby conversations and transcribing locally. Tap to view, or stop recording.</string>
     <string name="capture_stop">Stop recording</string>
     <string name="capture_storage_full">Recording stopped: storage is low or too much audio is waiting for transcription. Free space and let transcription catch up before restarting.</string>
-    <string name="capture_permission_required">Recording has not started. Allow microphone access in Settings → Permissions, then turn recording on.</string>
+    <string name="capture_permission_required">Recording has not started. Enable all three required permissions in Settings → Permissions: all files access, microphone access and unrestricted battery use.</string>
     <string name="capture_stopped">All-day recording is off</string>
     <string name="memory_capture_label">All-day memory</string>
     <string name="all_day_memory">Memory</string>
@@ -279,7 +279,7 @@
     <string name="memory_short_filter_hint">Hide single or repeated characters, single words in English, Russian, French and similar languages, and Japanese or Korean entries of up to two characters, excluding punctuation</string>
     <string name="capture_on">On</string>
     <string name="capture_off">Off</string>
-    <string name="capture_permissions_hint">Microphone permission required</string>
+    <string name="capture_permissions_hint">Allow %1$s in Settings → Permissions.</string>
     <string name="feature_settings">Features</string>
     <string name="todo_set_reminder">Set reminder</string>
     <string name="todo_date">Date</string>
@@ -292,7 +292,7 @@
     <string name="todo_choose_date">Choose date</string>
     <string name="todo_choose_time">Choose time</string>
     <string name="features_summary">Choose how memories are recognized and displayed</string>
-    <string name="permissions_summary">Control how ADMH accesses system features</string>
+    <string name="permissions_summary">Required: all files access, microphone access and unrestricted battery use</string>
     <string name="chat_scroll_to_bottom">Scroll to bottom</string>
     <string name="chat_voice_input">Voice input</string>
     <string name="chat_voice_listening">Listening…</string>
@@ -322,8 +322,9 @@
     <string name="custom_vocabulary_empty">No terms yet. Add a name that is often transcribed incorrectly.</string>
     <string name="custom_vocabulary_no_results">No matching terms</string>
     <string name="custom_vocabulary_duplicate">This term already exists</string>
-    <string name="storage_access_title">Allow ADMH folder access</string>
-    <string name="storage_access_description">Models, memories, recordings and settings are saved in the ADMH folder in shared storage and remain after uninstalling. Allow all files access to continue.</string>
+    <string name="storage_access_title">All files access</string>
+    <string name="storage_access_description">Read and save models, memories, recordings and settings in the ADMH folder. Data remains after uninstalling.</string>
     <string name="storage_access_action">Open settings</string>
     <string name="memory_daily_highlight_entry">%1$s: %2$s</string>
+    <string name="permission_optional">Optional</string>
 </resources>

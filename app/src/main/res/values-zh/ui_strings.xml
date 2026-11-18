@@ -51,7 +51,7 @@
     <string name="search_archive">搜索归档记录</string>
     <string name="clear_search">清空搜索</string>
     <string name="ready">已准备就绪</string>
-    <string name="permissions_ready">录音权限已开启</string>
+    <string name="permissions_ready">全部文件访问、录音和电池使用均已授权</string>
     <string name="notification_permission">通知</string>
     <string name="notification_description">状态通知与待办提醒</string>
     <string name="exact_permission">准时提醒</string>
@@ -267,7 +267,7 @@
     <string name="capture_notification">正在记录周围对话并转成文字。点按查看，或停止记录。</string>
     <string name="capture_stop">停止记录</string>
     <string name="capture_storage_full">录音已停止：剩余空间不足，或有太多录音等待转写。请释放空间并等待转写后重新开启。</string>
-    <string name="capture_permission_required">录音尚未开始。请在「设置 → 权限」中允许麦克风，再开启记录。</string>
+    <string name="capture_permission_required">录音尚未开始。请在「设置 → 权限」中完成全部文件访问、录音和电池使用三项必需授权。</string>
     <string name="capture_stopped">尚未开启全天记录</string>
     <string name="memory_capture_label">全天记忆</string>
     <string name="all_day_memory">记忆</string>
@@ -280,7 +280,7 @@
     <string name="memory_short_filter_hint">隐藏单字、同字重复、英语/俄语/法语等语言的单个词及两字以内的日语和韩语记录，标点不计</string>
     <string name="capture_on">开启</string>
     <string name="capture_off">关闭</string>
-    <string name="capture_permissions_hint">需要麦克风权限</string>
+    <string name="capture_permissions_hint">请在权限设置中授权：%1$s</string>
     <string name="feature_settings">功能</string>
     <string name="todo_set_reminder">设置提醒</string>
     <string name="todo_date">日期</string>
@@ -293,7 +293,7 @@
     <string name="todo_choose_date">选择日期</string>
     <string name="todo_choose_time">选择时间</string>
     <string name="features_summary">选择记忆的识别与显示方式</string>
-    <string name="permissions_summary">控制 ADMH 对系统能力的访问</string>
+    <string name="permissions_summary">必需权限：全部文件访问、录音、电池使用</string>
     <string name="chat_scroll_to_bottom">滚动到底部</string>
     <string name="chat_voice_input">语音输入</string>
     <string name="chat_voice_listening">正在听…</string>
@@ -323,8 +323,9 @@
     <string name="custom_vocabulary_empty">还没有词汇，添加一个经常被识别错的名字试试。</string>
     <string name="custom_vocabulary_no_results">没有匹配的词汇</string>
     <string name="custom_vocabulary_duplicate">这个词汇已存在</string>
-    <string name="storage_access_title">允许访问 ADMH 数据目录</string>
-    <string name="storage_access_description">模型、记忆、录音和设置将保存在共享存储根目录的 ADMH 文件夹，卸载后仍保留。请允许所有文件访问后继续。</string>
+    <string name="storage_access_title">全部文件访问</string>
+    <string name="storage_access_description">用于读写 ADMH 目录中的模型、记忆、录音和设置，卸载后数据仍保留。</string>
     <string name="storage_access_action">前往授权</string>
     <string name="memory_daily_highlight_entry">%1$s：%2$s</string>
+    <string name="permission_optional">可选</string>
 </resources>

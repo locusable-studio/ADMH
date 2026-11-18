@@ -14,8 +14,19 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.locusable.admh.ai.AiSettings
 
-internal data class SettingsAttention(val microphone: Boolean, val models: Boolean) {
-    val needsAction: Boolean get() = microphone || models
+internal data class SettingsAttention(val permissions: Boolean, val models: Boolean) {
+    val needsAction: Boolean get() = permissions || models
+}
+
+@Composable
+internal fun rememberCapturePermissions(): com.locusable.admh.capture.RequiredPermissions {
+    val context = LocalContext.current.applicationContext
+    remember(context) { com.locusable.admh.capture.MemoryCapturePermissions.refresh(context) }
+    val permissions by com.locusable.admh.capture.MemoryCapturePermissions.state.collectAsState()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        com.locusable.admh.capture.MemoryCapturePermissions.refresh(context)
+    }
+    return permissions
 }
 
 @Composable
@@ -34,12 +45,12 @@ internal fun rememberMicrophoneAllowed(): MutableState<Boolean> {
 }
 
 @Composable
-internal fun rememberSettingsAttention(microphoneAllowed: Boolean, waitingForModels: Boolean): SettingsAttention {
+internal fun rememberSettingsAttention(requiredPermissionsReady: Boolean, waitingForModels: Boolean): SettingsAttention {
     val context = LocalContext.current.applicationContext
     var models by remember(context, waitingForModels) { mutableStateOf(false) }
     if (waitingForModels) {
         val revision by AiSettings.changes.collectAsState()
         LaunchedEffect(context, revision) { models = !AiSettings.ready(context) }
     }
-    return SettingsAttention(!microphoneAllowed, models)
+    return SettingsAttention(!requiredPermissionsReady, models)
 }

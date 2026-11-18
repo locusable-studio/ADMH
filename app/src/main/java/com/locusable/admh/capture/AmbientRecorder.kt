@@ -3,11 +3,9 @@ package com.locusable.admh.capture
 import com.locusable.admh.speaker.SpeakerEnrollment
 import com.locusable.admh.speaker.MicrophoneAccess
 import kotlinx.coroutines.sync.withLock
-import android.Manifest
 import android.app.*
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.*
 import android.os.*
@@ -50,6 +48,7 @@ internal object AmbientRecorder {
         } finally { recoveryCompleted.complete(Unit) }
     }
     fun start(context: Context) {
+        check(hasMemoryCapturePermissions(context)) { appText(R.string.capture_permission_required) }
         if (state.value.recording || state.value.stopping || SpeakerEnrollment.isActive()) return
         rememberEnabled(context, true)
         ContextCompat.startForegroundService(context, Intent(context, AmbientCaptureService::class.java))
@@ -92,7 +91,7 @@ class AmbientCaptureService : Service() {
         if (job?.isActive == true) return START_NOT_STICKY
         explicitStop = false
         try {
-            check(ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { appText(R.string.microphone_denied) }
+            check(hasMemoryCapturePermissions(this)) { appText(R.string.capture_permission_required) }
             check(SpeechModelStore.get(this).state.value == ModelState.Ready) { appText(R.string.capture_model_required) }
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(NotificationChannel(CHANNEL, appText(R.string.capture_channel), NotificationManager.IMPORTANCE_LOW))
@@ -124,8 +123,8 @@ class AmbientCaptureService : Service() {
         stopSelf()
     }
     private suspend fun capture(session: String) {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            throw SecurityException(appText(R.string.microphone_denied))
+        if (!hasMemoryCapturePermissions(this))
+            throw SecurityException(appText(R.string.capture_permission_required))
         val minimum = AudioRecord.getMinBufferSize(16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         check(minimum > 0)
         val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16_000,

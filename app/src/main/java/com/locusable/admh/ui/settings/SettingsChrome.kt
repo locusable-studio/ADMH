@@ -66,8 +66,8 @@ internal fun PermissionStatusCard(icon: Int, title: String, description: String,
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(title, style = MaterialTheme.typography.bodyMedium)
-                    if (required) Text(appText(R.string.permission_required),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(appText(if (required) R.string.permission_required else R.string.permission_optional),
+                        style = MaterialTheme.typography.labelSmall, color = if (required) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 com.locusable.admh.ui.components.AppSupportingText(description)
             }

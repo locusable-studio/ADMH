@@ -23,16 +23,13 @@ import com.locusable.admh.ui.theme.ThemePreference
 @Composable
 internal fun SettingsContent(
     displayProfile: AiProfile?, displayPage: String?, displaySettings: Boolean,
-    padding: PaddingValues, microphoneAllowed: Boolean, onMicrophoneAllowed: (Boolean) -> Unit,
-    notificationsAllowed: Boolean, exactAllowed: Boolean,
-    onNotifications: () -> Unit, onExactAlarm: () -> Unit,
+    padding: PaddingValues,
     speakerEdit: String?, onSpeakerEdit: (String?) -> Unit,
     settingsAttention: SettingsAttention, settingsScroll: androidx.compose.foundation.ScrollState,
     onPage: (String) -> Unit, onProfile: (AiProfile) -> Unit,
 ) {
     val context = LocalContext.current
     val models = remember { SpeechModelStore.get(context) }
-    val permissionsNeedAction = !microphoneAllowed || !rememberBatteryExemption()
     when {
     displayProfile != null -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().imePadding()
         .verticalScroll(rememberScrollState()).padding(padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -43,25 +40,7 @@ displayPage == "权限" -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
     .verticalScroll(rememberScrollState()).padding(padding),
     verticalArrangement = Arrangement.spacedBy(12.dp)) {
     SettingsPageTitle(settingLabel("权限"))
-if (!permissionsNeedAction) {
-    Card(Modifier.fillMaxWidth(), shape = com.locusable.admh.ui.components.AppShapes.container, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Icon(painterResource(R.drawable.ic_granted), null, Modifier.size(28.dp))
-            Column {
-                Text(appText(R.string.ready), style = MaterialTheme.typography.bodyMedium)
-                Text(appText(R.string.permissions_ready), style = MaterialTheme.typography.labelMedium)
-            }
-        }
-    }
-}
-Column(Modifier.fillMaxWidth().clip(com.locusable.admh.ui.components.AppShapes.container), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-
-    MicrophonePermissionRow(microphoneAllowed) { onMicrophoneAllowed(it) }
-    PermissionStatusCard(R.drawable.ic_reminder, appText(R.string.notification_permission), appText(R.string.notification_description), notificationsAllowed, onClick = onNotifications)
-    if (android.os.Build.VERSION.SDK_INT >= 31)
-        PermissionStatusCard(R.drawable.ic_reminder, appText(R.string.exact_permission), appText(R.string.exact_description), exactAllowed, onClick = onExactAlarm)
-    com.locusable.admh.ui.settings.BackgroundPermissionRows()
-}
+    SetupPermissionsPage()
 }
 displayPage == "声纹" -> com.locusable.admh.ui.settings.SpeakersScreen(padding, speakerEdit) { onSpeakerEdit(it) }
 displayPage == "自定义词汇" -> CustomVocabularyPage(padding)

@@ -19,7 +19,6 @@ import com.locusable.admh.appText
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.speech.*
 import com.locusable.admh.ui.settings.SettingsScaffold
-import com.locusable.admh.ui.settings.rememberMicrophoneAllowed
 import com.locusable.admh.ui.settings.rememberSettingsAttention
 import com.locusable.admh.ui.settings.settingLabel
 import kotlinx.coroutines.launch
@@ -31,10 +30,6 @@ internal fun AppContent(
     recordings: List<CardRecord>,
     onArchive: (CardRecord) -> Unit,
     onSetAssistant: () -> Unit,
-    notificationsAllowed: Boolean = true,
-    exactAllowed: Boolean = true,
-    onNotifications: () -> Unit = {},
-    onExactAlarm: () -> Unit = {},
     initialSettings: Boolean = false,
     home: (@Composable (PaddingValues, () -> Unit, () -> Unit, (String) -> Unit) -> Unit)? = null,
 ) {
@@ -44,9 +39,8 @@ internal fun AppContent(
     var profile by rememberSaveable { mutableStateOf<AiProfile?>(null) }
     var speakerEdit by rememberSaveable { mutableStateOf<String?>(null) }
     var settingsPage by rememberSaveable { mutableStateOf<String?>(null) }
-    var microphoneAllowed by rememberMicrophoneAllowed()
-    val permissionsNeedAction = !microphoneAllowed
-    val settingsAttention = rememberSettingsAttention(microphoneAllowed,
+    val permissions = com.locusable.admh.ui.settings.rememberCapturePermissions()
+    val settingsAttention = rememberSettingsAttention(permissions.ready,
         recordings.any { !it.archived && it.aiState == "awaiting_model" })
     val focusManager = LocalFocusManager.current
     val settingsScroll = rememberScrollState()
@@ -125,8 +119,7 @@ when {
 displayProfile != null || displayPage != null || displaySettings ->
     com.locusable.admh.ui.settings.SettingsContent(
         displayProfile, displayPage, displaySettings, padding,
-        microphoneAllowed, { microphoneAllowed = it }, notificationsAllowed, exactAllowed,
-        onNotifications, onExactAlarm, speakerEdit, { speakerEdit = it },
+        speakerEdit, { speakerEdit = it },
         settingsAttention, settingsScroll, { settingsPage = it }, { profile = it })
                 else -> com.locusable.admh.ui.library.NoteLibraryScreen(recordings, false,
                     padding, onArchive, navigateBack,

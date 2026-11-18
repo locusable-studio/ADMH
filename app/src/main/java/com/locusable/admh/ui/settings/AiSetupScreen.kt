@@ -42,8 +42,7 @@ internal fun AiSetupScreen(initialStep: Int = 0, onFinish: () -> Unit) {
     val embeddingState by EmbeddingModelStore.get(context).state.collectAsState()
     val speakerState by SpeakerModelStore.get(context).state.collectAsState()
     var step by rememberSaveable { mutableIntStateOf(initialStep.coerceIn(0, 4)) }
-    var microphoneAllowed by rememberMicrophoneAllowed()
-    val batteryExempt = rememberBatteryExemption()
+    val permissions = rememberCapturePermissions()
     val titles = listOf(R.string.speech_model, R.string.embedding_model, R.string.speaker_model,
         R.string.general_model, R.string.permissions)
     val modelsReady = speechState == ModelState.Ready && embeddingState == EmbeddingModelState.Ready &&
@@ -79,7 +78,7 @@ internal fun AiSetupScreen(initialStep: Int = 0, onFinish: () -> Unit) {
                         }
                         2 -> SpeakerModelCard()
                         3 -> AiSettingsCard(AiProfile.GENERAL, showAction = false)
-                        4 -> SetupPermissionsPage(microphoneAllowed) { microphoneAllowed = it }
+                        4 -> SetupPermissionsPage()
                     }
                     when (step) {
                         3 -> AiSettingsAction(continueLabel = appText(R.string.next),
@@ -90,7 +89,7 @@ internal fun AiSetupScreen(initialStep: Int = 0, onFinish: () -> Unit) {
                                 0 -> speechState == ModelState.Ready
                                 1 -> embeddingState == EmbeddingModelState.Ready
                                 2 -> speakerState == SpeakerModelState.Ready
-                                else -> com.locusable.admh.data.AppStorage.available() && microphoneAllowed && batteryExempt && aiReady && modelsReady
+                                else -> permissions.ready && aiReady && modelsReady
                             },
                             onClick = { if (step == 4) onFinish() else step++ })
                     }

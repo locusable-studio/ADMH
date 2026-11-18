@@ -44,19 +44,9 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     val context = androidx.compose.ui.platform.LocalContext.current
     val speechState by voice.models.state.collectAsState()
     val enrolling by com.locusable.admh.speaker.SpeakerEnrollment.active.collectAsState()
-    var capturePermissionsAllowed by remember { mutableStateOf(com.locusable.admh.capture.hasMemoryCapturePermissions(context)) }
-    var captureAllowed by remember { mutableStateOf(com.locusable.admh.capture.canToggleMemoryCapture(context)) }
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, speechState, enrolling, capture.recording) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                captureAllowed = com.locusable.admh.capture.canToggleMemoryCapture(context)
-                capturePermissionsAllowed = com.locusable.admh.capture.hasMemoryCapturePermissions(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        captureAllowed = com.locusable.admh.capture.canToggleMemoryCapture(context)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    val requiredPermissions = com.locusable.admh.ui.settings.rememberCapturePermissions()
+    val captureAllowed = remember(capture.recording, speechState, enrolling, requiredPermissions) {
+        com.locusable.admh.capture.canToggleMemoryCapture(context)
     }
     var input by rememberSaveable { mutableStateOf("") }
     var inputId by rememberSaveable { mutableStateOf("${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}") }
@@ -99,7 +89,6 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     LaunchedEffect(followSentConversation, messageKeys, messages.lastOrNull()?.text, typing) {
         if (followSentConversation) scroll.scrollToItem(0)
     }
-    val prerequisitesMissing = speechState != com.locusable.admh.speech.ModelState.Ready || !capturePermissionsAllowed
     LaunchedEffect(content.historySession, content.oldestMessage, content.hasOlderMessages) {
         val session = content.historySession ?: return@LaunchedEffect
         val before = content.oldestMessage ?: return@LaunchedEffect
@@ -140,15 +129,9 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                     appText(R.string.settings), Modifier.size(20.dp))
             }
         })
-        if (prerequisitesMissing) { SettingsGroup {
-            if (speechState != com.locusable.admh.speech.ModelState.Ready)
-                SettingsRow(appText(R.string.speech_model), appText(R.string.capture_model_required), R.drawable.ic_mic) {
-                    onOpenPrerequisite("语音模型")
-                }
-            if (!capturePermissionsAllowed) SettingsRow(appText(R.string.permissions), appText(R.string.capture_permissions_hint), R.drawable.ic_nav_permission,
-                enabled = true) { onOpenPrerequisite("权限") }
-        }
-        }
+        com.locusable.admh.ui.settings.CapturePrerequisites(
+            speechMissing = speechState != com.locusable.admh.speech.ModelState.Ready,
+            permissions = requiredPermissions, onOpen = onOpenPrerequisite)
         Surface(Modifier.fillMaxWidth(), shape = com.locusable.admh.ui.components.AppShapes.container,
             color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {

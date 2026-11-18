@@ -1,11 +1,8 @@
 package com.locusable.admh.capture
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import androidx.core.content.ContextCompat
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.speech.ModelState
@@ -14,11 +11,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.combine
 
 internal fun canToggleMemoryCapture(context: Context): Boolean =
-    AmbientRecorder.state.value.recording || (SpeechModelStore.get(context).state.value == ModelState.Ready &&
-        hasMemoryCapturePermissions(context) && !com.locusable.admh.speaker.SpeakerEnrollment.active.value)
-
-internal fun hasMemoryCapturePermissions(context: Context): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    AmbientRecorder.state.value.recording || (hasMemoryCapturePermissions(context) &&
+        SpeechModelStore.get(context).state.value == ModelState.Ready && !com.locusable.admh.speaker.SpeakerEnrollment.active.value)
 
 class MemoryCaptureTile : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

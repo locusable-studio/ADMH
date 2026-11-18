@@ -54,7 +54,7 @@ class AllPagesLayoutTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
                 MaterialTheme(colorScheme = if (dark) AdmhDarkColors else AdmhLightColors, typography = Typography) {
                     Box(Modifier.width(320.dp).height(600.dp)) {
-                        AppContent(false, emptyList(), {}, {}, initialSettings = true, notificationsAllowed = false, exactAllowed = false)
+                        AppContent(false, emptyList(), {}, {}, initialSettings = true)
                     }
                 }
             }

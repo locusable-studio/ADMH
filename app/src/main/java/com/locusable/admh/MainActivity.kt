@@ -3,15 +3,12 @@ package com.locusable.admh
 import com.locusable.admh.ui.memory.MemoryTimelineScreen
 
 import androidx.lifecycle.withResumed
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,24 +44,17 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     private var memoryBackTitle by mutableStateOf("")
     private var showSpeech by mutableStateOf(false)
     private var records by mutableStateOf<List<CardRecord>>(emptyList())
-    private var notificationsAllowed by mutableStateOf(false)
-    private var exactAllowed by mutableStateOf(false)
-    private val recordingPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
-        if (permissions.values.all { it }) startCapture()
-        else AmbientRecorder.mutableState.value = CaptureState(error = appText(R.string.capture_permission_required))
-    }
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refreshPermissions() }
-    private fun refreshPermissions() {
-        notificationsAllowed = ReminderManager.notificationsAllowed(this)
-        exactAllowed = ReminderManager.exactAllowed(this)
-    }
     override fun onResume() {
         super.onResume()
-        if (awaitingStorage) {
-            if (com.locusable.admh.data.AppStorage.available()) recreate()
+        val storageAvailable = com.locusable.admh.data.AppStorage.available()
+        if (!storageAvailable) {
+            if (!awaitingStorage) recreate()
             return
         }
-        refreshPermissions()
+        if (awaitingStorage) {
+            recreate()
+            return
+        }
         lifecycleScope.launch {
             AmbientRecorder.recoveryCompleted.await()
             lifecycle.withResumed {
@@ -93,24 +83,29 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
             }
             return
         }
+        if (!com.locusable.admh.capture.hasMemoryCapturePermissions(this)) {
+            Toast.makeText(this, appText(R.string.capture_permission_required), Toast.LENGTH_LONG).show()
+            return
+        }
         if (SpeechModelStore.get(this).state.value != ModelState.Ready) { showSpeech = true; return }
-        val needed = mutableListOf(Manifest.permission.RECORD_AUDIO)
-        val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isNotEmpty()) recordingPermissions.launch(missing.toTypedArray()) else startCapture()
+        startCapture()
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!com.locusable.admh.data.AppStorage.available()) {
             awaitingStorage = true
-            setContent { MaterialTheme {
-                Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
-                        Text(getString(R.string.storage_access_title), style = MaterialTheme.typography.headlineSmall)
-                        Spacer(Modifier.height(16.dp))
-                        Text(getString(R.string.storage_access_description))
-                        Spacer(Modifier.height(24.dp))
-                        var microphone by com.locusable.admh.ui.settings.rememberMicrophoneAllowed()
-                        com.locusable.admh.ui.settings.SetupPermissionsPage(microphone) { microphone = it }
+            setContent { AdmhTheme {
+                val requiredPermissions = com.locusable.admh.ui.settings.rememberCapturePermissions()
+                var permissionPage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                androidx.activity.compose.BackHandler(permissionPage) { permissionPage = false }
+                com.locusable.admh.ui.settings.SettingsScaffold(bottomBar = if (permissionPage) ({
+                    com.locusable.admh.ui.settings.SettingsBottomBack(appText(R.string.app_name)) { permissionPage = false }
+                }) else null) { padding ->
+                    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(padding),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        com.locusable.admh.ui.settings.SettingsPageTitle(appText(if (permissionPage) R.string.permissions else R.string.app_name))
+                        if (permissionPage) com.locusable.admh.ui.settings.SetupPermissionsPage()
+                        else com.locusable.admh.ui.settings.CapturePrerequisites(false, requiredPermissions) { permissionPage = true }
                     }
                 }
             } }
@@ -129,14 +124,6 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                 AppContent(assistantEnabled = true, recordings = records,
                     onArchive = {}, onSetAssistant = {},
                     initialSettings = intent.action == ACTION_OPEN_SETTINGS,
-                    notificationsAllowed = notificationsAllowed, exactAllowed = exactAllowed,
-                    onNotifications = {
-                        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-                    }, onExactAlarm = {
-                        if (android.os.Build.VERSION.SDK_INT >= 31) startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:$packageName")))
-                    },
                     home = { padding, settings, notes, prerequisites ->
                         AgentHomeScreen(voice, padding, settings, notes, { memoryBackTitle = appText(R.string.home); memoryOpen = true }, ::toggleCapture, prerequisites)
                     })

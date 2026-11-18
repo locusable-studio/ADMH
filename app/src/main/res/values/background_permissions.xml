@@ -1,7 +1,7 @@
 <resources>
     <string name="battery_saver_permission">Turn off Battery Saver</string>
     <string name="battery_saver_description">Optional · Turn off battery saver</string>
-    <string name="battery_optimization_permission">Allow unrestricted battery use</string>
-    <string name="battery_optimization_description">Optional · Unrestricted battery use</string>
+    <string name="battery_optimization_permission">Battery use</string>
+    <string name="battery_optimization_description">Allow unrestricted battery use for continuous background recording.</string>
     <string name="permission_settings_unavailable">Open system settings and find ADMH to adjust these options</string>
 </resources>
