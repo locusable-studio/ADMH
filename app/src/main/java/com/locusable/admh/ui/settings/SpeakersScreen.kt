@@ -30,7 +30,6 @@ internal fun SpeakersScreen(padding: PaddingValues, editingId: String?, onEdit: 
     var retry by remember { mutableIntStateOf(0) }
     var deleting by remember { mutableStateOf<SpeakerProfile?>(null) }
     var deletingBusy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
     LaunchedEffect(revision, retry) {
         try { profiles = SpeakerStore.list(context); loaded = true; loadFailed = false }
         catch (e: CancellationException) { throw e }
@@ -39,20 +38,20 @@ internal fun SpeakersScreen(padding: PaddingValues, editingId: String?, onEdit: 
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(padding),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsPageTitle(appText(if (editingId == null) R.string.speakers else if (editingId.isEmpty()) R.string.speaker_add else R.string.speaker_edit))
-        if (loadFailed) AppErrorState(appText(R.string.read_failed)) { retry++ }
+        if (loadFailed) AppRetryButton { retry++ }
         if (editingId != null && (editingId.isEmpty() || loaded)) {
             val selected = profiles.firstOrNull { it.id == editingId }
             if (editingId.isNotEmpty() && selected == null) {
-                AppErrorState(appText(R.string.read_failed)) { onEdit(null) }
+                AppRetryButton { onEdit(null) }
             } else key(editingId) {
                 SpeakerEditor(selected, onSaved = { onEdit(null) },
-                    onDelete = selected?.let { { error = ""; deleting = it } })
+                    onDelete = selected?.let { { deleting = it } })
             }
         } else if (editingId == null) {
             if (loaded && profiles.isEmpty()) AppEmptyState(appText(R.string.speaker_empty))
             if (profiles.isNotEmpty()) SettingsGroup {
                 profiles.forEach { profile ->
-                    SettingsRow(profile.name, if (SpeakerMath.normalize(profile.embedding) == null) appText(R.string.speaker_reenroll_required) else if (profile.isSelf) appText(R.string.speaker_self) else
+                    SettingsRow(profile.name, if (profile.isSelf) appText(R.string.speaker_self) else
                         java.time.Instant.ofEpochMilli(profile.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString(),
                         R.drawable.ic_mic) { onEdit(profile.id) }
                 }
@@ -65,14 +64,13 @@ internal fun SpeakersScreen(padding: PaddingValues, editingId: String?, onEdit: 
             title = { Text(appText(R.string.speaker_delete)) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(appText(R.string.speaker_delete_hint))
-                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             } },
             confirmButton = { TextButton(enabled = !deletingBusy, onClick = {
                 deletingBusy = true
                 scope.launch {
                     try { SpeakerStore.delete(context, profile.id); deleting = null; onEdit(null) }
                     catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { error = appText(R.string.speaker_delete_failed) }
+                    catch (_: Exception) { }
                     finally { deletingBusy = false }
                 }
             }) { Text(appText(R.string.speaker_delete), color = MaterialTheme.colorScheme.error) } },
@@ -97,7 +95,6 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onSaved: () -> Unit, onDelet
     var checking by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
     var permission by rememberMicrophoneAllowed()
     val model by remember { SpeakerModelStore.get(context) }.state.collectAsState()
     fun abort() {
@@ -109,7 +106,7 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onSaved: () -> Unit, onDelet
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && !saving && (busy || session != null)) {
-                abort(); error = appText(R.string.speaker_interrupted)
+                abort()
             }
         }
         owner.lifecycle.addObserver(observer)
@@ -133,7 +130,7 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onSaved: () -> Unit, onDelet
             enabled = permission && (!busy || recording) && model == SpeakerModelState.Ready) {
             if (recording) { session?.finishPart(); recording = false; return@AppPrimaryButton }
             val token = ++epoch
-            busy = true; error = ""
+            busy = true
             job = scope.launch {
                 var owned: SpeakerEnrollment.Session? = null
                 try {
@@ -152,38 +149,32 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onSaved: () -> Unit, onDelet
                     val result = SpeakerEngine.enroll(context, audio)
                     ensureActive()
                     if (epoch == token) { vector = result; recordedAudio = null }
-                } catch (_: SpeakerCheckTimeout) {
-                    if (epoch == token) error = appText(R.string.speaker_check_timeout)
-                } catch (_: SpeakerCheckBusy) {
-                    if (epoch == token) error = appText(R.string.speaker_check_busy)
                 } catch (e: CancellationException) {
                     owned?.close()
-                    if (epoch == token) { session = null; recordedAudio = null
-                        if (e is TimeoutCancellationException) error = appText(R.string.speaker_microphone_busy) }
+                    if (epoch == token) { session = null; recordedAudio = null }
                     if (e !is TimeoutCancellationException) throw e
                 } catch (e: Exception) {
                     owned?.close()
-                    if (epoch == token) { error = com.locusable.admh.localizedMessage(e.message ?: appText(R.string.speaker_interrupted)); session = null }
+                    if (epoch == token) session = null
                 } catch (_: LinkageError) {
                     owned?.close()
-                    if (epoch == token) { error = appText(R.string.speaker_check_failed); session = null }
+                    if (epoch == token) session = null
                 } finally { if (epoch == token) { busy = false; checking = false; recording = false } }
             }
         }
     }
-    if (vector != null || recordedAudio != null) OutlinedButton(onClick = { vector = null; recordedAudio = null; error = "" }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+    if (vector != null || recordedAudio != null) OutlinedButton(onClick = { vector = null; recordedAudio = null }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
         Text(appText(R.string.speaker_rerecord))
     }
-    if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
     AppPrimaryButton(appText(if (saving) R.string.saving else R.string.speaker_save), enabled = !busy && name.isNotBlank() && (!recordingMode || vector != null)) {
         val token = ++epoch
         val savedName = name; val savedVector = vector; val savedSelf = self
         saving = true
-        busy = true; error = ""
+        busy = true
         job = scope.launch {
             try { SpeakerStore.save(context, profile?.id, savedName, savedVector, savedSelf); MemorySpeakerJobs.kick(context); if (epoch == token) onSaved() }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { if (epoch == token) error = appText(R.string.speaker_save_failed) }
+            catch (_: Exception) { }
             finally { if (epoch == token) { busy = false; saving = false } }
         }
     }

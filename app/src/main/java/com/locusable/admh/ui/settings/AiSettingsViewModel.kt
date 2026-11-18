@@ -26,7 +26,6 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
     private var revision = 0L
     var loading by mutableStateOf(true)
     var action by mutableStateOf<String?>(null)
-    var message by mutableStateOf<String?>(null)
     var failed by mutableStateOf(false)
     private var profile: AiProfile? = null
 
@@ -39,7 +38,7 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
                 val config = AiSettings.load(getApplication(), value)
                 baseUrl = editableAiBaseUrl(runCatching { config.endpoint(value) }.getOrDefault(config.baseUrl), value); model = config.model; apiKey = config.apiKey; verified = config.verified; thinkingEnabled = config.thinkingEnabled
             } catch (error: CancellationException) { throw error }
-            catch (_: Exception) { failed = true; message = appText(R.string.config_load_error) }
+            catch (_: Exception) { failed = true }
             finally { loading = false }
         }
     }
@@ -50,7 +49,6 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
         baseUrl = editableAiBaseUrl(url, current); apiKey = key; model = name
         thinkingEnabled = current == AiProfile.GENERAL && AiConfig(baseUrl).supportsThinking && thinking
         verified = false
-        message = null
         failed = false
         val version = ++revision
         val write = AiSettings.persist(getApplication(), AiConfig(aiUrlWithSuffix(baseUrl, current), apiKey, model, thinkingEnabled = thinkingEnabled), current)
@@ -58,7 +56,7 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
             try { write.await() }
             catch (error: CancellationException) { throw error }
             catch (_: Exception) {
-                if (version == revision) { failed = true; message = appText(R.string.autosave_error) }
+                if (version == revision) failed = true
             }
         }
     }
@@ -69,7 +67,6 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
         val config = AiConfig(aiUrlWithSuffix(baseUrl, current), apiKey, model, thinkingEnabled = thinkingEnabled)
         verified = false
         action = appText(R.string.verifying)
-        message = null
         failed = false
         val write = AiSettings.persist(getApplication(), config, current)
         viewModelScope.launch {
@@ -81,8 +78,8 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
                 verified = true
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) {
+                android.util.Log.w("AdmhAiSettings", "Verification failed: ${error.javaClass.simpleName}")
                 failed = true
-                message = ResponsesClient.userMessage(error)
             } finally { action = null }
         }
     }

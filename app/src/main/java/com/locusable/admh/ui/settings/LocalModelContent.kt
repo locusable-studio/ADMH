@@ -33,7 +33,6 @@ internal fun LocalModelContent(
                 }
             }
             else -> {
-                if (!error.isNullOrBlank()) Text(com.locusable.admh.localizedMessage(error), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 AppPrimaryButton(appText(if (error != null) R.string.redownload else R.string.download_model), onClick = onDownload)
             }
         }

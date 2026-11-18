@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.widget.Toast
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import com.locusable.admh.R
@@ -32,5 +31,4 @@ internal fun openPermissionSettings(context: Context, vararg preferred: Intent) 
         } catch (_: SecurityException) {
         }
     }
-    Toast.makeText(context, appText(R.string.permission_settings_unavailable), Toast.LENGTH_LONG).show()
 }

@@ -67,12 +67,7 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabe
                 },
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface))
         }
-        if (editor.failed && editor.action == null && editor.message != null) {
-            Surface(shape = com.locusable.admh.ui.components.AppShapes.container, color = MaterialTheme.colorScheme.errorContainer) {
-                Text(com.locusable.admh.localizedMessage(checkNotNull(editor.message)), Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-            }
-        } else if (editor.verified) {
+        if (!editor.failed && editor.verified) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 com.locusable.admh.ui.common.AppIcon(R.drawable.ic_granted)
                 Text(appText(R.string.verified), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)

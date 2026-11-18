@@ -43,8 +43,11 @@ internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
     var time by remember(record.id) { mutableStateOf(initial?.toLocalTime()?.withSecond(0)?.withNano(0)) }
     var picker by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
     var needsNotifications by remember { mutableStateOf(false) }
+
+    val selectedTime = date?.let { day -> time?.let(day::atTime) }
+    val canSave = selectedTime != null && zone.rules.getValidOffsets(selectedTime).isNotEmpty() &&
+        selectedTime.atZone(zone).toInstant().toEpochMilli() > System.currentTimeMillis()
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -60,24 +63,21 @@ internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
                     picker = "time"
                 })
                 }
-                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                 if (needsNotifications) TextButton(onClick = {
                     context.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                         .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, ReminderManager.CHANNEL))
                 }) { Text(appText(R.string.open_settings)) }
             }
         },
-        confirmButton = { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) { Button(shape = AppShapes.container, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !busy && date != null && time != null, onClick = {
+        confirmButton = { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) { Button(shape = AppShapes.container, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !busy && canSave, onClick = {
             val selected = (date ?: return@Button).atTime(time ?: return@Button)
             val at = selected.atZone(zone).toInstant().toEpochMilli()
             if (zone.rules.getValidOffsets(selected).isEmpty() || at <= System.currentTimeMillis()) {
-                error = appText(R.string.todo_future_time)
                 return@Button
             }
             ReminderManager.createChannel(context)
             needsNotifications = !ReminderManager.notificationsAllowed(context)
             if (needsNotifications) {
-                error = appText(R.string.todo_notification_required)
                 return@Button
             }
             busy = true
@@ -89,9 +89,9 @@ internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
                         note.put("reminderAt", at).put("reminderState", "scheduled")
                             .put("reminderText", record.todoTitle).put("zoneId", zone.id)
                     }
-                    if (saved) onDismiss() else error = appText(R.string.todo_reminder_save_failed)
+                    if (saved) onDismiss()
                 } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { error = appText(R.string.todo_reminder_save_failed) }
+                catch (_: Exception) { }
                 finally { busy = false }
             }
         }) { Text(appText(if (busy) R.string.saving else R.string.todo_confirm_reminder)) }
@@ -99,16 +99,14 @@ internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
                 if (record.todoTime != null || record.reminderState == "delivered") TextButton(enabled = !busy,
                     onClick = {
                         busy = true
-                        error = ""
                         scope.launch {
                             try {
                                 val saved = CardRepository.update(context, record.id, record.revision) { note ->
                                     com.locusable.admh.domain.card.TodoReminderActions.clear(note)
                                 }
                                 if (saved) { date = null; time = null; onDismiss() }
-                                else error = appText(R.string.todo_reminder_save_failed)
                             } catch (cancelled: CancellationException) { throw cancelled }
-                            catch (_: Exception) { error = appText(R.string.todo_reminder_save_failed) }
+                            catch (_: Exception) { }
                             finally { busy = false }
                         }
                     }) { Text(appText(R.string.todo_cancel_reminder)) }
@@ -118,9 +116,9 @@ internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
         } },
     )
     if (picker == "date") ReminderDatePicker(date ?: java.time.LocalDate.now(zone),
-        onDismiss = { picker = null }, onSelect = { date = it; error = ""; picker = null })
+        onDismiss = { picker = null }, onSelect = { date = it; picker = null })
     if (picker == "time") ReminderTimePicker(time ?: java.time.LocalTime.now(zone).plusHours(1),
-        onDismiss = { picker = null }, onSelect = { time = it; error = ""; picker = null })
+        onDismiss = { picker = null }, onSelect = { time = it; picker = null })
 }
 
 @Composable

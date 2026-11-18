@@ -191,7 +191,7 @@ com.locusable.admh.ui.settings.SettingsScaffold(bottomBar = {
             }
         }
         if (failed) item(key = "error") {
-            com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ }
+            com.locusable.admh.ui.components.AppRetryButton { retry++ }
         }
         if (loading || preparing || more) item(key = "loading") {
             Box(Modifier.fillMaxWidth().height(32.dp), contentAlignment = Alignment.Center) {

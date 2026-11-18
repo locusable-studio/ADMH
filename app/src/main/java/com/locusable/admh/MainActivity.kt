@@ -79,7 +79,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
             lifecycleScope.launch {
                 try { AmbientRecorder.stop(this@MainActivity) }
                 catch (error: CancellationException) { throw error }
-                catch (_: Exception) { Toast.makeText(this@MainActivity, appText(R.string.capture_interrupted), Toast.LENGTH_LONG).show() }
+                catch (error: Exception) { android.util.Log.w("MemoryCapture", "Could not stop capture", error) }
             }
             return
         }

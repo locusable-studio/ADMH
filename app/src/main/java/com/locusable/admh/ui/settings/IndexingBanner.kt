@@ -26,7 +26,7 @@ internal fun IndexingBanner(modifier: Modifier = Modifier, onOpenModels: () -> U
 @Composable
 internal fun IndexingBannerContent(progress: IndexingProgress, onOpenModels: () -> Unit, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     when (progress.phase) {
-        "failed" -> com.locusable.admh.ui.components.AppErrorState(appText(R.string.indexing_failed), onRetry)
+        "failed" -> com.locusable.admh.ui.components.AppRetryButton(onRetry)
         "waiting_model" -> SettingsGroup {
             SettingsRow(appText(R.string.embedding_model), appText(R.string.indexing_waiting), R.drawable.ic_ai, onClick = onOpenModels)
         }

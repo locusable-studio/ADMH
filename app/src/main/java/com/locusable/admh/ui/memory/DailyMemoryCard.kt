@@ -35,19 +35,10 @@ internal fun DailyMemoryCard(day: MemoryDay, onOpen: (String) -> Unit) {
     val data=summary
     val result=data?.result?.let { com.locusable.admh.domain.memory.DailySummaryContent.decode(it.toString()) }
     if(failed) {
-        com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ }
+        com.locusable.admh.ui.components.AppRetryButton { retry++ }
         return
     }
-if (result == null) {
-        if (!data?.error.isNullOrBlank()) {
-            Surface(shape = AppShapes.container, color = MaterialTheme.colorScheme.errorContainer) {
-                Text(com.locusable.admh.localizedMessage(data!!.error),
-                    Modifier.fillMaxWidth().padding(com.locusable.admh.ui.components.CollectionCardPadding),
-                    color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-        return
-    }
+    if (result == null) return
     val preview = remember(result.encoded) {
         result.body.lineSequence().map { it.trim() }
             .firstOrNull { it.isNotBlank() && !it.startsWith("#") }.orEmpty()
@@ -56,8 +47,6 @@ if (result == null) {
         overline = appText(R.string.memory_daily_summary),
         containerColor = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
-    if (!data?.error.isNullOrBlank()) Text(com.locusable.admh.localizedMessage(data!!.error),
-        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable

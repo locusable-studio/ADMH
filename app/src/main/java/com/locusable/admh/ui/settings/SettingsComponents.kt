@@ -38,7 +38,7 @@ internal fun AiConfigurationRow(profile: AiProfile, onClick: () -> Unit) {
             val state = if (config.verified) appText(R.string.verified) else appText(R.string.unverified)
             if (config.model.isBlank()) state else config.model + " · " + state
         } catch (error: kotlinx.coroutines.CancellationException) { throw error }
-        catch (_: Exception) { appText(R.string.read_config_failed) }
+        catch (_: Exception) { "" }
     }
     SettingsRow(settingLabel(profile.title), summary, R.drawable.ic_ai, onClick = onClick)
 }

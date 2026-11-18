@@ -30,11 +30,8 @@ internal fun AppSupportingText(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun AppErrorState(message: String, onRetry: () -> Unit) {
-    androidx.compose.material3.Surface(shape = AppShapes.container, color = MaterialTheme.colorScheme.errorContainer) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(message, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
-            androidx.compose.material3.TextButton(onClick = onRetry) { Text(com.locusable.admh.appText(com.locusable.admh.R.string.retry_action)) }
-        }
+internal fun AppRetryButton(onRetry: () -> Unit) {
+    androidx.compose.material3.TextButton(onClick = onRetry) {
+        Text(com.locusable.admh.appText(com.locusable.admh.R.string.retry_action))
     }
 }

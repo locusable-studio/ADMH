@@ -25,7 +25,7 @@
     <string name="speaker_model_required">请先在“设置 → 模型 → 声纹模型”中下载模型，再录入声纹。</string>
     <string name="speaker_permission">请允许麦克风权限后录入声纹</string>
     <string name="speaker_empty">还没有声纹</string>
-    <string name="speaker_passage">从前，有一个可爱的小姑娘，见过她的人都很喜欢她，最疼爱她的是外婆。外婆送给她一顶红色天鹅绒的小帽子，她戴着十分合适，便再也不愿戴别的帽子了，因此大家都叫她小红帽。有一天，妈妈让她带上一块蛋糕和一瓶葡萄酒，去看望生病的外婆，并叮嘱她沿着小路好好走，不要乱跑。小红帽答应会小心，便出发了。外婆住在树林那边，离村子有一段路。小红帽提着篮子，沿着林间的小路慢慢向前走。阳光从树叶间照下来，路旁开着五颜六色的花，树上的小鸟唱着歌。她想，外婆生病了，要是带一束鲜花过去，一定会让她高兴。于是她停下脚步，望了望四周，又低头看了看篮子里的东西。</string>
+    <string name="speaker_passage">小红帽提着篮子去看外婆。经过树林时，阳光从树叶间洒下来，路旁开满了野花。她挑了几朵放进篮子，继续沿着小路往前走。到了外婆家，她轻轻敲了敲门，说：“外婆，我来看你了。我带了蛋糕，还给你摘了几朵花。”</string>
     <string name="speaker_save">保存</string>
     <string name="speaker_model_ready">已下载 · 34 MB</string>
     <string name="speaker_finish_recording">完成录音</string>
@@ -38,6 +38,4 @@
     <string name="speaker_recognition">声纹识别（Beta）</string>
     <string name="warm_speaker_model">提前加载声纹模型</string>
     <string name="warm_speaker_description">减少首次处理等待，会增加内存占用</string>
-    <string name="speaker_reenroll_required">需要重新录入声纹</string>
-    <string name="speaker_registration_unavailable">声纹资料不可用，请在「设置 → 声纹」重新录入。待处理音频会保留。</string>
 </resources>

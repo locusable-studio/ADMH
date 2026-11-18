@@ -29,19 +29,16 @@ internal fun CustomVocabularyPage(padding: PaddingValues) {
     var draft by rememberSaveable { mutableStateOf("") }
     var deleting by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun persist(next: List<String>) {
         if (saving) return
         saving = true
-        failed = false
         scope.launch {
             try {
                 val success = withContext(Dispatchers.IO) { CustomVocabulary.save(context, next.joinToString("\n")) }
                 if (success) { words = next; editing = null; deleting = false }
-                else failed = true
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { failed = true }
+            catch (_: Exception) { }
             finally { saving = false }
         }
     }
@@ -53,7 +50,7 @@ internal fun CustomVocabularyPage(padding: PaddingValues) {
         })
         AppSupportingText(appText(R.string.custom_vocabulary_hint))
         AppPrimaryButton(appText(R.string.custom_vocabulary_add), enabled = words.size < 500 && !saving) {
-            editing = ""; draft = ""; failed = false; deleting = false
+            editing = ""; draft = ""; deleting = false
         }
         if (words.isNotEmpty()) AppSearchField(query, { query = it }, appText(R.string.custom_vocabulary_search))
     }) {
@@ -63,7 +60,7 @@ internal fun CustomVocabularyPage(padding: PaddingValues) {
         items(visible, key = { it }) { word ->
             SettingsGroup {
                 SettingsRow(word, onClick = {
-                    if (!saving) { editing = word; draft = word; failed = false; deleting = false }
+                    if (!saving) { editing = word; draft = word; deleting = false }
                 })
             }
         }
@@ -82,18 +79,15 @@ internal fun CustomVocabularyPage(padding: PaddingValues) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (deleting) Text(original) else {
-                        AppTextField(draft, { draft = it; failed = false }, Modifier.fillMaxWidth(),
+                        AppTextField(draft, { draft = it }, Modifier.fillMaxWidth(),
                             enabled = !saving, singleLine = true,
                             placeholder = { Text(appText(R.string.custom_vocabulary_placeholder)) },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { save() }))
-                        if (duplicate) Text(appText(R.string.custom_vocabulary_duplicate), color = MaterialTheme.colorScheme.error)
-                        else if (draft.isNotEmpty() && !valid) Text(appText(R.string.custom_vocabulary_invalid), color = MaterialTheme.colorScheme.error)
-                        if (original.isNotEmpty()) TextButton(enabled = !saving, onClick = { deleting = true; failed = false }) {
+                        if (original.isNotEmpty()) TextButton(enabled = !saving, onClick = { deleting = true }) {
                             Text(appText(R.string.custom_vocabulary_delete), color = MaterialTheme.colorScheme.error)
                         }
                     }
-                    if (failed) Text(appText(R.string.custom_vocabulary_failed), color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {

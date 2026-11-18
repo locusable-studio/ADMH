@@ -62,18 +62,21 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         }
     }
     var sending by remember { mutableStateOf(false) }
+    var sendFailed by remember { mutableStateOf(false) }
     var cancelling by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val current = content.conversation
     val running = current?.aiState == "pending"
-    val messages = content.completedMessages + content.conversationMessages + if (current != null) listOf(ConversationMessage(
-        when (current.aiState) {
-            "pending" -> current.aiError.ifBlank { appText(R.string.conversation_processing) }
-            "needs_confirmation" -> clarificationQuestion(content.issue)
-            "awaiting_model" -> appText(R.string.conversation_model_required)
-            else -> current.aiError
-        }, false, key = "status:${current.id}")) else emptyList()
+    val status = when (current?.aiState) {
+        "pending" -> appText(R.string.conversation_processing)
+        "needs_confirmation" -> clarificationQuestion(content.issue)
+        "awaiting_model" -> appText(R.string.conversation_model_required)
+        "error" -> current.aiError.takeIf { it.isNotBlank() }
+        else -> null
+    }
+    val messages = content.completedMessages + content.conversationMessages +
+        if (status != null && current != null) listOf(ConversationMessage(status, false, key = "status:${current.id}"))
+        else emptyList()
     val scroll = remember { androidx.compose.foundation.lazy.LazyListState() }
     val showScrollToBottom by remember { derivedStateOf { scroll.canScrollBackward } }
     val messageKeys = messages.mapIndexed { index, message -> message.key.ifBlank { "message:$index" } }
@@ -99,20 +102,20 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         }.distinctUntilChanged().filter { it }.collect {
             try { voice.loadOlderMessages(session, before) }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { error = appText(R.string.read_failed) }
+            catch (_: Exception) { }
         }
     }
     fun send() {
         if (!content.loaded || sending || running || cancelling || voiceInputOpen || input.isBlank()) return
         val text = input.trim()
         sending = true
-        error = ""
+        sendFailed = false
         scope.launch {
             try {
                 if (voice.sendText(text, inputId)) { followSentConversation = true; input = ""; inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}" }
-                else error = appText(R.string.chat_send_failed)
+                else sendFailed = true
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { error = appText(R.string.chat_send_failed) }
+            catch (_: Exception) { sendFailed = true }
             finally { sending = false }
         }
     }
@@ -182,11 +185,10 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                     if (draft.length <= 12_000) {
                         input = draft
                         inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
-                        error = ""
-                    } else { error = appText(R.string.chat_voice_too_long); voiceInputOpen = false }
+                    } else voiceInputOpen = false
                 },
                 onComplete = { voiceInputOpen = false },
-                onError = { error = it; voiceInputOpen = false },
+                onError = { voiceInputOpen = false },
             )
             }
             if (showScrollToBottom) {
@@ -198,7 +200,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                 }
             }
         }
-        if (error.isNotBlank() || content.failed) Text(error.ifBlank { appText(R.string.read_failed) }, color = MaterialTheme.colorScheme.error)
+        if (sendFailed) Text(appText(R.string.chat_send_failed), color = MaterialTheme.colorScheme.error)
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             com.locusable.admh.ui.components.AppTextField(input, { if (!sending && it.length <= 12_000) { input = it; inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}" } }, Modifier.weight(1f).testTag("chat-input"),
                 placeholder = { Text(appText(R.string.memory_chat_placeholder)) }, maxLines = inputLines,
@@ -210,17 +212,16 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                 modifier = Modifier.size(52.dp).testTag(if (running) "chat-stop" else "chat-send")
                     .combinedClickable(enabled = actionEnabled, role = Role.Button, interactionSource = sendInteractions, indication = androidx.compose.material3.ripple(),
                         onLongClickLabel = if (running) null else appText(R.string.chat_voice_input),
-                        onLongClick = if (running) null else ({ if (!voiceInputOpen) { error = ""; voiceFinishRequested = false; voiceInputOpen = true } }),
+                        onLongClick = if (running) null else ({ if (!voiceInputOpen) { voiceFinishRequested = false; voiceInputOpen = true } }),
                         onClick = {
 
                 if (voiceInputOpen) Unit else if (running && current != null) {
                     if (!cancelling) {
                         cancelling = true
-                        error = ""
                         scope.launch {
                             try { voice.cancelTask(current) }
                             catch (cancelled: CancellationException) { throw cancelled }
-                            catch (_: Exception) { error = appText(R.string.cancel_task_failed) }
+                            catch (_: Exception) { }
                             finally { cancelling = false }
                         }
                     }

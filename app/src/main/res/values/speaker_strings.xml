@@ -25,7 +25,7 @@
     <string name="speaker_model_required">Download the model in Settings → Models → Speaker model before enrolling a voiceprint.</string>
     <string name="speaker_permission">Allow microphone access to record a voiceprint</string>
     <string name="speaker_empty">No voiceprints yet</string>
-    <string name="speaker_passage">Once upon a time there was an old Sow with three little Pigs, and as she had not enough to keep them, she sent them out to seek their fortune. The first that went off met a Man with a bundle of straw, and said to him, “Please, Man, give me that straw to build me a house”; which the Man did, and the little Pig built a house with it. Soon a wolf came along and knocked at the door. He asked the little pig to let him in, but the pig refused. The wolf took a deep breath and blew the straw house down. The second little pig built a house of sticks, while the third chose bricks. He carried them carefully, mixed the mortar, and worked until the walls were strong. When evening came, he closed the door and sat beside the fire. Outside, the wind stirred the trees. The wolf walked up the path, certain that this house would be as easy to blow down as the others.</string>
+    <string name="speaker_passage">Little Red Riding Hood took a basket to visit her grandmother. Sunlight fell through the trees, and wildflowers grew beside the path. She picked a few flowers and laid them beside the cake. When she reached the cottage, she knocked gently and called, “Grandma, it’s me. I brought you some cake and a few flowers from the woods.”</string>
     <string name="speaker_save">Save</string>
     <string name="speaker_model_ready">Downloaded · 34 MB</string>
     <string name="speaker_finish_recording">Finish recording</string>
@@ -38,6 +38,4 @@
     <string name="speaker_recognition">Speaker recognition (Beta)</string>
     <string name="warm_speaker_model">Preload speaker model</string>
     <string name="warm_speaker_description">Reduce initial processing delay, using more memory</string>
-    <string name="speaker_reenroll_required">Re-enrollment required</string>
-    <string name="speaker_registration_unavailable">Voiceprint unavailable. Re-enroll in Settings → Voiceprints. Pending audio is retained.</string>
 </resources>

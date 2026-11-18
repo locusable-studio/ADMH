@@ -24,7 +24,6 @@ import kotlinx.coroutines.CancellationException
 
 @Composable
 internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), onBack: () -> Unit) {
-    val speakerQueue by com.locusable.admh.speaker.MemorySpeakerJobs.state.collectAsState()
     val context = LocalContext.current
     var today by remember { mutableStateOf(java.time.LocalDate.now()) }
     var zone by remember { mutableStateOf(java.time.ZoneId.systemDefault()) }
@@ -126,14 +125,13 @@ if (selectedDaily != null) {
     SettingsScaffold(bottomBar = { SettingsBottomBack(backTitle, onBack) }) { padding ->
         com.locusable.admh.ui.components.AppCollectionList(listState, padding, header = {
             SettingsPageTitle(appText(R.string.all_day_memory), actions = { MemoryViewSwitch(topicsOnly) { topicsOnly = it } })
-            if (speakerQueue == com.locusable.admh.speaker.SpeakerQueueState.REGISTRATION_REQUIRED) Text(appText(R.string.speaker_registration_unavailable), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             com.locusable.admh.ui.components.AppSearchField(query, { query = it.take(300) }, appText(R.string.collection_search))
             MemoryDaySelector(day.date, today, Triple(revision, summaryRevision, zone),
                 loadMarkers = { month -> com.locusable.admh.data.memory.MemoryCalendarStore.month(context, month, zone, true) }
             ) { selectedDate = it.toString() }
         }) {
             if (topicsOnly && query.isBlank() && visibleMemories.isEmpty()) item(key = "daily-summary") { DailyMemoryCard(day) { json -> selectedDaily = json } }
-            if (error) item { com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ } }
+            if (error) item { com.locusable.admh.ui.components.AppRetryButton { retry++ } }
             if (!loading && !error && !more && visibleMemories.isEmpty()) item { com.locusable.admh.ui.components.AppEmptyState(appText(if (query.isNotBlank() || memories.isNotEmpty()) R.string.no_results else if (topicsOnly) R.string.memory_topics_empty else R.string.collection_empty)) }
             itemsIndexed(visibleMemories, key = { _, entry -> "$selectedDate-${entry.id}" }) { index, entry ->
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
