@@ -303,7 +303,7 @@
     <string name="capture_resume_message">手机已重启，全天记忆尚未恢复。点按打开应用，继续记录周围对话并转成文字。</string>
     <string name="collection_search">搜索内容</string>
     <string name="collection_empty">暂无内容</string>
-    <string name="custom_vocabulary">自定义词汇</string>
+    <string name="custom_vocabulary">自定义词汇（Beta）</string>
     <string name="custom_vocabulary_hint">添加容易识别错误的人名、公司名或专业术语，用于后续转写纠正。</string>
     <string name="custom_vocabulary_placeholder">人名、公司名或专业术语</string>
     <string name="custom_vocabulary_invalid">请输入一个 2–64 字符的词汇，包含中文或字母。</string>

@@ -158,20 +158,19 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             com.locusable.admh.ui.components.AppEmptyState(appText(R.string.memory_chat_title))
         } else {
             itemsIndexed(messages.asReversed(), key = { index, _ -> messageKeys[messageKeys.lastIndex - index] }) { _, message ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (message.fromUser) Alignment.End else Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Surface(Modifier.fillMaxWidth(0.92f), shape = com.locusable.admh.ui.components.AppShapes.container,
                         color = if (message.fromUser) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface) {
                         Column(Modifier.padding(12.dp)) {
                             ConversationMessageText(message.text, message.fromUser, style = MaterialTheme.typography.bodyMedium)
-                            if (message.at > 0) Text(
-                                java.time.Instant.ofEpochMilli(message.at).atZone(java.time.ZoneId.systemDefault())
-                                    .format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm", com.locusable.admh.AppLanguage.locale())),
-                                modifier = Modifier.align(Alignment.End).padding(top = 4.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-
                         }
                     }
+                    if (message.at > 0) Text(
+                        java.time.Instant.ofEpochMilli(message.at).atZone(java.time.ZoneId.systemDefault())
+                            .format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm", com.locusable.admh.AppLanguage.locale())),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

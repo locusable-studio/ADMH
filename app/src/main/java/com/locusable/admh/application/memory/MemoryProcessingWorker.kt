@@ -60,6 +60,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
             TopicSummaryWorker.enqueue(context)
             DailySummaryWorker.enqueue(context)
             MemoryExtractionWorker.enqueue(context)
+            MemoryProcessingQueue.enqueue(context, System.currentTimeMillis())
             val pending = MemoryProcessingQueue.head(context, partition = true) ?: return
             Log.i("MemoryProcessing", "recover job=${pending.id} stage=${pending.stage}")
             enqueueRecovery(context, ExistingWorkPolicy.KEEP)

@@ -302,7 +302,7 @@
     <string name="capture_resume_message">Your phone has restarted. Tap to open the app and resume recording nearby conversations and transcribing locally.</string>
     <string name="collection_search">Search content</string>
     <string name="collection_empty">No content yet</string>
-    <string name="custom_vocabulary">Custom vocabulary</string>
+    <string name="custom_vocabulary">Custom vocabulary (Beta)</string>
     <string name="custom_vocabulary_hint">Add names, companies, or technical terms to improve future transcripts.</string>
     <string name="custom_vocabulary_placeholder">Names, companies, or technical terms</string>
     <string name="custom_vocabulary_invalid">Enter one term with 2–64 characters, including letters or Chinese characters.</string>
