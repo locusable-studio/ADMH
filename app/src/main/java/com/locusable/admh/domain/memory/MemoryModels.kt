@@ -13,7 +13,7 @@ internal const val TOPIC_BATCH_SIZE = 100
 internal data class MemoryTopic(val id: String, val title: String, val summary: String, val startedAt: Long, val endedAt: Long, val revision: Int, val closed: Boolean = false, val provisionalTitle: String = "") { val displayTitle: String get() = title.ifBlank { provisionalTitle } }
 internal data class MemoryTimelineEntry(val id: String, val startedAt: Long, val memory: MemorySegment? = null, val topic: MemoryTopic? = null, val hiddenByShortFilter: Boolean = false, val transcriptParts: List<MemorySegment> = emptyList(), val hasContent: Boolean = true)
 internal data class TopicBatch(val memories: List<MemorySegment>, val previous: MemoryTopic?, val context: List<MemorySegment>,
-    val interveningContext: List<MemorySegment> = emptyList())
+    val interveningContext: List<MemorySegment> = emptyList(), val interveningComplete: Boolean = true)
 internal data class TopicDraft(val sources: List<String>, val continues: Boolean, val provisionalTitle: String = "")
 
 internal fun validateTopicDrafts(batch: TopicBatch, drafts: List<TopicDraft>) {

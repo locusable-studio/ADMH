@@ -45,9 +45,10 @@ class TaskSessionRecoveryTest {
             val batch = checkNotNull(MemoryStore.nextBatch(context, 3000))
             val journal = ProcessingCheckpoint(context, "cards:${batch.id}")
             journal.write(JSONArray().put(JSONObject().put("role", "assistant").put("callId", "save")
-                .put("content", "{\"tool\":\"save_result\",\"_callId\":\"save\"}")
-                .put("pending_id", "save").put("pending_command", "{\"tool\":\"save_result\"}")))
+                .put("content", "{\"tool\":\"extract_memories\",\"_callId\":\"save\"}")
+                .put("pending_id", "save").put("pending_command", "{\"tool\":\"extract_memories\"}")))
             val receipt = JSONObject().put("status", "committed").put("batch_id", batch.id)
+                .put("tool", "extract_memories").put("call_id", "save")
             try {
                 MemoryStore.commit(context, batch, emptyList()) {
                     journal.committed(this, receipt)

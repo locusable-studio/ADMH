@@ -183,6 +183,13 @@ com.locusable.admh.ui.settings.SettingsScaffold(bottomBar = {
         Text(time, style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }) {
+        if (topic.summary.isNotBlank()) {
+            item(key = "topic-summary") {
+                SelectionContainer {
+                    Text(topic.summary, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
         groups.forEach { parts ->
             item(key = parts.first().id, contentType = "transcript") {
                 CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {

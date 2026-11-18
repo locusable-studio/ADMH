@@ -61,19 +61,28 @@ internal object MemoryTopics {
             }
         }
         val recent = evidenceRows("DESC", 12).reversed()
-        var previous = candidate?.takeIf { first.startedAt >= (recent.lastOrNull()?.startedAt ?: it.endedAt) }
-        val intervening = if (previous == null || recent.isEmpty()) emptyList() else db.rawQuery("""
-            SELECT m.id FROM ambient_memory m
-            WHERE (m.started_at,m.rowid) > (SELECT started_at,rowid FROM ambient_memory WHERE id=?)
-              AND (m.started_at,m.rowid) < (SELECT started_at,rowid FROM ambient_memory WHERE id=?)
-            ORDER BY m.started_at,m.rowid LIMIT ?
-        """.trimIndent(), arrayOf(recent.last().id, first.id, (TOPIC_BATCH_SIZE + 1).toString())).use { c ->
-            buildList { while (c.moveToNext()) add(checkNotNull(MemoryStore.read(db, c.getString(0)))) }
+        val previous = candidate?.takeIf { first.startedAt >= (recent.lastOrNull()?.startedAt ?: it.endedAt) }
+        fun interveningRows(newestFirst: Boolean, limit: Int): List<MemorySegment> {
+            if (previous == null || recent.isEmpty()) return emptyList()
+            val order = if (newestFirst) "DESC" else "ASC"
+            return db.rawQuery("""
+                SELECT m.id FROM ambient_memory m
+                WHERE (m.started_at,m.rowid) > (SELECT started_at,rowid FROM ambient_memory WHERE id=?)
+                  AND (m.started_at,m.rowid) < (SELECT started_at,rowid FROM ambient_memory WHERE id=?)
+                ORDER BY m.started_at $order,m.rowid $order LIMIT ?
+            """.trimIndent(), arrayOf(recent.last().id, first.id, limit.toString())).use { cursor ->
+                buildList { while (cursor.moveToNext()) add(checkNotNull(MemoryStore.read(db, cursor.getString(0)))) }
+            }
         }
-        if (intervening.size > TOPIC_BATCH_SIZE || intervening.sumOf { it.text.length.toLong() } > 20_000L) previous = null
+        val firstRows = interveningRows(newestFirst = false, TOPIC_BATCH_SIZE + 1)
+        val complete = firstRows.size <= TOPIC_BATCH_SIZE && firstRows.sumOf { it.text.length.toLong() } <= 20_000L
+        val intervening = if (complete) firstRows else {
+            val edges = firstRows.take(12) + interveningRows(newestFirst = true, 12).asReversed()
+            edges.distinctBy { it.id }.map { it.copy(text = it.text.take(500)) }
+        }
         val evidence = if (previous == null) emptyList()
             else (evidenceRows("ASC", 3) + recent).distinctBy { it.id }
-        TopicBatch(selected, previous, evidence, if (previous == null) emptyList() else intervening)
+        TopicBatch(selected, previous, evidence, intervening, complete)
     }
 
     suspend fun commit(context: Context, batch: TopicBatch, drafts: List<TopicDraft>, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db ->

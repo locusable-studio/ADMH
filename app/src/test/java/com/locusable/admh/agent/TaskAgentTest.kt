@@ -128,56 +128,65 @@ class TaskAgentTest {
         assertEquals(5, calls)
     }
 
-    @Test fun saveToolMustSucceedBeforeFinishAndDoesNotWriteTwice() = runBlocking {
-        val commands = ArrayDeque(listOf(toolResponse("extract_memories", cards(card())),
-            toolResponse("finish", JSONObject()), toolResponse("extract_memories", cards(card())),
-            toolResponse("save_result", JSONObject()), toolResponse("save_result", JSONObject()), toolResponse("finish", JSONObject())))
+    @Test fun explicitSubmissionCommitsAndConcludesInOneModelRequest() = runBlocking {
+        var requests = 0
         var writes = 0
-        val result = runTaskAgent(config, input(), skill(), execution = TaskExecution(save = {
+        val result = runTaskAgent(config, input(), skill(), execution = TaskExecution(commit = { value, receipt ->
             writes++
-            JSONObject().put("status", "committed").put("batch_id", "batch")
-        })) { _, _, _ -> commands.removeFirst() }
-        assertEquals(1, writes)
-        assertEquals(1, result.size)
-    }
-
-    @Test fun restartAfterSavedResultFinishesWithoutSavingAgain() = runBlocking {
-        var snapshot: JSONArray? = null
-        var writes = 0
-        val commands = ArrayDeque(listOf(toolResponse("extract_memories", cards(card())), toolResponse("save_result", JSONObject())))
-        try {
-            runTaskAgent(config, input(), skill(), execution = TaskExecution(checkpoint = { snapshot = JSONArray(it.toString()) }, save = {
-                writes++
-                JSONObject().put("status", "committed")
-            })) { _, _, _ -> if (commands.isEmpty()) throw CancellationException() else commands.removeFirst() }
-            fail("Must suspend before finish")
-        } catch (_: CancellationException) { }
-        val result = runTaskAgent(config, input(), skill(), execution = TaskExecution(history = snapshot, save = {
-            fail("Already saved")
-            JSONObject()
-        })) { _, _, _ -> toolResponse("finish", JSONObject()) }
-        assertEquals(1, writes)
-        assertEquals(1, result.size)
-    }
-
-    @Test fun journaledSaveResumesBeforeRequestingAnotherModelStep() = runBlocking {
-        var snapshot: JSONArray? = null
-        val commands = ArrayDeque(listOf(toolResponse("extract_memories", cards(card())), toolResponse("save_result", JSONObject())))
-        try {
-            runTaskAgent(config, input(), skill(), execution = TaskExecution(checkpoint = { snapshot = JSONArray(it.toString()) }, save = {
-                throw CancellationException()
-            })) { _, _, _ -> commands.removeFirst() }
-            fail("Must interrupt pending save")
-        } catch (_: CancellationException) { }
-        var writes = 0
-        runTaskAgent(config, input(), skill(), execution = TaskExecution(history = snapshot, save = {
-            writes++
-            JSONObject().put("status", "committed")
-        })) { _, _, _ ->
-            assertEquals(1, writes)
-            toolResponse("finish", JSONObject())
+            assertEquals("a", value.single().getJSONArray("memorySources").getString(0))
+            assertEquals("extract_memories", receipt.getString("tool"))
+            assertTrue(receipt.getString("call_id").isNotBlank())
+        })) { _, _, body ->
+            requests++
+            val tools = body.getJSONArray("tools").toString()
+            assertFalse(tools.contains("\"name\":\"skill\""))
+            assertFalse(tools.contains("\"name\":\"finish\""))
+            assertFalse(tools.contains("save_result"))
+            toolResponse("extract_memories", cards(card()))
         }
+        assertEquals(1, requests)
         assertEquals(1, writes)
+        assertEquals(1, result.size)
+    }
+
+    @Test fun invalidSubmissionOnlyWritesAfterModelCorrectsEvidence() = runBlocking {
+        var requests = 0
+        var writes = 0
+        runTaskAgent(config, input(), skill(), execution = TaskExecution(commit = { _, _ -> writes++ })) { _, _, body ->
+            if (++requests == 1) toolResponse("extract_memories", cards(card("invented")))
+            else {
+                assertEquals(0, writes)
+                val messages = body.getJSONArray("input")
+                val output = JSONObject(messages.getJSONObject(messages.length() - 1).getString("output"))
+                assertTrue(output.has("error"))
+                toolResponse("extract_memories", cards(card()))
+            }
+        }
+        assertEquals(2, requests)
+        assertEquals(1, writes)
+    }
+
+    @Test fun journaledCommitResumesWithoutAnotherModelRequestOrDuplicateWrite() = runBlocking {
+        var interrupted: JSONArray? = null
+        try {
+            runTaskAgent(config, input(), skill(), execution = TaskExecution(
+                checkpoint = { interrupted = JSONArray(it.toString()) },
+                commit = { _, _ -> throw CancellationException() },
+            )) { _, _, _ -> toolResponse("extract_memories", cards(card())) }
+            fail("Expected interrupted commit")
+        } catch (_: CancellationException) { }
+
+        var completed: JSONArray? = null
+        var writes = 0
+        val result = runTaskAgent(config, input(), skill(), execution = TaskExecution(
+            history = interrupted, checkpoint = { completed = JSONArray(it.toString()) },
+            commit = { _, _ -> writes++ },
+        )) { _, _, _ -> error("A pending call already carries the decision") }
+        val recovered = runTaskAgent(config, input(), skill(), execution = TaskExecution(
+            history = completed, commit = { _, _ -> error("Already committed") },
+        )) { _, _, _ -> error("A committed call already concluded the task") }
+        assertEquals(1, writes)
+        assertEquals(result.single().toString(), recovered.single().toString())
     }
 
     @Test fun recoveryDoesNotRevalidateSupersededProposals() = runBlocking {

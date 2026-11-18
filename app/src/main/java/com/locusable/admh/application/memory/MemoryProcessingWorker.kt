@@ -1,24 +1,19 @@
 package com.locusable.admh.application.memory
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import androidx.work.*
 import com.locusable.admh.ai.*
 import com.locusable.admh.application.agent.TaskExecution
-import com.locusable.admh.data.memory.ClosedTopicSummaries
 import com.locusable.admh.data.memory.DailyMemoryStore
 import com.locusable.admh.data.memory.MEMORY_PROCESSING_INTERVAL_MINUTES
 import com.locusable.admh.data.memory.MemoryProcessingQueue
-import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.memory.MemoryTopics
 import com.locusable.admh.data.session.ProcessingCheckpoint
-import com.locusable.admh.data.session.SessionStore
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONObject
 
 class MemoryProcessingWorker(context: Context, params: WorkerParameters): CoroutineWorker(context,params) {
     override suspend fun doWork(): Result = lock.withLock {
@@ -28,6 +23,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
             MemoryProcessingQueue.enqueue(applicationContext,System.currentTimeMillis())
             if (!AiSettings.ready(applicationContext)) { Log.i("MemoryProcessing", "paused: model not configured"); return@withLock Result.success() }
             MemoryExtractionWorker.enqueue(applicationContext)
+            TopicSummaryWorker.enqueue(applicationContext)
             val revision = AiSettings.changes.value
             val config = AiSettings.load(applicationContext)
             suspend fun checkConfig() { check(revision == AiSettings.changes.value && AiSettings.ready(applicationContext)) }
@@ -40,37 +36,26 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                 when (job.stage) {
                     "partition" -> {
                         val batch = MemoryTopics.next(applicationContext,job.cutoff)
-                        if (batch == null) { MemoryTopics.closeCompletedDays(applicationContext, job.cutoff); true }
+                        if (batch == null) {
+                            MemoryTopics.closeCompletedDays(applicationContext, job.cutoff)
+                            TopicSummaryWorker.enqueue(applicationContext)
+                            true
+                        }
                         else {
                             val journal = ProcessingCheckpoint(applicationContext, "partition:${batch.memories.map { it.id }}")
                             val topics = TopicPartitionAgent.partition(batch, config, execution = TaskExecution(
-                                history = journal.read(), checkpoint = journal::write, save = { value ->
+                                history = journal.read(), checkpoint = journal::write, commit = { value, receipt ->
                                     checkConfig()
-                                    val receipt = JSONObject().put("status", "committed").put("groups", value.size)
+                                    receipt.put("groups", value.size)
                                     MemoryTopics.commit(applicationContext, batch, value) { journal.committed(this, receipt) }
-                                    receipt
                                 }))
                             journal.complete()
+                            TopicSummaryWorker.enqueue(applicationContext)
                             Log.i("MemoryProcessing", "partition sources=${batch.memories.size} groups=${topics.size} continues=${(topics.firstOrNull()?.continues == true)}")
                             false
                         }
                     }
-                    "titles" -> {
-                        val batch = ClosedTopicSummaries.next(applicationContext)
-                        if (batch == null) true
-                        else {
-                            val journal = ProcessingCheckpoint(applicationContext, "topic:${batch.topic.id}:${batch.topic.revision}:${batch.cursorAt}:${batch.cursorId}")
-                            TopicSummaryAgent.summarize(batch, config, execution = TaskExecution(
-                                history = journal.read(), checkpoint = journal::write, tools = com.locusable.admh.application.memory.processingTools(applicationContext, job.cutoff), save = { value ->
-                                    checkConfig()
-                                    val receipt = JSONObject().put("status", "committed").put("topic_id", batch.topic.id)
-                                    ClosedTopicSummaries.commit(applicationContext, batch, value) { journal.committed(this, receipt) }
-                                    receipt
-                                }))
-                            journal.complete()
-                            false
-                        }
-                    }
+                    "titles" -> TopicSummaryWorker.next(applicationContext, config, ::checkConfig)
                     "cards" -> {
                         val done = MemoryCardProcessing.next(applicationContext, job.cutoff, config, ::checkConfig)
                         if (done) DailyMemoryStore.enqueueCompletedDays(applicationContext, job)
@@ -84,11 +69,10 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                             val journal = ProcessingCheckpoint(applicationContext, "daily-narrative:${batch.day}:${batch.revision}:${batch.cursorAt}:${batch.cursorId}")
                             DailySummaryAgent.summarize(batch.copy(overview = material.overview), config, execution = TaskExecution(
                                 history = journal.read(), checkpoint = journal::write,
-                                tools = com.locusable.admh.application.memory.processingTools(applicationContext, batch.cutoff) + material.tools, save = { value ->
+                                tools = com.locusable.admh.application.memory.processingTools(applicationContext, batch.cutoff) + material.tools, commit = { value, receipt ->
                                     checkConfig()
-                                    val receipt = JSONObject().put("status", "committed").put("date", batch.day.date.toString())
+                                    receipt.put("date", batch.day.date.toString())
                                     DailyMemoryStore.commit(applicationContext, batch, value) { journal.committed(this, receipt) }
-                                    receipt
                                 }))
                             journal.complete()
                             false
@@ -116,6 +100,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
     companion object {
         private val lock = Mutex()
         suspend fun recover(context: Context) {
+            TopicSummaryWorker.enqueue(context)
             val pending = MemoryProcessingQueue.head(context) ?: return
             Log.i("MemoryProcessing", "recover job=${pending.id} stage=${pending.stage}")
             MemoryExtractionWorker.enqueue(context)

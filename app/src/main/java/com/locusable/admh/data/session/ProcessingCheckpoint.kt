@@ -20,14 +20,14 @@ internal class ProcessingCheckpoint(private val context: Context, key: String) {
         val history = JSONArray(encoded)
         readText(db, "receipt")?.let { value ->
             val receipt = JSONObject(value)
-            val pending = (history.length() - 1 downTo 0).map { history.getJSONObject(it) }
-                .firstOrNull { it.has("pending_command") && JSONObject(it.getString("pending_command")).optString("tool") == "save_result" }
-            if (pending != null) {
-                val callId = pending.getString("pending_id")
+            val tool = receipt.optString("tool")
+            val callId = receipt.optString("call_id")
+            if (tool.isNotBlank() && callId.isNotBlank()) {
                 val recorded = (0 until history.length()).any {
-                    history.getJSONObject(it).optString("callId") == callId && history.getJSONObject(it).optString("role") == "tool"
+                    val event = history.getJSONObject(it)
+                    event.optString("role") == "tool" && event.optString("callId") == callId
                 }
-                if (!recorded) history.put(AgentTranscript.toolResult(callId, "save_result", receipt))
+                if (!recorded) history.put(AgentTranscript.toolResult(callId, tool, receipt).put("terminal", true))
             }
         }
         history

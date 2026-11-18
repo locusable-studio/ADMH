@@ -21,6 +21,7 @@ class TopicDetailsNavigationTest {
     } }
     compose.onNodeWithText("点击摘要进入", substring = true).performClick()
     val search = compose.onNodeWithContentDescription(appText(R.string.collection_search))
+    compose.onNodeWithText("点击摘要进入").assertIsDisplayed()
     search.assertIsDisplayed().performTextInput("查询词")
     search.assertTextContains("查询词")
     compose.onNodeWithContentDescription(appText(R.string.clear_search)).performClick()

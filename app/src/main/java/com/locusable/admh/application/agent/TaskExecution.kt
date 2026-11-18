@@ -7,7 +7,7 @@ import org.json.JSONObject
 internal data class TaskExecution<T : Any>(
     val history: JSONArray? = null,
     val checkpoint: suspend (JSONArray) -> Unit = {},
-    val save: (suspend (T) -> JSONObject)? = null,
+    val commit: (suspend (T, JSONObject) -> Unit)? = null,
     val tools: Map<String, ToolDefinition<JSONObject>> = emptyMap(),
     val maxSteps: Int? = null,
 )

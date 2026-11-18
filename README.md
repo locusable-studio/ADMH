@@ -140,7 +140,7 @@ WorkManager 是可延迟的后台调度，不保证整点或固定秒数执行�
 
 业务包按能力归属：`application/conversation` 负责聊天，`application/intake` 负责交互录入，`application/authorization` 解释授权回复，`application/card` 管理卡片工作空间与变更，`application/memory` 组装后台任务。`ai` 仅保留模型配置、Responses 传输和输出解析；`domain` 保留业务数据与规则，`data` 保留存储与查询。旧 Worker 类只作为已调度任务的兼容入口，旧数据库表名和 JSON 键保留以兼容已安装应用。
 
-后台的 `partition_topics`、`summarize_topic`、`extract_memories`、`summarize_day` 是结果工具，分别校验任务产物。`skill` 加载其指引，`save_result` 提交，模型观察实际保存结果后才能 `finish`。`read_context`、`search_sources`、`read_source` 支持补查；`read_session` 分页回看完整会话。原始日志完整保留，上下文投影只保留预算内的完整调用/结果组，省略部分可重新读取。
+后台的 `partition_topics`、`summarize_topic`、`extract_memories`、`summarize_day` 都使用共享 Agent 循环。任务固定的 Skill 在请求前通过注册表加载。模型明确调用业务提交工具后，工具校验并事务保存，回执成功即结束；校验失败可由模型修正。需要补查时，模型仍可调用任务开放的只读工具。主题分组按连续交流判断边界，已确认关闭的主题独立调度生成最终主题名和详情。
 
 主聊天的工具结果与卡片变更在同一事务记录。后台 `agent_task_session` 的提交回执与对应业务变更也在同一事务写入；进程在提交后、记录工具结果前退出时，可从回执补回结果而不重复写入。按应用策略每次 agent 执行最多 50 轮，达到上限直接结束，不自动续跑；显式生命周期策略要求暂停时进入 PAUSED 并续跑，协程取消保留待执行步骤；录入恢复保存检索候选、草稿、修订和已提交状态。工具普通错误返回模型修正，传输错误保留日志交给调度重试。
 

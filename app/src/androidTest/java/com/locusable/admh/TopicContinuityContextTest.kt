@@ -19,7 +19,6 @@ class TopicContinuityContextTest {
         val context = object : ContextWrapper(base) {
             override fun getFilesDir() = root
             override fun getNoBackupFilesDir() = root
-            override fun getApplicationContext() = this
         }
         try { block(context) } finally { root.deleteRecursively() }
     }
@@ -39,7 +38,7 @@ class TopicContinuityContextTest {
         }
     }
 
-    @Test fun doesNotOfferContinuationWithTruncatedInterveningContext() = runBlocking {
+    @Test fun limitsInterveningEvidenceWithoutForcingANewTopic() = runBlocking {
         withContext { context ->
             val rows = (0..102).map {
                 MemorySegment("m$it", "session", 1000L + it, 2000L + it, "原文$it")
@@ -48,8 +47,10 @@ class TopicContinuityContextTest {
             MemoryTopics.commit(context, TopicBatch(rows.take(102), null, emptyList()),
                 listOf(TopicDraft(listOf("m0"), false, "A")))
             val batch = checkNotNull(MemoryTopics.next(context, 4000))
-            assertNull(batch.previous)
-            assertTrue(batch.interveningContext.isEmpty())
+            assertEquals("m0", batch.previous?.id)
+            assertFalse(batch.interveningComplete)
+            assertEquals("m1", batch.interveningContext.first().id)
+            assertEquals("m101", batch.interveningContext.last().id)
             assertEquals(listOf("m102"), batch.memories.map { it.id })
         }
     }

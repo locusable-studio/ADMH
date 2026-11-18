@@ -11,7 +11,6 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONObject
 
 internal object MemoryCardProcessing {
     private val lock = Mutex()
@@ -21,11 +20,10 @@ internal object MemoryCardProcessing {
         else try {
             val journal = ProcessingCheckpoint(context, "cards:${batch.id}")
             MemoryExtractionAgent.summarize(context, batch, config, execution = TaskExecution(
-                history = journal.read(), checkpoint = journal::write, tools = com.locusable.admh.application.memory.processingTools(context, cutoff), save = { value ->
+                history = journal.read(), checkpoint = journal::write, tools = com.locusable.admh.application.memory.processingTools(context, cutoff), commit = { value, receipt ->
                     checkConfig()
-                    val receipt = JSONObject().put("status", "committed").put("batch_id", batch.id).put("cards", value.size)
+                    receipt.put("batch_id", batch.id).put("cards", value.size)
                     MemoryStore.commit(context, batch, value) { journal.committed(this, receipt) }
-                    receipt
                 }))
             journal.complete()
             false
