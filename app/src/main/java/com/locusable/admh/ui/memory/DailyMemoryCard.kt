@@ -81,24 +81,23 @@ internal fun DailyMemoryDetail(result: com.locusable.admh.domain.memory.DailySum
             item(key = "highlight-title") {
                 Text(appText(R.string.memory_daily_highlights), style = MaterialTheme.typography.titleSmall)
             }
-            items(highlights.size, key = { "highlight-$it" }) { index ->
-                val highlight = highlights[index]
-                val period = com.locusable.admh.domain.memory.DayPeriod.at(highlight.startedAt, day.zone)
-                val label = when (period) {
-                    com.locusable.admh.domain.memory.DayPeriod.EARLY_MORNING -> R.string.day_period_early_morning
-                    com.locusable.admh.domain.memory.DayPeriod.MORNING -> R.string.day_period_morning
-                    com.locusable.admh.domain.memory.DayPeriod.NOON -> R.string.day_period_noon
-                    com.locusable.admh.domain.memory.DayPeriod.AFTERNOON -> R.string.day_period_afternoon
-                    com.locusable.admh.domain.memory.DayPeriod.EVENING -> R.string.day_period_evening
-                }
-                Surface(shape = AppShapes.groupedItem(index, highlights.size), color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(appText(label), style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(highlight.text, style = MaterialTheme.typography.bodyMedium)
+            item(key = "highlights") {
+                Surface(shape = AppShapes.container, color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        highlights.forEach { highlight ->
+                            fun time(value: Long) = java.time.Instant.ofEpochMilli(value).atZone(day.zone)
+                                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                            val start = time(highlight.startedAt)
+                            val end = time(highlight.endedAt)
+                            val range = if (start == end) start else "$start–$end"
+                            Text(appText(R.string.memory_daily_highlight_entry, range, highlight.text),
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
             }
+
         }
         }
     }
