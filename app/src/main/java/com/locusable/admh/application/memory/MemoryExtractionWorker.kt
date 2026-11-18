@@ -23,7 +23,11 @@ internal object MemoryCardProcessing {
                 history = journal.read(), checkpoint = journal::write, tools = com.locusable.admh.application.memory.processingTools(context, cutoff), commit = { value, receipt ->
                     checkConfig()
                     receipt.put("batch_id", batch.id).put("cards", value.size)
-                    MemoryStore.commit(context, batch, value) { journal.committed(this, receipt) }
+                    val changedIds = MemoryStore.commit(context, batch, value) { journal.committed(this, receipt) }
+                    if (changedIds.isNotEmpty()) {
+                        com.locusable.admh.reminders.ReminderRecoveryWorker.enqueue(context)
+                        changedIds.forEach { com.locusable.admh.application.reminders.ReminderDelivery.reconcile(context, it) }
+                    }
                 }))
             journal.complete()
             false

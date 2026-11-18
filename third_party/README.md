@@ -1,24 +1,11 @@
-# Whisper dependency
-
-whisper.cpp v1.8.7, commit `48f628a84833905ee4a0658ee6d4a5c915ce1997`.
-Source: https://github.com/ggml-org/whisper.cpp
-Only the build inputs (CMake, cmake, include, src, ggml) are vendored. MIT license is preserved and packaged in APK assets.
-
-Whisper multilingual Base upstream: https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
-Runtime download uses a pinned ModelScope community mirror, verified against the upstream SHA-256:
-https://modelscope.cn/models/cjc1887415157/whisper.cpp/resolve/ac12dbec310c2fd6e67398e808c40d80210ce4d0/ggml-base.bin
-Size: 147951465 bytes.
-SHA-256: 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe
-No model is bundled in the APK. Downloads are staged, checked, then atomically renamed in noBackupFilesDir.
-
 The instrumentation-only Chinese WAV fixture comes from FunASR's public tutorial:
 https://modelscope.github.io/FunASR/tutorial.html
 https://isv-data.oss-cn-hangzhou.aliyuncs.com/ics/MaaS/ASR/test_audio/asr_example_zh.wav
-It is not included in the production APK. The device test requires first downloading the model in Admh.
+It is not included in the production APK.
 
 ## Default Android recognizer: SenseVoice Small INT8
 
-As of this change, the default is SenseVoice Small INT8 via sherpa-onnx 2.0.1. Whisper is retained for benchmark comparison; its previous model is not deleted from existing devices.
+Android recognition uses SenseVoice Small INT8 via sherpa-onnx 2.0.1.
 
 Official AAR: https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-2.0.1.aar
 AAR SHA-256: a8d09d1d32f3eb8520482c6d3d43fae674681c5b050385967c70a3c2c9bf0ee7
@@ -31,7 +18,6 @@ https://huggingface.co/FunAudioLLM/SenseVoiceSmall
 https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE
 Runtime and model licenses are packaged in assets/licenses. JNI classes are retained by app/proguard-rules.pro.
 
-On Xiaomi lancelot, a 5.5-second public Chinese sample took 10.22 seconds with Whisper Base (including model loading). SenseVoice INT8 with 4 threads took 4.52 seconds to load and 0.73 / 0.86 seconds to decode. SenseVoice recognized 达摩院 correctly on this sample; this is not a broad accuracy benchmark.
 Models preload while recording and remain cached for two idle minutes. Native access and eviction are serialized. Android microphone recordings and transcripts are not persisted.
 
 ## Local item symbols (2026-11-07)

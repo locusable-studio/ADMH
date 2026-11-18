@@ -1,5 +1,6 @@
 package com.locusable.admh.skill
 
+
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.tools.ToolDefinition
 import org.json.JSONArray
@@ -15,7 +16,7 @@ internal class SkillRegistry(skills: List<SkillDefinition>) {
     }
 
     fun catalog(): String = definitions.values.sortedBy { it.name }.joinToString("\n",
-        prefix = "可用 Skills。执行相关任务前调用 skill 加载全文，不根据简介猜测规则：\n") {
+        prefix = "【可用技能】\n执行相关任务前调用 skill 加载全文，不根据简介猜测规则：\n") {
         "${it.name}: ${it.description.take(500)}"
     }
 
@@ -25,7 +26,7 @@ internal class SkillRegistry(skills: List<SkillDefinition>) {
     }
 
     fun tool() = ToolDefinition(JsonSchema.obj("name" to JsonSchema.string()),
-        description = "Load the full instructions of a listed skill.") { args -> load(args.getString("name")) }
+        description = "加载指定技能的完整规则。") { args -> load(args.getString("name")) }
 
     fun publish(history: JSONArray) {
         val catalog = catalog()

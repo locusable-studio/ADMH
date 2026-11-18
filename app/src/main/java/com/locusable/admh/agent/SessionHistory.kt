@@ -1,5 +1,7 @@
 package com.locusable.admh.agent
 
+import com.locusable.admh.prompts.AppPrompts
+
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -47,8 +49,7 @@ internal object SessionHistory {
         }
         val removed = units.sumOf { it.size }
         val catalog = buildString {
-            append("较早会话已压缩，完整会话仍保存在本地。使用 read_session 按 event、offset 分页读取；不能猜测省略内容。\n")
-            append("完整会话共有 ${history.length()} 个事件，event 范围 0..${history.length() - 1}。当前执行状态：$state\n")
+            append(AppPrompts.Context.sessionCatalog(history.length(), state))
             for (index in 0 until removed) {
                 val event = history.getJSONObject(index)
                 append("event=$index role=${event.optString("role")} tool=${event.optString("tool")}: ")

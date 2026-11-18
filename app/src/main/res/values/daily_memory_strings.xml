@@ -9,4 +9,6 @@
     <string name="memory_daily_summary">Daily summary</string>
     <string name="memory_daily_read">Read summary</string>
     <string name="memory_daily_highlights">Highlights</string>
+    <string name="automatic_reminders">Automatic reminders</string>
+    <string name="automatic_reminders_hint">Automatically set reminders for to-dos in memories with a clear time</string>
 </resources>

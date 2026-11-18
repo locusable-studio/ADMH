@@ -1,5 +1,6 @@
 package com.locusable.admh.ai
 
+
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,7 +15,7 @@ internal object ResponsesOutput {
         val call = calls.single()
         val name = call.getString("name")
         val arguments = runCatching { JSONObject(call.getString("arguments")) }.getOrElse {
-            JSONObject().put("_argumentError", "工具参数必须为合法JSON对象，请修复后重新调用")
+            JSONObject().put("_argumentError", "工具参数必须为合法 JSON 对象，修复后重新调用。")
         }
         val callId = call.getString("call_id")
         require(callId.isNotBlank())

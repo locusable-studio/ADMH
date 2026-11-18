@@ -1,5 +1,6 @@
 package com.locusable.admh.agent
 
+
 import com.locusable.admh.tools.ToolCall
 
 import com.locusable.admh.tools.ToolValidationException
@@ -31,7 +32,7 @@ internal suspend fun <T : Any> runToolSession(
                     return completed
                 }
                 history.put(JSONObject().put("role", "system").put("content",
-                    "文字不能代替工具执行。请使用当前任务声明的工具继续；只有获得真实结果后才能结束。"))
+                    "文字不能代替工具执行。使用当前任务声明的工具继续；只有获得真实结果后才能结束。"))
             } else {
                 var completed: T? = null
                 var terminated = false

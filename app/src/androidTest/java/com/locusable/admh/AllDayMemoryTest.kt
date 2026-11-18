@@ -276,6 +276,58 @@ private fun output(request: JSONObject, json: JSONObject): String {
             assertEquals(batch.id, MemoryStore.nextBatch(context, 6000)?.id)
         }
     }
+    @Test fun implicitSourceDayTimeSurvivesExtractionAndAutomaticReminderCommit() = runBlocking {
+        isolated { context ->
+            val sourceAt = java.time.OffsetDateTime.parse("2030-11-18T16:00:00+08:00").toInstant().toEpochMilli()
+            val due = "2030-11-18T21:00:00+08:00"
+            val raw = memory("晚上9点提醒我给车里面加玻璃水。", sourceAt)
+            MemoryStore.save(context, raw)
+            val batch = checkNotNull(MemoryStore.nextBatch(context, raw.endedAt))
+            com.locusable.admh.data.settings.AutomaticReminderPreferences.setEnabled(context, true)
+            val data = JSONObject().put("content", "给车里面加玻璃水").put("due_at", due)
+                .put("needs_confirmation", false).put("time_complete", true)
+                .put("time_evidence", JSONObject().put("date", JSONArray())
+                    .put("time", JSONArray(listOf("晚上9点"))).put("relative", JSONArray(listOf("晚上9点"))))
+            val cards = MemoryExtractionSkill.summarize(context, batch, config,
+                execution = com.locusable.admh.application.agent.TaskExecution(commit = { value, _ ->
+                    MemoryStore.commit(context, batch, value)
+                })) { _, _, request ->
+                assertTrue(request.getString("instructions").contains(com.locusable.admh.application.intake.DateTimeSkill.definition.content))
+                output(request, JSONObject().put("cards", JSONArray().put(JSONObject()
+                    .put("title", "给车加玻璃水").put("content", raw.text).put("sources", JSONArray(listOf(raw.id)))
+                    .put("structured", JSONObject().put("category", "todo").put("data", data)))))
+            }
+            val expectedAt = java.time.OffsetDateTime.parse(due).toInstant().toEpochMilli()
+            assertEquals(expectedAt, cards.single().getLong("suggestedReminderAt"))
+            val saved = CardRepository.list(context).single()
+            assertEquals(expectedAt, saved.reminderAt)
+            assertEquals("scheduled", saved.reminderState)
+            assertEquals(raw.text, MemoryStore.list(context).single().text)
+        }
+    }
+
+    @Test fun automaticReminderPreferenceControlsNewMemoryCards() = runBlocking {
+        for (enabled in listOf(false, true)) isolated { context ->
+            assertFalse(com.locusable.admh.data.settings.AutomaticReminderPreferences.enabled(context))
+            com.locusable.admh.data.settings.AutomaticReminderPreferences.setEnabled(context, enabled)
+            val raw = memory("明天早上9点提醒我给车里面加玻璃水。", System.currentTimeMillis())
+            MemoryStore.save(context, raw)
+            val batch = checkNotNull(MemoryStore.nextBatch(context, raw.endedAt))
+            val dueAt = raw.startedAt + 86_400_000
+            val draft = JSONObject().put("category", "todo").put("text", raw.text)
+                .put("title", "给车加玻璃水").put("reminderText", "给车加玻璃水")
+                .put("reminderAt", 0).put("reminderState", "none").put("suggestedReminderAt", dueAt)
+                .put("memorySources", JSONArray(listOf(raw.id)))
+            val ids = MemoryStore.commit(context, batch, listOf(draft))
+            val card = CardRepository.list(context).single()
+            assertEquals(listOf(card.id), ids)
+            assertEquals(if (enabled) dueAt else null, card.reminderAt)
+            assertEquals(if (enabled) "scheduled" else "none", card.reminderState)
+            assertEquals(dueAt, card.suggestedReminderAt)
+            assertTrue(MemoryStore.commit(context, batch, listOf(draft)).isEmpty())
+        }
+    }
+
     @Test fun passiveTaskExtractionNeverSchedulesAReminder() = runBlocking {
         isolated { context ->
             val raw = memory("安排一次项目讨论。")

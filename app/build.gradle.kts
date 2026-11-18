@@ -30,9 +30,9 @@ android {
         applicationId = "com.locusable.admh"
         minSdk = 30
         ndk { abiFilters += listOf("arm64-v8a") }
-        externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release"; targets += listOf("admh-whisper", "admh-embedding") } }
+        externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release"; targets += "admh-embedding" } }
         targetSdk = 37
-        versionCode = 1335
+        versionCode = 1336
         versionName = "2026.11.18"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -61,6 +61,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
     bundle { language { enableSplit = false } }
+    packaging {
+        jniLibs.excludes += setOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
+        resources.excludes += setOf(
+            "com/knuddels/jtokkit/cl100k_base.tiktoken",
+            "com/knuddels/jtokkit/p50k_base.tiktoken",
+            "com/knuddels/jtokkit/r50k_base.tiktoken",
+        )
+    }
     androidResources { noCompress += "f32" }
     buildFeatures {
         compose = true

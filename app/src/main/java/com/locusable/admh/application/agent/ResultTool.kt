@@ -8,6 +8,7 @@ import org.json.JSONObject
 internal interface ResultTool<I, O> {
     val id: String
     val skill: com.locusable.admh.skill.SkillDefinition
+    val supportingSkills: List<com.locusable.admh.skill.SkillDefinition> get() = emptyList()
     val outputSchema: JSONObject
     suspend fun execute(input: I): O
     fun snapshot(result: O): JSONObject? = null

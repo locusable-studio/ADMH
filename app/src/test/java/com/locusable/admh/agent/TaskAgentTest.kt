@@ -139,6 +139,7 @@ class TaskAgentTest {
         })) { _, _, body ->
             requests++
             val tools = body.getJSONArray("tools").toString()
+            assertTrue(body.getString("instructions").contains(com.locusable.admh.application.intake.DateTimeSkill.definition.content))
             assertFalse(tools.contains("\"name\":\"skill\""))
             assertFalse(tools.contains("\"name\":\"finish\""))
             assertFalse(tools.contains("save_result"))
@@ -147,6 +148,26 @@ class TaskAgentTest {
         assertEquals(1, requests)
         assertEquals(1, writes)
         assertEquals(1, result.size)
+    }
+
+    @Test fun dateTimeSkillCanBeLoadedByInteractiveAndBackgroundAgents() = runBlocking {
+        val definition = com.locusable.admh.application.intake.DateTimeSkill.definition
+        assertEquals(definition.content, com.locusable.admh.application.intake.IntakeSkills.registry()
+            .load(definition.name).getString("content"))
+        assertEquals(definition.content, com.locusable.admh.application.conversation.ChatAgentProtocol
+            .skills(1000, "Asia/Shanghai").load(definition.name).getString("content"))
+        val commands = ArrayDeque(listOf(toolResponse("skill", JSONObject().put("name", definition.name)),
+            toolResponse("extract_memories", cards()), toolResponse("finish", JSONObject())))
+        var requests = 0
+        runTaskAgent(config, input(), skill()) { _, _, body ->
+            if (++requests == 2) {
+                val input = body.getJSONArray("input")
+                val output = JSONObject(input.getJSONObject(input.length() - 1).getString("output"))
+                assertEquals(definition.content, output.getString("content"))
+            }
+            commands.removeFirst()
+        }
+        assertEquals(3, requests)
     }
 
     @Test fun invalidSubmissionOnlyWritesAfterModelCorrectsEvidence() = runBlocking {

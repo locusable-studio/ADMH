@@ -1,5 +1,7 @@
 package com.locusable.admh
 
+import com.locusable.admh.prompts.AppPrompts
+
 import android.app.Application
 import android.app.LocaleManager
 import android.content.Context
@@ -46,13 +48,7 @@ internal object AppLanguage {
 
     fun generationInstructions(locale: Locale = locale()): String {
         val language = if (locale.language == "zh") "zh" else "en"
-        return """
-            Output language: $language (the current app language).
-            Write all newly generated titles, summaries, narrative text, highlight descriptions, card descriptions, answers and questions in this language.
-            This language requirement takes precedence over the language of source material, previous drafts, stored summaries and examples in skills. Rewrite prior generated prose into the current app language when producing an updated result.
-            Translate time-of-day expressions into the output language; for English use early morning, morning, noon, afternoon and evening.
-            Preserve verbatim quotations, evidence spans, user-authored note content, proper names, IDs, enum values and structured machine fields. Do not translate or rewrite raw transcripts or source evidence.
-        """.trimIndent()
+        return AppPrompts.Common.language(language)
     }
 
     @Synchronized

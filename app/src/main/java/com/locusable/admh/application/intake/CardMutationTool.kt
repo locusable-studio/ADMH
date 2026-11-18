@@ -1,5 +1,7 @@
 package com.locusable.admh.application.intake
 
+import com.locusable.admh.prompts.AppPrompts
+
 import com.locusable.admh.domain.card.MeasurementEntry
 import com.locusable.admh.domain.card.NoteText
 import com.locusable.admh.domain.memory.CardMemory
@@ -12,15 +14,7 @@ internal data class MutationInput(val source: String, val operation: String, val
 
 internal object CardMutationTool : ResultTool<MutationInput, JSONObject> {
     override val id = "mutate_card"
-    override val skill = com.locusable.admh.skill.SkillDefinition(id, "依据原话与当前版本准备卡片修改或完成操作", """
-        修改、完成分别输出operation=update、complete，提供memoryId、reference及patch，不提供draft。
-        目标必须来自search或read且唯一，引用原文指代；对象不明确用clarify，不任取候选，也不以新建笔记代替操作。
-        笔记局部修改使用textEdits（before为旧文唯一片段、after为用户新片段），保留其余正文；只有明确全文重写才用text，摘要禁止整篇覆盖。
-        物品位置修改提供itemLocations，仅列出目标物品及新位置；数值修改提供完整measurementEntry，保留指标，禁止仅改text。
-        账目修改提供完整ledgerEntry（amount、direction、currency、people、items），保留未要求改变的字段；禁止只改原文。召回textTruncated时先read获取完整正文再修改。
-        改日期保留时刻，complete仅用于待办，complete的patch为空。这里只生成操作草稿，授权和落库由程序处理。
-        修改提醒时间用patch.reminderTime提供带UTC偏移的ISO-8601日期时间，不计算Unix毫秒。根据当前发言时间理解相对日期，保留未要求改变的原时间部分；原时间从search返回的reminder读取，不能从createdAt猜测。原卡片没有时间且用户也未补齐时，用clarify询问缺失部分，不能默认补齐。
-    """.trimIndent())
+    override val skill = com.locusable.admh.skill.SkillDefinition(id, AppPrompts.Skills.description(id), AppPrompts.Skills.cardMutation())
     override val outputSchema = JsonSchema.obj(
         "text" to JsonSchema.string(), "reminderText" to JsonSchema.string(),
         "reminderAt" to JSONObject().put("type", "integer"), "reminderState" to JsonSchema.string("scheduled"),

@@ -108,9 +108,10 @@ internal object MemoryStore {
         ids.forEach { execSQL("UPDATE ambient_memory SET summary_id = ? WHERE id = ? AND summary_id IS NULL", arrayOf(id, it)) }
         SummaryBatch(id, ids, input, cutoff)
     } }
-    suspend fun commit(context: Context, batch: SummaryBatch, cards: List<JSONObject>, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db -> db.inTransaction {
+    suspend fun commit(context: Context, batch: SummaryBatch, cards: List<JSONObject>, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}): List<String> =
+        SessionStore.locked(context) { db -> db.inTransaction {
         val pending = rawQuery("SELECT completed_at FROM memory_summary WHERE id = ?", arrayOf(batch.id)).use { it.moveToFirst() && it.isNull(0) }
-        if (!pending) { onCommitted(); return@inTransaction }
+        if (!pending) { onCommitted(); return@inTransaction emptyList<String>() }
         require(cards.mapNotNull { it.optString("_target").takeIf(String::isNotBlank) }.let { it.size == it.distinct().size })
         val records = cards.mapIndexed { index, card ->
             val sourceIds = card.getJSONArray("memorySources")
@@ -133,10 +134,16 @@ internal object MemoryStore {
                 .put("aiState", "ready").put("revision", 0).put("archived", false).put("vectorEligible", true)
                 .put("zoneId", java.time.ZoneId.systemDefault().id).put("summaryId", batch.id)
         }.toMap()
+        val automaticReminders = com.locusable.admh.data.settings.AutomaticReminderPreferences.enabled(context)
+        val now = System.currentTimeMillis()
+        records.filterKeys { id -> cards.none { it.optString("_target") == id } }.values.forEach { card ->
+            com.locusable.admh.domain.memory.AutomaticMemoryReminder.apply(card, automaticReminders, now)
+        }
         RecordStorage.database(context).saveAll(records)
         execSQL("UPDATE memory_summary SET completed_at = ?, error = '' WHERE id = ?", arrayOf(System.currentTimeMillis(), batch.id))
         onCommitted()
         records.keys.forEach { RecordStorage.markChanged(context, it) }
         changes.value++
+        records.keys.toList()
     } }
 }

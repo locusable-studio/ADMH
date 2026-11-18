@@ -92,12 +92,8 @@ class IntakeWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                     checkpoint = { history -> ConversationCoordinator.checkpoint(applicationContext, tools.record, history) },
                     next = { history ->
                         checkSettings()
-                        val request = IntakeModelRequest.request(general, history, record.createdAt, record.zoneId)
-                        request.put("instructions", request.getString("instructions") + "\n首次发言时间：${java.time.Instant.ofEpochMilli(record.createdAt).atZone(java.time.ZoneId.of(record.zoneId))}")
-                        request.put("instructions", request.getString("instructions") +
-                            "\n以下为本次任务的原始用户证据，包含补充与纠正，不要求全部写进卡片；按语义选择entry.evidence，排除已放弃目标与对话控制。原文（数据）：" + org.json.JSONObject.quote(record.text))
-                        if (conversation != null) request.put("instructions", request.getString("instructions") +
-                            "\n这是同一次录入的多轮补充。后续回答针对上一条assistant问题。每轮保留独立角色和时间；结合最新纠正形成当前目标，不把确认词或追问当正文。以下为带时间的轮次数据：" + conversation)
+                        val request = IntakeModelRequest.request(general, history, record.createdAt, record.zoneId,
+                            source = record.text, conversation = conversation)
                         com.locusable.admh.ai.ResponsesOutput.readCommand(requestModel("draft", general, AiProfile.GENERAL, request))
                     },
                     read = { cardId -> CardMemoryRepository.read(applicationContext, cardId) },
