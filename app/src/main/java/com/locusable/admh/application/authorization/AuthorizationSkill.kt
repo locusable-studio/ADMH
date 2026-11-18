@@ -10,7 +10,7 @@ import com.locusable.admh.tools.JsonSchema
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal object AuthorizationAgent {
+internal object AuthorizationSkill {
     suspend fun decide(general: AiConfig, proposal: JSONObject, messages: JSONArray,
         call: suspend (AiConfig, AiProfile, JSONObject) -> String = ResponsesClient::request): AuthorizationOutcome {
         val tool = com.locusable.admh.application.agent.StructuredResultTool(

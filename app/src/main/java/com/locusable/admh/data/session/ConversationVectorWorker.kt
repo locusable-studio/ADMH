@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.*
 import com.locusable.admh.symbols.*
 import kotlinx.coroutines.*
+import com.locusable.admh.work.WorkQueue
 
 class ConversationVectorWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -23,9 +24,8 @@ class ConversationVectorWorker(context: Context, parameters: WorkerParameters) :
         catch (_: LinkageError) { Result.retry() }
     }
     companion object {
-        fun enqueue(context: Context) {
-            WorkManager.getInstance(context).enqueueUniqueWork("conversation-vectors", ExistingWorkPolicy.APPEND_OR_REPLACE,
-                OneTimeWorkRequestBuilder<ConversationVectorWorker>().build())
+        fun enqueue(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.APPEND_OR_REPLACE) {
+            WorkQueue.enqueue<ConversationVectorWorker>(context, "conversation-vectors", policy)
         }
     }
 }

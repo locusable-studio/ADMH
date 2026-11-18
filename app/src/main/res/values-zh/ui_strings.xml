@@ -234,7 +234,6 @@
     <string name="operation_completed">已完成</string>
     <string name="operation_archived">已归档</string>
     <string name="operation_cancelled">已取消</string>
-    <string name="operation_expired">确认已过期，请重新输入要执行的操作。</string>
     <string name="operation_changed">回忆已变化，请重新输入要执行的操作。</string>
     <string name="operation_confirm">输入「确认」执行，或输入「取消」。</string>
     <string name="operation_reminders">将取消 %1$d 个未来提醒。</string>

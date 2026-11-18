@@ -7,7 +7,7 @@ import com.locusable.admh.ai.AiHttpException
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.ai.ResponsesClient
-import com.locusable.admh.application.authorization.AuthorizationAgent
+import com.locusable.admh.application.authorization.AuthorizationSkill
 import com.locusable.admh.application.conversation.ChatAgent
 import com.locusable.admh.application.conversation.ConversationCoordinator
 import com.locusable.admh.data.CardRepository
@@ -16,6 +16,7 @@ import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.authorization.AuthorizationOutcome
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import com.locusable.admh.work.WorkQueue
 
 class IntakeWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
@@ -23,8 +24,16 @@ class IntakeWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         if (inputData.getString("origin") != "new-record-v2") return Result.success()
         val id = inputData.getString("id") ?: return Result.failure()
         var record = CardRepository.get(applicationContext, id) ?: return Result.success()
-        if (record.archived || record.aiState != "pending") return Result.success()
-        if (!AiSettings.ready(applicationContext)) return markAwaitingModels(id, record.revision)
+        if (record.archived || record.aiState !in setOf("pending", "awaiting_model")) return Result.success()
+        val ready = AiSettings.ready(applicationContext)
+        if (record.aiState == "awaiting_model") {
+            if (!ready) return Result.success()
+            if (!CardRepository.update(applicationContext, id, record.revision) { it.put("aiState", "pending") })
+                return Result.success()
+            record = CardRepository.get(applicationContext, id) ?: return Result.success()
+            if (record.archived || record.aiState != "pending") return Result.success()
+        }
+        if (!ready) return markAwaitingModels(id, record.revision)
         val network = applicationContext.getSystemService(android.net.ConnectivityManager::class.java)
         if (record.agentSessionId.isNotBlank() && network.getNetworkCapabilities(network.activeNetwork)
                 ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) != true) {
@@ -62,7 +71,7 @@ class IntakeWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 checkSettings()
                 val pending = ConversationCoordinator.pendingAuthorization(applicationContext, record)
                 if (pending != null && !pending.optBoolean("approved")) {
-                    val outcome = AuthorizationAgent.decide(general, pending, messages) { route, profile, request ->
+                    val outcome = AuthorizationSkill.decide(general, pending, messages) { route, profile, request ->
                         requestModel("authorization", route, profile, request)
                     }
                     checkSettings()
@@ -155,11 +164,23 @@ class IntakeWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
     }
 
     companion object {
+        internal suspend fun recover(context: Context, modelReady: Boolean) {
+            CardRepository.list(context).forEach { record ->
+                if (record.archived) return@forEach
+                val runnable = when (record.aiState) {
+                    "pending" -> modelReady || record.agentSessionId.isNotBlank()
+                    "awaiting_model" -> modelReady
+                    else -> false
+                }
+                if (runnable) enqueue(context, record.id)
+            }
+        }
         fun enqueue(context: Context, id: String, replace: Boolean = false) {
-            val request = OneTimeWorkRequestBuilder<IntakeWorker>()
-                .setInputData(workDataOf("id" to id, "origin" to "new-record-v2"))
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS).build()
-            WorkManager.getInstance(context).enqueueUniqueWork("analyze-$id", if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
+            WorkQueue.enqueue<IntakeWorker>(
+                context, "analyze-$id",
+                if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+                data = workDataOf("id" to id, "origin" to "new-record-v2"),
+            )
         }
     }
 }

@@ -13,7 +13,7 @@ import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal object MemoryExtractionAgent {
+internal object MemoryExtractionSkill {
     suspend fun summarize(context: Context, batch: SummaryBatch, config: AiConfig,
         execution: TaskExecution<List<JSONObject>> = TaskExecution(),
         request: suspend (AiConfig, AiProfile, JSONObject) -> String = ResponsesClient::request): List<JSONObject> {

@@ -28,7 +28,7 @@ internal object AmbientRecorder {
     val state = mutableState.asStateFlow()
     private fun prefs(context: Context) = com.locusable.admh.data.settings.StoragePreferences.get(context, "ambient-capture")
     internal val recoveryCompleted = CompletableDeferred<Unit>()
-    internal fun requested(context: Context): Boolean = prefs(context).getBoolean("enabled", prefs(context).getBoolean("active", false))
+    internal fun requested(context: Context): Boolean = prefs(context).getBoolean("enabled", false)
     internal fun rememberEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean("enabled", enabled).apply()
         if (!enabled) MemoryRecoveryReceiver.dismiss(context)
@@ -38,7 +38,6 @@ internal object AmbientRecorder {
     }
     fun recover(context: Context) {
         try {
-            if (!prefs(context).contains("enabled")) rememberEnabled(context, prefs(context).getBoolean("active", false))
             if (prefs(context).getBoolean("active", false) && !state.value.recording) {
                 mutableState.value = CaptureState(error = appText(R.string.capture_interrupted))
                 persist(context, false, appText(R.string.capture_interrupted))

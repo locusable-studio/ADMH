@@ -5,7 +5,7 @@ import android.os.LocaleList
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.admh.ai.AiConfig
-import com.locusable.admh.application.memory.DailySummaryAgent
+import com.locusable.admh.application.memory.DailySummarySkill
 import com.locusable.admh.domain.memory.DailyMemoryBatch
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemorySegment
@@ -34,7 +34,7 @@ class GenerationLanguageTest {
             fun reply(name: String, arguments: JSONObject): String = JSONObject().put("status","completed")
                 .put("output", JSONArray().put(JSONObject().put("type","function_call").put("name",name)
                     .put("call_id",UUID.randomUUID().toString()).put("arguments",arguments.toString()))).toString()
-            val result = DailySummaryAgent.summarize(batch, AiConfig("https://example.test/v1","test","scripted",true)) { _, _, request ->
+            val result = DailySummarySkill.summarize(batch, AiConfig("https://example.test/v1","test","scripted",true)) { _, _, request ->
                 assertTrue(request.getString("instructions").contains("Output language: en"))
                 when (++calls) {
                     1 -> reply("skill",JSONObject().put("name","summarize_day"))

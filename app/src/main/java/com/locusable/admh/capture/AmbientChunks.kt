@@ -21,6 +21,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+import com.locusable.admh.work.WorkQueue
 
 internal class AmbientChunk private constructor(private val folder: File, val id: String) : java.io.Closeable {
     val pcm = File(folder, "$id.pcm")
@@ -92,9 +93,7 @@ internal class AmbientChunk private constructor(private val folder: File, val id
         }
         fun enqueue(context: Context, id: String) {
 
-            AmbientTranscription.kick(context)
-            WorkManager.getInstance(context).enqueueUniqueWork("ambient-$id", ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<AmbientTranscriptionWorker>().setInputData(workDataOf("chunk" to id)).build())
+            WorkQueue.enqueue<AmbientTranscriptionWorker>(context, "ambient-$id", data = workDataOf("chunk" to id))
         }
         suspend fun processAligned(context: Context, id: String,
             recognize: suspend (FloatArray) -> TimedTranscript = { SenseVoiceEngine.transcribeTimed(SpeechModelStore.get(context),it) },
@@ -196,7 +195,7 @@ class AmbientTranscriptionWorker(context: Context, params: WorkerParameters) : C
         return try {
             val model = SpeechModelStore.get(applicationContext)
             if (model.state.value != ModelState.Ready) return Result.retry()
-            val done = withContext(Dispatchers.IO) { AmbientTranscription.process(applicationContext, id) }
+            val done = withContext(Dispatchers.IO) { AmbientChunk.processAligned(applicationContext, id) }
             if (done) Result.success() else Result.retry()
         } catch (error: CancellationException) { throw error }
         catch (_: Exception) { Result.retry() }

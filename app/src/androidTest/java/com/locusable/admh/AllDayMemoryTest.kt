@@ -7,7 +7,7 @@ import com.locusable.admh.agent.RunState
 import com.locusable.admh.ai.*
 import com.locusable.admh.application.conversation.ChatAgent
 import com.locusable.admh.application.conversation.ChatAgentProtocol
-import com.locusable.admh.application.memory.MemoryExtractionAgent
+import com.locusable.admh.application.memory.MemoryExtractionSkill
 import com.locusable.admh.capture.*
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.memory.MemoryContextTools
@@ -29,6 +29,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AllDayMemoryTest {
+    @Test fun pendingDailySummaryDoesNotReserveTheTopicPartitionQueue() = runBlocking {
+        isolated { context ->
+            val queue = com.locusable.admh.data.memory.MemoryProcessingQueue
+            queue.enqueue(context, 1_000L)
+            queue.enqueue(context, 901_000L)
+            val first = checkNotNull(queue.head(context, partition = true))
+            queue.advance(context, first)
+            repeat(2) {
+                queue.advance(context, checkNotNull(queue.head(context, partition = false)))
+            }
+            val pendingDaily = checkNotNull(queue.head(context, partition = false))
+            val nextPartition = checkNotNull(queue.head(context, partition = true))
+            assertEquals("daily", pendingDaily.stage)
+            assertEquals(first.id, pendingDaily.id)
+            assertEquals("partition", nextPartition.stage)
+            assertTrue(nextPartition.id > first.id)
+            queue.advance(context, nextPartition)
+            assertNull(queue.head(context, partition = true))
+            assertEquals(pendingDaily, queue.head(context, partition = false))
+            queue.advance(context, pendingDaily)
+            assertEquals("titles", queue.head(context, partition = false)?.stage)
+        }
+    }
 @Test fun standaloneMemoriesStayVisibleWithoutReenteringGroupingQueue() = runBlocking {
     isolated { context ->
         val row = MemorySegment("previously-standalone", "s", 1000, 1100, "历史内容")
@@ -205,7 +228,7 @@ private fun output(request: JSONObject, json: JSONObject): String {
             assertTrue(CardRepository.list(context).isEmpty())
             val batch = checkNotNull(MemoryStore.nextBatch(context, 5000))
             assertEquals(batch.id, MemoryStore.nextBatch(context, 6000)?.id)
-            val cards = MemoryExtractionAgent.summarize(context, batch, config) { _, _, request ->
+            val cards = MemoryExtractionSkill.summarize(context, batch, config) { _, _, request ->
                 assertTrue(request.has("tools"))
                 output(request, JSONObject().put("cards", JSONArray().put(JSONObject().put("title", "项目进展").put("content", "预算已确定，待核对工期。")
                     .put("sources", JSONArray(listOf(raw.id))))))
@@ -234,7 +257,7 @@ private fun output(request: JSONObject, json: JSONObject): String {
             MemoryStore.save(context, memory("原始资料"))
             val batch = checkNotNull(MemoryStore.nextBatch(context, 5000))
             var requests = 0
-            assertTrue(runCatching { MemoryExtractionAgent.summarize(context, batch, config) { _, _, request ->
+            assertTrue(runCatching { MemoryExtractionSkill.summarize(context, batch, config) { _, _, request ->
                 requests++
                 output(request, JSONObject().put("cards", JSONArray().put(JSONObject().put("title", "错误").put("content", "无依据的内容")
                     .put("sources", JSONArray(listOf("unknown"))))))
@@ -249,7 +272,7 @@ private fun output(request: JSONObject, json: JSONObject): String {
             val raw = memory("安排一次项目讨论。")
             MemoryStore.save(context, raw)
             val batch = checkNotNull(MemoryStore.nextBatch(context, 5000))
-            val cards = MemoryExtractionAgent.summarize(context, batch, config) { _, _, request ->
+            val cards = MemoryExtractionSkill.summarize(context, batch, config) { _, _, request ->
                 output(request, JSONObject().put("cards", JSONArray().put(JSONObject().put("title", "项目讨论").put("content", "安排一次项目讨论。")
                     .put("sources", JSONArray(listOf(raw.id))).put("structured", JSONObject().put("category", "todo").put("data", JSONObject()
                         .put("content", "安排一次项目讨论").put("due_at", JSONObject.NULL).put("needs_confirmation", true).put("time_complete", false))))))

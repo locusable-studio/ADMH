@@ -234,7 +234,6 @@
     <string name="operation_completed">Completed</string>
     <string name="operation_archived">Archived</string>
     <string name="operation_cancelled">Cancelled</string>
-    <string name="operation_expired">Confirmation expired. Enter the action again.</string>
     <string name="operation_changed">The recollection changed. Enter the action again.</string>
     <string name="operation_confirm">Type “confirm” to proceed or “cancel” to stop.</string>
     <string name="operation_reminders">This cancels %1$d upcoming reminders.</string>

@@ -12,7 +12,7 @@ import com.locusable.admh.application.agent.StructuredResultTool
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal object DailySummaryAgent {
+internal object DailySummarySkill {
     private val schema get() = com.locusable.admh.domain.memory.DailySummaryValidation.schema
 
     suspend fun summarize(batch: DailyMemoryBatch, config: AiConfig,

@@ -1,7 +1,7 @@
 package com.locusable.admh.capture
 
 import com.locusable.admh.ai.AiConfig
-import com.locusable.admh.application.memory.TopicPartitionAgent
+import com.locusable.admh.application.memory.TopicPartitionSkill
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.TopicBatch
 import kotlinx.coroutines.runBlocking
@@ -24,13 +24,13 @@ class TopicSummarizerTest {
     }
     @Test fun allowsNoTopicsWithoutRetrying() = runBlocking {
         var calls = 0
-        val result = TopicPartitionAgent.partition(batch, config) { _, _, body -> calls++; response(body) }
+        val result = TopicPartitionSkill.partition(batch, config) { _, _, body -> calls++; response(body) }
         assertTrue(result.isEmpty())
         assertEquals(2, calls)
     }
 
     @Test fun allowsPartialGrouping() = runBlocking {
-        val result = TopicPartitionAgent.partition(batch, config) { _, _, body -> response(body, listOf("b")) }
+        val result = TopicPartitionSkill.partition(batch, config) { _, _, body -> response(body, listOf("b")) }
         assertEquals(listOf("b"), result.single().sources)
     }
 
@@ -40,7 +40,7 @@ class TopicSummarizerTest {
         val previous = com.locusable.admh.domain.memory.MemoryTopic("old", "A", "", 100, 200, 1)
         val inputBatch = batch.copy(previous = previous, context = listOf(old), interveningContext = listOf(middle))
         var calls = 0
-        val result = TopicPartitionAgent.partition(inputBatch, config) { _, _, body ->
+        val result = TopicPartitionSkill.partition(inputBatch, config) { _, _, body ->
             calls++
             val input = JSONObject(body.getJSONArray("input").getJSONObject(0).getString("content"))
             assertEquals("middle", input.getJSONArray("intervening_sources").getJSONObject(0).getString("id"))
@@ -55,7 +55,7 @@ class TopicSummarizerTest {
 
     @Test fun sendsWholeBatchAndRepairsReorderedSources() = runBlocking {
         var calls=0
-        val result=TopicPartitionAgent.partition(batch,config) { _,_,body ->
+        val result=TopicPartitionSkill.partition(batch,config) { _,_,body ->
             calls++
             val content=JSONObject(body.getJSONArray("input").getJSONObject(0).getString("content"))
             assertEquals(2,content.getJSONArray("new_sources").length())
@@ -71,7 +71,7 @@ class TopicSummarizerTest {
     @Test fun invalidOutputNeverReturnsPartiallyAcceptedTopics() = runBlocking {
         var calls=0
         try {
-            TopicPartitionAgent.partition(batch,config, execution = com.locusable.admh.application.agent.TaskExecution(maxSteps = 12)) { _,_,body -> calls++; response(body, listOf("invented")) }
+            TopicPartitionSkill.partition(batch,config, execution = com.locusable.admh.application.agent.TaskExecution(maxSteps = 12)) { _,_,body -> calls++; response(body, listOf("invented")) }
             fail("Invalid evidence must not be accepted")
         } catch(_: com.locusable.admh.agent.AgentPausedException) { }
         assertEquals(12,calls)
@@ -87,7 +87,7 @@ class TopicSummarizerTest {
         }
         val execution = com.locusable.admh.application.agent.TaskExecution<List<com.locusable.admh.domain.memory.TopicDraft>>(history = history)
         var calls = 0
-        val result = TopicPartitionAgent.partition(TopicBatch(rows, null, emptyList()), config, execution) { _, _, body ->
+        val result = TopicPartitionSkill.partition(TopicBatch(rows, null, emptyList()), config, execution) { _, _, body ->
             calls++
             val messages = body.getJSONArray("input")
             val sources = JSONObject(messages.getJSONObject(0).getString("content")).getJSONArray("new_sources")
@@ -109,7 +109,7 @@ class TopicSummarizerTest {
                 if (i == 8) "没听清刚刚那句话" else "继续讨论数据库修复步骤$i")
         }
         var calls = 0
-        val result = TopicPartitionAgent.partition(TopicBatch(rows, null, emptyList()), config) { _, _, body ->
+        val result = TopicPartitionSkill.partition(TopicBatch(rows, null, emptyList()), config) { _, _, body ->
             calls++
             val input = JSONObject(body.getJSONArray("input").getJSONObject(0).getString("content"))
             assertEquals(100, input.getJSONArray("new_sources").length())

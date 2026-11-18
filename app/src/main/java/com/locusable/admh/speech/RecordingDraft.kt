@@ -11,6 +11,7 @@ import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.ConversationLimit
 import com.locusable.admh.domain.conversation.ConversationLimitReached
+import com.locusable.admh.work.WorkQueue
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -18,7 +19,6 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -143,15 +143,22 @@ internal class RecordingDraft private constructor(private val directory: File, v
         fun release(id: String) { active.remove(id) }
 
         fun enqueue(context: Context, id: String, delaySeconds: Long = 0) {
-            val request = OneTimeWorkRequestBuilder<RecordingRecoveryWorker>()
-                .setInputData(workDataOf("id" to id, "origin" to "new-record-v2"))
-                .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS).build()
-            WorkManager.getInstance(context).enqueueUniqueWork("recover-recording-$id", ExistingWorkPolicy.KEEP, request)
+            WorkQueue.enqueue<RecordingRecoveryWorker>(
+                context, "recover-recording-$id", data = workDataOf("id" to id, "origin" to "new-record-v2"),
+                delaySeconds = delaySeconds,
+            )
         }
 
+        internal fun recoverPending(context: Context) {
+            root(context).listFiles().orEmpty()
+                .filter { it.isDirectory && validDraftId(it.name) && File(it, "draft.json").isFile }
+                .forEach { enqueue(context, it.name) }
+        }
+
+        private fun validDraftId(id: String): Boolean = id.matches(Regex("[0-9]+-[a-fA-F0-9-]+"))
+
         suspend fun recoverOne(context: Context, id: String, recognize: suspend (FloatArray) -> String): Boolean = recoveryMutex.withLock {
-            if (!id.matches(Regex("[0-9]+-[a-fA-F0-9-]+"))) return@withLock true
+            if (!validDraftId(id)) return@withLock true
             if (id in active) return@withLock false
             val directory = File(root(context), id)
             if (!directory.isDirectory) return@withLock true

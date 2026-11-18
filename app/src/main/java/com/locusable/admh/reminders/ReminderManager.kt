@@ -11,6 +11,8 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
 import com.locusable.admh.MainActivity
 import com.locusable.admh.R
 import com.locusable.admh.appText
@@ -18,6 +20,7 @@ import com.locusable.admh.application.reminders.ReminderDelivery
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.domain.card.CardRecord
 import kotlinx.coroutines.*
+import com.locusable.admh.work.WorkQueue
 
 object ReminderManager {
     const val CHANNEL = "todo_reminders"
@@ -114,9 +117,26 @@ class ReminderRecoveryReceiver : BroadcastReceiver() {
         if (!com.locusable.admh.data.AppStorage.available()) return
         if (intent.action !in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
                 Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)) return
-        val pending = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try { ReminderManager.recover(context) } finally { pending.finish() }
+        ReminderRecoveryWorker.enqueue(context)
+    }
+}
+
+class ReminderRecoveryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        if (!com.locusable.admh.data.AppStorage.available()) return Result.retry()
+        return try {
+            ReminderManager.recover(applicationContext)
+            Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            Result.retry()
+        }
+    }
+
+    companion object {
+        internal fun enqueue(context: Context) {
+            WorkQueue.enqueue<ReminderRecoveryWorker>(context, "reminder-recovery")
         }
     }
 }

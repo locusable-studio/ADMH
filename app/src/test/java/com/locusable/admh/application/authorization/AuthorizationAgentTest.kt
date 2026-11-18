@@ -19,7 +19,7 @@ class AuthorizationAgentTest {
         ))
         val input = JSONArray().put(JSONObject().put("role", "user").put("content", "先改一下标题"))
         var requests = 0
-        val outcome = AuthorizationAgent.decide(AiConfig(model = "scripted"), JSONObject().put("id", "proposal"), input) { _, _, request ->
+        val outcome = AuthorizationSkill.decide(AiConfig(model = "scripted"), JSONObject().put("id", "proposal"), input) { _, _, request ->
             requests++
             val tools = request.getJSONArray("tools")
             val names = (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }

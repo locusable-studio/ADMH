@@ -14,7 +14,7 @@ import com.locusable.admh.application.agent.StructuredResultTool
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal object TopicSummaryAgent {
+internal object TopicSummarySkill {
     suspend fun summarize(batch: ClosedTopicBatch, config: AiConfig,
         execution: TaskExecution<TopicText> = TaskExecution(),
         request: suspend (AiConfig,AiProfile,JSONObject) -> String = ResponsesClient::request): TopicText {

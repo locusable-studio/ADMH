@@ -15,7 +15,7 @@ import com.locusable.admh.application.agent.StructuredResultTool
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal object TopicPartitionAgent {
+internal object TopicPartitionSkill {
     suspend fun partition(batch: TopicBatch, config: AiConfig,
         execution: TaskExecution<List<TopicDraft>> = TaskExecution(),
         request: suspend (AiConfig, AiProfile, JSONObject) -> String = ResponsesClient::request): List<TopicDraft> {

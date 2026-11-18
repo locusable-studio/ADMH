@@ -1,7 +1,7 @@
 package com.locusable.admh.capture
 
 import com.locusable.admh.ai.AiConfig
-import com.locusable.admh.application.memory.TopicSummaryAgent
+import com.locusable.admh.application.memory.TopicSummarySkill
 import com.locusable.admh.domain.memory.ClosedTopicBatch
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.MemoryTopic
@@ -23,14 +23,14 @@ class ClosedTopicSummaryTest {
     @Test fun openTopicNeverTriggersTitleRequest() = runBlocking {
         var called=false
         try {
-            TopicSummaryAgent.summarize(batch.copy(topic=topic.copy(closed=false)),config) { _,_,_ -> called=true; response("标题","摘要") }
+            TopicSummarySkill.summarize(batch.copy(topic=topic.copy(closed=false)),config) { _,_,_ -> called=true; response("标题","摘要") }
             fail("Open topic must not be summarized")
         } catch(_: IllegalArgumentException) { }
         assertFalse(called)
     }
     @Test fun longClosedTopicContinuesFromPersistedDraft() = runBlocking {
         val prior=TopicText("系统宕机","已讨论宕机现象")
-        val result=TopicSummaryAgent.summarize(batch.copy(previous=prior),config) { _,_,body ->
+        val result=TopicSummarySkill.summarize(batch.copy(previous=prior),config) { _,_,body ->
             val content=JSONObject(body.getJSONArray("input").getJSONObject(0).getString("content"))
             assertEquals(prior.summary,content.getJSONObject("previous_summary").getString("summary"))
             assertEquals(1,content.getJSONArray("sources").length())

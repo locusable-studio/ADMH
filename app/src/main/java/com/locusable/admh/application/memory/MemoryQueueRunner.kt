@@ -23,3 +23,12 @@ internal suspend fun drainMemoryQueue(
     }
     return head() == null
 }
+
+internal suspend fun drainMemoryBatches(
+    maxBatches: Int = 24,
+    next: suspend () -> Boolean,
+): Boolean {
+    require(maxBatches > 0)
+    repeat(maxBatches) { if (next()) return true }
+    return false
+}

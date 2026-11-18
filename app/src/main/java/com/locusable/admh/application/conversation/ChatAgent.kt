@@ -10,7 +10,7 @@ import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.ai.ResponsesClient
-import com.locusable.admh.application.authorization.AuthorizationAgent
+import com.locusable.admh.application.authorization.AuthorizationSkill
 import com.locusable.admh.application.card.CardQueryMetadata
 import com.locusable.admh.application.card.CardWorkspace
 import com.locusable.admh.data.CardRepository
@@ -295,7 +295,7 @@ internal class ChatAgent(
         val pending = pending()?.takeIf { it.name == "authorized_changes" }
         val decision = if (pending != null && stillValid) AuthorizationOutcome.valueOf(pending.arguments.getString("outcome")) else if (stillValid) {
             checkSettings()
-            AuthorizationAgent.decide(config, proposal, context(), request)
+            AuthorizationSkill.decide(config, proposal, context(), request)
         } else AuthorizationOutcome.REVISE
         checkSettings()
         val id = "authorization:${proposal.getString("call_id")}:${run.inputCount}"

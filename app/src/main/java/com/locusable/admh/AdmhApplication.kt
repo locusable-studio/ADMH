@@ -1,6 +1,7 @@
 package com.locusable.admh
 
 import android.app.Application
+import androidx.work.ExistingWorkPolicy
 import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.application.intake.IntakeWorker
 import com.locusable.admh.application.memory.MemoryProcessingWorker
@@ -14,6 +15,7 @@ import com.locusable.admh.data.session.ConversationVectors
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.settings.AssistantPreferences
 import com.locusable.admh.reminders.ReminderManager
+import com.locusable.admh.reminders.ReminderRecoveryWorker
 import com.locusable.admh.speech.*
 import com.locusable.admh.speech.ModelState
 import com.locusable.admh.speech.SpeechModelStore
@@ -47,40 +49,40 @@ class AdmhApplication : Application() {
         if (getProcessName() != packageName) return
         scope.launch {
             com.locusable.admh.capture.AmbientRecorder.recover(this@AdmhApplication)
-            com.locusable.admh.speaker.MemorySpeakerJobs.kick(this@AdmhApplication)
+            RecordingDraft.recoverPending(this@AdmhApplication)
+            com.locusable.admh.speaker.MemorySpeakerJobs.kick(this@AdmhApplication, ExistingWorkPolicy.KEEP)
             com.locusable.admh.application.memory.MemoryProcessingWorker.schedule(this@AdmhApplication)
-            com.locusable.admh.application.memory.MemoryProcessingWorker.recover(this@AdmhApplication)
         }
         scope.launch {
+            var recovering = true
             combine(com.locusable.admh.data.session.ConversationVectors.changes,
                 EmbeddingModelStore.get(this@AdmhApplication).state) { _, model -> model }
                 .debounce(1500)
                 .collect { model ->
-                    if (model == EmbeddingModelState.Ready)
-                        com.locusable.admh.data.session.ConversationVectorWorker.enqueue(this@AdmhApplication)
+                    if (model == EmbeddingModelState.Ready) {
+                        val policy = if (recovering) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.APPEND_OR_REPLACE
+                        ConversationVectorWorker.enqueue(this@AdmhApplication, policy)
+                        recovering = false
+                    }
                 }
         }
         scope.launch {
             AiSettings.changes.collect {
                 val ready = AiSettings.ready(this@AdmhApplication)
-                CardRepository.list(this@AdmhApplication).filter { !it.archived && (it.aiState in setOf("pending", "awaiting_model") ||
-                    (!ready && it.agentSessionId.isNotBlank() && it.aiState == "needs_confirmation")) }.forEach { record ->
-                    if (record.agentSessionId.isNotBlank() && (!ready || record.aiState == "awaiting_model")) {
-                        com.locusable.admh.data.session.SessionStore.finishInput(this@AdmhApplication, record, appText(R.string.chat_ai_setup_required))
-                    } else if (ready) {
-                        if (record.aiState == "awaiting_model") CardRepository.update(this@AdmhApplication, record.id, record.revision) { it.put("aiState", "pending") }
-                        IntakeWorker.enqueue(this@AdmhApplication, record.id)
-                    }
-                }
+                IntakeWorker.recover(this@AdmhApplication, ready)
+                if (ready) MemoryProcessingWorker.recover(this@AdmhApplication)
             }
         }
         scope.launch {
+            var recovering = true
             combine(CardRepository.changes, com.locusable.admh.data.memory.MemoryStore.changes, EmbeddingModelStore.get(this@AdmhApplication).state) { _, _, model -> model }
                 .debounce(1500)
                 .collect { model ->
                     IndexingStatus.modelAvailable = model == EmbeddingModelState.Ready
-                    VectorIndexWorker.enqueue(this@AdmhApplication)
-                    com.locusable.admh.capture.MemoryVectorWorker.enqueue(this@AdmhApplication)
+                    val policy = if (recovering) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.APPEND_OR_REPLACE
+                    VectorIndexWorker.enqueue(this@AdmhApplication, policy)
+                    MemoryVectorWorker.enqueue(this@AdmhApplication, policy)
+                    recovering = false
                 }
         }
         scope.launch {
@@ -114,10 +116,6 @@ class AdmhApplication : Application() {
             }
         }
         ReminderManager.createChannel(this)
-
-        androidx.work.WorkManager.getInstance(this).cancelUniqueWork("refresh-item-symbols")
-        scope.launch {
-            ReminderManager.recover(this@AdmhApplication)
-        }
+        ReminderRecoveryWorker.enqueue(this)
     }
 }

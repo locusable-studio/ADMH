@@ -6,6 +6,7 @@ import com.locusable.admh.data.CardRepository
 import com.locusable.admh.symbols.*
 import java.io.*
 import kotlinx.coroutines.*
+import com.locusable.admh.work.WorkQueue
 
 class VectorIndexWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -56,10 +57,8 @@ class VectorIndexWorker(context: Context, parameters: WorkerParameters) : Corout
     }
 
     companion object {
-        fun enqueue(context: Context, replace: Boolean = false) {
-            WorkManager.getInstance(context).enqueueUniqueWork("content-vectors",
-                if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE,
-                OneTimeWorkRequestBuilder<VectorIndexWorker>().build())
+        fun enqueue(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.APPEND_OR_REPLACE) {
+            WorkQueue.enqueue<VectorIndexWorker>(context, "content-vectors", policy)
         }
     }
 }

@@ -20,7 +20,7 @@ import com.locusable.admh.speech.*
 internal fun IndexingBanner(modifier: Modifier = Modifier, onOpenModels: () -> Unit) {
     val progress by IndexingStatus.state.collectAsState()
     val context = LocalContext.current
-    IndexingBannerContent(progress, onOpenModels, { VectorIndexWorker.enqueue(context, replace = true) }, modifier)
+    IndexingBannerContent(progress, onOpenModels, { VectorIndexWorker.enqueue(context, androidx.work.ExistingWorkPolicy.REPLACE) }, modifier)
 }
 
 @Composable

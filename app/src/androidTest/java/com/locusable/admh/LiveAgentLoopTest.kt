@@ -4,7 +4,7 @@ import android.content.ContextWrapper
 import android.os.Bundle
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.admh.ai.*
-import com.locusable.admh.application.authorization.AuthorizationAgent
+import com.locusable.admh.application.authorization.AuthorizationSkill
 import com.locusable.admh.application.conversation.ConversationCoordinator
 import com.locusable.admh.application.intake.DraftPreparer
 import com.locusable.admh.application.intake.IntakeAgent
@@ -87,7 +87,7 @@ class LiveAgentLoopTest {
                 val history = JSONArray().put(JSONObject().put("role", "user").put("content", "归档这两张笔记"))
                     .put(JSONObject().put("role", "assistant").put("content", "归档两张笔记：旅行安排、购物清单。是否执行？"))
                     .put(JSONObject().put("role", "user").put("content", answer))
-                val result = AuthorizationAgent.decide(general, proposal, history)
+                val result = AuthorizationSkill.decide(general, proposal, history)
                 assertEquals(answer, expected, result)
                 report("authorization=$answer result=$result")
             }

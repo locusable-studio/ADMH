@@ -19,16 +19,12 @@ import com.locusable.admh.domain.authorization.ConfirmationSession
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.ConversationLimit
 import com.locusable.admh.domain.text.hasTranscriptContent
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal object ConversationCoordinator {
-    private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     internal suspend fun sessionMessages(context: Context, current: CardRecord? = null): List<Message> = SessionStore.locked(context) { db ->
         val messages = SessionStore.visibleMessagesLocked(context).mapTo(mutableListOf()) { Message(it.text, it.fromUser, it.references) }
         if (current?.agentSessionId?.isNotBlank() == true) {
@@ -141,27 +137,9 @@ internal object ConversationCoordinator {
     internal val confirmationSession get() = ConfirmationSession.current
     internal fun endConfirmationSession() = ConfirmationSession.end()
 
-    internal suspend fun discardClosedConfirmations(context: Context) = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            for (id in database(context).sourceIds()) {
-                val root = metadata(context, id) ?: continue
-                val pending = root.optJSONObject("operationConfirmation") ?: continue
-                if (pending.optBoolean("harness")) continue
-                if (pending.optString("session") == confirmationSession && pending.optLong("expiresAt") > System.currentTimeMillis()) continue
-                if (!root.optBoolean("manualOperation") && pending.optString("session") == confirmationSession) notifyOperation(context, root, appText(R.string.operation_expired))
-                root.remove("operationConfirmation")
-                root.put("authorizationCancelled", true)
-                root.remove("intakeReview")
-                root.put("aiState", "ready").put("archived", true).put("revision", root.optInt("revision") + 1)
-                persist(context, id, root)
-                markChanged(context, id)
-            }
-        }
-    }
-
-    internal fun closeConversation(context: Context, beforeTurnAt: Long? = null) {
+    internal suspend fun closeConversation(context: Context, beforeTurnAt: Long? = null) {
         val cutoff = SessionStore.markClosed(context)
-        cleanup.launch { SessionStore.locked(context) { SessionStore.closeLocked(context, cutoff) } }
+        SessionStore.locked(context) { SessionStore.closeLocked(context, cutoff) }
         com.locusable.admh.data.settings.StoragePreferences.get(context, "conversation_visibility").edit()
             .putLong(context.filesDir.absolutePath, maxOf(closedConversationAt(context), beforeTurnAt?.minus(1) ?: System.currentTimeMillis())).apply()
         synchronized(sessionHistory) {
@@ -179,9 +157,20 @@ internal object ConversationCoordinator {
             mutex.withLock { metadata(context, current.id)?.let(ConversationLimit::turns) ?: 0 }
         }
         if (count < ConversationLimit.MAX_TURNS) return current
+        if (current != null) {
+            mutex.withLock {
+                val root = metadata(context, current.id) ?: return@withLock
+                if (root.optInt("revision") != current.revision || !root.has("operationConfirmation")) return@withLock
+                root.remove("operationConfirmation")
+                root.remove("intakeReview")
+                root.put("authorizationCancelled", true).put("aiState", "ready").put("archived", true)
+                    .put("revision", current.revision + 1)
+                persist(context, current.id, root)
+                markChanged(context, current.id)
+            }
+        }
         endConfirmationSession()
         closeConversation(context, beforeTurnAt)
-        discardClosedConfirmations(context)
         return null
     }
 
@@ -189,10 +178,19 @@ internal object ConversationCoordinator {
         com.locusable.admh.data.settings.StoragePreferences.get(context, "conversation_visibility")
             .getLong(context.filesDir.absolutePath, 0L)
 
-    internal fun visibleConversation(context: Context, records: List<CardRecord>): CardRecord? {
-        val closedAt = closedConversationAt(context)
-        return records.firstOrNull { !it.archived && !it.intakeComplete && it.createdAt > closedAt }
-    }
+    internal suspend fun visibleConversation(context: Context, records: List<CardRecord>): CardRecord? =
+        withContext(Dispatchers.IO) {
+            val closedAt = closedConversationAt(context)
+            val now = System.currentTimeMillis()
+            mutex.withLock {
+                records.firstOrNull { record ->
+                    if (record.archived || record.intakeComplete || record.createdAt <= closedAt) return@firstOrNull false
+                    if (record.agentSessionId.isNotBlank() || record.aiState != "needs_confirmation") return@firstOrNull true
+                    val pending = metadata(context, record.id)?.optJSONObject("operationConfirmation")
+                    pending == null || (pending.optString("session") == confirmationSession && pending.optLong("expiresAt") > now)
+                }
+            }
+        }
 
     internal suspend fun conversation(context: Context): CardRecord? = visibleConversation(context, list(context))
 

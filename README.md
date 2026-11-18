@@ -107,7 +107,7 @@ flowchart TD
 
 ## 后台整理与一致性
 
-`MemoryProcessingWorker` 每 **15 分钟**触发一次后台整理。任务先写入 SQLite 持久化队列，按以下阶段顺序执行：
+`MemoryProcessingWorker` 每 **15 分钟**触发一次后台整理。任务先写入 SQLite 持久化队列。主题分组独立按时间顺序消费，完成后将同一队列记录交给全天总结 Worker。后者确认收尾摘要和卡片已就绪，再生成全天总结：
 
 ```text
 主题划分 → 已结束主题的标题与摘要 → 卡片提取 → 全天总结 → 完成
@@ -117,7 +117,7 @@ flowchart TD
 
 可靠性约束包括：
 
-- 调度时间槽去重，队列按序执行；进程重启或请求失败后从持久化阶段继续。
+- 调度时间槽去重，分组和汇总各自按序执行。重启按固定任务键恢复，保留已登记的 WorkManager 工作，Agent 从已保存的阶段、调用和回执继续。
 - 批次先保留来源，再请求模型；产物和完成标记事务化提交。
 - 允许有效的空提取结果，不为凑齐输出生成无价值卡片或主题。
 - 更新卡片前检查当前内容与版本，避免覆盖并发修改；保留来源和变更记录。
@@ -138,7 +138,7 @@ WorkManager 是可延迟的后台调度，不保证整点或固定秒数执行�
 - `skill/SkillRegistry`、`skill/SkillDefinition` 对应上游 [Skill 注册](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/packages/skill/skill/src/index.ts)。Skill 是任务指引，目录只展示简介；模型通过 `skill` 加载全文，加载结果保留在工具历史中，执行代码位于工具与业务层。
 - `data/session` 保存会话、调用结果和后台任务检查点；对应上游 [Session 恢复](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/packages/core/session/src/repair.ts)的调用/结果一致性原则。应用的本地写入可通过数据库事务与回执确认；结果不确定的外部副作用不可套用本地事务的重放规则。
 
-业务包按能力归属：`application/conversation` 负责聊天，`application/intake` 负责交互录入，`application/authorization` 解释授权回复，`application/card` 管理卡片工作空间与变更，`application/memory` 组装后台任务。`ai` 仅保留模型配置、Responses 传输和输出解析；`domain` 保留业务数据与规则，`data` 保留存储与查询。旧 Worker 类只作为已调度任务的兼容入口，旧数据库表名和 JSON 键保留以兼容已安装应用。
+业务包按能力归属：`application/conversation` 负责聊天，`application/intake` 负责交互录入，`application/authorization` 解释授权回复，`application/card` 管理卡片工作空间与变更，`application/memory` 组装后台任务。`ai` 仅保留模型配置、Responses 传输和输出解析；`domain` 保留业务数据与规则，`data` 保留存储与查询。后台转写与声纹均由 WorkManager 执行，应用启动只将磁盘上的待办重新入队。
 
 后台的 `partition_topics`、`summarize_topic`、`extract_memories`、`summarize_day` 都使用共享 Agent 循环。任务固定的 Skill 在请求前通过注册表加载。模型明确调用业务提交工具后，工具校验并事务保存，回执成功即结束；校验失败可由模型修正。需要补查时，模型仍可调用任务开放的只读工具。主题分组按连续交流判断边界，已确认关闭的主题独立调度生成最终主题名和详情。
 

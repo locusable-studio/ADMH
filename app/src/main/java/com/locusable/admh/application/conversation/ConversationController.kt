@@ -27,7 +27,6 @@ internal class ConversationController(private val recordsContext: Context) {
     private fun conversationContent() = kotlinx.coroutines.flow.combine(CardRepository.changes,
         ConversationCoordinator.confirmationSessions, ConversationCoordinator.sessionChanges, historyWindow) { _, _, _, window ->
         try {
-            ConversationCoordinator.discardClosedConfirmations(recordsContext)
             val records = CardRepository.list(recordsContext)
             val conversation = ConversationCoordinator.visibleConversation(recordsContext, records)
             val page = ConversationCoordinator.sessionPage(recordsContext, conversation, window?.first, window?.second)

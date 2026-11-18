@@ -5,6 +5,7 @@ import androidx.work.*
 import com.locusable.admh.data.memory.MemoryVectors
 import com.locusable.admh.symbols.*
 import kotlinx.coroutines.*
+import com.locusable.admh.work.WorkQueue
 
 class MemoryVectorWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -23,9 +24,8 @@ class MemoryVectorWorker(context: Context, parameters: WorkerParameters) : Corou
         catch (_: LinkageError) { Result.retry() }
     }
     companion object {
-        fun enqueue(context: Context) {
-            WorkManager.getInstance(context).enqueueUniqueWork("memory-vectors", ExistingWorkPolicy.APPEND_OR_REPLACE,
-                OneTimeWorkRequestBuilder<MemoryVectorWorker>().build())
+        fun enqueue(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.APPEND_OR_REPLACE) {
+            WorkQueue.enqueue<MemoryVectorWorker>(context, "memory-vectors", policy)
         }
     }
 }

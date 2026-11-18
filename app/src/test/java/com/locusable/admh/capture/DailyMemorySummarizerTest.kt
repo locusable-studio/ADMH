@@ -1,7 +1,7 @@
 package com.locusable.admh.capture
 
 import com.locusable.admh.ai.AiConfig
-import com.locusable.admh.application.memory.DailySummaryAgent
+import com.locusable.admh.application.memory.DailySummarySkill
 import com.locusable.admh.domain.memory.DailyMemoryBatch
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemorySegment
@@ -38,7 +38,7 @@ class DailyMemorySummarizerTest {
     @Test fun summaryIncludesRawEvidenceEvenWhenTopicHasNotClosed() = runBlocking {
         var calls=0
         val config=AiConfig("https://example.test/v1","test","scripted",true)
-        val output=DailySummaryAgent.summarize(batch,config) { _,_,body ->
+        val output=DailySummarySkill.summarize(batch,config) { _,_,body ->
             calls++
 if (calls == 1) return@summarize toolResponse("skill", JSONObject().put("name", "summarize_day"))
 val messages = body.getJSONArray("input")
@@ -78,7 +78,7 @@ val instructions = loaded.getString("content")
         val overview = JSONObject().put("cards", JSONArray().put(JSONObject().put("id", "card-morning").put("text", "下午提交材料")))
             .put("topics", JSONArray().put(JSONObject().put("id", "topic-evening").put("summary", "晚间讨论修复方案")))
         val config = AiConfig("https://example.test/v1", "test", "scripted", true)
-        val output = DailySummaryAgent.summarize(batch.copy(overview = overview), config) { _, _, body ->
+        val output = DailySummarySkill.summarize(batch.copy(overview = overview), config) { _, _, body ->
             val data = JSONObject(body.getJSONArray("input").getJSONObject(0).getString("content"))
             assertEquals("card-morning", data.getJSONObject("day_overview").getJSONArray("cards").getJSONObject(0).getString("id"))
             assertEquals("topic-evening", data.getJSONObject("day_overview").getJSONArray("topics").getJSONObject(0).getString("id"))
@@ -104,7 +104,7 @@ val instructions = loaded.getString("content")
 
     @Test fun clockTimeFeedbackLetsAgentRewriteIntoBroadPeriods() = runBlocking {
         var calls = 0
-        val output = DailySummaryAgent.summarize(batch, AiConfig("https://example.test/v1","test","scripted",true)) { _, _, body ->
+        val output = DailySummarySkill.summarize(batch, AiConfig("https://example.test/v1","test","scripted",true)) { _, _, body ->
             calls++
             if (validated(body)) toolResponse("finish", JSONObject())
             else response(result("source").put("body", if (calls == 1) "09:30讨论修复。" else "上午讨论修复，之后核对方案。"))
