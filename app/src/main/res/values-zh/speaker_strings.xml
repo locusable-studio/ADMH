@@ -1,5 +1,5 @@
 <resources>
-    <string name="speakers">声纹</string>
+    <string name="speakers">声纹（Beta）</string>
     <string name="speaker_model">声纹模型</string>
     <string name="speaker_manage">让记忆中的对话关联到具体的人</string>
     <string name="speaker_add">添加声纹</string>

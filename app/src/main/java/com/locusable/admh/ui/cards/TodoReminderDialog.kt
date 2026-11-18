@@ -6,7 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Alignment
-import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import com.locusable.admh.ui.components.AppShapes
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,34 +69,10 @@ internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
                 }) { Text(appText(R.string.open_settings)) }
             }
         },
-        confirmButton = { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) { Button(shape = AppShapes.container, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !busy && canSave, onClick = {
-            val selected = (date ?: return@Button).atTime(time ?: return@Button)
-            val at = selected.atZone(zone).toInstant().toEpochMilli()
-            if (zone.rules.getValidOffsets(selected).isEmpty() || at <= System.currentTimeMillis()) {
-                return@Button
-            }
-            ReminderManager.createChannel(context)
-            needsNotifications = !ReminderManager.notificationsAllowed(context)
-            if (needsNotifications) {
-                return@Button
-            }
-            busy = true
-            scope.launch {
-                try {
-                    val saved = CardRepository.update(context, record.id, record.revision) { note ->
-                        require(note.optString("category") == "todo" && !note.optBoolean("archived"))
-                        require(at > System.currentTimeMillis())
-                        note.put("reminderAt", at).put("reminderState", "scheduled")
-                            .put("reminderText", record.todoTitle).put("zoneId", zone.id)
-                    }
-                    if (saved) onDismiss()
-                } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { }
-                finally { busy = false }
-            }
-        }) { Text(appText(if (busy) R.string.saving else R.string.todo_confirm_reminder)) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        confirmButton = {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (record.todoTime != null || record.reminderState == "delivered") TextButton(enabled = !busy,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     onClick = {
                         busy = true
                         scope.launch {
@@ -112,8 +88,34 @@ internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
                     }) { Text(appText(R.string.todo_cancel_reminder)) }
                 Spacer(Modifier.weight(1f))
                 TextButton(enabled = !busy, onClick = onDismiss) { Text(appText(R.string.cancel)) }
+                TextButton(enabled = !busy && canSave, onClick = {
+                    val selected = (date ?: return@TextButton).atTime(time ?: return@TextButton)
+                    val at = selected.atZone(zone).toInstant().toEpochMilli()
+                    if (zone.rules.getValidOffsets(selected).isEmpty() || at <= System.currentTimeMillis()) {
+                        return@TextButton
+                    }
+                    ReminderManager.createChannel(context)
+                    needsNotifications = !ReminderManager.notificationsAllowed(context)
+                    if (needsNotifications) {
+                        return@TextButton
+                    }
+                    busy = true
+                    scope.launch {
+                        try {
+                            val saved = CardRepository.update(context, record.id, record.revision) { note ->
+                                require(note.optString("category") == "todo" && !note.optBoolean("archived"))
+                                require(at > System.currentTimeMillis())
+                                note.put("reminderAt", at).put("reminderState", "scheduled")
+                                    .put("reminderText", record.todoTitle).put("zoneId", zone.id)
+                            }
+                            if (saved) onDismiss()
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { }
+                        finally { busy = false }
+                    }
+                }) { Text(appText(if (busy) R.string.saving else R.string.save)) }
             }
-        } },
+        },
     )
     if (picker == "date") ReminderDatePicker(date ?: java.time.LocalDate.now(zone),
         onDismiss = { picker = null }, onSelect = { date = it; picker = null })

@@ -6,34 +6,38 @@ ADMH (All-Day-Memory Harness) is an Android app that transcribes conversations, 
 
 ```mermaid
 flowchart TD
-    Mic[Microphone] --> VAD[Voice activity detection]
-    VAD --> Audio[Queued audio segments]
-    Audio --> ASR[On-device transcription and alignment]
+    Mic[Microphone] --> VAD[Voice detection and segmentation]
+    VAD --> Audio[Pending audio on device]
+    Audio --> ASR[Local transcription and time alignment]
     ASR --> Raw[(Timestamped transcripts)]
-    Audio --> Speaker[Optional speaker matching]
-    Speaker --> Raw
+    ASR --> Speaker[Optional asynchronous speaker matching]
+    Speaker -->|Update speaker labels| Raw
 
-    Raw --> Queue[Persistent work queue]
-    Queue --> Topics[Conversation topics]
-    Queue --> Cards[Structured cards]
-    Topics --> Daily[Daily summary]
-    Cards --> Daily
+    Raw --> Queue[Persistent processing queue]
+    Queue -->|Group exchanges and summarize closed topics| Topics[(Memory topics)]
+    Queue -->|Extract cards| Cards[(Recall cards)]
+    Queue -->|Review completed days| Review[Daily summary skill]
+    Topics --> Review
+    Cards --> Review
+    Raw -->|Source details| Review
+    Review --> Daily[(Daily summaries)]
+```
 
-    Raw --> Index[Transcript, card and chat vector indexes]
-    Topics -->|Embed title and summary| TopicIndex[(Topic vector index)]
-    Cards --> Index
-    History[(Chat history)] --> Index
+```mermaid
+flowchart LR
     Home[Home chat] --> Agent[Agent tool loop]
-    Agent --> Search[Scoped search tools]
-    Search --> Raw
-    Search --> TopicSearch[Hybrid topic search]
-    TopicSearch -->|Keyword matches| Topics
-    TopicSearch -->|Semantic matches| TopicIndex
-    Search --> Cards
-    Search --> History
-    Search --> Index
-    Agent --> Changes[Validated card changes]
-    Changes --> Cards
+    Agent -->|All-day memories| Memory[Search transcripts and topics]
+    Agent -->|Saved cards| Recall[Search cards]
+    Agent -->|Earlier chats| Chat[Search chat history]
+
+    Memory -->|Keywords and vectors| Transcripts[(Transcripts and transcript index)]
+    Memory -->|Keywords in titles, summaries and transcripts| Topics[(Memory topics)]
+    Topics -->|Embed topic text on device| TopicIndex[(Topic vector index)]
+    Memory -->|Semantic matches| TopicIndex
+    Recall -->|Keywords and vectors| Cards[(Cards and card index)]
+    Chat -->|Keywords and vectors| History[(Chat events and chat index)]
+    Agent -->|Apply or undo changes| Write[Validate and commit]
+    Write --> Cards
 ```
 
 **Capture and organization.** The app saves audio segments before transcription so interrupted work can resume. A topic follows a continuous discussion or event. Once it ends, the agent writes its title and summary. For each completed day, the daily summary skill reviews the day's cards and topics together, then checks details against the source material.

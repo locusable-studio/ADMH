@@ -1,5 +1,5 @@
 <resources>
-    <string name="speakers">Voiceprints</string>
+    <string name="speakers">Voiceprints (Beta)</string>
     <string name="speaker_model">Speaker model</string>
     <string name="speaker_manage">Link conversations in your memories to people</string>
     <string name="speaker_add">Add voiceprint</string>

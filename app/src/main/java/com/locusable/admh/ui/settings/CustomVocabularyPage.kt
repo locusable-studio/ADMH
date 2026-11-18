@@ -11,7 +11,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.settings.CustomVocabulary
@@ -77,27 +76,31 @@ internal fun CustomVocabularyPage(padding: PaddingValues) {
             title = { Text(appText(if (deleting) R.string.custom_vocabulary_delete else if (original.isEmpty())
                 R.string.custom_vocabulary_add else R.string.custom_vocabulary_edit)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (deleting) Text(original) else {
-                        AppTextField(draft, { draft = it }, Modifier.fillMaxWidth(),
-                            enabled = !saving, singleLine = true,
-                            placeholder = { Text(appText(R.string.custom_vocabulary_placeholder)) },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { save() }))
-                        if (original.isNotEmpty()) TextButton(enabled = !saving, onClick = { deleting = true }) {
-                            Text(appText(R.string.custom_vocabulary_delete), color = MaterialTheme.colorScheme.error)
-                        }
-                    }
+                if (deleting) Text(original) else {
+                    AppTextField(draft, { draft = it }, Modifier.fillMaxWidth(),
+                        enabled = !saving, singleLine = true,
+                        placeholder = { Text(appText(R.string.custom_vocabulary_placeholder)) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { save() }))
                 }
             },
             confirmButton = {
-                TextButton(enabled = !saving && (deleting || (valid && term != original)), onClick = {
-                    if (deleting) persist(words.filterNot { it == original }) else save()
-                }) { Text(appText(if (saving) R.string.saving else if (deleting) R.string.custom_vocabulary_delete else R.string.save)) }
-            },
-            dismissButton = {
-                TextButton(enabled = !saving, onClick = { if (deleting) deleting = false else editing = null }) {
-                    Text(appText(R.string.cancel))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    if (original.isNotEmpty() && !deleting) {
+                        TextButton(enabled = !saving, onClick = { deleting = true },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                            Text(appText(R.string.custom_vocabulary_delete))
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(enabled = !saving, onClick = { if (deleting) deleting = false else editing = null }) {
+                        Text(appText(R.string.cancel))
+                    }
+                    TextButton(enabled = !saving && (deleting || (valid && term != original)), onClick = {
+                        if (deleting) persist(words.filterNot { it == original }) else save()
+                    }) {
+                        Text(appText(if (saving) R.string.saving else if (deleting) R.string.custom_vocabulary_delete else R.string.save))
+                    }
                 }
             })
     }
