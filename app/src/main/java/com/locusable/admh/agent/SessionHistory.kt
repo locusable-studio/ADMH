@@ -6,7 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object SessionHistory {
-    const val TOKEN_BUDGET = 16000
+    const val TOKEN_BUDGET = 100_000
 
     fun project(history: JSONArray, state: String = ""): JSONArray {
         if (ContextTokens.input(history) <= TOKEN_BUDGET) return history

@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /** Compact whole call/result groups, never leave orphaned calls or alter encrypted reasoning. */
 internal object SessionContext {
-    const val TOKEN_BUDGET = 15_000
+    const val TOKEN_BUDGET = 100_000
 
     fun build(events: JSONArray, task: JSONObject): JSONArray {
         val units = mutableListOf<MutableList<JSONObject>>()

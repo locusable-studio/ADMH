@@ -148,7 +148,7 @@ class AgentLoopTest {
     }
 
     @Test fun oversizedUserTurnKeepsItsRoleAndLatestCorrectionWithARecallPointer() {
-        val text = "整理这些资料：" + "资料".repeat(40_000) + "最后纠正：保留所有原始笔记，只新建摘要。"
+        val text = "整理这些资料：" + "资料".repeat(SessionContext.TOKEN_BUDGET) + "最后纠正：保留所有原始笔记，只新建摘要。"
         val context = SessionContext.build(JSONArray().put(JSONObject().put("role", "user").put("content", text)
             .put("journal_position", 91)), JSONObject())
         val latest = context.getJSONObject(context.length() - 1)
@@ -165,7 +165,7 @@ class AgentLoopTest {
             .put("name", "read_note").put("arguments", "{}"))
         events.put(JSONObject().put("role", "assistant").put("content", "").put("responseItems", items))
         for (id in listOf("one", "two")) events.put(com.locusable.admh.agent.AgentTranscript.toolResult(id, "read_note",
-            JSONObject().put("content", "资料".repeat(20_000))))
+            JSONObject().put("content", "资料".repeat(SessionContext.TOKEN_BUDGET))))
         events.put(JSONObject().put("role", "user").put("content", "继续"))
         val context = SessionContext.build(events, JSONObject())
         val input = com.locusable.admh.agent.AgentTranscript.modelInput(context)

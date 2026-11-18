@@ -7,7 +7,7 @@ import org.junit.Test
 
 class SessionHistoryTest {
     @Test fun latestOversizedObservationRemainsVisibleAndRecoverable() {
-        val text = "最新上下文".repeat(30000)
+        val text = "最新上下文".repeat(SessionHistory.TOKEN_BUDGET)
         val history = JSONArray().put(JSONObject().put("role","assistant").put("callId","ctx")
             .put("content","{\"tool\":\"read_context\",\"section\":\"sources\"}"))
             .put(AgentTranscript.toolResult("ctx","read_context",JSONObject().put("data",text)))
@@ -23,7 +23,7 @@ class SessionHistoryTest {
     }
 
     @Test fun oversizedContextRemainsReadableWithoutOrphanedToolCalls() {
-        val history = JSONArray().put(JSONObject().put("role", "user").put("content", "事实内容".repeat(20000)))
+        val history = JSONArray().put(JSONObject().put("role", "user").put("content", "事实内容".repeat(SessionHistory.TOKEN_BUDGET)))
         history.put(JSONObject().put("role", "assistant").put("callId", "read")
             .put("content", "{\"tool\":\"read\",\"id\":\"source\"}"))
         history.put(AgentTranscript.toolResult("read", "read", JSONObject().put("text", "实际结果")))
