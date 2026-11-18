@@ -57,6 +57,6 @@ internal object TopicPartitionAgent {
             validateTopicDrafts(batch,drafts)
             drafts
         }
-        return runTaskAgent(config, input, skill, context = mapOf("batch" to JSONObject(input.getJSONObject(0).getString("content"))), execution = execution, request = request)
+        return runTaskAgent(config, input, skill, execution = execution, fixedInput = true, request = request)
     }
 }

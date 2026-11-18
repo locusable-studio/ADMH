@@ -44,7 +44,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                         else {
                             val journal = ProcessingCheckpoint(applicationContext, "partition:${batch.memories.map { it.id }}")
                             val topics = TopicPartitionAgent.partition(batch, config, execution = TaskExecution(
-                                history = journal.read(), checkpoint = journal::write, tools = com.locusable.admh.application.memory.processingTools(applicationContext, job.cutoff), save = { value ->
+                                history = journal.read(), checkpoint = journal::write, save = { value ->
                                     checkConfig()
                                     val receipt = JSONObject().put("status", "committed").put("groups", value.size)
                                     MemoryTopics.commit(applicationContext, batch, value) { journal.committed(this, receipt) }

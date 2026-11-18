@@ -76,6 +76,33 @@ class TopicSummarizerTest {
         } catch(_: com.locusable.admh.agent.AgentPausedException) { }
         assertEquals(12,calls)
     }
+    @Test fun recoveredPartitionAlwaysReceivesWholeCurrentBatchInsteadOfOldPages() = runBlocking {
+        val rows = (1..100).map { i ->
+            MemorySegment("source-$i", "s", i * 1000L, i * 1000L + 100, "数据库讨论需要完整原文。".repeat(12))
+        }
+        val oldPage = JSONObject().put("section", "batch").put("content", "旧分页原文".repeat(4000))
+        val history = JSONArray().put(JSONObject().put("role", "user").put("content", "旧输入"))
+        repeat(12) { index ->
+            history.put(com.locusable.admh.agent.AgentTranscript.toolResult("old-$index", "read_context", oldPage))
+        }
+        val execution = com.locusable.admh.application.agent.TaskExecution<List<com.locusable.admh.domain.memory.TopicDraft>>(history = history)
+        var calls = 0
+        val result = TopicPartitionAgent.partition(TopicBatch(rows, null, emptyList()), config, execution) { _, _, body ->
+            calls++
+            val messages = body.getJSONArray("input")
+            val sources = JSONObject(messages.getJSONObject(0).getString("content")).getJSONArray("new_sources")
+            assertEquals(rows.map { it.id }, (0 until sources.length()).map { sources.getJSONObject(it).getString("id") })
+            assertFalse(messages.toString().contains("旧分页原文"))
+            val tools = body.getJSONArray("tools").toString()
+            assertFalse(tools.contains("read_context"))
+            assertFalse(tools.contains("read_session"))
+            if (calls == 1) toolResponse("skill", JSONObject().put("name", "partition_topics"))
+            else response(body, listOf("source-1", "source-2"))
+        }
+        assertEquals(3, calls)
+        assertEquals(listOf("source-1", "source-2"), result.single().sources)
+    }
+
     @Test fun hundredSourcesStayTogetherThroughSkillAndFinish() = runBlocking {
         val rows = (1..100).map { i ->
             MemorySegment("m$i", "s", i * 1000L, i * 1000L + 100,
