@@ -30,13 +30,23 @@ internal data class SpeakerMatch(val id: String? = null, val status: String = "d
 
 internal object SpeakerStore {
     val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
-    fun list(db: SQLiteDatabase): List<SpeakerProfile> = db.rawQuery("SELECT id,name,embedding,is_self,created_at FROM speaker_profile WHERE model_version=? ORDER BY created_at,id", arrayOf(SpeakerModelStore.VERSION)).use { c ->
-        buildList { while (c.moveToNext()) {
-            val v = SpeakerCipher.decrypt(c.getString(0),c.getString(2))
-            add(SpeakerProfile(c.getString(0), c.getString(1), v, c.getInt(3) == 1, c.getLong(4)))
-        } }
+    private data class Stored(val id: String, val name: String, val encoded: String, val self: Boolean, val createdAt: Long)
+    private data class Cached(val path: String, val revision: Long, val profiles: List<SpeakerProfile>)
+    @Volatile private var cached: Cached? = null
+    private fun stored(db: SQLiteDatabase): List<Stored> = db.rawQuery(
+        "SELECT id,name,embedding,is_self,created_at FROM speaker_profile WHERE model_version=? ORDER BY created_at,id",
+        arrayOf(SpeakerModelStore.VERSION)).use { c -> buildList {
+        while (c.moveToNext()) add(Stored(c.getString(0), c.getString(1), c.getString(2), c.getInt(3) == 1, c.getLong(4)))
+    } }
+    suspend fun list(context: Context): List<SpeakerProfile> {
+        val revision = changes.value
+        val path = context.filesDir.absolutePath
+        cached?.takeIf { it.path == path && it.revision == revision }?.let { return it.profiles }
+        val records = SessionStore.locked(context) { stored(it) }
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            records.map { SpeakerProfile(it.id, it.name, SpeakerCipher.decrypt(it.id, it.encoded), it.self, it.createdAt) }
+        }.also { cached = Cached(path, revision, it) }
     }
-    suspend fun list(context: Context) = SessionStore.locked(context) { list(it) }
     suspend fun save(context: Context, id: String?, name: String, embedding: FloatArray?, self: Boolean): String {
         require(name.trim().isNotEmpty() && name.trim().length <= 40)
         embedding?.let { require(SpeakerMath.normalize(it) != null) }

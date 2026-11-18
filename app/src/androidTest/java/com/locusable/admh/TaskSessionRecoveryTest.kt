@@ -16,6 +16,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TaskSessionRecoveryTest {
+    @Test fun oversizedUnicodeHistorySurvivesCursorWindowLimit() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val root = File(app.cacheDir, "large-session-${UUID.randomUUID()}").apply { mkdirs() }
+        val context = object : ContextWrapper(app) {
+            override fun getFilesDir() = root
+            override fun getNoBackupFilesDir() = root
+        }
+        try {
+            val text = "上下文🙂".repeat(300000)
+            val journal = ProcessingCheckpoint(context, "large-history")
+            journal.write(JSONArray().put(JSONObject().put("role","tool").put("content",text)))
+            assertEquals(text,checkNotNull(journal.read()).getJSONObject(0).getString("content"))
+            journal.complete()
+            assertNull(journal.read())
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun receiptRollsBackWithBusinessWriteAndRecoversCommittedCall() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val root = File(app.cacheDir, "task-session-${UUID.randomUUID()}").apply { mkdirs() }

@@ -20,7 +20,7 @@ class SpeakerMemoryTest {
     private suspend fun isolated(block:suspend(Context)->Unit) {
         val base=ApplicationProvider.getApplicationContext<Context>()
         val root=File(base.cacheDir,"speaker-test-${UUID.randomUUID()}").apply{mkdirs()}
-        val context=object:ContextWrapper(base){override fun getFilesDir()=root;override fun getNoBackupFilesDir()=root;override fun getApplicationContext()=this}
+        val context=object:ContextWrapper(base){override fun getFilesDir()=root;override fun getNoBackupFilesDir()=root}
 val preferences = com.locusable.admh.data.settings.SpeakerRecognitionPreferences.preferences(context)
 val key = com.locusable.admh.data.settings.SpeakerRecognitionPreferences.KEY
 val original = preferences.getLong(key, -1L)
@@ -79,7 +79,26 @@ try { block(context) } finally {
             assertEquals(setOf(a,b), rows.map { it.speaker.id }.toSet())
         }
     }
-    @Test fun encryptedVoiceprintsAreBoundToTheirProfile() {
+    @Test fun unavailableProfilesPauseWithoutDroppingAudioAndResumeAfterEnrollment() = runBlocking {
+        isolated { context ->
+            val row = MemorySegment("waiting", "session", 1000, 2000, "保留的文字")
+            MemoryStore.save(context, row)
+            MemorySpeakerJobs.enqueue(context,"waiting",FloatArray(16000),1000,"session",0,listOf(row),schedule=false)
+            var attempts = 0
+            MemorySpeakerJobs.drain(context) { attempts++; throw SpeakerProfilesUnavailable() }
+            assertEquals(SpeakerQueueState.REGISTRATION_REQUIRED, MemorySpeakerJobs.state.value)
+            assertTrue(MemorySpeakerJobs.pendingBytes(context) > 0)
+            MemorySpeakerJobs.drain(context) { attempts++; error("Must stay paused") }
+            assertEquals(1, attempts)
+            val id = SpeakerStore.save(context,null,"重新录入",floatArrayOf(1f,0f),true)
+            MemorySpeakerJobs.drain(context) { listOf(SpeakerSpan(0,it.size,SpeakerMatch(id,"matched",.9f))) }
+            assertEquals(0L,MemorySpeakerJobs.pendingBytes(context))
+            assertEquals(id,MemoryStore.list(context).single().speaker.id)
+            assertEquals(SpeakerQueueState.IDLE,MemorySpeakerJobs.state.value)
+        }
+    }
+    @Test fun encryptedVoiceprintsAreBoundToTheirProfile()
+ {
         val vector=floatArrayOf(.1f,.9f)
         val encrypted=SpeakerCipher.encrypt("one",vector)
         assertFalse(encrypted.contains("["))

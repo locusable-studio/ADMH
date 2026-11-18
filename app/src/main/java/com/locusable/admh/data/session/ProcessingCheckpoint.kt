@@ -16,21 +16,38 @@ internal class ProcessingCheckpoint(private val context: Context, key: String) {
     private val id = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8)).toString()
 
     suspend fun read(): JSONArray? = SessionStore.locked(context) { db ->
-        db.rawQuery("SELECT history,receipt FROM agent_task_session WHERE id=?", arrayOf(id)).use { cursor ->
-            if (cursor.moveToFirst()) {
-                val history = JSONArray(cursor.getString(0))
-                if (!cursor.isNull(1)) {
-                    val receipt = JSONObject(cursor.getString(1))
-                    val pending = (history.length() - 1 downTo 0).map { history.getJSONObject(it) }
-                        .firstOrNull { it.has("pending_command") && JSONObject(it.getString("pending_command")).optString("tool") == "save_result" }
-                    if (pending != null) {
-                        val callId = pending.getString("pending_id")
-                        val recorded = (0 until history.length()).any { history.getJSONObject(it).optString("callId") == callId && history.getJSONObject(it).optString("role") == "tool" }
-                        if (!recorded) history.put(AgentTranscript.toolResult(callId, "save_result", receipt))
-                    }
+        val encoded = readText(db, "history") ?: return@locked null
+        val history = JSONArray(encoded)
+        readText(db, "receipt")?.let { value ->
+            val receipt = JSONObject(value)
+            val pending = (history.length() - 1 downTo 0).map { history.getJSONObject(it) }
+                .firstOrNull { it.has("pending_command") && JSONObject(it.getString("pending_command")).optString("tool") == "save_result" }
+            if (pending != null) {
+                val callId = pending.getString("pending_id")
+                val recorded = (0 until history.length()).any {
+                    history.getJSONObject(it).optString("callId") == callId && history.getJSONObject(it).optString("role") == "tool"
                 }
-                history
-            } else null
+                if (!recorded) history.put(AgentTranscript.toolResult(callId, "save_result", receipt))
+            }
+        }
+        history
+    }
+
+    private fun readText(db: SQLiteDatabase, column: String): String? {
+        require(column in setOf("history", "receipt"))
+        val result = StringBuilder()
+        val size = 32768
+        var offset = 1
+        while (true) {
+            val part = db.rawQuery("SELECT substr($column,?,?) FROM agent_task_session WHERE id=?",
+                arrayOf(offset.toString(), size.toString(), id)).use {
+                if (!it.moveToFirst() || it.isNull(0)) return null
+                it.getString(0)
+            }
+            result.append(part)
+            val count = part.codePointCount(0, part.length)
+            if (count < size) return result.toString()
+            offset += count
         }
     }
 

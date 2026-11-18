@@ -38,4 +38,6 @@
     <string name="speaker_recognition">声纹识别（Beta）</string>
     <string name="warm_speaker_model">提前加载声纹模型</string>
     <string name="warm_speaker_description">减少首次处理等待，会增加内存占用</string>
+    <string name="speaker_reenroll_required">需要重新录入声纹</string>
+    <string name="speaker_registration_unavailable">声纹资料不可用，请在「设置 → 声纹」重新录入。待处理音频会保留。</string>
 </resources>

@@ -9,6 +9,8 @@ import kotlinx.coroutines.sync.withLock
 
 internal data class SpeakerSpan(val start: Int, val end: Int, val match: SpeakerMatch)
 
+internal class SpeakerProfilesUnavailable : IllegalStateException("Speaker registration required")
+
 internal object SpeakerEngine {
     private val lock = Mutex()
     private val enrollmentRunner = SpeakerCheckRunner()
@@ -65,7 +67,7 @@ internal object SpeakerEngine {
     private fun loadExtractor(context: Context): SpeakerEmbeddingExtractor =
         extractor ?: SpeakerEmbeddingExtractor(config = embeddingConfig(context)).also { extractor = it }
     private fun embeddingConfig(context: Context) = SpeakerEmbeddingExtractorConfig(
-        model = SpeakerModelStore.get(context).model.absolutePath, numThreads = 1, provider = "cpu")
+        model = SpeakerModelStore.get(context).model.absolutePath, numThreads = 2, provider = "cpu")
     private fun extract(context: Context, samples: FloatArray): FloatArray? {
         if (samples.size < 4_000 || !MemoryTranscriptQuality.audible(samples, 0, samples.size)) return null
         val engine = loadExtractor(context)
@@ -79,17 +81,26 @@ internal object SpeakerEngine {
     private fun loadDiarizer(context: Context): OfflineSpeakerDiarization =
         diarizer ?: OfflineSpeakerDiarization(config = OfflineSpeakerDiarizationConfig(
             segmentation = OfflineSpeakerSegmentationModelConfig(
-                pyannote = OfflineSpeakerSegmentationPyannoteModelConfig(model = SpeakerModelStore.get(context).segmentation.absolutePath), numThreads = 1),
+                pyannote = OfflineSpeakerSegmentationPyannoteModelConfig(model = SpeakerModelStore.get(context).segmentation.absolutePath), numThreads = 2),
             embedding = embeddingConfig(context), clustering = FastClusteringConfig(numClusters = -1, threshold = 0.5f),
             minDurationOn = 0.2f, minDurationOff = 0.3f)).also { diarizer = it }
     private fun turns(context: Context, samples: FloatArray): Array<OfflineSpeakerDiarizationSegment> =
         loadDiarizer(context).process(samples).sortedBy { it.start }.toTypedArray()
     suspend fun identify(context: Context, samples: FloatArray): List<SpeakerSpan> {
-        val profiles = SpeakerStore.list(context)
-        if (profiles.isEmpty())
-            return listOf(SpeakerSpan(0, samples.size, SpeakerMatch()))
+        val profiles = SpeakerStore.list(context).filter { SpeakerMath.normalize(it.embedding) != null }
+        if (profiles.isEmpty()) throw SpeakerProfilesUnavailable()
         check(SpeakerModelStore.get(context).state.value == SpeakerModelState.Ready) { "Speaker models are not ready" }
-        check(profiles.any { SpeakerMath.normalize(it.embedding) != null }) { "No readable speaker embeddings" }
+        if (samples.size > 10 * 16000) {
+            val result = mutableListOf<SpeakerSpan>()
+            var offset = 0
+            while (offset < samples.size) {
+                currentCoroutineContext().ensureActive()
+                val end = minOf(samples.size, offset + 10 * 16000)
+                result += identify(context, samples.copyOfRange(offset, end)).map { it.copy(start = it.start + offset, end = it.end + offset) }
+                offset = end
+            }
+            return result
+        }
         return withContext(Dispatchers.IO) { lock.withLock {
             releaseJob?.cancel()
             try {
@@ -101,7 +112,10 @@ internal object SpeakerEngine {
                 val turns = raw.map { SpeakerTurn(it.start,it.end,it.speaker) }
                 val merged = speakerIntervals(turns, samples.size)
                 val matches = speakerSamples(samples, merged).mapValues { (speaker, audio) ->
-                    val vector = extract(context, audio)
+                    val vector = meanSpeakerEmbedding(recognitionWindows(audio).mapNotNull {
+                        currentCoroutineContext().ensureActive()
+                        extract(context, it)
+                    })
                     val match = SpeakerMath.match(vector, profiles)
                     val scores = if (vector == null) emptyList() else profiles.map {
                         SpeakerMath.cosine(vector, it.embedding)

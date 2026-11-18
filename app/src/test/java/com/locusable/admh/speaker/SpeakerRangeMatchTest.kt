@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SpeakerRangeMatchTest {
+    @Test fun confidentOtherIsNotUnidentified() {
+        val other = SpeakerMatch(status="other", score=.3f)
+        assertEquals("other", matchForRange(0, 100, listOf(SpeakerSpan(0,100,other))).status)
+        assertEquals("unidentified", matchForRange(0, 100, listOf(SpeakerSpan(0,50,other),
+            SpeakerSpan(50,100,SpeakerMatch("a","matched",.8f)))).status)
+    }
+
     @Test fun clearSpeakerIsAttributedWithoutNamingMixedSpeech() {
         val a=SpeakerMatch("a","matched",.8f)
         val b=SpeakerMatch("b","matched",.9f)

@@ -27,6 +27,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
         try {
             MemoryProcessingQueue.enqueue(applicationContext,System.currentTimeMillis())
             if (!AiSettings.ready(applicationContext)) { Log.i("MemoryProcessing", "paused: model not configured"); return@withLock Result.success() }
+            MemoryExtractionWorker.enqueue(applicationContext)
             val revision = AiSettings.changes.value
             val config = AiSettings.load(applicationContext)
             suspend fun checkConfig() { check(revision == AiSettings.changes.value && AiSettings.ready(applicationContext)) }
@@ -71,22 +72,9 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                         }
                     }
                     "cards" -> {
-                        val batch = MemoryStore.nextBatch(applicationContext,job.cutoff)
-                        if (batch == null) { DailyMemoryStore.enqueueCompletedDays(applicationContext,job); true }
-                        else try {
-                            val journal = ProcessingCheckpoint(applicationContext, "cards:${batch.id}")
-                            MemoryExtractionAgent.summarize(applicationContext, batch, config, execution = TaskExecution(
-                                history = journal.read(), checkpoint = journal::write, tools = com.locusable.admh.application.memory.processingTools(applicationContext, job.cutoff), save = { value ->
-                                    checkConfig()
-                                    val receipt = JSONObject().put("status", "committed").put("batch_id", batch.id).put("cards", value.size)
-                                    MemoryStore.commit(applicationContext, batch, value) { journal.committed(this, receipt) }
-                                    receipt
-                                }))
-                            journal.complete()
-                            false
-                        } catch (e: CancellationException) { throw e }
-                        catch (e: com.locusable.admh.agent.AgentPausedException) { throw e }
-                        catch (e: Exception) { MemoryStore.failed(applicationContext,batch,ResponsesClient.userMessage(e)); throw e }
+                        val done = MemoryCardProcessing.next(applicationContext, job.cutoff, config, ::checkConfig)
+                        if (done) DailyMemoryStore.enqueueCompletedDays(applicationContext, job)
+                        done
                     }
                     "daily" -> {
                         val batch = DailyMemoryStore.next(applicationContext,job)
@@ -130,7 +118,8 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
         suspend fun recover(context: Context) {
             val pending = MemoryProcessingQueue.head(context) ?: return
             Log.i("MemoryProcessing", "recover job=${pending.id} stage=${pending.stage}")
-            enqueueRecovery(context, ExistingWorkPolicy.KEEP)
+            MemoryExtractionWorker.enqueue(context)
+            enqueueRecovery(context, ExistingWorkPolicy.REPLACE)
         }
         private fun enqueueContinuation(context: Context) = enqueueRecovery(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
         private fun enqueueRecovery(context: Context, policy: ExistingWorkPolicy) {

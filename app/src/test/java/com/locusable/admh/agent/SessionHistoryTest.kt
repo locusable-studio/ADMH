@@ -6,6 +6,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionHistoryTest {
+    @Test fun latestOversizedObservationRemainsVisibleAndRecoverable() {
+        val text = "最新上下文".repeat(30000)
+        val history = JSONArray().put(JSONObject().put("role","assistant").put("callId","ctx")
+            .put("content","{\"tool\":\"read_context\",\"section\":\"sources\"}"))
+            .put(AgentTranscript.toolResult("ctx","read_context",JSONObject().put("data",text)))
+        val projected = SessionHistory.project(history)
+        assertTrue(ContextTokens.input(projected) <= SessionHistory.TOKEN_BUDGET)
+        val latest = JSONObject(projected.getJSONObject(projected.length()-1).getString("content"))
+        assertTrue(latest.getBoolean("truncated"))
+        assertEquals(1,latest.getInt("event"))
+        assertTrue(latest.getString("content").contains("最新上下文"))
+        val page = SessionHistory.read(history,1,latest.getInt("next_offset"))
+        assertTrue(page.getString("content").contains("最新上下文"))
+        assertEquals(text,JSONObject(history.getJSONObject(1).getString("content")).getString("data"))
+    }
+
     @Test fun oversizedContextRemainsReadableWithoutOrphanedToolCalls() {
         val history = JSONArray().put(JSONObject().put("role", "user").put("content", "事实内容".repeat(20000)))
         history.put(JSONObject().put("role", "assistant").put("callId", "read")

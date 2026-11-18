@@ -27,7 +27,7 @@ internal object MemoryContextTools {
                 total++
             }
         }
-        return JSONObject().put("speakers", JSONArray(com.locusable.admh.speaker.SpeakerStore.list(db).map { JSONObject().put("id",it.id).put("name",it.name).put("is_self",it.isSelf) })).put("status", "ok").put("timezone", zone).put("count", total)
+        return JSONObject().put("speakers", JSONArray(db.rawQuery("SELECT id,name,is_self FROM speaker_profile WHERE model_version=? ORDER BY created_at,id", arrayOf(com.locusable.admh.speaker.SpeakerModelStore.VERSION)).use { c -> buildList { while (c.moveToNext()) add(JSONObject().put("id",c.getString(0)).put("name",c.getString(1)).put("is_self",c.getInt(2)==1)) } })).put("status", "ok").put("timezone", zone).put("count", total)
             .put("first_at", first ?: JSONObject.NULL).put("last_at", last ?: JSONObject.NULL)
             .put("days", JSONArray(days.values.drop(offset).take(31)))
             .put("has_more", days.size > offset + 31).put("next_offset", offset + minOf(31, maxOf(0, days.size - offset)))

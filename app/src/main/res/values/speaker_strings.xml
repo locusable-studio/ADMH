@@ -38,4 +38,6 @@
     <string name="speaker_recognition">Speaker recognition (Beta)</string>
     <string name="warm_speaker_model">Preload speaker model</string>
     <string name="warm_speaker_description">Reduce initial processing delay, using more memory</string>
+    <string name="speaker_reenroll_required">Re-enrollment required</string>
+    <string name="speaker_registration_unavailable">Voiceprint unavailable. Re-enroll in Settings → Voiceprints. Pending audio is retained.</string>
 </resources>

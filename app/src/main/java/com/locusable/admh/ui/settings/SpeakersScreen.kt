@@ -52,7 +52,7 @@ internal fun SpeakersScreen(padding: PaddingValues, editingId: String?, onEdit: 
             if (loaded && profiles.isEmpty()) AppEmptyState(appText(R.string.speaker_empty))
             if (profiles.isNotEmpty()) SettingsGroup {
                 profiles.forEach { profile ->
-                    SettingsRow(profile.name, if (profile.isSelf) appText(R.string.speaker_self) else
+                    SettingsRow(profile.name, if (SpeakerMath.normalize(profile.embedding) == null) appText(R.string.speaker_reenroll_required) else if (profile.isSelf) appText(R.string.speaker_self) else
                         java.time.Instant.ofEpochMilli(profile.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString(),
                         R.drawable.ic_mic) { onEdit(profile.id) }
                 }
@@ -181,7 +181,7 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onSaved: () -> Unit, onDelet
         saving = true
         busy = true; error = ""
         job = scope.launch {
-            try { SpeakerStore.save(context, profile?.id, savedName, savedVector, savedSelf); if (epoch == token) onSaved() }
+            try { SpeakerStore.save(context, profile?.id, savedName, savedVector, savedSelf); MemorySpeakerJobs.kick(context); if (epoch == token) onSaved() }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { if (epoch == token) error = appText(R.string.speaker_save_failed) }
             finally { if (epoch == token) { busy = false; saving = false } }

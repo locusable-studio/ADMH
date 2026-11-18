@@ -17,7 +17,12 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal enum class SpeakerQueueState { IDLE, PROCESSING, REGISTRATION_REQUIRED, RETRYING }
+
 internal object MemorySpeakerJobs {
+    val state = kotlinx.coroutines.flow.MutableStateFlow(SpeakerQueueState.IDLE)
+    private var unavailableRevision: Long? = null
+    private var unavailablePath: String? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val signals = Channel<Context>(Channel.CONFLATED)
     private val lock = Mutex()
@@ -51,7 +56,7 @@ internal object MemorySpeakerJobs {
     }
     fun kick(context: Context) {
         signals.trySend(context.applicationContext)
-        WorkManager.getInstance(context).enqueueUniqueWork("memory-speaker", ExistingWorkPolicy.APPEND_OR_REPLACE,
+        WorkManager.getInstance(context).enqueueUniqueWork("memory-speaker", ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<MemorySpeakerWorker>().setInitialDelay(2,java.util.concurrent.TimeUnit.SECONDS).build())
     }
     private fun write(file: AtomicFile, bytes: ByteArray) {
@@ -64,11 +69,19 @@ internal object MemorySpeakerJobs {
         val end = start + (samples.size + 15) / 16
     }
     suspend fun drain(context: Context, identify: suspend (FloatArray) -> List<SpeakerSpan> = { SpeakerEngine.identify(context,it) }) = lock.withLock {
+        if (unavailablePath == context.filesDir.absolutePath && unavailableRevision == SpeakerStore.changes.value && SpeakerRecognitionPreferences.enabledSince(context) >= 0) {
+            state.value = SpeakerQueueState.REGISTRATION_REQUIRED
+            return@withLock
+        }
+        unavailableRevision = null
+        state.value = SpeakerQueueState.PROCESSING
         val folder=directory(context)
-        while (true) {
+        var batches = 0
+        while (batches++ < 8) {
+
             currentCoroutineContext().ensureActive()
             val files=folder.listFiles().orEmpty().filter { it.extension=="json" && !File(folder,"${it.nameWithoutExtension}.failed").exists() }.sortedBy { it.name }
-            if (files.isEmpty()) return@withLock
+            if (files.isEmpty()) { state.value = SpeakerQueueState.IDLE; return@withLock }
             val batch=mutableListOf<Job>()
             for (file in files) {
                 val job = try {
@@ -109,8 +122,17 @@ internal object MemorySpeakerJobs {
                 val samples=FloatArray(((batch.last().end-first.start)*16).toInt())
                 batch.forEach { it.samples.copyInto(samples,((it.start-first.start)*16).toInt()) }
                 val began=android.os.SystemClock.elapsedRealtime()
-                val spans=identifyEnabledAudio(samples,first.start,
-                    { SpeakerRecognitionPreferences.enabledSince(context) },identify)
+                val spans = try {
+                    identifyEnabledAudio(samples,first.start,
+                        { SpeakerRecognitionPreferences.enabledSince(context) },identify)
+                } catch (_: SpeakerProfilesUnavailable) {
+                    unavailableRevision = SpeakerStore.changes.value
+                    unavailablePath = context.filesDir.absolutePath
+                    state.value = SpeakerQueueState.REGISTRATION_REQUIRED
+                    android.util.Log.w("MemorySpeaker", "Registration unavailable; queued audio retained until profiles change")
+                    return@withLock
+                } catch (error: CancellationException) { throw error }
+                catch (error: Exception) { state.value = SpeakerQueueState.RETRYING; throw error }
                 android.util.Log.i("MemorySpeaker","jobs=${batch.size} audioMs=${samples.size/16} elapsedMs=${android.os.SystemClock.elapsedRealtime()-began}")
                 if (SpeakerRecognitionPreferences.enabledSince(context) == enabledSince) {
                     var matchedRows = 0
@@ -135,6 +157,7 @@ internal object MemorySpeakerJobs {
                 AtomicFile(File(folder,"${it.file.nameWithoutExtension}.pcm")).delete()
             }
         }
+        signals.trySend(context.applicationContext)
     }
     private suspend fun update(context: Context, id: String, match: SpeakerMatch, enabledSince: Long) {
         SessionStore.locked(context) { db ->

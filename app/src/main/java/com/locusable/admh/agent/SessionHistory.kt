@@ -16,10 +16,31 @@ internal object SessionHistory {
         }
         val kept = mutableListOf<List<JSONObject>>()
         var tokens = 0
+        val budget = TOKEN_BUDGET - 3500
         while (units.isNotEmpty()) {
-            val unit = units.last()
-            val cost = ContextTokens.input(JSONArray(unit))
-            if (tokens + cost > TOKEN_BUDGET / 2) break
+            val original = units.last()
+            var unit: List<JSONObject> = original
+            var cost = ContextTokens.input(JSONArray(unit))
+            if (kept.isEmpty() && cost > budget) {
+                unit = original.map { event ->
+                    if (event.optString("role") != "tool") event else {
+                        val index = (0 until history.length()).first { history.getJSONObject(it) === event }
+                        val content = event.getString("content")
+                        val preview = ContextTokens.take(content, 1800)
+                        JSONObject().put("role", "tool").put("callId", event.getString("callId"))
+                            .put("tool", event.getString("tool"))
+                            .put("content", JSONObject().put("content", preview).put("truncated", true)
+                                .put("event", index).put("next_offset", preview.length).put("has_more", preview.length < content.length)
+                                .put("instruction", "这是工具结果的部分原文；用 read_session 按 event 和 next_offset 补读，不要重复调用原工具。").toString())
+                    }
+                }
+                cost = ContextTokens.input(JSONArray(unit))
+                if (cost > budget) {
+                    unit = unit.filter { it.optString("role") == "tool" }.takeLast(1)
+                    cost = ContextTokens.input(JSONArray(unit))
+                }
+            }
+            if (unit.isEmpty() || tokens + cost > budget) break
             units.removeAt(units.lastIndex)
             kept.add(0, unit)
             tokens += cost
