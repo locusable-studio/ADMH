@@ -132,13 +132,6 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     Column(Modifier.fillMaxSize().testTag("agent-home"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
 
         SettingsPageTitle(appText(R.string.app_name), actions = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(appText(R.string.memory_capture_label), style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Switch(capture.recording, onCheckedChange = onCapture, enabled = captureAllowed && !capture.stopping,
-                    modifier = Modifier.semantics { contentDescription = appText(R.string.memory_capture_label) })
-            }
-            Spacer(Modifier.width(8.dp))
             FilledTonalIconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp),
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.surface,
@@ -155,6 +148,18 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             if (!capturePermissionsAllowed) SettingsRow(appText(R.string.permissions), appText(R.string.capture_permissions_hint), R.drawable.ic_nav_permission,
                 enabled = true) { onOpenPrerequisite("权限") }
         }
+        }
+        Surface(Modifier.fillMaxWidth(), shape = com.locusable.admh.ui.components.AppShapes.container,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(appText(R.string.memory_capture_label), style = MaterialTheme.typography.titleMedium)
+                Switch(capture.recording, onCheckedChange = onCapture,
+                    enabled = captureAllowed && !capture.stopping,
+                    modifier = Modifier.semantics { contentDescription = appText(R.string.memory_capture_label) })
+            }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
