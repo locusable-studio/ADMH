@@ -26,6 +26,11 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         db.setForeignKeyConstraintsEnabled(true)
     }
 
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        com.locusable.admh.data.memory.TopicVectors.open(db)
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
             CREATE TABLE recording (

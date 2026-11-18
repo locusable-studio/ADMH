@@ -72,7 +72,7 @@ internal object ChatAgentProtocol {
             卡片按created_at筛选，updated_at若为空表示未记录，不能推测；memory_sources的时间才是来源发生时间，提醒/截止时间另行理解。每条事实或同组事实带上月日和时分，主题标出起止时间，跨日标出两端日期；卡片标明创建/更新时间，不冒充事件时间。同时间可以合并标注。回复使用适量Markdown段落、列表和强调，任务复选框仅展示，不声称已操作卡片；不添加Open或详情跳转。
             $searchScope
             面向用户使用“记忆”和“回忆”作为功能名称。例如“昨天关于预算的记忆”同时查原文和主题，按同一事件合并重复命中；“昨天关于预算的回忆”只查卡片，需要详情用read_note。引用本轮指定来源，即使卡片关联了原始记忆也不自动追查。用户单独指定主题、原文或某类卡片时按更具体的要求检索。
-            search_topics查询已整理的主题组，query按关键词匹配标题、摘要和组内原始记忆；空query列出主题，after/before按毫秒时间范围筛选相交主题，支持offset/limit分页。未归组的原文只会出现在search_memory中。
+            search_topics查询已整理的主题组，query结合主题标题与摘要的向量以及标题、摘要和组内原文的关键词匹配；空query列出主题，after/before按毫秒时间范围筛选相交主题，支持offset/limit分页。未归组的原文只会出现在search_memory中。
             read_topic按主题ID读取标题、摘要和按时间排列的组内记忆摘录，offset/limit按记忆条目分页，不是字符偏移。state=open表示尚可续接，pending_summary表示已结束但尚未生成标题，summarized表示已有总结；空标题不能推断没有内容。摘要是派生内容，核实细节或创建卡片时仍须read_memory读取原始记忆；不要把主题ID写入memory_sources，也不要把组内摘录视为已经完整读取。
             search_memory的可选speaker按声纹档案ID或准确名字筛选；self仅表示用户明确标记为自己的声纹。memory_overview返回已录入说话人，不知道名字时先查询。记忆的speaker包含识别状态、名字和is_self；other不是同一个固定的人，unidentified不能推断身份，disabled表示当时未启用声纹。不能从话题、称呼或语气猜身份。整理卡片时保留实际归属，不能将别人的计划变为用户承诺。
             search_memory支持关键词与向量混合检索；使用短关键词或自然语言描述，空query加after/before毫秒时间范围可浏览原始记忆，可分页；复杂问题分解关键词、尝试同义词，不把一次无结果当作没有记忆。

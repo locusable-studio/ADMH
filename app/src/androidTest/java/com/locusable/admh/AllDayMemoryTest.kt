@@ -107,6 +107,15 @@ class AllDayMemoryTest {
             rows.forEach { MemoryStore.save(context, it) }
             MemoryTopics.commit(context, TopicBatch(rows, null, emptyList()),
                 listOf(TopicDraft(rows.map { it.id }, false)))
+            val vectors = com.locusable.admh.data.memory.TopicVectors
+            val source = vectors.pending(context).single()
+            val embedding = FloatArray(384) { if (it == 0) 1f else 0f }
+            vectors.save(context, source, embedding)
+            assertTrue(vectors.pending(context).isEmpty())
+            SessionStore.locked(context) { db ->
+                val semantic = MemoryTopicTools.search(db, "semantic-only", 1500, 3000, 0, 10, embedding)
+                assertEquals(source.id, semantic.getJSONArray("topics").getJSONObject(0).getString("id"))
+            }
             SessionStore.locked(context) { db ->
                 val search = MemoryTopicTools.search(db, "数据库", 1500, 3000, 0, 10)
                 val topics = search.getJSONArray("topics")

@@ -75,7 +75,7 @@ class AdmhApplication : Application() {
         }
         scope.launch {
             var recovering = true
-            combine(CardRepository.changes, com.locusable.admh.data.memory.MemoryStore.changes, EmbeddingModelStore.get(this@AdmhApplication).state) { _, _, model -> model }
+            combine(CardRepository.changes, com.locusable.admh.data.memory.MemoryStore.changes, com.locusable.admh.data.memory.MemoryTopics.changes, EmbeddingModelStore.get(this@AdmhApplication).state) { _, _, _, model -> model }
                 .debounce(1500)
                 .collect { model ->
                     IndexingStatus.modelAvailable = model == EmbeddingModelState.Ready

@@ -16,10 +16,11 @@ internal object MemoryTopicTools {
             .put("source_count", count)
     }
 
-    fun search(db: SQLiteDatabase, query: String, after: Long, before: Long, offset: Int, limit: Int): JSONObject {
+    fun search(db: SQLiteDatabase, query: String, after: Long, before: Long, offset: Int, limit: Int, vector: FloatArray? = null): JSONObject {
         require(query.length <= 300 && after >= 0 && before >= after && offset in 0..100_000 && limit in 1..20)
         val text = query.trim()
-        val ids = if (before == after) emptyList() else db.rawQuery("""
+        val hybrid = vector != null && text.isNotEmpty() && before > after
+        val lexical = if (before == after) emptyList() else db.rawQuery("""
             SELECT t.id FROM memory_topic t
             WHERE t.started_at<? AND t.ended_at>=?
               AND (?='' OR instr(lower(t.title || ' ' || t.provisional_title),lower(?))>0 OR instr(lower(t.summary),lower(?))>0
@@ -27,9 +28,16 @@ internal object MemoryTopicTools {
                   WHERE s.topic_id=t.id AND instr(lower(m.text),lower(?))>0))
             ORDER BY t.started_at DESC,t.id DESC LIMIT ? OFFSET ?
         """.trimIndent(), arrayOf(before.toString(), after.toString(), text, text, text, text,
-            (limit + 1).toString(), offset.toString())).use { c ->
+            (if (hybrid) -1 else limit + 1).toString(), (if (hybrid) 0 else offset).toString())).use { c ->
             buildList { while (c.moveToNext()) add(c.getString(0)) }
         }
+        val ids = if (hybrid) {
+            val scores = linkedMapOf<String, Double>()
+            for (ranking in listOf(lexical, TopicVectors.ranked(db, checkNotNull(vector), after, before))) {
+                ranking.forEachIndexed { index, id -> scores[id] = (scores[id] ?: 0.0) + 1.0 / (61 + index) }
+            }
+            scores.entries.sortedByDescending { it.value }.drop(offset).take(limit + 1).map { it.key }
+        } else lexical
         return JSONObject().put("status", "ok")
             .put("topics", JSONArray(ids.take(limit).map { metadata(db, checkNotNull(MemoryTopics.topic(db, it))) }))
             .put("has_more", ids.size > limit).put("next_offset", offset + minOf(limit, ids.size))

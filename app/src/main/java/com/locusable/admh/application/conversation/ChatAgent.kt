@@ -135,7 +135,7 @@ internal class ChatAgent(
                 com.locusable.admh.data.memory.MemoryVectors.search(context, args.getString("query"),
                     queryWindow.after, queryWindow.before, args.optInt("offset", 0), limit + 1, speaker = args.optString("speaker"))
             } else null
-            val conversationVector = if (call.name == "recall_conversation")
+            val queryVector = if (call.name == "recall_conversation" || call.name == "search_topics")
                 com.locusable.admh.data.session.ConversationVectors.embedQuery(context, call.arguments) else null
             val search = if (call.name == "search_notes") search(call.arguments, queryWindow) else null
             currentCoroutineContext().ensureActive()
@@ -150,7 +150,7 @@ internal class ChatAgent(
                             val args = call.arguments
                             ToolResult(com.locusable.admh.data.memory.MemoryTopicTools.search(db,
                                 args.getString("query"), queryWindow.after, queryWindow.before,
-                                args.optInt("offset", 0), args.optInt("limit", 10)))
+                                args.optInt("offset", 0), args.optInt("limit", 10), queryVector))
                         }
                         "read_topic" -> {
                             val args = call.arguments
@@ -213,7 +213,7 @@ internal class ChatAgent(
                             if (more) changes.remove(20)
                             ToolResult(JSONObject().put("status", "ok").put("changes", changes).put("has_more", more).put("next_offset", offset + changes.length()))
                         }
-                        "recall_conversation" -> ToolResult(ConversationRecall.query(db, active.sessionId, call.arguments, queryWindow, conversationVector))
+                        "recall_conversation" -> ToolResult(ConversationRecall.query(db, active.sessionId, call.arguments, queryWindow, queryVector))
                         "update_task" -> {
                             require(call.arguments.toString().length <= 8000)
                             db.execSQL("UPDATE harness_run SET task = ?, updated_at = ? WHERE id = ?", arrayOf(call.arguments.toString(), System.currentTimeMillis(), active.id))
