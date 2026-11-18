@@ -25,7 +25,29 @@ class TaskAgentTest {
     private fun cards(vararg values: JSONObject) = JSONObject().put("cards", JSONArray(values.toList()))
     private fun input() = JSONArray().put(JSONObject().put("role", "user").put("content", JSONArray().put(source).toString()))
 
-    @Test fun unknownEvidenceCanBeRepairedBeforeFinish() = runBlocking {
+    @Test fun tinyContextPagesAreRejectedAndNormalPagesRemainBounded() = runBlocking {
+        val commands = ArrayDeque(listOf(
+            toolResponse("read_context",JSONObject().put("section","sources").put("limit",100)),
+            toolResponse("read_context",JSONObject().put("section","sources").put("limit",4000)),
+            toolResponse("extract_memories",cards(card())),
+            toolResponse("finish",JSONObject())))
+        var calls = 0
+        runTaskAgent(config,input(),skill(),mapOf("sources" to "原始资料".repeat(2000))) { _,_,body ->
+            calls++
+            if (calls in 2..3) {
+                val input = body.getJSONArray("input")
+                val output = JSONObject(input.getJSONObject(input.length()-1).getString("output"))
+                if (calls == 2) assertTrue(output.has("error")) else {
+                    assertEquals(4000,output.getInt("next_offset"))
+                    assertTrue(output.getBoolean("has_more"))
+                }
+            }
+            commands.removeFirst()
+        }
+        assertEquals(4,calls)
+    }
+    @Test fun unknownEvidenceCanBeRepairedBeforeFinish()
+ = runBlocking {
         val commands = ArrayDeque(listOf(
             toolResponse("extract_memories", cards(card("invented"))),
             toolResponse("read_context", JSONObject().put("section", "sources")),
