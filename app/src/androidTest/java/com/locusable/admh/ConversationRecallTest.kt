@@ -1,8 +1,8 @@
 package com.locusable.admh
 
 import android.database.sqlite.SQLiteDatabase
-import com.locusable.admh.agent.QueryWindow
-import com.locusable.admh.application.harness.ConversationRecall
+import com.locusable.admh.application.conversation.ConversationRecall
+import com.locusable.admh.domain.query.QueryWindow
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test

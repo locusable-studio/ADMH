@@ -5,12 +5,13 @@ import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
 import com.locusable.admh.capture.AmbientChunk
 import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.speech.*
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.File
-import java.util.UUID
 
 class AudioPipelineTest {
     private suspend fun isolated(block: suspend (Context) -> Unit) {
@@ -88,6 +89,38 @@ class AudioPipelineTest {
         }
     }
 
+    @Test fun failedSpeakerInferenceRetainsAudioAndLaterJobsResumeAfterRetry() = runBlocking {
+        isolated { context ->
+            com.locusable.admh.data.settings.SpeakerRecognitionPreferences.preferences(context).edit().putLong("enabled-since",0L).commit()
+            val profile = com.locusable.admh.speaker.SpeakerStore.save(context,null,"测试",floatArrayOf(1f,0f),false)
+            val rows = listOf(1000L, 10000L, 20000L).mapIndexed { index, start ->
+                com.locusable.admh.domain.memory.MemorySegment("retry-$index","same",start,start + 500,"第${index}句。")
+            }
+            MemoryStore.saveSegments(context, rows)
+            rows.forEach { row ->
+                com.locusable.admh.speaker.MemorySpeakerJobs.enqueue(context,"${row.startedAt}-${row.id}",
+                    FloatArray(8000) { .2f },row.startedAt,"same",0,listOf(row),schedule=false)
+            }
+            var calls = 0
+            try {
+                com.locusable.admh.speaker.MemorySpeakerJobs.drain(context) { audio ->
+                    if (++calls == 2) throw IllegalStateException("temporary inference failure")
+                    listOf(com.locusable.admh.speaker.SpeakerSpan(0,audio.size,
+                        com.locusable.admh.speaker.SpeakerMatch(profile,"matched",.9f)))
+                }
+                fail("Expected inference failure")
+            } catch (_: IllegalStateException) { }
+            assertEquals(1, MemoryStore.list(context).count { it.speaker.status == "matched" })
+            assertTrue(com.locusable.admh.speaker.MemorySpeakerJobs.pendingBytes(context) > 0)
+            com.locusable.admh.speaker.MemorySpeakerJobs.drain(context) { audio ->
+                listOf(com.locusable.admh.speaker.SpeakerSpan(0,audio.size,
+                    com.locusable.admh.speaker.SpeakerMatch(profile,"matched",.9f)))
+            }
+            assertEquals(3, MemoryStore.list(context).count { it.speaker.id == profile })
+            assertEquals(0L, com.locusable.admh.speaker.MemorySpeakerJobs.pendingBytes(context))
+        }
+    }
+
     @Test fun togglingSpeakerOffDiscardsQueuedIdentityWithoutRemovingText() = runBlocking {
         isolated { context ->
             com.locusable.admh.data.settings.SpeakerRecognitionPreferences.preferences(context).edit().putLong("enabled-since",0L).commit()
@@ -127,7 +160,7 @@ class AudioPipelineTest {
 
     @Test fun existingPunctuationOnlyTopicIsMarkedAsHavingNoContent() = runBlocking {
         isolated { context ->
-            com.locusable.admh.data.harness.HarnessStore.locked(context) { db ->
+            com.locusable.admh.data.session.SessionStore.locked(context) { db ->
                 db.execSQL("INSERT INTO ambient_memory(id,session_id,started_at,ended_at,text) VALUES ('legacy-dot','s',1000,2000,'.')")
                 db.execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision) VALUES ('legacy-topic','','',1000,2000,1)")
                 db.execSQL("INSERT INTO memory_topic_source(memory_id,topic_id) VALUES ('legacy-dot','legacy-topic')")

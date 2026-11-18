@@ -1,5 +1,8 @@
 package com.locusable.admh.agent
 
+import com.locusable.admh.application.conversation.ChatAgentProtocol
+import com.locusable.admh.domain.query.QueryWindow
+import com.locusable.admh.tools.JsonSchema
 import java.time.Instant
 import org.json.JSONArray
 import org.json.JSONObject
@@ -59,11 +62,11 @@ class QueryWindowTest {
         assertTrue(rows.getJSONObject(0).getString("started_at_local").endsWith("+08:00"))
     }
     @Test fun allSearchToolsExposeTimeScopeButContextNeighborsRemainCounts() {
-        val schemas = com.locusable.admh.ai.NoteHarnessProtocol.schemas()
+        val schemas = com.locusable.admh.application.conversation.ChatAgentProtocol.schemas()
         for (name in QueryWindow.searchTools) {
             val schema = schemas.getValue(name)
             assertTrue(schema.getJSONObject("properties").has("time_scope"))
-            com.locusable.admh.agent.skill.SkillSchema.validate(name, schema,
+            com.locusable.admh.tools.JsonSchema.validate(name, schema,
                 JSONObject().apply {
                     if (name.startsWith("search_")) put("query", "")
                     put("time_scope", "explicit").put("after", 100).put("before", 200)

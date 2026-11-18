@@ -13,11 +13,11 @@ class ArchitectureBoundaryTest {
 
     @Test fun domainAndAgentDoNotDependOnAndroidStorageOrPresentation() {
         val violations = mutableListOf<String>()
-        for (layer in listOf("domain", "agent")) {
+        for (layer in listOf("domain", "agent", "tools", "skill")) {
             File(root, layer).walkTopDown().filter { it.extension == "kt" }.forEach { file ->
                 file.readLines().forEachIndexed { index, line ->
                     if (line.startsWith("import android.") || line.startsWith("import androidx.") ||
-                        Regex("com\\.locusable\\.cuip\\.(ui|data|application|ai)\\.").containsMatchIn(line) ||
+                        Regex("com\\.locusable\\.admh\\.(ui|data|application|ai)\\.").containsMatchIn(line) ||
                         line.startsWith("import com.locusable.admh.R") || line.startsWith("import com.locusable.admh.appText")) {
                         violations += "${file.relativeTo(root)}:${index + 1}: $line"
                     }
@@ -29,12 +29,12 @@ class ArchitectureBoundaryTest {
 
     @Test fun dataDoesNotDependOnUiOrApplicationCoordinators() {
         val violations = File(root, "data").walkTopDown().filter { it.extension == "kt" }
-            .filter { Regex("com\\.locusable\\.cuip\\.(ui|application)\\.").containsMatchIn(it.readText()) }.toList()
+            .filter { Regex("com\\.locusable\\.admh\\.(ui|application)\\.").containsMatchIn(it.readText()) }.toList()
         assertTrue(violations.joinToString(), violations.isEmpty())
     }
 
     @Test fun uiUsesRepositoriesAndTypedResultsInsteadOfStorageInternals() {
-        val forbidden = Regex("org\\.json\\.|com\\.locusable\\.cuip\\.data\\.(RecordStorage|RecordingDatabase)")
+        val forbidden = Regex("org\\.json\\.|com\\.locusable\\.admh\\.data\\.(RecordStorage|RecordingDatabase)")
         val violations = File(root, "ui").walkTopDown().filter { it.extension == "kt" }
             .filter { forbidden.containsMatchIn(it.readText()) }.toList()
         assertTrue(violations.joinToString(), violations.isEmpty())

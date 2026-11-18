@@ -5,23 +5,24 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import com.locusable.admh.data.harness.createHarnessTables
-import com.locusable.admh.data.harness.createConversationVectors
 import com.locusable.admh.data.memory.createDailyMemorySummaries
-import com.locusable.admh.capture.createMemoryProcessingQueue
-import com.locusable.admh.data.memory.createMemoryTopics
-import com.locusable.admh.data.memory.createStandaloneMemories
+import com.locusable.admh.data.memory.createMemoryProcessingQueue
 import com.locusable.admh.data.memory.createMemoryTables
-import com.locusable.admh.speaker.createSpeakerTables
-import com.locusable.admh.speaker.allowDuplicateSpeakerNames
+import com.locusable.admh.data.memory.createMemoryTopics
 import com.locusable.admh.data.memory.createMemoryVectors
+import com.locusable.admh.data.memory.createStandaloneMemories
+import com.locusable.admh.data.session.createConversationVectors
+import com.locusable.admh.data.session.createSessionTables
+import com.locusable.admh.data.session.createTaskSessions
+import com.locusable.admh.speaker.allowDuplicateSpeakerNames
+import com.locusable.admh.speaker.createSpeakerTables
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** The recording store serializes access. Only one database handle is needed per app process. */
 internal class RecordingDatabase private constructor(context: Context, path: String) :
-    SQLiteOpenHelper(context, path, null, 17) {
+    SQLiteOpenHelper(context, path, null, 18) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -81,7 +82,8 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         """.trimIndent())
         db.execSQL("CREATE INDEX indexed_term_lookup ON indexed_term(term, card_id)")
         db.createRecordingDetails()
-        db.createHarnessTables()
+        db.createSessionTables()
+        db.createTaskSessions()
         db.createConversationVectors()
         db.createMemoryTables()
         db.createMemoryTopics()
@@ -93,6 +95,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 18) db.createTaskSessions()
         if (oldVersion in 8..16) db.allowDuplicateSpeakerNames()
         if (oldVersion < 12) db.createStandaloneMemories()
         if (oldVersion < 5) db.createMemoryTables()
@@ -119,7 +122,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
             }
             db.createDailyMemorySummaries()
         }
-        if (oldVersion < 4) db.createHarnessTables()
+        if (oldVersion < 4) db.createSessionTables()
         if (oldVersion < 14) db.createConversationVectors()
         if (oldVersion < 15) {
             val now = System.currentTimeMillis()

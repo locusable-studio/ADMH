@@ -1,8 +1,8 @@
 package com.locusable.admh
 
 import androidx.test.platform.app.InstrumentationRegistry
-import com.locusable.admh.agent.IntakeAgent
 import com.locusable.admh.ai.AiSettings
+import com.locusable.admh.application.intake.IntakeAgent
 import com.locusable.admh.application.intake.IntakeCommitter
 import com.locusable.admh.application.intake.IntakeWorker
 import com.locusable.admh.application.reminders.ReminderDelivery

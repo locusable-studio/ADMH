@@ -4,9 +4,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object AgentTranscript {
-    fun toolResult(callId: String, tool: String, result: JSONObject): JSONObject = JSONObject()
-        .put("role", "tool").put("callId", callId).put("tool", tool)
-        .put("content", result.toString())
+    fun toolResult(callId: String, tool: String, result: JSONObject): JSONObject {
+        val visible = JSONObject(result.toString())
+        val prepared = visible.remove("_prepared")
+        return JSONObject().put("role", "tool").put("callId", callId).put("tool", tool)
+            .put("content", visible.toString()).apply {
+                if (prepared != null) put("prepared", prepared)
+            }
+    }
 
     fun modelInput(events: JSONArray): JSONArray = JSONArray().apply {
         val calls = mutableSetOf<String>()

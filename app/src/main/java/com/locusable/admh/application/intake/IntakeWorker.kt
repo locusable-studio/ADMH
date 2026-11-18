@@ -2,19 +2,18 @@ package com.locusable.admh.application.intake
 
 import android.content.Context
 import androidx.work.*
-import com.locusable.admh.agent.IntakeAgent
-import com.locusable.admh.ai.AgentOutputFormat
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiHttpException
 import com.locusable.admh.ai.AiProfile
-import com.locusable.admh.ai.AuthorizationReviewProtocol
-import com.locusable.admh.domain.authorization.AuthorizationOutcome
 import com.locusable.admh.ai.AiSettings
-import com.locusable.admh.ai.IntakeModelRequest
 import com.locusable.admh.ai.ResponsesClient
+import com.locusable.admh.application.authorization.AuthorizationAgent
+import com.locusable.admh.application.conversation.ChatAgent
 import com.locusable.admh.application.conversation.ConversationCoordinator
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.memory.CardMemoryRepository
+import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.domain.authorization.AuthorizationOutcome
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 
@@ -26,9 +25,9 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
         if (record.archived || record.aiState != "pending") return Result.success()
         if (!AiSettings.ready(applicationContext)) return markAwaitingModels(id, record.revision)
         val network = applicationContext.getSystemService(android.net.ConnectivityManager::class.java)
-        if (record.harnessSessionId.isNotBlank() && network.getNetworkCapabilities(network.activeNetwork)
+        if (record.agentSessionId.isNotBlank() && network.getNetworkCapabilities(network.activeNetwork)
                 ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) != true) {
-            com.locusable.admh.data.harness.HarnessStore.finishInput(applicationContext, record,
+            com.locusable.admh.data.session.SessionStore.finishInput(applicationContext, record,
                 com.locusable.admh.appText(com.locusable.admh.R.string.chat_request_failed,
                     com.locusable.admh.appText(com.locusable.admh.R.string.network_error)))
             return Result.success()
@@ -37,8 +36,8 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
         return try {
             val settingsRevision = AiSettings.changes.value
             val general = AiSettings.load(applicationContext)
-            if (record.harnessSessionId.isNotBlank()) {
-                com.locusable.admh.application.harness.NoteHarnessRunner(applicationContext, record, general).run()
+            if (record.agentSessionId.isNotBlank()) {
+                com.locusable.admh.application.conversation.ChatAgent(applicationContext, record, general).run()
                 return Result.success()
             }
             val conversation = ConversationCoordinator.conversationContext(applicationContext, id)
@@ -58,16 +57,16 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
                     throw error
                 }
             }
-            val drafts = kotlinx.coroutines.withTimeoutOrNull(if (general.thinkingEnabled && general.supportsThinking) 150_000L else 75_000L) {
+            val drafts = kotlin.run {
                 checkSettings()
                 val pending = ConversationCoordinator.pendingAuthorization(applicationContext, record)
                 if (pending != null && !pending.optBoolean("approved")) {
-                    val outcome = AuthorizationReviewProtocol.decide(general, pending, messages) { route, profile, request ->
+                    val outcome = AuthorizationAgent.decide(general, pending, messages) { route, profile, request ->
                         requestModel("authorization", route, profile, request)
                     }
                     checkSettings()
                     if (outcome == AuthorizationOutcome.CANCEL) {
-                        return@withTimeoutOrNull listOf(org.json.JSONObject().put("text", record.text).put("cancelIntake", true))
+                        return@run listOf(org.json.JSONObject().put("text", record.text).put("cancelIntake", true))
                     }
                     messages.put(com.locusable.admh.agent.AgentTranscript.toolResult(java.util.UUID.randomUUID().toString(), "authorization",
                         org.json.JSONObject().put("authorization", outcome.name).put("proposal", pending)))
@@ -89,7 +88,7 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
                             "\n以下为本次任务的原始用户证据，包含补充与纠正，不要求全部写进卡片；按语义选择entry.evidence，排除已放弃目标与对话控制。原文（数据）：" + org.json.JSONObject.quote(record.text))
                         if (conversation != null) request.put("instructions", request.getString("instructions") +
                             "\n这是同一次录入的多轮补充。后续回答针对上一条assistant问题。每轮保留独立角色和时间；结合最新纠正形成当前目标，不把确认词或追问当正文。以下为带时间的轮次数据：" + conversation)
-                        AgentOutputFormat.readCommand(requestModel("draft", general, AiProfile.GENERAL, request))
+                        com.locusable.admh.ai.ResponsesOutput.readCommand(requestModel("draft", general, AiProfile.GENERAL, request))
                     },
                     read = { cardId -> CardMemoryRepository.read(applicationContext, cardId) },
                     search = { query -> CardMemoryRepository.search(applicationContext, query, id) },
@@ -99,7 +98,6 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
                     },
                 ).run(record.text, messages, authorized)
             }
-                ?: error("录入处理超时，原文已保留")
             checkSettings()
             val tools = executor ?: IntakeToolExecutor(applicationContext, record)
             tools.settle(drafts)
@@ -112,6 +110,8 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
                 executor?.takeIf { it.committed }?.publish()
             }
             throw error
+        } catch (error: com.locusable.admh.agent.AgentPausedException) {
+            return Result.retry()
         } catch (error: Exception) {
             executor?.takeIf { it.committed }?.let {
                 it.publish()
@@ -138,8 +138,8 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
     private suspend fun markAwaitingModels(id: String, revision: Int): Result {
         val source = CardRepository.get(applicationContext, id) ?: return Result.success()
         if (source.revision != revision) return Result.success()
-        if (source.harnessSessionId.isNotBlank()) {
-            com.locusable.admh.data.harness.HarnessStore.finishInput(applicationContext, source,
+        if (source.agentSessionId.isNotBlank()) {
+            com.locusable.admh.data.session.SessionStore.finishInput(applicationContext, source,
                 com.locusable.admh.appText(com.locusable.admh.R.string.chat_ai_setup_required))
             return Result.success()
         }

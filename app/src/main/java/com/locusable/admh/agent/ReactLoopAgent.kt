@@ -1,0 +1,35 @@
+package com.locusable.admh.agent
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal class ReactLoopAgent(
+    private val journal: SessionJournal,
+    private val next: suspend (JSONArray) -> JSONObject,
+    private val shouldContinue: suspend (completedSteps: Int) -> Boolean = { true },
+) : Agent {
+    override suspend fun run(): RunState {
+        var completedSteps = 0
+        try {
+            while (shouldContinue(completedSteps)) {
+                currentCoroutineContext().ensureActive()
+                val call = journal.pending() ?: journal.accept(next(journal.context()))
+                currentCoroutineContext().ensureActive()
+                val state = journal.execute(call)
+                if (state != RunState.RUNNING) return state
+                completedSteps++
+            }
+            journal.pause("本次处理已暂停，已完成的修改已保存。可以继续，也可以补充或取消任务。")
+            return RunState.PAUSED
+        } catch (error: CancellationException) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                try { journal.pause("处理已中断，已完成的操作和待执行步骤已保留。") }
+                catch (checkpointError: Exception) { error.addSuppressed(checkpointError) }
+            }
+            throw error
+        }
+    }
+}

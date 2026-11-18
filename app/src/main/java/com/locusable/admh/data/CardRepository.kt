@@ -14,6 +14,7 @@ import com.locusable.admh.data.RecordStorage.sourceId
 import com.locusable.admh.data.RecordStorage.validId
 import com.locusable.admh.data.RecordStorage.write
 import com.locusable.admh.data.index.ContentVectors
+import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.authorization.ConfirmationSession
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.ConversationLimit
@@ -72,7 +73,7 @@ internal object CardRepository {
             .put("durationMillis", durationMillis)
             .put("schemaVersion", 1).put("confirmationSession", ConfirmationSession.current).put("vectorEligible", true).put("category", "pending").put("aiState", if (aiReady) "pending" else "awaiting_model")
             .put("revision", 0).put("zoneId", java.time.ZoneId.systemDefault().id)
-        if (harness) record.put("harnessSessionId", com.locusable.admh.data.harness.HarnessStore.sessionLocked(context))
+        if (harness) record.put("harnessSessionId", com.locusable.admh.data.session.SessionStore.sessionLocked(context))
         else if (conversationHistory != null) record.put("conversationHistory", org.json.JSONArray(conversationHistory))
         persist(context, id, record)
         markChanged(context, id)

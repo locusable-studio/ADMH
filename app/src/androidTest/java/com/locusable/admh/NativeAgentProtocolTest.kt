@@ -2,6 +2,9 @@ package com.locusable.admh
 
 import com.locusable.admh.agent.*
 import com.locusable.admh.ai.*
+import com.locusable.admh.application.intake.IntakeAgent
+import com.locusable.admh.application.intake.IntakeModelRequest
+import com.locusable.admh.application.intake.IntakeProtocol
 import com.locusable.admh.domain.memory.CardMemory
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -15,7 +18,7 @@ class NativeAgentProtocolTest {
             .put("summary", JSONArray()).put("encrypted_content", "encrypted"))
             .put(JSONObject().put("type", "function_call").put("call_id", "call_1")
                 .put("name", "search").put("arguments", """{"query":"车"}"""))
-        val raw = AgentOutputFormat.readCommand(JSONObject().put("status", "completed").put("output", items).toString())
+        val raw = com.locusable.admh.ai.ResponsesOutput.readCommand(JSONObject().put("status", "completed").put("output", items).toString())
         val events = JSONArray().put(JSONObject().put("role", "assistant").put("callId", "call_1").put("content", raw))
             .put(AgentTranscript.toolResult("call_1", "search", JSONObject().put("candidates", JSONArray())))
         val input = AgentTranscript.modelInput(events)
@@ -73,7 +76,7 @@ class NativeAgentProtocolTest {
         assertEquals(5, calls)
         assertEquals("card-34", result.single().getJSONArray("queryCards").getJSONObject(0).getString("id"))
     }
-private fun textResponse(text: String) = AgentOutputFormat.readCommand(JSONObject().put("status", "completed")
+private fun textResponse(text: String) = com.locusable.admh.ai.ResponsesOutput.readCommand(JSONObject().put("status", "completed")
     .put("output", JSONArray().put(JSONObject().put("type", "message").put("role", "assistant")
         .put("content", JSONArray().put(JSONObject().put("type", "output_text").put("text", text))))).toString())
 
@@ -110,7 +113,7 @@ private fun textResponse(text: String) = AgentOutputFormat.readCommand(JSONObjec
         .put(JSONObject().put("type", "function_call").put("call_id", "b").put("name", "read").put("arguments", "{}"))
     var calls = 0
     IntakeAgent(next = { history ->
-        if (calls++ == 0) AgentOutputFormat.readCommand(JSONObject().put("status", "completed").put("output", items).toString()) else {
+        if (calls++ == 0) com.locusable.admh.ai.ResponsesOutput.readCommand(JSONObject().put("status", "completed").put("output", items).toString()) else {
             val projected = AgentTranscript.modelInput(history)
             val outputs = (0 until projected.length()).map { projected.getJSONObject(it) }.filter { it.optString("type") == "function_call_output" }
             assertEquals(listOf("a", "b"), outputs.map { it.getString("call_id") })

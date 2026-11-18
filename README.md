@@ -67,7 +67,7 @@ flowchart TD
 
 主题按时间顺序处理，只能延续最后一个主题或开始新主题，不跨越已形成的时间线回填旧主题。不使用固定五分钟间隔强制拆组。尚未结束的主题可以继续补充，结束后生成最终标题与摘要。
 
-全天总结面向已经结束的本地日期，通过后台队列生成，按主题组织二级标题和段落。总结依据实际记忆，不补写材料不足、待确认事项或可靠性评价，也不把讨论、设想写成已发生的事实。午夜是日期边界，实际执行时间受 Android 后台调度影响。
+全天总结面向已经结束的本地日期，通过后台队列生成。先综合当天全部回忆卡片与主题概览形成整天的主线，再通过 `read_day_topic`、`read_day_card` 和原文工具核对细节，将增量原文融入完整叙述。正文只使用自然段，以时间推进、主线穿插和自然过渡描述整天，不使用二级标题或分章节清单。总结依据实际记忆，不虚构因果或情绪，也不把讨论、设想写成已发生的事实；原文明示的未决安排仍予保留。午夜是日期边界，实际执行时间受 Android 后台调度影响。
 
 ### 回忆卡片
 
@@ -129,7 +129,22 @@ WorkManager 是可延迟的后台调度，不保证整点或固定秒数执行�
 
 ### 工具执行
 
-`NoteHarnessRunner` 负责模型与工具的循环，保存会话、工具调用、执行结果和变更记录。模型提出操作，应用负责参数校验、权限约束、版本检查与提交。
+`AgentLoop` 是运行入口工厂，`ReactLoopAgent : Agent` 驱动模型→工具→观察→继续循环。`SessionJournal` 适配持久化会话，所有模型提出的操作先登记调用，再经 `ToolsService` 校验与执行，成功和失败均形成可观察结果。主聊天、交互录入、授权判断、主题分组、主题摘要、回忆提取、全天总结共用该运行时。
+
+命名及职责逐项对照 dsh 源码固定版本 `ca33fd6843b205e279c7ccb6cb73a472c78f5760`：
+
+- `agent/AgentLoop`、`agent/ReactLoopAgent`、`agent/Agent` 对应上游 [运行入口](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/packages/core/agent-loop/src/index.ts)和[循环实现](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/packages/core/agent-loop/src/agent.ts)。Android 使用协程取消和 WorkManager 续跑。
+- `tools/ToolsService`、`tools/ToolDefinition` 对应上游 [工具注册与分派](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/packages/core/tools/src/index.ts)。每次运行有独立注册范围，拒绝未知工具与不合法参数；批次按模型顺序串行执行，终止后剩余调用不执行。
+- `skill/SkillRegistry`、`skill/SkillDefinition` 对应上游 [Skill 注册](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/packages/skill/skill/src/index.ts)。Skill 是任务指引，目录只展示简介；模型通过 `skill` 加载全文，加载结果保留在工具历史中，执行代码位于工具与业务层。
+- `data/session` 保存会话、调用结果和后台任务检查点；对应上游 [Session 恢复](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/packages/core/session/src/repair.ts)的调用/结果一致性原则。应用的本地写入可通过数据库事务与回执确认；结果不确定的外部副作用不可套用本地事务的重放规则。
+
+业务包按能力归属：`application/conversation` 负责聊天，`application/intake` 负责交互录入，`application/authorization` 解释授权回复，`application/card` 管理卡片工作空间与变更，`application/memory` 组装后台任务。`ai` 仅保留模型配置、Responses 传输和输出解析；`domain` 保留业务数据与规则，`data` 保留存储与查询。旧 Worker 类只作为已调度任务的兼容入口，旧数据库表名和 JSON 键保留以兼容已安装应用。
+
+后台的 `partition_topics`、`summarize_topic`、`extract_memories`、`summarize_day` 是结果工具，分别校验任务产物。`skill` 加载其指引，`save_result` 提交，模型观察实际保存结果后才能 `finish`。`read_context`、`search_sources`、`read_source` 支持补查；`read_session` 分页回看完整会话。原始日志完整保留，上下文投影只保留预算内的完整调用/结果组，省略部分可重新读取。
+
+主聊天的工具结果与卡片变更在同一事务记录。后台 `agent_task_session` 的提交回执与对应业务变更也在同一事务写入；进程在提交后、记录工具结果前退出时，可从回执补回结果而不重复写入。旧原子文件检查点按需迁移。默认不设置回合步数上限（对照上游 agent-loop README 的 No built-in turn budget）；显式生命周期策略要求暂停时进入 PAUSED 并续跑，协程取消保留待执行步骤；录入恢复保存检索候选、草稿、修订和已提交状态。工具普通错误返回模型修正，传输错误保留日志交给调度重试。
+
+这是 dsh 执行契约在 Android 本地业务上的适配，未嵌入 Cordis/Node 插件宿主、PTC、终端工具或文件系统 Skill 发现。模型连接测试、音频识别、向量计算和用户直接操作的系统设置是确定性基础设施，不增加 LLM 决策步骤；它们不绕过业务工具的权限和版本约束。
 
 对模型公开的工具按职责分为：
 

@@ -18,20 +18,8 @@ import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.appText
 import com.locusable.admh.speech.*
 import com.locusable.admh.speech.SpeechModelStore
-import com.locusable.admh.ui.settings.ModelDownloadCard
-import com.locusable.admh.ui.settings.AboutSettingsPage
-import com.locusable.admh.ui.settings.AiConfigurationRow
-import com.locusable.admh.ui.settings.DataMigrationBanner
-import com.locusable.admh.ui.settings.MicrophonePermissionRow
-import com.locusable.admh.ui.settings.PermissionStatusCard
-import com.locusable.admh.ui.settings.SettingsGroup
-import com.locusable.admh.ui.settings.SettingsPageTitle
-import com.locusable.admh.ui.settings.SettingsRow
-import com.locusable.admh.ui.settings.ThemeModeCard
-import com.locusable.admh.ui.settings.VoiceOptions
-import com.locusable.admh.ui.settings.settingLabel
-import com.locusable.admh.ui.settings.settingsContainerColor
 import com.locusable.admh.ui.theme.ThemePreference
+
 @Composable
 internal fun SettingsContent(
     displayProfile: AiProfile?, displayPage: String?, displaySettings: Boolean,

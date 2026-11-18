@@ -1,13 +1,11 @@
 package com.locusable.admh.data.memory
 
-import com.locusable.admh.domain.memory.MemorySegment
-
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.work.*
-import com.locusable.admh.data.harness.HarnessStore
-import com.locusable.admh.data.memory.CardMemoryRepository
 import com.locusable.admh.data.index.ContentVectors
+import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.symbols.*
 import java.nio.ByteBuffer
 import kotlinx.coroutines.*
@@ -20,7 +18,7 @@ internal fun SQLiteDatabase.createMemoryVectors() {
 internal object MemoryVectors {
     val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
     private const val VERSION = "memory-v1:" + EmbeddingModelStore.VERSION
-    suspend fun pending(context: Context): List<MemorySegment> = HarnessStore.locked(context) { db ->
+    suspend fun pending(context: Context): List<MemorySegment> = SessionStore.locked(context) { db ->
         db.rawQuery("SELECT m.id FROM ambient_memory m LEFT JOIN memory_vector v ON v.memory_id=m.id AND v.version=? WHERE v.memory_id IS NULL ORDER BY m.started_at, m.id LIMIT 32", arrayOf(VERSION)).use { cursor ->
             buildList { while (cursor.moveToNext()) MemoryStore.read(db, cursor.getString(0))?.let(::add) }
         }
@@ -28,7 +26,7 @@ internal object MemoryVectors {
     suspend fun save(context: Context, memory: MemorySegment, vector: FloatArray) {
         require(vector.size == ContentVectors.DIMENSIONS && vector.all { it.isFinite() } && vector.any { it != 0f })
         val bytes = ByteBuffer.allocate(vector.size * 4).apply { vector.forEach { putFloat(it) } }.array()
-        HarnessStore.locked(context) { db ->
+        SessionStore.locked(context) { db ->
             if (MemoryStore.read(db, memory.id)?.text == memory.text)
                 db.execSQL("INSERT OR REPLACE INTO memory_vector(memory_id,version,embedding) VALUES(?,?,?)", arrayOf(memory.id, VERSION, bytes))
             changes.value++
@@ -42,7 +40,7 @@ internal object MemoryVectors {
             catch (error: CancellationException) { throw error }
             catch (_: Exception) { null }
             catch (_: LinkageError) { null }
-        HarnessStore.locked(context) { db ->
+        SessionStore.locked(context) { db ->
             if (query.isBlank()) return@locked MemoryStore.search(db, "", after, before, offset, limit, speaker)
             val terms = CardMemoryRepository.terms(query)
             val lexical = mutableListOf<Pair<MemorySegment, Int>>()
@@ -78,4 +76,3 @@ internal object MemoryVectors {
         }
     }
 }
-

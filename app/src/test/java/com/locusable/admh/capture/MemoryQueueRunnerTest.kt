@@ -1,5 +1,8 @@
 package com.locusable.admh.capture
 
+import com.locusable.admh.application.memory.drainMemoryQueue
+import com.locusable.admh.application.memory.nextMemoryStage
+import com.locusable.admh.data.memory.MemoryProcessingJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -42,7 +45,7 @@ class MemoryQueueRunnerTest {
     @Test fun incompleteSubBatchesKeepTheirStageAndYieldWithoutSkipping() = runBlocking {
         val queue = Queue()
         var calls = 0
-        assertFalse(drainMemoryQueue({queue.head()},{queue.advance(it)},{calls++; false},maxSteps=3))
+        assertFalse(drainMemoryQueue({queue.head()},{queue.advance(it)},{calls++; false},maxBatches=3))
         assertEquals(3,calls)
         assertEquals("partition",queue.head()?.stage)
         assertEquals(1L,queue.head()?.id)

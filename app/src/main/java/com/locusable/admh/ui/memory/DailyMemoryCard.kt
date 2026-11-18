@@ -1,12 +1,5 @@
 package com.locusable.admh.ui.memory
 
-import com.locusable.admh.domain.memory.MemoryDay
-import com.locusable.admh.domain.memory.DailyMemorySummary
-import com.locusable.admh.data.memory.DailyMemoryStore
-
-import com.locusable.admh.capture.*
-
-import com.locusable.admh.ui.components.disclosureClick
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,10 +9,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
+import com.locusable.admh.capture.*
+import com.locusable.admh.data.memory.DailyMemoryStore
+import com.locusable.admh.domain.memory.DailyMemorySummary
+import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.ui.components.AppShapes
-import kotlinx.coroutines.CancellationException
+import com.locusable.admh.ui.components.disclosureClick
 import java.time.Instant
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
 
 @Composable
 internal fun DailyMemoryCard(day: MemoryDay, onOpen: (String) -> Unit) {
@@ -37,7 +35,7 @@ internal fun DailyMemoryCard(day: MemoryDay, onOpen: (String) -> Unit) {
         catch(_: Exception) { failed=true }
     }
     val data=summary
-    val result=data?.result
+    val result=data?.result?.let { com.locusable.admh.domain.memory.DailySummaryContent.decode(it.toString()) }
     if(failed) {
         com.locusable.admh.ui.components.AppErrorState(appText(R.string.read_failed)) { retry++ }
         return
@@ -52,11 +50,11 @@ if (result == null) {
         }
         return
     }
-    val preview = remember(result.toString()) {
-        result.getString("body").lineSequence().map { it.trim() }
+    val preview = remember(result.encoded) {
+        result.body.lineSequence().map { it.trim() }
             .firstOrNull { it.isNotBlank() && !it.startsWith("#") }.orEmpty()
     }
-    MemorySummaryCard(result.getString("title"), preview, { onOpen(result.toString()) },
+    MemorySummaryCard(result.title, preview, { onOpen(result.encoded) },
         overline = appText(R.string.memory_daily_summary),
         containerColor = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -65,7 +63,7 @@ if (result == null) {
 }
 
 @Composable
-internal fun DailyMemoryDetail(result: org.json.JSONObject, day: MemoryDay, onBack: () -> Unit) {
+internal fun DailyMemoryDetail(result: com.locusable.admh.domain.memory.DailySummaryContent, day: MemoryDay, onBack: () -> Unit) {
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val back: () -> Unit = { focus.clearFocus(); onBack() }
     androidx.activity.compose.BackHandler(onBack = back)
@@ -74,26 +72,26 @@ internal fun DailyMemoryDetail(result: org.json.JSONObject, day: MemoryDay, onBa
         com.locusable.admh.ui.settings.SettingsBottomBack(appText(R.string.all_day_memory), back)
     }) { padding ->
         com.locusable.admh.ui.components.AppCollectionList(state, padding, header = {
-            com.locusable.admh.ui.settings.SettingsPageTitle(result.getString("title"))
+            com.locusable.admh.ui.settings.SettingsPageTitle(result.title)
         }) {
         item(key = "body") {
             com.locusable.admh.ui.assistant.ConversationMessageText(
-                content = result.getString("body"), fromUser = false, style = MaterialTheme.typography.bodyMedium)
+                content = result.body, fromUser = false, style = MaterialTheme.typography.bodyMedium)
         }
-        val highlights = result.getJSONArray("highlights")
-        if (highlights.length() > 0) {
+        val highlights = result.highlights
+        if (highlights.size > 0) {
             item(key = "highlight-title") {
                 Text(appText(R.string.memory_daily_highlights), style = MaterialTheme.typography.titleSmall)
             }
-            items(highlights.length(), key = { "highlight-$it" }) { index ->
-                val highlight = highlights.getJSONObject(index)
-                fun time(key: String) = Instant.ofEpochMilli(highlight.getLong(key)).atZone(day.zone)
+            items(highlights.size, key = { "highlight-$it" }) { index ->
+                val highlight = highlights[index]
+                fun time(value: Long) = Instant.ofEpochMilli(value).atZone(day.zone)
                     .format(DateTimeFormatter.ofPattern("HH:mm"))
-                Surface(shape = AppShapes.groupedItem(index, highlights.length()), color = MaterialTheme.colorScheme.surfaceContainer) {
+                Surface(shape = AppShapes.groupedItem(index, highlights.size), color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(time("started_at") + "–" + time("ended_at"), style = MaterialTheme.typography.labelMedium,
+                        Text(time(highlight.startedAt) + "–" + time(highlight.endedAt), style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(highlight.getString("text"), style = MaterialTheme.typography.bodyMedium)
+                        Text(highlight.text, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }

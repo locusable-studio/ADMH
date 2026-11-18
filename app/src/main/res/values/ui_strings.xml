@@ -304,9 +304,9 @@
     <string name="collection_search">Search content</string>
     <string name="collection_empty">No content yet</string>
     <string name="custom_vocabulary">Custom vocabulary</string>
-    <string name="custom_vocabulary_hint">One term per line. Corrects Chinese homophones and English capitalization in new transcripts.</string>
+    <string name="custom_vocabulary_hint">Add names, companies, or technical terms to improve future transcripts.</string>
     <string name="custom_vocabulary_placeholder">Names, companies, or technical terms</string>
-    <string name="custom_vocabulary_invalid">Use 2–64 characters per term, up to 500 terms.</string>
+    <string name="custom_vocabulary_invalid">Enter one term with 2–64 characters, including letters or Chinese characters.</string>
     <string name="custom_vocabulary_failed">Could not save. Try again.</string>
     <string name="memory_view_topics">Topics</string>
     <string name="memory_view_original">Original</string>
@@ -315,4 +315,11 @@
     <string name="collection_close_search">Close search</string>
     <string name="confirm_selection">OK</string>
     <string name="permission_required">Required</string>
+    <string name="custom_vocabulary_add">Add term</string>
+    <string name="custom_vocabulary_edit">Edit term</string>
+    <string name="custom_vocabulary_delete">Delete term</string>
+    <string name="custom_vocabulary_search">Search terms</string>
+    <string name="custom_vocabulary_empty">No terms yet. Add a name that is often transcribed incorrectly.</string>
+    <string name="custom_vocabulary_no_results">No matching terms</string>
+    <string name="custom_vocabulary_duplicate">This term already exists</string>
 </resources>

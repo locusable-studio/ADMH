@@ -305,9 +305,9 @@
     <string name="collection_search">搜索内容</string>
     <string name="collection_empty">暂无内容</string>
     <string name="custom_vocabulary">自定义词汇</string>
-    <string name="custom_vocabulary_hint">每行一个词。用于新转写的中文同音纠正和英文大小写规范。</string>
+    <string name="custom_vocabulary_hint">添加容易识别错误的人名、公司名或专业术语，用于后续转写纠正。</string>
     <string name="custom_vocabulary_placeholder">人名、公司名或专业术语</string>
-    <string name="custom_vocabulary_invalid">每个词 2–64 个字符，最多 500 个。</string>
+    <string name="custom_vocabulary_invalid">请输入一个 2–64 字符的词汇，包含中文或字母。</string>
     <string name="custom_vocabulary_failed">保存失败，请重试。</string>
     <string name="memory_view_topics">主题</string>
     <string name="memory_view_original">原文</string>
@@ -316,4 +316,11 @@
     <string name="collection_close_search">退出搜索</string>
     <string name="confirm_selection">确定</string>
     <string name="permission_required">必需</string>
+    <string name="custom_vocabulary_add">添加词汇</string>
+    <string name="custom_vocabulary_edit">编辑词汇</string>
+    <string name="custom_vocabulary_delete">删除词汇</string>
+    <string name="custom_vocabulary_search">搜索词汇</string>
+    <string name="custom_vocabulary_empty">还没有词汇，添加一个经常被识别错的名字试试。</string>
+    <string name="custom_vocabulary_no_results">没有匹配的词汇</string>
+    <string name="custom_vocabulary_duplicate">这个词汇已存在</string>
 </resources>

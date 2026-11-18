@@ -1,21 +1,24 @@
 package com.locusable.admh
 
-import com.locusable.admh.domain.memory.MemorySegment
-import com.locusable.admh.data.memory.MemoryStore
-import com.locusable.admh.domain.memory.TopicBatch
-import com.locusable.admh.domain.memory.TopicDraft
-import com.locusable.admh.data.memory.MemoryTopics
-import com.locusable.admh.data.memory.MemoryVectors
-
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
+import com.locusable.admh.agent.RunState
 import com.locusable.admh.ai.*
+import com.locusable.admh.application.conversation.ChatAgent
+import com.locusable.admh.application.conversation.ChatAgentProtocol
+import com.locusable.admh.application.memory.MemoryExtractionAgent
 import com.locusable.admh.capture.*
 import com.locusable.admh.data.CardRepository
-import com.locusable.admh.data.harness.HarnessStore
-import com.locusable.admh.application.harness.NoteHarnessRunner
-import com.locusable.admh.agent.RunState
+import com.locusable.admh.data.memory.MemoryContextTools
+import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.memory.MemoryTopicTools
+import com.locusable.admh.data.memory.MemoryTopics
+import com.locusable.admh.data.memory.MemoryVectors
+import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.TopicBatch
+import com.locusable.admh.domain.memory.TopicDraft
 import com.locusable.admh.speech.SpeechSegment
 import java.io.File
 import java.util.UUID
@@ -26,20 +29,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AllDayMemoryTest {
-    @Test fun previouslyStandaloneMemoriesReturnToGroupingQueue() = runBlocking {
-        isolated { context ->
-            val row = MemorySegment("previously-standalone", "s", 1000, 1100, "历史内容")
-            MemoryStore.save(context, row)
-            HarnessStore.locked(context) { db ->
-                db.execSQL("INSERT INTO memory_topic_standalone(memory_id) VALUES (?)", arrayOf(row.id))
-            }
-            val batch = checkNotNull(MemoryTopics.next(context, 2000))
-            assertEquals(listOf(row.id), batch.memories.map { it.id })
-            MemoryTopics.commit(context, batch, listOf(TopicDraft(listOf(row.id), false)))
-            assertNull(MemoryTopics.next(context, 2000))
-            assertEquals(row.id, MemoryTopics.timeline(context).single().topic?.id)
+@Test fun standaloneMemoriesStayVisibleWithoutReenteringGroupingQueue() = runBlocking {
+    isolated { context ->
+        val row = MemorySegment("previously-standalone", "s", 1000, 1100, "历史内容")
+        MemoryStore.save(context, row)
+        SessionStore.locked(context) { db ->
+            db.execSQL("INSERT INTO memory_topic_standalone(memory_id) VALUES (?)", arrayOf(row.id))
         }
+        assertNull(MemoryTopics.next(context, 2000))
+        assertEquals(row.id, MemoryTopics.timeline(context).single().memory?.id)
     }
+}
 
     @Test fun topicAndRawTimelineShareNumericOrderingAndCursor() = runBlocking {
         isolated { context ->
@@ -59,20 +59,20 @@ class AllDayMemoryTest {
         }
     }
 
-    @Test fun topicQueueUsesFiftySourcesAndPreservesContinuation() = runBlocking {
+    @Test fun topicQueueUsesHundredSourcesAndPreservesContinuation() = runBlocking {
         isolated { context ->
-            val rows = (1..101).map { i ->
+            val rows = (1..201).map { i ->
                 MemorySegment("batch-$i", "s", i * 1000L, i * 1000L + 100, "连续讨论$i")
             }
             rows.forEach { MemoryStore.save(context, it) }
-            val first = checkNotNull(MemoryTopics.next(context, 100000))
-            assertEquals(rows.take(50).map { it.id }, first.memories.map { it.id })
+            val first = checkNotNull(MemoryTopics.next(context, 300000))
+            assertEquals(rows.take(100).map { it.id }, first.memories.map { it.id })
             MemoryTopics.commit(context, first, listOf(TopicDraft(first.memories.map { it.id }, false)))
-            val second = checkNotNull(MemoryTopics.next(context, 100000))
-            assertEquals(rows.drop(50).take(50).map { it.id }, second.memories.map { it.id })
+            val second = checkNotNull(MemoryTopics.next(context, 300000))
+            assertEquals(rows.drop(100).take(100).map { it.id }, second.memories.map { it.id })
             assertNotNull(second.previous)
             MemoryTopics.commit(context, second, listOf(TopicDraft(second.memories.map { it.id }, true)))
-            val tail = checkNotNull(MemoryTopics.next(context, 100000))
+            val tail = checkNotNull(MemoryTopics.next(context, 300000))
             assertEquals(listOf(rows.last().id), tail.memories.map { it.id })
             assertEquals(second.previous?.id, tail.previous?.id)
         }
@@ -84,7 +84,7 @@ class AllDayMemoryTest {
             rows.forEach { MemoryStore.save(context, it) }
             MemoryTopics.commit(context, TopicBatch(rows, null, emptyList()),
                 listOf(TopicDraft(rows.map { it.id }, false)))
-            HarnessStore.locked(context) { db ->
+            SessionStore.locked(context) { db ->
                 val search = MemoryTopicTools.search(db, "数据库", 1500, 3000, 0, 10)
                 val topics = search.getJSONArray("topics")
                 assertEquals(1, topics.length())
@@ -188,7 +188,7 @@ class AllDayMemoryTest {
         isolated { context ->
             val row = MemorySegment("existing", "session", 1000, 1100, "保留原始记忆")
             MemoryStore.save(context, row)
-            HarnessStore.locked(context) { db ->
+            SessionStore.locked(context) { db ->
                 db.execSQL("DROP TABLE memory_vector")
                 db.execSQL("DROP INDEX ambient_memory_speaker_time")
                 db.execSQL("DROP INDEX ambient_memory_session_time")
@@ -202,6 +202,8 @@ class AllDayMemoryTest {
                 db.execSQL("DROP TABLE IF EXISTS memory_topic_source")
                 db.execSQL("DROP TABLE IF EXISTS memory_topic")
                 db.execSQL("DROP TABLE IF EXISTS memory_topic_standalone")
+                db.execSQL("DROP TABLE agent_task_session")
+                db.execSQL("DROP TABLE conversation_vector")
                 db.version = 6
                 com.locusable.admh.data.RecordStorage.database(context).close()
             }
@@ -249,7 +251,7 @@ class AllDayMemoryTest {
                 MemorySegment("c", "one", midnight, midnight + 100, "同时间后一句"),
                 MemorySegment("other", "two", midnight + 1, midnight + 100, "其他会话"))
             MemoryStore.saveSegments(context, rows)
-            HarnessStore.locked(context) { db ->
+            SessionStore.locked(context) { db ->
                 val overview = MemoryContextTools.overview(db, 0, Long.MAX_VALUE, 0, "Asia/Shanghai")
                 assertEquals(4, overview.getInt("count"))
                 assertEquals("2026-11-15", overview.getJSONArray("days").getJSONObject(0).getString("date"))
@@ -266,14 +268,14 @@ class AllDayMemoryTest {
     }
 
     @Test fun agentToolsExposeBusinessActionsAndPlainRepliesFinishInternally() {
-        val tools = com.locusable.admh.ai.NoteHarnessProtocol.schemas()
-        assertEquals(11, tools.size)
+        val tools = com.locusable.admh.application.conversation.ChatAgentProtocol.schemas()
+        assertEquals(14, tools.size)
         listOf("finish", "cancel_task", "update_task").forEach { assertFalse(tools.containsKey(it)) }
         listOf("memory_overview", "read_memory_context", "ask_user", "undo_changes").forEach { assertTrue(tools.containsKey(it)) }
         val response = JSONObject().put("status", "completed").put("output", JSONArray().put(
             JSONObject().put("type", "message").put("role", "assistant").put("content", JSONArray().put(
                 JSONObject().put("type", "output_text").put("text", "处理完成")))))
-        val decoded = com.locusable.admh.ai.NoteHarnessProtocol.decode(response.toString())
+        val decoded = com.locusable.admh.application.conversation.ChatAgentProtocol.decode(response.toString())
         assertEquals("finish", decoded.getJSONArray("calls").getJSONObject(0).getString("name"))
     }
 
@@ -287,8 +289,16 @@ class AllDayMemoryTest {
         try { block(context) } finally { root.deleteRecursively() }
     }
     private fun memory(text: String, time: Long = 1000) = MemorySegment("$time-${UUID.randomUUID()}", "session", time, time + 500, text)
-    private fun output(json: JSONObject) = JSONObject().put("status", "completed").put("output", JSONArray().put(JSONObject().put("type", "message")
-        .put("content", JSONArray().put(JSONObject().put("type", "output_text").put("text", json.toString()))))).toString()
+private fun output(request: JSONObject, json: JSONObject): String {
+    val input = request.getJSONArray("input")
+    val last = input.getJSONObject(input.length() - 1)
+    val ready = last.optString("type") == "function_call_output" &&
+        JSONObject(last.getString("output")).optString("status") == "validated"
+    return JSONObject().put("status", "completed").put("output", JSONArray().put(JSONObject()
+        .put("type", "function_call").put("call_id", UUID.randomUUID().toString())
+        .put("name", if (ready) "finish" else "extract_memories")
+        .put("arguments", if (ready) "{}" else json.toString()))).toString()
+}
     @Test fun rawMemoryAndCardsAreIndependentAndSummaryCommitIsIdempotent() = runBlocking {
         isolated { context ->
             val raw = memory("预算已经确定，下一步核对工期。")
@@ -296,9 +306,9 @@ class AllDayMemoryTest {
             assertTrue(CardRepository.list(context).isEmpty())
             val batch = checkNotNull(MemoryStore.nextBatch(context, 5000))
             assertEquals(batch.id, MemoryStore.nextBatch(context, 6000)?.id)
-            val cards = MemorySummarizer.summarize(context, batch, config) { _, _, request ->
-                assertFalse(request.has("tools"))
-                output(JSONObject().put("cards", JSONArray().put(JSONObject().put("title", "项目进展").put("content", "预算已确定，待核对工期。")
+            val cards = MemoryExtractionAgent.summarize(context, batch, config) { _, _, request ->
+                assertTrue(request.has("tools"))
+                output(request, JSONObject().put("cards", JSONArray().put(JSONObject().put("title", "项目进展").put("content", "预算已确定，待核对工期。")
                     .put("sources", JSONArray(listOf(raw.id))))))
             }
             MemoryStore.commit(context, batch, cards)
@@ -325,12 +335,12 @@ class AllDayMemoryTest {
             MemoryStore.save(context, memory("原始资料"))
             val batch = checkNotNull(MemoryStore.nextBatch(context, 5000))
             var requests = 0
-            assertTrue(runCatching { MemorySummarizer.summarize(context, batch, config) { _, _, _ ->
+            assertTrue(runCatching { MemoryExtractionAgent.summarize(context, batch, config) { _, _, request ->
                 requests++
-                output(JSONObject().put("cards", JSONArray().put(JSONObject().put("title", "错误").put("content", "无依据的内容")
+                output(request, JSONObject().put("cards", JSONArray().put(JSONObject().put("title", "错误").put("content", "无依据的内容")
                     .put("sources", JSONArray(listOf("unknown"))))))
             } }.isFailure)
-            assertEquals(3, requests)
+            assertEquals(12, requests)
             assertTrue(CardRepository.list(context).isEmpty())
             assertEquals(batch.id, MemoryStore.nextBatch(context, 6000)?.id)
         }
@@ -340,8 +350,8 @@ class AllDayMemoryTest {
             val raw = memory("安排一次项目讨论。")
             MemoryStore.save(context, raw)
             val batch = checkNotNull(MemoryStore.nextBatch(context, 5000))
-            val cards = MemorySummarizer.summarize(context, batch, config) { _, _, _ ->
-                output(JSONObject().put("cards", JSONArray().put(JSONObject().put("title", "项目讨论").put("content", "安排一次项目讨论。")
+            val cards = MemoryExtractionAgent.summarize(context, batch, config) { _, _, request ->
+                output(request, JSONObject().put("cards", JSONArray().put(JSONObject().put("title", "项目讨论").put("content", "安排一次项目讨论。")
                     .put("sources", JSONArray(listOf(raw.id))).put("structured", JSONObject().put("category", "todo").put("data", JSONObject()
                         .put("content", "安排一次项目讨论").put("due_at", JSONObject.NULL).put("needs_confirmation", true).put("time_complete", false))))))
             }
@@ -372,7 +382,7 @@ class AllDayMemoryTest {
             MemoryStore.save(context, raw)
             val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "查一下这段时间的项目预算", harness = true))
             var step = 0
-            val result = NoteHarnessRunner(context, checkNotNull(CardRepository.get(context, id)), config, ready = { true }, request = { _, _, body ->
+            val result = ChatAgent(context, checkNotNull(CardRepository.get(context, id)), config, ready = { true }, request = { _, _, body ->
                 val name: String
                 val args: JSONObject
                 when (step++) {
@@ -387,7 +397,7 @@ class AllDayMemoryTest {
                     .put("call_id", "call-$step").put("name", name).put("arguments", args.toString()))).toString()
             }).run()
             assertEquals(RunState.COMPLETED, result)
-            val messages = com.locusable.admh.application.conversation.ConversationCoordinator.harnessMessages(context)
+            val messages = com.locusable.admh.application.conversation.ConversationCoordinator.sessionMessages(context)
             assertEquals(raw.id, messages.last().references.single().id)
             assertTrue(messages.last().references.single().memory)
             assertEquals(2, MemoryStore.list(context).size)
@@ -400,7 +410,7 @@ class AllDayMemoryTest {
             MemoryStore.save(context, raw)
             val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "把这段记忆整理成笔记", harness = true))
             var step = 0
-            val result = NoteHarnessRunner(context, checkNotNull(CardRepository.get(context, id)), config, ready = { true }, request = { _, _, body ->
+            val result = ChatAgent(context, checkNotNull(CardRepository.get(context, id)), config, ready = { true }, request = { _, _, body ->
                 val name: String
                 val args: JSONObject
                 when (step++) {
@@ -449,7 +459,7 @@ class AllDayMemoryTest {
             val turns = com.locusable.admh.application.conversation.ConversationCoordinator.turns(context, record)
             assertEquals(listOf("查一下今天的安排"), turns.map { it.text })
             assertNull(com.locusable.admh.application.conversation.ConversationCoordinator.conversation(context))
-            val messages = com.locusable.admh.application.conversation.ConversationCoordinator.harnessMessages(context)
+            val messages = com.locusable.admh.application.conversation.ConversationCoordinator.sessionMessages(context)
             assertEquals(listOf("查一下今天的安排", "只看上午"), messages.filter { it.fromUser }.map { it.text })
             assertEquals(2, messages.count { !it.fromUser })
             assertTrue(messages.filter { !it.fromUser }.all { it.text == appText(R.string.chat_ai_setup_required) })
@@ -461,17 +471,17 @@ class AllDayMemoryTest {
         isolated { context ->
             val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "回忆今天的安排", aiReady = false, harness = true))
             val source = checkNotNull(CardRepository.get(context, id))
-            HarnessStore.finishInput(context, source, appText(R.string.chat_ai_setup_required))
-            HarnessStore.finishInput(context, source, appText(R.string.chat_ai_setup_required))
+            SessionStore.finishInput(context, source, appText(R.string.chat_ai_setup_required))
+            SessionStore.finishInput(context, source, appText(R.string.chat_ai_setup_required))
             assertNull(com.locusable.admh.application.conversation.ConversationCoordinator.conversation(context))
-            assertEquals(2, com.locusable.admh.application.conversation.ConversationCoordinator.harnessMessages(context).size)
-            assertEquals(com.locusable.admh.agent.RunState.COMPLETED, HarnessStore.locked(context) { db -> HarnessStore.findLocked(db, id)?.state })
+            assertEquals(2, com.locusable.admh.application.conversation.ConversationCoordinator.sessionMessages(context).size)
+            assertEquals(com.locusable.admh.agent.RunState.COMPLETED, SessionStore.locked(context) { db -> SessionStore.findLocked(db, id)?.state })
             val waitingId = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "继续旧问题", harness = true))
-            val run = HarnessStore.attach(context, checkNotNull(CardRepository.get(context, waitingId)))
-            HarnessStore.pause(context, run, "旧版等待处理")
-            HarnessStore.finishInput(context, checkNotNull(CardRepository.get(context, waitingId)), appText(R.string.chat_ai_setup_required))
+            val run = SessionStore.attach(context, checkNotNull(CardRepository.get(context, waitingId)))
+            SessionStore.pause(context, run, "旧版等待处理")
+            SessionStore.finishInput(context, checkNotNull(CardRepository.get(context, waitingId)), appText(R.string.chat_ai_setup_required))
             assertNull(com.locusable.admh.application.conversation.ConversationCoordinator.conversation(context))
-            assertEquals(com.locusable.admh.agent.RunState.COMPLETED, HarnessStore.locked(context) { db -> HarnessStore.findLocked(db, waitingId)?.state })
+            assertEquals(com.locusable.admh.agent.RunState.COMPLETED, SessionStore.locked(context) { db -> SessionStore.findLocked(db, waitingId)?.state })
         }
     }
 
@@ -491,7 +501,7 @@ class AllDayMemoryTest {
     @Test fun versionFourUpgradeKeepsExistingRecordsAndAddsIndependentMemoryTables() = runBlocking {
         isolated { context ->
             val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "必须保留的旧笔记"))
-            HarnessStore.locked(context) { db ->
+            SessionStore.locked(context) { db ->
                 db.execSQL("DROP TABLE memory_vector")
                 db.execSQL("DROP INDEX ambient_memory_speaker_time")
                 db.execSQL("DROP INDEX ambient_memory_session_time")
@@ -507,6 +517,8 @@ class AllDayMemoryTest {
                 db.execSQL("DROP TABLE IF EXISTS memory_topic_source")
                 db.execSQL("DROP TABLE IF EXISTS memory_topic")
                 db.execSQL("DROP TABLE IF EXISTS memory_topic_standalone")
+                db.execSQL("DROP TABLE agent_task_session")
+                db.execSQL("DROP TABLE conversation_vector")
                 db.version = 4
                 com.locusable.admh.data.RecordStorage.database(context).close()
             }
@@ -523,7 +535,7 @@ class AllDayMemoryTest {
                 it.put("aiState", "ready").put("category", "todo").put("archived", true)
                     .put("reminderAt", System.currentTimeMillis() + 86400000).put("reminderState", "scheduled")
             }
-            HarnessStore.locked(context) { db ->
+            SessionStore.locked(context) { db ->
                 db.execSQL("DROP TABLE memory_vector")
                 db.execSQL("DROP INDEX ambient_memory_speaker_time")
                 db.execSQL("DROP INDEX ambient_memory_session_time")
@@ -537,6 +549,8 @@ class AllDayMemoryTest {
                 db.execSQL("DROP TABLE IF EXISTS memory_topic_source")
                 db.execSQL("DROP TABLE IF EXISTS memory_topic")
                 db.execSQL("DROP TABLE IF EXISTS memory_topic_standalone")
+                db.execSQL("DROP TABLE agent_task_session")
+                db.execSQL("DROP TABLE conversation_vector")
                 db.version = 5
                 com.locusable.admh.data.RecordStorage.database(context).close()
             }
@@ -547,7 +561,7 @@ class AllDayMemoryTest {
         }
     }
     @Test fun archiveAndRestoreAreNotAvailableToTheAgent() {
-        val schema = com.locusable.admh.ai.NoteHarnessProtocol.schemas().getValue("apply_changes").toString()
+        val schema = com.locusable.admh.application.conversation.ChatAgentProtocol.schemas().getValue("apply_changes").toString()
         assertFalse(schema.contains("archive"))
         assertFalse(schema.contains("restore"))
     }

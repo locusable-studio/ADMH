@@ -7,6 +7,7 @@ import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.application.conversation.ConversationCoordinator
 import com.locusable.admh.application.intake.IntakeWorker
 import com.locusable.admh.data.CardRepository
+import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.ConversationLimit
 import com.locusable.admh.domain.conversation.ConversationLimitReached
@@ -102,7 +103,7 @@ internal class RecordingDraft private constructor(private val directory: File, v
         val json = read()
         val target = json.optString("conversationId")
         if (json.optBoolean("harness") && target.isNotBlank() &&
-            com.locusable.admh.data.harness.HarnessStore.resumeInterruptedInput(context, target, json.optInt("conversationRevision")))
+            com.locusable.admh.data.session.SessionStore.resumeInterruptedInput(context, target, json.optInt("conversationRevision")))
             IntakeWorker.enqueue(context, target, replace = true)
     }
 
@@ -125,13 +126,13 @@ internal class RecordingDraft private constructor(private val directory: File, v
 
         suspend fun begin(context: Context, conversation: CardRecord? = null): RecordingDraft = withContext(Dispatchers.IO) {
             var target = ConversationCoordinator.prepareNextTurn(context, conversation)
-            if (target?.harnessSessionId?.isNotBlank() == true && target.aiState == "pending")
-                target = com.locusable.admh.data.harness.HarnessStore.interruptForInput(context, target) ?: target
+            if (target?.agentSessionId?.isNotBlank() == true && target.aiState == "pending")
+                target = com.locusable.admh.data.session.SessionStore.interruptForInput(context, target) ?: target
             val id = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
             active.add(id)
             try {
                 val draft = RecordingDraft(File(root(context), id).apply { check(mkdirs()) }, id)
-                draft.write(JSONObject().put("id", id).put("segments", JSONObject()).put("harness", target == null || target.harnessSessionId.isNotBlank())
+                draft.write(JSONObject().put("id", id).put("segments", JSONObject()).put("harness", target == null || target.agentSessionId.isNotBlank())
                     .put("conversationId", target?.id ?: "").put("conversationRevision", target?.revision ?: 0)
                     .put("conversationHistory", ConversationCoordinator.modelHistory(context).toString()))
                 enqueue(context, id, 20)

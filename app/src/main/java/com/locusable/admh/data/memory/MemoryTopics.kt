@@ -1,21 +1,19 @@
 package com.locusable.admh.data.memory
 
-import com.locusable.admh.domain.text.hasTranscriptContent
-import com.locusable.admh.domain.memory.MemorySegment
-import com.locusable.admh.domain.memory.TOPIC_BATCH_SIZE
-import com.locusable.admh.domain.memory.MemoryTopic
-import com.locusable.admh.domain.memory.MemoryTimelineEntry
-import com.locusable.admh.domain.memory.TopicBatch
-import com.locusable.admh.domain.memory.TopicDraft
-import com.locusable.admh.domain.memory.validateTopicDrafts
-
-import com.locusable.admh.domain.memory.MemoryDay
-import com.locusable.admh.domain.memory.isSingleCharacterMemory
-
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import com.locusable.admh.data.harness.HarnessStore
 import com.locusable.admh.data.inTransaction
+import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.domain.memory.MemoryDay
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.MemoryTimelineEntry
+import com.locusable.admh.domain.memory.MemoryTopic
+import com.locusable.admh.domain.memory.TOPIC_BATCH_SIZE
+import com.locusable.admh.domain.memory.TopicBatch
+import com.locusable.admh.domain.memory.TopicDraft
+import com.locusable.admh.domain.memory.isSingleCharacterMemory
+import com.locusable.admh.domain.memory.validateTopicDrafts
+import com.locusable.admh.domain.text.hasTranscriptContent
 import kotlinx.coroutines.flow.MutableStateFlow
 
 internal fun SQLiteDatabase.createStandaloneMemories() {
@@ -36,7 +34,7 @@ internal object MemoryTopics {
         if (it.moveToFirst()) MemoryTopic(it.getString(0),it.getString(1),it.getString(2),it.getLong(3),it.getLong(4),it.getInt(5),it.getInt(6) == 1,it.getString(7)) else null
     }
 
-    suspend fun next(context: Context, cutoff: Long): TopicBatch? = HarnessStore.locked(context) { db ->
+    suspend fun next(context: Context, cutoff: Long): TopicBatch? = SessionStore.locked(context) { db ->
         val rows = db.rawQuery("SELECT m.id FROM ambient_memory m WHERE m.ended_at<=? AND NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id) AND NOT EXISTS (SELECT 1 FROM memory_topic_standalone u WHERE u.memory_id=m.id) ORDER BY m.started_at,m.rowid LIMIT ?", arrayOf(cutoff.toString(), TOPIC_BATCH_SIZE.toString())).use { c ->
             buildList { while(c.moveToNext()) add(checkNotNull(MemoryStore.read(db,c.getString(0)))) }
         }
@@ -78,11 +76,11 @@ internal object MemoryTopics {
         TopicBatch(selected, previous, evidence, if (previous == null) emptyList() else intervening)
     }
 
-    suspend fun commit(context: Context, batch: TopicBatch, drafts: List<TopicDraft>) = HarnessStore.locked(context) { db ->
+    suspend fun commit(context: Context, batch: TopicBatch, drafts: List<TopicDraft>, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db ->
         validateTopicDrafts(batch, drafts)
         db.inTransaction {
             val assigned = batch.memories.any { row -> rawQuery("SELECT 1 FROM memory_topic_source WHERE memory_id=? UNION ALL SELECT 1 FROM memory_topic_standalone WHERE memory_id=?", arrayOf(row.id, row.id)).use { it.moveToFirst() } }
-            if (assigned) return@inTransaction
+            if (assigned) { onCommitted(); return@inTransaction }
             if(drafts.firstOrNull()?.continues == true) {
                 val previous = checkNotNull(batch.previous)
                 check(topic(this,previous.id)?.let { !it.closed && it.revision == previous.revision } == true)
@@ -106,18 +104,19 @@ internal object MemoryTopics {
                 execSQL("INSERT INTO memory_topic_standalone(memory_id) VALUES (?)", arrayOf(it.id))
             }
             execSQL("UPDATE memory_topic SET closed=1 WHERE closed=0 AND id != (SELECT id FROM memory_topic ORDER BY started_at DESC,id DESC LIMIT 1)")
+            onCommitted()
         }
         changes.value++
     }
 
-    suspend fun closeCompletedDays(context: Context, cutoff: Long) = HarnessStore.locked(context) { db ->
+    suspend fun closeCompletedDays(context: Context, cutoff: Long) = SessionStore.locked(context) { db ->
         val boundary = com.locusable.admh.domain.memory.MemoryCardBatch.day(cutoff).start
         val count = db.update("memory_topic", android.content.ContentValues().apply { put("closed", 1) },
             "closed=0 AND started_at<?", arrayOf(boundary.toString()))
         if (count > 0) changes.value++
     }
 
-    suspend fun timeline(context: Context, before: Long = Long.MAX_VALUE, beforeId: String = "\uffff", day: MemoryDay? = null, topicsOnly: Boolean? = null, query: String = ""): List<MemoryTimelineEntry> = HarnessStore.locked(context) { db ->
+    suspend fun timeline(context: Context, before: Long = Long.MAX_VALUE, beforeId: String = "\uffff", day: MemoryDay? = null, topicsOnly: Boolean? = null, query: String = ""): List<MemoryTimelineEntry> = SessionStore.locked(context) { db ->
         val after = day?.start ?: 0L
         val until = day?.end ?: Long.MAX_VALUE
         val mode = when (topicsOnly) { true -> 1; false -> 0; null -> -1 }
@@ -161,11 +160,10 @@ internal object MemoryTopics {
             }
         }
     }
-    suspend fun sources(context: Context, id: String, limit: Int, day: MemoryDay? = null, after: MemorySegment? = null, query: String = ""): List<MemorySegment> = HarnessStore.locked(context) { db ->
+    suspend fun sources(context: Context, id: String, limit: Int, day: MemoryDay? = null, after: MemorySegment? = null, query: String = ""): List<MemorySegment> = SessionStore.locked(context) { db ->
         require(limit > 0)
         db.rawQuery("SELECT m.id FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=? AND instr(lower(m.text),lower(?))>0 AND m.started_at>=? AND m.started_at<? AND (m.started_at>? OR (m.started_at=? AND m.id>?)) ORDER BY m.started_at,m.id LIMIT ?", arrayOf(id,query,(day?.start ?: 0L).toString(),(day?.end ?: Long.MAX_VALUE).toString(),(after?.startedAt ?: -1L).toString(),(after?.startedAt ?: -1L).toString(),after?.id.orEmpty(),limit.toString())).use { c ->
             buildList { while(c.moveToNext()) add(checkNotNull(MemoryStore.read(db,c.getString(0)))) }
         }
     }
 }
-

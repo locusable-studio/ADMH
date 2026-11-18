@@ -1,20 +1,19 @@
 package com.locusable.admh.data.memory
 
-import com.locusable.admh.domain.text.hasTranscriptContent
-import com.locusable.admh.domain.memory.MemorySegment
-import com.locusable.admh.domain.memory.SummaryBatch
-import com.locusable.admh.domain.memory.SummaryStatus
-import com.locusable.admh.domain.memory.MemoryCardBatch
-
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.data.RecordStorage
-import com.locusable.admh.data.harness.HarnessStore
 import com.locusable.admh.data.inTransaction
+import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.domain.memory.MemoryCardBatch
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.SummaryBatch
+import com.locusable.admh.domain.memory.SummaryStatus
+import com.locusable.admh.domain.text.hasTranscriptContent
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.UUID
 
 internal fun SQLiteDatabase.createMemoryTables() {
     execSQL("CREATE TABLE ambient_memory (id TEXT PRIMARY KEY NOT NULL, session_id TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, text TEXT NOT NULL, summary_id TEXT)")
@@ -26,23 +25,23 @@ internal fun SQLiteDatabase.createMemoryTables() {
 
 internal object MemoryStore {
     val changes = MutableStateFlow(0L)
-    suspend fun status(context: Context): SummaryStatus = HarnessStore.locked(context) { db ->
+    suspend fun status(context: Context): SummaryStatus = SessionStore.locked(context) { db ->
         val error = db.rawQuery("SELECT error FROM memory_summary WHERE completed_at IS NULL ORDER BY created_at, id LIMIT 1", null).use {
             if (it.moveToFirst()) it.getString(0) else null
         }
         val pending = db.rawQuery("SELECT 1 FROM ambient_memory WHERE summary_id IS NULL LIMIT 1", null).use { it.moveToFirst() }
         SummaryStatus(pending || error != null, error.orEmpty())
     }
-    suspend fun failed(context: Context, batch: SummaryBatch, message: String) = HarnessStore.locked(context) { db ->
+    suspend fun failed(context: Context, batch: SummaryBatch, message: String) = SessionStore.locked(context) { db ->
         db.execSQL("UPDATE memory_summary SET error = ? WHERE id = ? AND completed_at IS NULL", arrayOf(message.take(500), batch.id))
         changes.value++
     }
-    suspend fun exists(context: Context, id: String) = HarnessStore.locked(context) { db -> read(db, id) != null }
+    suspend fun exists(context: Context, id: String) = SessionStore.locked(context) { db -> read(db, id) != null }
     suspend fun save(context: Context, segment: MemorySegment) = saveSegments(context, listOf(segment))
     suspend fun saveSegments(context: Context, segments: List<MemorySegment>) {
         val content = segments.filter { hasTranscriptContent(it.text) }
         if (content.isEmpty()) return
-        val changed = HarnessStore.locked(context) { db -> db.inTransaction {
+        val changed = SessionStore.locked(context) { db -> db.inTransaction {
         val before = android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null)
         content.forEach { segment ->
         require(segment.text.isNotBlank() && segment.endedAt >= segment.startedAt)
@@ -63,7 +62,7 @@ internal object MemoryStore {
     fun read(db: SQLiteDatabase, id: String): MemorySegment? = db.rawQuery(
         "SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE id = ?", arrayOf(id)
     ).use { if (it.moveToFirst()) withSpeaker(db, MemorySegment(it.getString(0), it.getString(1), it.getLong(2), it.getLong(3), it.getString(4))) else null }
-    suspend fun list(context: Context, query: String = "", before: Long = Long.MAX_VALUE, beforeId: String = "\uffff"): List<MemorySegment> = HarnessStore.locked(context) { db ->
+    suspend fun list(context: Context, query: String = "", before: Long = Long.MAX_VALUE, beforeId: String = "\uffff"): List<MemorySegment> = SessionStore.locked(context) { db ->
         require(query.length <= 300)
         db.rawQuery("SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE (started_at < ? OR (started_at = ? AND id < ?)) AND instr(lower(text), lower(?)) > 0 ORDER BY started_at DESC, id DESC LIMIT 50",
             arrayOf(before.toString(), before.toString(), beforeId, query)).use { cursor -> buildList {
@@ -77,7 +76,7 @@ internal object MemoryStore {
             buildList { while (cursor.moveToNext()) add(withSpeaker(db, MemorySegment(cursor.getString(0), cursor.getString(1), cursor.getLong(2), cursor.getLong(3), cursor.getString(4)))) }
         }
     }
-    suspend fun nextBatch(context: Context, cutoff: Long): SummaryBatch? = HarnessStore.locked(context) { db -> db.inTransaction {
+    suspend fun nextBatch(context: Context, cutoff: Long): SummaryBatch? = SessionStore.locked(context) { db -> db.inTransaction {
         rawQuery("SELECT id, memory_ids, input, created_at FROM memory_summary WHERE completed_at IS NULL ORDER BY created_at, id LIMIT 1", null).use {
             if (it.moveToFirst()) {
                 val id = it.getString(0)
@@ -109,9 +108,9 @@ internal object MemoryStore {
         ids.forEach { execSQL("UPDATE ambient_memory SET summary_id = ? WHERE id = ? AND summary_id IS NULL", arrayOf(id, it)) }
         SummaryBatch(id, ids, input, cutoff)
     } }
-    suspend fun commit(context: Context, batch: SummaryBatch, cards: List<JSONObject>) = HarnessStore.locked(context) { db -> db.inTransaction {
+    suspend fun commit(context: Context, batch: SummaryBatch, cards: List<JSONObject>, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db -> db.inTransaction {
         val pending = rawQuery("SELECT completed_at FROM memory_summary WHERE id = ?", arrayOf(batch.id)).use { it.moveToFirst() && it.isNull(0) }
-        if (!pending) return@inTransaction
+        if (!pending) { onCommitted(); return@inTransaction }
         require(cards.mapNotNull { it.optString("_target").takeIf(String::isNotBlank) }.let { it.size == it.distinct().size })
         val records = cards.mapIndexed { index, card ->
             val sourceIds = card.getJSONArray("memorySources")
@@ -136,6 +135,7 @@ internal object MemoryStore {
         }.toMap()
         RecordStorage.database(context).saveAll(records)
         execSQL("UPDATE memory_summary SET completed_at = ?, error = '' WHERE id = ?", arrayOf(System.currentTimeMillis(), batch.id))
+        onCommitted()
         records.keys.forEach { RecordStorage.markChanged(context, it) }
         changes.value++
     } }

@@ -4,9 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import com.locusable.admh.R
 import com.locusable.admh.appText
-import com.locusable.admh.capture.HIDE_SHORT_MEMORIES
-import com.locusable.admh.capture.memoryDisplayPreferences
-import com.locusable.admh.capture.rememberHideShortMemories
+import com.locusable.admh.data.settings.HIDE_SHORT_MEMORIES
+import com.locusable.admh.data.settings.memoryDisplayPreferences
+import com.locusable.admh.data.settings.rememberHideShortMemories
 
 @Composable
 internal fun FeatureSettings(onVocabulary: () -> Unit) {

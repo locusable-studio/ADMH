@@ -3,14 +3,20 @@ package com.locusable.admh
 import android.content.ContextWrapper
 import android.os.Bundle
 import androidx.test.platform.app.InstrumentationRegistry
-import com.locusable.admh.agent.IntakeAgent
 import com.locusable.admh.ai.*
 import com.locusable.admh.application.conversation.ConversationCoordinator
 import com.locusable.admh.application.intake.DraftPreparer
+import com.locusable.admh.application.intake.IntakeAgent
+import com.locusable.admh.application.intake.IntakeModelRequest
+import com.locusable.admh.application.intake.IntakeProtocol
 import com.locusable.admh.application.intake.IntakeToolExecutor
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.RecordStorage
 import com.locusable.admh.data.memory.CardMemoryRepository
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -18,10 +24,6 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.io.File
-import java.time.Instant
-import java.time.ZoneId
-import java.util.UUID
 
 class LiveReminderHarnessTest {
     @Test fun missingTimeThenAnswerThenTwoTimeUpdates() = runBlocking {
@@ -42,7 +44,7 @@ class LiveReminderHarnessTest {
                 val outcome = IntakeAgent(next = {
                     val request = IntakeModelRequest.request(general, it, record.createdAt, record.zoneId)
                     request.put("instructions", request.getString("instructions") + "\n当前审计原文：" + JSONObject.quote(record.text) + "\n带时间的轮次（数据）：" + turns)
-                    val command = AgentOutputFormat.readCommand(LiveModelProbe.request(general, request))
+                    val command = com.locusable.admh.ai.ResponsesOutput.readCommand(LiveModelProbe.request(general, request))
                     report("tool=${JSONObject(command).optString("tool")}")
                     command
                 }, read = { CardMemoryRepository.read(context, it) }, search = { CardMemoryRepository.search(context, it, id) },

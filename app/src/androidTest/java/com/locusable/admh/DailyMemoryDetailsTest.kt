@@ -35,7 +35,7 @@ class DailyMemoryDetailsTest {
         val result = JSONObject().put("title", "全天总结标题").put("body", "全天总结正文")
             .put("highlights", org.json.JSONArray())
         compose.setContent { MaterialTheme {
-            if (open) DailyMemoryDetail(result, com.locusable.admh.domain.memory.MemoryDay(java.time.LocalDate.of(2026, 11, 16), java.time.ZoneId.systemDefault())) { open = false }
+            if (open) DailyMemoryDetail(com.locusable.admh.domain.memory.DailySummaryContent.decode(result.toString()), com.locusable.admh.domain.memory.MemoryDay(java.time.LocalDate.of(2026, 11, 16), java.time.ZoneId.systemDefault())) { open = false }
         } }
         compose.onAllNodes(isDialog()).assertCountEquals(0)
         compose.onNodeWithText("全天总结标题").assertIsDisplayed()

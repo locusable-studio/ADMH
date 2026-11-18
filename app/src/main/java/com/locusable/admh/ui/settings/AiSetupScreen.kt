@@ -15,13 +15,12 @@ import com.locusable.admh.R
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.appText
-import com.locusable.admh.speech.ModelState
-import com.locusable.admh.speech.SpeechModelStore
 import com.locusable.admh.speaker.SpeakerModelState
 import com.locusable.admh.speaker.SpeakerModelStore
+import com.locusable.admh.speech.ModelState
+import com.locusable.admh.speech.SpeechModelStore
 import com.locusable.admh.symbols.EmbeddingModelState
 import com.locusable.admh.symbols.EmbeddingModelStore
-import com.locusable.admh.ui.settings.ModelDownloadCard
 import kotlinx.coroutines.CancellationException
 
 @Composable

@@ -2,7 +2,6 @@ package com.locusable.admh.application.intake
 
 import android.content.Context
 import com.locusable.admh.R
-import com.locusable.admh.agent.IntakeReview
 import com.locusable.admh.appText
 import com.locusable.admh.application.conversation.ConversationCoordinator
 import com.locusable.admh.application.conversation.ConversationCoordinator.confirmationSession
@@ -32,7 +31,7 @@ import org.json.JSONObject
 internal object IntakeCommitter {
     internal suspend fun commitIntake(context: Context, expected: CardRecord, drafts: List<JSONObject>, publishResult: Boolean = true, observations: List<String> = emptyList()): Boolean = withContext(Dispatchers.IO) {
         require(drafts.isNotEmpty())
-        drafts.forEach { com.locusable.admh.agent.SourceEvidence.validate(it, expected.text) }
+        drafts.forEach { com.locusable.admh.application.intake.SourceEvidence.validate(it, expected.text) }
         val needsConfirmation = drafts.any { it.optString("aiState") in setOf("needs_confirmation", "error") }
         if (needsConfirmation) require(drafts.size == 1 && drafts.single().getString("category") == "note" &&
             drafts.single().optLong("reminderAt") == 0L && drafts.single().optString("reminderState") == "none")
@@ -218,6 +217,5 @@ internal object IntakeCommitter {
             true
         }
     }
-
 
 }

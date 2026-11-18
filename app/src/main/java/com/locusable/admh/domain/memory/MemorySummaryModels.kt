@@ -4,7 +4,8 @@ import org.json.JSONObject
 
 internal data class DailyMemorySummary(val day: MemoryDay, val cutoff: Long, val pending: Boolean, val result: JSONObject?, val error: String)
 internal data class DailyMemoryBatch(val day: MemoryDay, val queueId: Long, val cutoff: Long, val maxRowId: Long,
-    val revision: Int, val cursorAt: Long, val cursorId: String, val previous: JSONObject?, val rows: List<MemorySegment>, val last: Boolean)
+    val revision: Int, val cursorAt: Long, val cursorId: String, val previous: JSONObject?, val rows: List<MemorySegment>, val last: Boolean,
+    val overview: JSONObject = JSONObject())
 
 internal data class TopicText(val title: String, val summary: String) {
     fun validate() {
@@ -14,4 +15,3 @@ internal data class TopicText(val title: String, val summary: String) {
 }
 internal data class ClosedTopicBatch(val topic: MemoryTopic, val rows: List<MemorySegment>,
     val previous: TopicText?, val cursorAt: Long, val cursorId: String, val last: Boolean)
-

@@ -2,12 +2,19 @@ package com.locusable.admh
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.admh.agent.*
-import com.locusable.admh.agent.skill.*
+import com.locusable.admh.application.intake.CardExtractionTool
+import com.locusable.admh.application.intake.CardMutationTool
 import com.locusable.admh.application.intake.DraftPreparer
+import com.locusable.admh.application.intake.ExtractionInput
+import com.locusable.admh.application.intake.IntakeAgent
+import com.locusable.admh.application.intake.IntakeSkills
 import com.locusable.admh.application.intake.IntakeWorker
+import com.locusable.admh.application.intake.MutationInput
 import com.locusable.admh.data.index.VectorIndexWorker
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.memory.CardMemory
+import com.locusable.admh.tools.ToolValidationException
+import com.locusable.admh.application.agent.runResultTool
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -37,11 +44,11 @@ class SkillPipelineTest {
                 .put("time_evidence", JSONObject().put("date", JSONArray().put("明天")).put("time", JSONArray()).put("relative", JSONArray())))
         )
         for ((category, source, data) in examples) {
-            val draft = runIntakeSkill(ClassifyAndExtractSkill, ExtractionInput(source,
+            val draft = runResultTool(CardExtractionTool, ExtractionInput(source,
                 JSONObject().put("category", category).put("data", data), null, ::prepare))
             assertEquals(category, draft.getString("category"))
         }
-        assertEquals(3, IntakeSkillRegistry.registered.map { it.id }.distinct().size)
+        assertEquals(3, IntakeSkills.registered.map { it.id }.distinct().size)
     }
 
     @Test fun malformedFieldReturnsSkillAndPathThenRepairsInOneRetry() = runBlocking {
@@ -67,7 +74,7 @@ class SkillPipelineTest {
 
     @Test fun batchRequiresIntentAndCoverageBeforePreparingAnything() = runBlocking {
         val missingIntent = entry("甲", "note", JSONObject()).apply { remove("intent") }
-        val error = runCatching { ClassifyAndExtractSkill.validateBatch("甲", JSONArray().put(missingIntent)) }.exceptionOrNull() as SkillFailure
+        val error = runCatching { CardExtractionTool.validateBatch("甲", JSONArray().put(missingIntent)) }.exceptionOrNull() as ToolValidationException
         assertEquals("resolve_intent", error.skill)
         assertEquals("entries[0].intent", error.field)
         var prepared = 0
@@ -82,16 +89,16 @@ class SkillPipelineTest {
 
     @Test fun mutationRejectsUnknownFieldsAndUnrecalledTargets() = runBlocking {
         val target = CardMemory("card", 1, "旧笔记", "note", 0)
-        val failure = runCatching { runIntakeSkill(CardMutationSkill,
-            MutationInput("修改笔记", "update", JSONObject().put("archived", true), target)) }.exceptionOrNull() as SkillFailure
+        val failure = runCatching { runResultTool(CardMutationTool,
+            MutationInput("修改笔记", "update", JSONObject().put("archived", true), target)) }.exceptionOrNull() as ToolValidationException
         assertEquals("mutate_card", failure.skill)
         assertEquals("patch.archived", failure.field)
-        assertTrue(runCatching { runIntakeSkill(CardMutationSkill,
-            MutationInput("归档笔记", "archive", JSONObject(), null)) }.exceptionOrNull() is SkillFailure)
+        assertTrue(runCatching { runResultTool(CardMutationTool,
+            MutationInput("归档笔记", "archive", JSONObject(), null)) }.exceptionOrNull() is ToolValidationException)
     }
 
     @Test fun cancellationNeverBecomesARepairRequest() = runBlocking {
-        val failure = runCatching { runIntakeSkill(ClassifyAndExtractSkill, ExtractionInput("原文",
+        val failure = runCatching { runResultTool(CardExtractionTool, ExtractionInput("原文",
             JSONObject().put("category", "note").put("data", JSONObject()), null,
             { _, _, _ -> throw CancellationException("cancelled") })) }.exceptionOrNull()
         assertTrue(failure is CancellationException)

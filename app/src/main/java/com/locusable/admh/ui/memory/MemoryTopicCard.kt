@@ -1,38 +1,36 @@
 package com.locusable.admh.ui.memory
 
-import com.locusable.admh.domain.memory.MemoryDay
-import com.locusable.admh.domain.memory.isSingleCharacterMemory
-import com.locusable.admh.domain.memory.MemorySegment
-import com.locusable.admh.data.memory.MemoryStore
-import com.locusable.admh.domain.memory.MemoryTopic
-import com.locusable.admh.data.memory.MemoryTopics
-
-import com.locusable.admh.capture.*
-
 import androidx.compose.foundation.layout.*
-import com.locusable.admh.ui.components.disclosureClick
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
+import com.locusable.admh.capture.*
+import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.memory.MemoryTopics
+import com.locusable.admh.domain.memory.MemoryDay
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.MemoryTopic
+import com.locusable.admh.domain.memory.isSingleCharacterMemory
 import com.locusable.admh.ui.components.AppShapes
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.locusable.admh.ui.components.disclosureClick
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal fun memoryTime(at: Long, pattern: String = "MM-dd HH:mm:ss"): String =
     Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(pattern))
@@ -44,8 +42,9 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val speakerLabel = if (!speakerRecognition) "" else when(memory.speaker.status) {
-            "matched" -> memory.speakerName?.takeIf { it.isNotBlank() } ?: appText(R.string.speaker_other)
-            "other", "unidentified" -> appText(R.string.speaker_other)
+            "matched" -> memory.speakerName?.takeIf { it.isNotBlank() } ?: appText(R.string.speaker_unidentified)
+            "other" -> appText(R.string.speaker_other)
+            "unidentified" -> appText(R.string.speaker_unidentified)
             else -> ""
         }
         if (showTime || speakerLabel.isNotBlank()) Text(
@@ -89,6 +88,7 @@ internal fun MemoryTranscriptCard(parts: List<MemorySegment>,
 @Composable
 internal fun MemorySummaryCard(title: String, summary: String, onOpen: () -> Unit,
     overline: String? = null,
+    summaryMaxLines: Int = 3,
     containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface,
     contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface) {
     Card(Modifier.fillMaxWidth().disclosureClick(appText(R.string.memory_topic_sources), onOpen),
@@ -108,7 +108,7 @@ internal fun MemorySummaryCard(title: String, summary: String, onOpen: () -> Uni
             }
             if (summary.isNotBlank()) Text(com.locusable.admh.ui.components.searchHighlight(summary),
                 style = MaterialTheme.typography.bodyMedium, color = contentColor.copy(alpha = .75f),
-                maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                maxLines = summaryMaxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 }
@@ -118,7 +118,7 @@ internal fun MemoryTopicCard(topic: MemoryTopic, onOpen: () -> Unit) {
     val title = topic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }
     val sameDay = memoryTime(topic.startedAt, "yyyy-MM-dd") == memoryTime(topic.endedAt, "yyyy-MM-dd")
     val time = memoryTime(topic.startedAt, "MM-dd HH:mm") + "–" + memoryTime(topic.endedAt, if (sameDay) "HH:mm" else "MM-dd HH:mm")
-    MemorySummaryCard(title, topic.summary, onOpen, overline = time)
+    MemorySummaryCard(title, topic.summary, onOpen, overline = time, summaryMaxLines = Int.MAX_VALUE)
 }
 
 @Composable

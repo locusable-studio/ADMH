@@ -1,7 +1,7 @@
 package com.locusable.admh.domain.card
 
-import com.locusable.admh.ai.NoteHarnessProtocol
-import com.locusable.admh.agent.skill.SkillSchema
+import com.locusable.admh.application.conversation.ChatAgentProtocol
+import com.locusable.admh.tools.JsonSchema
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -29,7 +29,7 @@ class TodoReminderActionsTest {
     @Test fun cancellationIsExposedAsATypedCardOperation() {
         val args = JSONObject().put("key", "cancel-alarm").put("changes", JSONArray().put(JSONObject()
             .put("operation", "cancel_reminder").put("id", "task").put("revision", 1)))
-        SkillSchema.validate("apply_changes", NoteHarnessProtocol.schemas().getValue("apply_changes"), args, "arguments")
+        JsonSchema.validate("apply_changes", ChatAgentProtocol.schemas().getValue("apply_changes"), args, "arguments")
         assertThrows(IllegalArgumentException::class.java) { TodoReminderActions.clear(JSONObject().put("category", "note")) }
     }
 }

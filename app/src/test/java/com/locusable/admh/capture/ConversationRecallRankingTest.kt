@@ -1,6 +1,6 @@
 package com.locusable.admh.capture
 
-import com.locusable.admh.application.harness.rankConversationMatches
+import com.locusable.admh.application.conversation.rankConversationMatches
 import org.junit.Assert.*
 import org.junit.Test
 

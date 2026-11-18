@@ -1,6 +1,6 @@
 package com.locusable.admh.capture
 
-import com.locusable.admh.agent.canonicalJson
+import com.locusable.admh.tools.canonicalJson
 import com.locusable.admh.domain.memory.MemoryCardUpdate
 import org.json.JSONObject
 import org.junit.Assert.*

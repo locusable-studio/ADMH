@@ -2,23 +2,23 @@ package com.locusable.admh
 
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
-import com.locusable.admh.agent.IntakeAgent
-import com.locusable.admh.agent.skill.CardMutationSkill
-import com.locusable.admh.agent.skill.MutationInput
 import com.locusable.admh.ai.*
+import com.locusable.admh.application.intake.CardMutationTool
+import com.locusable.admh.application.intake.IntakeAgent
 import com.locusable.admh.application.intake.IntakeToolExecutor
+import com.locusable.admh.application.intake.MutationInput
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.memory.CardMemoryRepository
 import com.locusable.admh.domain.memory.CardMemory
+import java.io.File
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.File
-import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.util.UUID
 
 class ReminderAgentTest {
     @Test fun legacyUntimedTodoCanBeScheduledAndThenRescheduledWithIsoTime() = runBlocking {
@@ -65,7 +65,7 @@ class ReminderAgentTest {
 
     @Test fun invalidIsoDoesNotBecomeADefaultTime() = runBlocking {
         val memory = CardMemory("id", 0, "取快递", "todo", 0)
-        val error = runCatching { CardMutationSkill.execute(MutationInput("改到下午三点", "update",
+        val error = runCatching { CardMutationTool.execute(MutationInput("改到下午三点", "update",
             JSONObject().put("reminderTime", "15:00"), memory)) }.exceptionOrNull()
         assertNotNull(error)
         assertTrue(error!!.message!!.contains("UTC偏移"))

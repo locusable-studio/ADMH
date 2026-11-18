@@ -45,10 +45,12 @@ internal object SpeakerEngine {
     }
 
     private fun releaseModels() {
-        diarizer?.release()
+        val oldDiarizer = diarizer
+        val oldExtractor = extractor
         diarizer = null
-        extractor?.release()
         extractor = null
+        try { oldDiarizer?.release() }
+        finally { oldExtractor?.release() }
     }
 
     private fun scheduleRelease() {
@@ -84,9 +86,10 @@ internal object SpeakerEngine {
         loadDiarizer(context).process(samples).sortedBy { it.start }.toTypedArray()
     suspend fun identify(context: Context, samples: FloatArray): List<SpeakerSpan> {
         val profiles = SpeakerStore.list(context)
-        if (SpeakerModelStore.get(context).state.value != SpeakerModelState.Ready || profiles.isEmpty())
+        if (profiles.isEmpty())
             return listOf(SpeakerSpan(0, samples.size, SpeakerMatch()))
-        if (profiles.none { SpeakerMath.normalize(it.embedding) != null }) return listOf(SpeakerSpan(0,samples.size,SpeakerMatch(status="unidentified")))
+        check(SpeakerModelStore.get(context).state.value == SpeakerModelState.Ready) { "Speaker models are not ready" }
+        check(profiles.any { SpeakerMath.normalize(it.embedding) != null }) { "No readable speaker embeddings" }
         return withContext(Dispatchers.IO) { lock.withLock {
             releaseJob?.cancel()
             try {
@@ -118,11 +121,16 @@ internal object SpeakerEngine {
                 }
             } catch (e: CancellationException) { throw e }
             catch (error: Exception) {
-                android.util.Log.w("SpeakerIdentify", "Failed: ${error.javaClass.simpleName}")
-                listOf(SpeakerSpan(0, samples.size, SpeakerMatch(status = "unidentified")))
+                android.util.Log.w("SpeakerIdentify", "Inference failed; resetting models for retry", error)
+                try { releaseModels() } catch (cleanup: Exception) { error.addSuppressed(cleanup) }
+                throw error
             }
-
-            catch (_: LinkageError) { listOf(SpeakerSpan(0, samples.size, SpeakerMatch(status = "unidentified"))) }
+            catch (error: LinkageError) {
+                android.util.Log.w("SpeakerIdentify", "Native inference failed; resetting models for retry", error)
+                try { releaseModels() } catch (cleanup: Exception) { error.addSuppressed(cleanup) }
+                catch (cleanup: LinkageError) { error.addSuppressed(cleanup) }
+                throw error
+            }
             finally { scheduleRelease() }
         } }
     }

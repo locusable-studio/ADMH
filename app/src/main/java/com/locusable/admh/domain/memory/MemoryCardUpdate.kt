@@ -1,6 +1,6 @@
 package com.locusable.admh.domain.memory
 
-import com.locusable.admh.agent.canonicalJson
+import com.locusable.admh.tools.canonicalJson
 import org.json.JSONArray
 import org.json.JSONObject
 

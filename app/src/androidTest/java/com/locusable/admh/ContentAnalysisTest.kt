@@ -82,7 +82,7 @@ class ContentAnalysisTest {
     }
 
     @Test fun extractionUsesRecordingTimeAndZone() {
-        val request = ContentAnalysis.extractionRequest(AiConfig(model = "general"), "十分钟后提醒喝水", 0, "Asia/Shanghai")
+        val request = com.locusable.admh.application.intake.IntakeModelRequest.request(AiConfig(model = "general"), org.json.JSONArray(), 0, "Asia/Shanghai")
         assertTrue(request.getString("instructions").contains("1970-01-01T08:00+08:00"))
         assertFalse(request.getBoolean("store"))
     }

@@ -3,19 +3,19 @@ package com.locusable.admh.speaker
 import android.content.Context
 import android.util.AtomicFile
 import androidx.work.*
-import com.locusable.admh.data.harness.HarnessStore
 import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.settings.SpeakerRecognitionPreferences
 import com.locusable.admh.domain.memory.MemorySegment
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 internal object MemorySpeakerJobs {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -29,8 +29,8 @@ internal object MemorySpeakerJobs {
                 delay(1500)
                 try { drain(context) }
                 catch (error: CancellationException) { throw error }
-                catch (error: Exception) { android.util.Log.w("MemorySpeaker", "Retry required: ${error.javaClass.simpleName}") }
-                catch (_: LinkageError) { android.util.Log.w("MemorySpeaker", "Native library unavailable") }
+                catch (error: Exception) { android.util.Log.w("MemorySpeaker", "Audio retained for retry", error) }
+                catch (error: LinkageError) { android.util.Log.w("MemorySpeaker", "Native failure; audio retained for retry", error) }
             }
         }
     }
@@ -113,6 +113,8 @@ internal object MemorySpeakerJobs {
                     { SpeakerRecognitionPreferences.enabledSince(context) },identify)
                 android.util.Log.i("MemorySpeaker","jobs=${batch.size} audioMs=${samples.size/16} elapsedMs=${android.os.SystemClock.elapsedRealtime()-began}")
                 if (SpeakerRecognitionPreferences.enabledSince(context) == enabledSince) {
+                    var matchedRows = 0
+                    var totalRows = 0
                     batch.forEach { job ->
                         val rows=job.meta.getJSONArray("rows")
                         for (i in 0 until rows.length()) {
@@ -120,9 +122,12 @@ internal object MemorySpeakerJobs {
                             val start=((row.getLong("started_at")-first.start)*16).toInt()
                             val end=((row.getLong("ended_at")-first.start)*16).toInt()
                             val match=matchForRange(start,end,spans)
+                            totalRows++
+                            if (match.status == "matched") matchedRows++
                             update(context,row.getString("id"),match,enabledSince)
                         }
                     }
+                    android.util.Log.i("MemorySpeaker", "rows=$totalRows matchedRows=$matchedRows spans=${spans.size} matchedSpans=${spans.count { it.match.status == "matched" }}")
                 }
             }
             batch.forEach {
@@ -132,7 +137,7 @@ internal object MemorySpeakerJobs {
         }
     }
     private suspend fun update(context: Context, id: String, match: SpeakerMatch, enabledSince: Long) {
-        HarnessStore.locked(context) { db ->
+        SessionStore.locked(context) { db ->
             if (SpeakerRecognitionPreferences.enabledSince(context) != enabledSince) return@locked
             val valid = match.id?.takeIf { key -> db.rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(key)).use { it.moveToFirst() } }
             val status=if (match.status=="matched" && valid==null) "unidentified" else match.status

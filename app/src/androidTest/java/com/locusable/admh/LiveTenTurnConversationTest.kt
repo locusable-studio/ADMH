@@ -2,10 +2,12 @@ package com.locusable.admh
 
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
-import com.locusable.admh.agent.IntakeAgent
 import com.locusable.admh.ai.*
 import com.locusable.admh.application.conversation.ConversationCoordinator
 import com.locusable.admh.application.intake.DraftPreparer
+import com.locusable.admh.application.intake.IntakeAgent
+import com.locusable.admh.application.intake.IntakeModelRequest
+import com.locusable.admh.application.intake.IntakeProtocol
 import com.locusable.admh.application.intake.IntakeToolExecutor
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.RecordStorage
@@ -54,7 +56,7 @@ class LiveTenTurnConversationTest {
                     val request = IntakeModelRequest.request(config, history, record.createdAt, record.zoneId)
                     request.put("instructions", request.getString("instructions") +
                         "\n本次任务的用户原始证据（不要求全部保存）：" + JSONObject.quote(record.text) + "\n带时间的轮次数据：" + turns)
-                    AgentOutputFormat.readCommand(LiveModelProbe.request(config, request)).also {
+                    com.locusable.admh.ai.ResponsesOutput.readCommand(LiveModelProbe.request(config, request)).also {
                         report("round=$round tool=${JSONObject(it).getString("tool")}")
                     }
                 }, search = { CardMemoryRepository.search(context, it, id) },

@@ -1,0 +1,112 @@
+package com.locusable.admh.application.conversation
+
+import android.database.sqlite.SQLiteDatabase
+import com.locusable.admh.data.session.ConversationVectors
+import com.locusable.admh.domain.query.QueryWindow
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal object ConversationRecall {
+    private val eventTime = """COALESCE(json_extract(e.payload, '$.at'),
+        (SELECT json_extract(u.payload, '$.at') FROM harness_event u
+         WHERE u.session_id=e.session_id AND u.position<=e.position AND json_extract(u.payload, '$.role')='user'
+         ORDER BY u.position DESC LIMIT 1), r.created_at)""".trimIndent()
+
+    fun query(db: SQLiteDatabase, session: String, args: JSONObject, range: QueryWindow, vector: FloatArray? = null): JSONObject {
+        val position = args.optLong("event_position", 0)
+        require(position >= 0)
+        if (position > 0) {
+            val offset = args.optInt("character_offset", 0)
+            val (payload, time) = db.rawQuery("""
+                SELECT e.payload, $eventTime FROM harness_event e JOIN harness_run r ON r.id=e.run_id WHERE e.position=?
+            """.trimIndent(), arrayOf(position.toString())).use {
+                require(it.moveToFirst()) { "历史事件不存在" }
+                it.getString(0) to it.getLong(1)
+            }
+            require(offset in 0..payload.length)
+            val end = minOf(payload.length.toLong(), offset.toLong() + 6000).toInt()
+            return QueryWindow.annotate(JSONObject().put("status", "ok").put("event_position", position)
+                .put("at", time).put("time_basis", if (JSONObject(payload).has("at")) "event" else "turn_or_run")
+                .put("content", payload.substring(offset, end)).put("next_offset", end).put("has_more", end < payload.length), range)
+        }
+        val offset = args.optInt("offset", 0)
+        val query = args.optString("query")
+        require(offset in 0..100_000 && query.length <= 300)
+        if (query.isNotBlank()) return hybrid(db, query, offset, range, vector)
+        val where = if (query.isBlank()) "e.session_id = ?" else "instr(e.payload, ?) > 0"
+        val parameter = if (query.isBlank()) session else query
+        val events = JSONArray()
+        db.rawQuery("""
+            SELECT e.position, e.session_id, e.payload, $eventTime AS event_at
+            FROM harness_event e JOIN harness_run r ON r.id=e.run_id
+            WHERE $where AND $eventTime>=CAST(? AS INTEGER) AND $eventTime<CAST(? AS INTEGER)
+            ORDER BY e.position DESC LIMIT 21 OFFSET ?
+        """.trimIndent(), arrayOf(parameter, range.after.toString(), range.before.toString(), offset.toString())).use { cursor ->
+            while (cursor.moveToNext()) {
+                val payload = cursor.getString(2)
+                events.put(JSONObject().put("position", cursor.getLong(0)).put("session_id", cursor.getString(1))
+                    .put("at", cursor.getLong(3)).put("time_basis", if (JSONObject(payload).has("at")) "event" else "turn_or_run")
+                    .put("event", payload.take(3000)).put("truncated", payload.length > 3000))
+            }
+        }
+        val more = events.length() > 20
+        if (more) events.remove(20)
+        return JSONObject().put("status", "ok").put("events", events).put("has_more", more).put("next_offset", offset + events.length())
+    }
+    private fun hybrid(db: SQLiteDatabase, query: String, offset: Int, range: QueryWindow, vector: FloatArray?): JSONObject {
+        val terms = com.locusable.admh.data.memory.CardMemoryRepository.terms(query)
+        val lexical = mutableListOf<Pair<Long, Double>>()
+        val semantic = mutableListOf<Pair<Long, Double>>()
+        db.rawQuery("""
+            SELECT e.position,e.payload,v.embedding FROM harness_event e JOIN harness_run r ON r.id=e.run_id
+            LEFT JOIN conversation_vector v ON v.event_position=e.position AND v.version=?
+            WHERE $eventTime>=CAST(? AS INTEGER) AND $eventTime<CAST(? AS INTEGER)
+            ORDER BY e.position DESC
+        """.trimIndent(), arrayOf(com.locusable.admh.data.session.ConversationVectors.VERSION,
+            range.after.toString(),range.before.toString())).use { cursor ->
+            while (cursor.moveToNext()) {
+                val position = cursor.getLong(0)
+                val payload = cursor.getString(1)
+                val text = JSONObject(payload).optString("content").ifBlank { payload }
+                val hits = terms.count { text.contains(it, ignoreCase = true) }
+                val exact = text.contains(query.trim(), ignoreCase = true)
+                if (exact || hits > 0) lexical += position to (hits + if (exact) 1000.0 else 0.0)
+                if (vector != null && !cursor.isNull(2)) {
+                    val bytes = cursor.getBlob(2)
+                    if (bytes.size == vector.size * 4) {
+                        val buffer = java.nio.ByteBuffer.wrap(bytes)
+                        val score = com.locusable.admh.data.memory.CardMemoryRepository.cosine(vector, FloatArray(vector.size) { buffer.float })
+                        if (score > 0) semantic += position to score
+                    }
+                }
+            }
+        }
+        val selected = rankConversationMatches(lexical, semantic).drop(offset).take(21)
+        val events = JSONArray()
+        for (position in selected.take(20)) {
+            db.rawQuery("SELECT e.payload,e.session_id,$eventTime FROM harness_event e JOIN harness_run r ON r.id=e.run_id WHERE e.position=?",
+                arrayOf(position.toString())).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val payload = cursor.getString(0)
+                    events.put(JSONObject().put("position",position).put("session_id",cursor.getString(1))
+                        .put("at",cursor.getLong(2)).put("time_basis",if(JSONObject(payload).has("at")) "event" else "turn_or_run")
+                        .put("event",payload.take(3000)).put("truncated",payload.length > 3000))
+                }
+            }
+        }
+        return QueryWindow.annotate(JSONObject().put("status","ok").put("events",events)
+            .put("has_more",selected.size > 20).put("next_offset",offset + events.length()),range)
+    }
+
+}
+
+internal fun rankConversationMatches(lexical: List<Pair<Long, Double>>, semantic: List<Pair<Long, Double>>): List<Long> {
+    val scores = mutableMapOf<Long, Double>()
+    for (ranking in listOf(lexical, semantic)) {
+        ranking.sortedWith(compareByDescending<Pair<Long, Double>> { it.second }.thenByDescending { it.first })
+            .distinctBy { it.first }.forEachIndexed { index, (id, _) ->
+                scores[id] = (scores[id] ?: 0.0) + 1.0 / (61 + index)
+            }
+    }
+    return scores.entries.sortedWith(compareByDescending<Map.Entry<Long, Double>> { it.value }.thenByDescending { it.key }).map { it.key }
+}

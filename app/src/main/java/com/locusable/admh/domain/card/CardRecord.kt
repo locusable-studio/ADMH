@@ -2,11 +2,9 @@ package com.locusable.admh.domain.card
 
 import java.io.File
 
-
 private val reminderTitlePrefix = Regex("""^提醒用户[\s：:，,]*""")
 
 internal fun normalizeReminderTitle(text: String): String = text.trim().replaceFirst(reminderTitlePrefix, "")
-
 
 data class ItemLocation(val name: String, val location: String, val archived: Boolean = false, val symbol: String = "inventory_2")
 
@@ -32,7 +30,7 @@ data class CardRecord(
     val sourceId: String = id,
     val sourceText: String = text,
     val vectorEligible: Boolean = false,
-    val harnessSessionId: String = "",
+    val agentSessionId: String = "",
     val title: String = "",
     val tags: List<String> = emptyList(),
     val memorySources: List<String> = emptyList(),

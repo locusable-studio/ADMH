@@ -1,9 +1,8 @@
 package com.locusable.admh.capture
 
-import com.locusable.admh.data.memory.MemoryVectors
-import com.locusable.admh.capture.*
 import android.content.Context
 import androidx.work.*
+import com.locusable.admh.data.memory.MemoryVectors
 import com.locusable.admh.symbols.*
 import kotlinx.coroutines.*
 

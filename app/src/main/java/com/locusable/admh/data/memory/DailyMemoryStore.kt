@@ -1,23 +1,18 @@
 package com.locusable.admh.data.memory
 
-import com.locusable.admh.domain.memory.DailyMemorySummary
-import com.locusable.admh.domain.memory.DailyMemoryBatch
-
-import com.locusable.admh.domain.memory.MemorySegment
-
-import com.locusable.admh.domain.memory.MemoryDay
-
-import com.locusable.admh.capture.MemoryProcessingJob
-
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import com.locusable.admh.data.harness.HarnessStore
 import com.locusable.admh.data.inTransaction
-import kotlinx.coroutines.flow.MutableStateFlow
-import org.json.JSONObject
+import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.domain.memory.DailyMemoryBatch
+import com.locusable.admh.domain.memory.DailyMemorySummary
+import com.locusable.admh.domain.memory.MemoryDay
+import com.locusable.admh.domain.memory.MemorySegment
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONObject
 
 internal fun SQLiteDatabase.createDailyMemorySummaries() {
     execSQL("""CREATE TABLE memory_day_summary (
@@ -32,7 +27,7 @@ internal fun SQLiteDatabase.createDailyMemorySummaries() {
 
 internal object DailyMemoryStore {
     val changes = MutableStateFlow(0L)
-    suspend fun read(context: Context, day: MemoryDay): DailyMemorySummary? = HarnessStore.locked(context) { db ->
+    suspend fun read(context: Context, day: MemoryDay): DailyMemorySummary? = SessionStore.locked(context) { db ->
         db.rawQuery("SELECT cutoff,state,result,error FROM memory_day_summary WHERE day=? AND zone=?",arrayOf(day.date.toString(),day.zone.id)).use {
             if (it.moveToFirst()) DailyMemorySummary(day,it.getLong(0),it.getString(1)=="pending",
                 if(it.isNull(2)) null else JSONObject(it.getString(2)),it.getString(3)) else null
@@ -61,7 +56,7 @@ internal object DailyMemoryStore {
         return true
     }
 
-    suspend fun enqueueCompletedDays(context: Context, job: MemoryProcessingJob) = HarnessStore.locked(context) { db ->
+    suspend fun enqueueCompletedDays(context: Context, job: MemoryProcessingJob) = SessionStore.locked(context) { db ->
         val zone=ZoneId.systemDefault()
         val today=Instant.ofEpochMilli(job.cutoff).atZone(zone).toLocalDate()
         val bounds=db.rawQuery("SELECT MIN(started_at),MAX(started_at) FROM ambient_memory WHERE ended_at<=?",arrayOf(job.cutoff.toString())).use {
@@ -81,7 +76,7 @@ internal object DailyMemoryStore {
         if(changed) changes.value++
     }
 
-    suspend fun next(context: Context, job: MemoryProcessingJob): DailyMemoryBatch? = HarnessStore.locked(context) { db ->
+    suspend fun next(context: Context, job: MemoryProcessingJob): DailyMemoryBatch? = SessionStore.locked(context) { db ->
         db.rawQuery("SELECT day,zone,cutoff,max_rowid,revision,cursor_at,cursor_id,draft FROM memory_day_summary WHERE queue_id=? AND state='pending' ORDER BY day,zone LIMIT 1",arrayOf(job.id.toString())).use { c ->
             if(!c.moveToFirst()) return@locked null
             val day=MemoryDay(LocalDate.parse(c.getString(0)),ZoneId.of(c.getString(1)))
@@ -103,7 +98,7 @@ internal object DailyMemoryStore {
         }
     }
 
-    suspend fun commit(context: Context, batch: DailyMemoryBatch, result: JSONObject) = HarnessStore.locked(context) { db -> db.inTransaction {
+    suspend fun commit(context: Context, batch: DailyMemoryBatch, result: JSONObject, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db -> db.inTransaction {
         rawQuery("SELECT revision,cursor_at,cursor_id,state FROM memory_day_summary WHERE day=? AND zone=?",arrayOf(batch.day.date.toString(),batch.day.zone.id)).use {
             check(it.moveToFirst() && it.getInt(0)==batch.revision && it.getLong(1)==batch.cursorAt && it.getString(2)==batch.cursorId && it.getString(3)=="pending")
         }
@@ -125,10 +120,11 @@ internal object DailyMemoryStore {
         execSQL("""UPDATE memory_day_summary SET cursor_at=?,cursor_id=?,draft=?,result=CASE WHEN ? THEN ? ELSE result END,
             state=?,error='' WHERE day=? AND zone=? AND revision=?""",
             arrayOf(last.startedAt,last.id,result.toString(),batch.last,result.toString(),if(batch.last) "ready" else "pending",batch.day.date.toString(),batch.day.zone.id,batch.revision))
+        onCommitted()
         changes.value++
     } }
 
-    suspend fun failed(context: Context, batch: DailyMemoryBatch, message: String) = HarnessStore.locked(context) { db ->
+    suspend fun failed(context: Context, batch: DailyMemoryBatch, message: String) = SessionStore.locked(context) { db ->
         db.execSQL("UPDATE memory_day_summary SET error=? WHERE day=? AND zone=? AND revision=? AND state='pending'",
             arrayOf(message.take(500),batch.day.date.toString(),batch.day.zone.id,batch.revision))
         changes.value++

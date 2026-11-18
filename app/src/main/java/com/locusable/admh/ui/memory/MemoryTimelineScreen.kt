@@ -1,13 +1,5 @@
 package com.locusable.admh.ui.memory
 
-import com.locusable.admh.domain.memory.MemoryDay
-import com.locusable.admh.domain.memory.isSingleCharacterMemory
-import com.locusable.admh.data.memory.MemoryStore
-import com.locusable.admh.domain.memory.MemoryTimelineEntry
-import com.locusable.admh.data.memory.MemoryTopics
-
-import com.locusable.admh.capture.*
-
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -18,9 +10,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
+import com.locusable.admh.capture.*
+import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.memory.MemoryTopics
+import com.locusable.admh.data.settings.rememberHideShortMemories
+import com.locusable.admh.domain.memory.MemoryDay
+import com.locusable.admh.domain.memory.MemoryTimelineEntry
+import com.locusable.admh.domain.memory.isSingleCharacterMemory
+import com.locusable.admh.ui.settings.SettingsBottomBack
 import com.locusable.admh.ui.settings.SettingsPageTitle
 import com.locusable.admh.ui.settings.SettingsScaffold
-import com.locusable.admh.ui.settings.SettingsBottomBack
 import kotlinx.coroutines.CancellationException
 
 @Composable
@@ -111,10 +110,9 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
     }
     MaterialTheme {
 
-
 val selectedTopic = memories.firstOrNull { it.topic?.id == selectedTopicId }?.topic
 if (selectedDaily != null) {
-    DailyMemoryDetail(org.json.JSONObject(selectedDaily!!), day) { selectedDaily = null }
+    DailyMemoryDetail(com.locusable.admh.domain.memory.DailySummaryContent.decode(selectedDaily!!), day) { selectedDaily = null }
 } else if (selectedTopic != null) {
     val sameDay = memoryTime(selectedTopic.startedAt, "yyyy-MM-dd") == memoryTime(selectedTopic.endedAt, "yyyy-MM-dd")
     val time = memoryTime(selectedTopic.startedAt, "MM-dd HH:mm") + "–" +

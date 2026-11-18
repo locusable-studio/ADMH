@@ -2,11 +2,11 @@ package com.locusable.admh.speaker
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import com.locusable.admh.data.memory.MemoryStore
-import com.locusable.admh.data.harness.HarnessStore
 import com.locusable.admh.data.inTransaction
-import org.json.JSONObject
+import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.session.SessionStore
 import java.util.UUID
+import org.json.JSONObject
 
 internal fun SQLiteDatabase.createSpeakerTables() {
     execSQL("CREATE TABLE speaker_profile(id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, embedding TEXT NOT NULL, model_version TEXT NOT NULL, is_self INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)")
@@ -49,11 +49,11 @@ internal object SpeakerStore {
             add(SpeakerProfile(c.getString(0), c.getString(1), v, c.getInt(3) == 1, c.getLong(4)))
         } }
     }
-    suspend fun list(context: Context) = HarnessStore.locked(context) { list(it) }
+    suspend fun list(context: Context) = SessionStore.locked(context) { list(it) }
     suspend fun save(context: Context, id: String?, name: String, embedding: FloatArray?, self: Boolean): String {
         require(name.trim().isNotEmpty() && name.trim().length <= 40)
         embedding?.let { require(SpeakerMath.normalize(it) != null) }
-        val result = HarnessStore.locked(context) { db -> db.inTransaction {
+        val result = SessionStore.locked(context) { db -> db.inTransaction {
             val key = id ?: UUID.randomUUID().toString()
             if (self) execSQL("UPDATE speaker_profile SET is_self=0 WHERE is_self=1")
             if (id == null) {
@@ -71,7 +71,7 @@ internal object SpeakerStore {
         return result
     }
     suspend fun delete(context: Context, id: String) {
-        HarnessStore.locked(context) { db -> db.inTransaction {
+        SessionStore.locked(context) { db -> db.inTransaction {
             execSQL("UPDATE ambient_memory SET speaker_id=NULL,speaker_status='unidentified',speaker_score=0 WHERE speaker_id=?", arrayOf(id))
             execSQL("DELETE FROM speaker_profile WHERE id=?", arrayOf(id))
         } }

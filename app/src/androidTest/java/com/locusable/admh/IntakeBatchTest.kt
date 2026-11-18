@@ -1,9 +1,9 @@
 package com.locusable.admh
 
 import androidx.test.platform.app.InstrumentationRegistry
-import com.locusable.admh.agent.IntakeAgent
 import com.locusable.admh.ai.*
 import com.locusable.admh.application.intake.DraftPreparer
+import com.locusable.admh.application.intake.IntakeAgent
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.memory.CardMemory
 import java.io.File

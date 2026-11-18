@@ -15,6 +15,7 @@
     <string name="speaker_checking">Checking voiceprint…</string>
     <string name="speaker_ready">Voiceprint checked. Save to use it for future memories.</string>
     <string name="speaker_other">Other person</string>
+    <string name="speaker_unidentified">Unidentified</string>
     <string name="speaker_too_short">Not enough clear speech. Please read again in a quiet place.</string>
     <string name="speaker_inconsistent">The voice is not consistent throughout the recording. Please have one person record again in a quiet place at a natural volume.</string>
     <string name="speaker_interrupted">Recording interrupted. Please try again.</string>

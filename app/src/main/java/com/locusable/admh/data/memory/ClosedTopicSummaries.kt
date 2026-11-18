@@ -1,18 +1,15 @@
 package com.locusable.admh.data.memory
 
-import com.locusable.admh.domain.memory.TopicText
-import com.locusable.admh.domain.memory.ClosedTopicBatch
-
-import com.locusable.admh.domain.memory.MemorySegment
-import com.locusable.admh.data.memory.MemoryStore
-import com.locusable.admh.data.memory.MemoryTopics
 import android.content.Context
 import com.locusable.admh.ai.*
-import com.locusable.admh.data.harness.HarnessStore
 import com.locusable.admh.data.inTransaction
+import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.domain.memory.ClosedTopicBatch
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.TopicText
 
 internal object ClosedTopicSummaries {
-    suspend fun next(context: Context): ClosedTopicBatch? = HarnessStore.locked(context) { db ->
+    suspend fun next(context: Context): ClosedTopicBatch? = SessionStore.locked(context) { db ->
         val topic = db.rawQuery("SELECT id FROM memory_topic WHERE closed=1 AND title='' ORDER BY started_at,id LIMIT 1",null).use {
             if (it.moveToFirst()) checkNotNull(MemoryTopics.topic(db,it.getString(0))) else return@locked null
         }
@@ -42,11 +39,11 @@ internal object ClosedTopicSummaries {
         ClosedTopicBatch(topic,rows,previous,at,id,rows.size == candidates.size)
     }
 
-    suspend fun commit(context: Context, batch: ClosedTopicBatch, text: TopicText) = HarnessStore.locked(context) { db ->
+    suspend fun commit(context: Context, batch: ClosedTopicBatch, text: TopicText, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db ->
         text.validate()
         db.inTransaction {
             val current = checkNotNull(MemoryTopics.topic(db,batch.topic.id))
-            if (current.title.isNotBlank()) return@inTransaction
+            if (current.title.isNotBlank()) { onCommitted(); return@inTransaction }
             check(current.closed && current.revision == batch.topic.revision)
             rawQuery("SELECT cursor_at,cursor_id FROM memory_topic_draft WHERE topic_id=?",arrayOf(current.id)).use {
                 if (it.moveToFirst()) check(it.getLong(0) == batch.cursorAt && it.getString(1) == batch.cursorId)
@@ -61,8 +58,8 @@ internal object ClosedTopicSummaries {
                 execSQL("INSERT INTO memory_topic_draft(topic_id,cursor_at,cursor_id,title,summary) VALUES (?,?,?,?,?) ON CONFLICT(topic_id) DO UPDATE SET cursor_at=excluded.cursor_at,cursor_id=excluded.cursor_id,title=excluded.title,summary=excluded.summary",
                     arrayOf(current.id,last.startedAt,last.id,text.title,text.summary))
             }
+            onCommitted()
         }
         if (batch.last) MemoryTopics.changes.value++
     }
 }
-

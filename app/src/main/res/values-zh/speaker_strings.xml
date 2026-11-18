@@ -15,6 +15,7 @@
     <string name="speaker_checking">正在检查声纹…</string>
     <string name="speaker_ready">声纹检查通过，保存后用于后续记忆识别。</string>
     <string name="speaker_other">其他人</string>
+    <string name="speaker_unidentified">未识别</string>
     <string name="speaker_too_short">清晰人声不足，请在安静的环境中重新朗读。</string>
     <string name="speaker_inconsistent">录音中的声音不够一致，请由同一个人在安静环境中保持自然音量重新录入。</string>
     <string name="speaker_interrupted">录音已中断，请重新录入。</string>

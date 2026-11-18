@@ -1,16 +1,19 @@
 package com.locusable.admh.domain.memory
 
+import com.locusable.admh.tools.JsonSchema
 import org.json.JSONObject
-import com.locusable.admh.agent.skill.SkillSchema
 
 internal object DailySummaryValidation {
-    val schema get() = SkillSchema.obj("title" to SkillSchema.string(),"body" to SkillSchema.string(),
-        "highlights" to SkillSchema.array(SkillSchema.obj("text" to SkillSchema.string(),"sources" to SkillSchema.array(SkillSchema.string()))))
+    val schema get() = JsonSchema.obj("title" to JsonSchema.string(),"body" to JsonSchema.string(),
+        "highlights" to JsonSchema.array(JsonSchema.obj("text" to JsonSchema.string(),"sources" to JsonSchema.array(JsonSchema.string()))))
 
     fun validate(batch: DailyMemoryBatch, result: JSONObject) {
-        SkillSchema.validate("daily_memory",schema,result,"result")
+        JsonSchema.validate("daily_memory",schema,result,"result")
         require(result.getString("title").isNotBlank() && result.getString("title").length<=120)
         require(result.getString("body").isNotBlank() && result.getString("body").length<=12_000)
+        require(!Regex("(?m)^\\s{0,3}#{1,6}(?:\\s|$)|^\\s*(?:=+|-{2,})\\s*$").containsMatchIn(result.getString("body"))) {
+            "全天总结必须使用自然段叙述，不能使用 Markdown 标题或分割线"
+        }
         val allowed=batch.rows.map { it.id }.toMutableSet()
         batch.previous?.optJSONArray("highlights")?.let { list ->
             for(i in 0 until list.length()) {

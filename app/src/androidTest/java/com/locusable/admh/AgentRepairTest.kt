@@ -3,24 +3,24 @@ package com.locusable.admh
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
-import com.locusable.admh.agent.IntakeAgent
-import com.locusable.admh.agent.skill.CardMutationSkill
-import com.locusable.admh.agent.skill.MutationInput
 import com.locusable.admh.ai.AiConfig
-import com.locusable.admh.ai.IntakeModelRequest
 import com.locusable.admh.application.conversation.ConversationCoordinator
+import com.locusable.admh.application.intake.CardMutationTool
+import com.locusable.admh.application.intake.IntakeAgent
+import com.locusable.admh.application.intake.IntakeModelRequest
 import com.locusable.admh.application.intake.IntakeToolExecutor
+import com.locusable.admh.application.intake.MutationInput
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.RecordStorage
 import com.locusable.admh.data.memory.CardMemoryRepository
 import com.locusable.admh.domain.card.LedgerEntry
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.File
-import java.util.UUID
 
 class AgentRepairTest {
     private suspend fun isolated(block: suspend (Context) -> Unit) {
@@ -65,7 +65,7 @@ class AgentRepairTest {
             CardRepository.update(context, id) { it.put("category", "ledger").put("aiState", "ready").put("ledgerEntry", before.toJson()) }
             val memory = CardMemoryRepository.read(context, id)
             assertEquals("50", memory.toJson().getJSONObject("ledgerEntry").getString("amount"))
-            assertTrue(runCatching { CardMutationSkill.execute(MutationInput("改为75", "update",
+            assertTrue(runCatching { CardMutationTool.execute(MutationInput("改为75", "update",
                 JSONObject().put("text", "午餐75元"), memory)) }.isFailure)
             update(context, id, "把午餐改为75元", JSONObject().put("ledgerEntry", before.copy(amount = "75").toJson()))
             assertEquals(before.copy(amount = "75"), CardRepository.get(context, id)!!.ledgerEntry)

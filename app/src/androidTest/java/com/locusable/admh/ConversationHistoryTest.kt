@@ -1,7 +1,7 @@
 package com.locusable.admh
 
 import android.database.sqlite.SQLiteDatabase
-import com.locusable.admh.data.harness.ConversationHistory
+import com.locusable.admh.data.session.ConversationHistory
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

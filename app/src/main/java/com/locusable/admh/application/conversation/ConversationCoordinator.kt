@@ -4,10 +4,6 @@ import android.content.Context
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.RecordStorage
-import com.locusable.admh.data.harness.HarnessStore
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import com.locusable.admh.data.RecordStorage.database
 import com.locusable.admh.data.RecordStorage.get
 import com.locusable.admh.data.RecordStorage.list
@@ -17,24 +13,29 @@ import com.locusable.admh.data.RecordStorage.mutex
 import com.locusable.admh.data.RecordStorage.persist
 import com.locusable.admh.data.RecordStorage.read
 import com.locusable.admh.data.RecordStorage.validId
+import com.locusable.admh.data.session.ConversationHistory
+import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.authorization.ConfirmationSession
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.ConversationLimit
 import com.locusable.admh.domain.text.hasTranscriptContent
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal object ConversationCoordinator {
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    internal suspend fun harnessMessages(context: Context, current: CardRecord? = null): List<Message> = HarnessStore.locked(context) { db ->
-        val messages = HarnessStore.visibleMessagesLocked(context).mapTo(mutableListOf()) { Message(it.text, it.fromUser, it.references) }
-        if (current?.harnessSessionId?.isNotBlank() == true) {
+    internal suspend fun sessionMessages(context: Context, current: CardRecord? = null): List<Message> = SessionStore.locked(context) { db ->
+        val messages = SessionStore.visibleMessagesLocked(context).mapTo(mutableListOf()) { Message(it.text, it.fromUser, it.references) }
+        if (current?.agentSessionId?.isNotBlank() == true) {
             val root = metadata(context, current.id)
             if (root != null && !root.optBoolean("archived")) {
                 val turns = root.optJSONArray("conversationTurns") ?: org.json.JSONArray().put(JSONObject().put("text", root.getString("text")))
-                val consumed = HarnessStore.findLocked(db, current.id)?.inputCount ?: 0
+                val consumed = SessionStore.findLocked(db, current.id)?.inputCount ?: 0
                 for (index in consumed until turns.length()) messages.add(Message(turns.getJSONObject(index).getString("text"), true))
             }
         }
@@ -42,16 +43,16 @@ internal object ConversationCoordinator {
     }
     internal data class MessagePage(val session: String?, val messages: List<Message>, val oldest: Long?, val hasOlder: Boolean)
 
-    internal suspend fun harnessPage(context: Context, current: CardRecord?, windowSession: String?, oldest: Long?): MessagePage = HarnessStore.locked(context) { db ->
-        val session = HarnessStore.currentSessionLocked(context) ?: return@locked MessagePage(null, emptyList(), null, false)
-        val page = com.locusable.admh.data.harness.ConversationHistory.page(db, session,
+    internal suspend fun sessionPage(context: Context, current: CardRecord?, windowSession: String?, oldest: Long?): MessagePage = SessionStore.locked(context) { db ->
+        val session = SessionStore.currentSessionLocked(context) ?: return@locked MessagePage(null, emptyList(), null, false)
+        val page = com.locusable.admh.data.session.ConversationHistory.page(db, session,
             oldest = oldest.takeIf { session == windowSession })
         val messages = page.messages.mapTo(mutableListOf()) { Message(it.text, it.fromUser, key = "event:${it.position}", at = it.at) }
-        if (current?.harnessSessionId == session) {
+        if (current?.agentSessionId == session) {
             val root = metadata(context, current.id)
             if (root != null && !root.optBoolean("archived")) {
                 val turns = root.optJSONArray("conversationTurns") ?: org.json.JSONArray().put(JSONObject().put("text", root.getString("text")))
-                val consumed = HarnessStore.findLocked(db, current.id)?.inputCount ?: 0
+                val consumed = SessionStore.findLocked(db, current.id)?.inputCount ?: 0
                 for (index in consumed until turns.length()) messages.add(Message(turns.getJSONObject(index).getString("text"), true, key = "pending:${current.id}:$index", at = turns.getJSONObject(index).optLong("at", root.optLong("createdAt"))))
             }
         }
@@ -159,8 +160,8 @@ internal object ConversationCoordinator {
     }
 
     internal fun closeConversation(context: Context, beforeTurnAt: Long? = null) {
-        val cutoff = HarnessStore.markClosed(context)
-        cleanup.launch { HarnessStore.locked(context) { HarnessStore.closeLocked(context, cutoff) } }
+        val cutoff = SessionStore.markClosed(context)
+        cleanup.launch { SessionStore.locked(context) { SessionStore.closeLocked(context, cutoff) } }
         context.getSharedPreferences("conversation_visibility", Context.MODE_PRIVATE).edit()
             .putLong(context.filesDir.absolutePath, maxOf(closedConversationAt(context), beforeTurnAt?.minus(1) ?: System.currentTimeMillis())).apply()
         synchronized(sessionHistory) {
@@ -173,7 +174,7 @@ internal object ConversationCoordinator {
     }
 
     internal suspend fun prepareNextTurn(context: Context, current: CardRecord?, beforeTurnAt: Long? = null): CardRecord? {
-        if (current?.harnessSessionId?.isNotBlank() == true) return current
+        if (current?.agentSessionId?.isNotBlank() == true) return current
         val count = if (current == null) ConversationLimit.userTurns(modelHistory(context)) else withContext(Dispatchers.IO) {
             mutex.withLock { metadata(context, current.id)?.let(ConversationLimit::turns) ?: 0 }
         }

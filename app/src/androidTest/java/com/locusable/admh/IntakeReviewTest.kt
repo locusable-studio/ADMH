@@ -1,7 +1,10 @@
 package com.locusable.admh
 
 import com.locusable.admh.agent.*
-import com.locusable.admh.agent.skill.ClarificationSkill
+import com.locusable.admh.application.intake.ClarificationTool
+import com.locusable.admh.application.intake.IntakeAgent
+import com.locusable.admh.application.intake.IntakeReview
+import com.locusable.admh.application.intake.SourceEvidence
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,8 +51,8 @@ class IntakeReviewTest {
     }
 
     @Test fun malformedClarificationIsRejected() {
-        assertTrue(runCatching { ClarificationSkill.clarification(JSONObject().put("issue", "unknown").put("question", "?")) }.isFailure)
-        assertTrue(runCatching { ClarificationSkill.clarification(JSONObject().put("issue", "time").put("question", "")) }.isFailure)
+        assertTrue(runCatching { ClarificationTool.clarification(JSONObject().put("issue", "unknown").put("question", "?")) }.isFailure)
+        assertTrue(runCatching { ClarificationTool.clarification(JSONObject().put("issue", "time").put("question", "")) }.isFailure)
     }
 
     @Test fun duplicateDraftsAreRejectedRegardlessOfJsonKeyOrder() {

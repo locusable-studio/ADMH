@@ -1,6 +1,7 @@
 package com.locusable.admh.ai
 
 import com.locusable.admh.agent.ModelCallException
+import com.locusable.admh.tools.JsonSchema
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +16,7 @@ object ResponsesClient {
         .put("model", config.model.trim()).put("store", false)
         .put("input", "Call connection_test with ok=true. This tests native function calling.")
         .put("tools", org.json.JSONArray().put(JSONObject().put("type", "function").put("name", "connection_test")
-            .put("parameters", com.locusable.admh.agent.skill.SkillSchema.obj("ok" to JSONObject().put("type", "boolean")))
+            .put("parameters", com.locusable.admh.tools.JsonSchema.obj("ok" to JSONObject().put("type", "boolean")))
             .put("strict", false)))
         .put("tool_choice", if (config.supportsThinking && config.thinkingEnabled) "auto" else "required").put("parallel_tool_calls", false)
         .put("max_output_tokens", if (config.supportsThinking && config.thinkingEnabled) 8192 else 512)

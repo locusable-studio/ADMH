@@ -2,11 +2,11 @@ package com.locusable.admh
 
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
-import com.locusable.admh.agent.IntakeAgent
-import com.locusable.admh.agent.skill.ResolveIntentSkill
 import com.locusable.admh.ai.*
 import com.locusable.admh.application.intake.DraftPreparer
+import com.locusable.admh.application.intake.IntakeAgent
 import com.locusable.admh.application.intake.IntakeCommitter
+import com.locusable.admh.application.intake.IntentTool
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.domain.card.NoteText
 import kotlinx.coroutines.runBlocking
@@ -91,8 +91,8 @@ class IntakeSkillsTest {
     @Test fun explicitNewCannotBecomeUpdateOrDifferentType() {
         val draft = JSONObject().put("category", "note").put("operation", "update")
             .put("intent", JSONObject().put("mode", "new").put("category", "measurement").put("quote", "保存为数值"))
-        assertTrue(runCatching { ResolveIntentSkill.validateDraft(draft) }.isFailure)
+        assertTrue(runCatching { IntentTool.validateDraft(draft) }.isFailure)
         draft.put("operation", "create")
-        assertTrue(runCatching { ResolveIntentSkill.validateDraft(draft) }.isFailure)
+        assertTrue(runCatching { IntentTool.validateDraft(draft) }.isFailure)
     }
 }

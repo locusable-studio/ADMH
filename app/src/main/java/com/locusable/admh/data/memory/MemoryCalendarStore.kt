@@ -1,7 +1,7 @@
 package com.locusable.admh.data.memory
 
 import android.content.Context
-import com.locusable.admh.data.harness.HarnessStore
+import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.CalendarDayStatus
 import com.locusable.admh.domain.memory.MemoryDay
 import java.time.LocalDate
@@ -10,7 +10,7 @@ import java.time.ZoneId
 
 internal object MemoryCalendarStore {
     suspend fun month(context: Context, month: YearMonth, zone: ZoneId, includeMemories: Boolean): Map<LocalDate, CalendarDayStatus> =
-        HarnessStore.locked(context) { db ->
+        SessionStore.locked(context) { db ->
             val days = mutableMapOf<LocalDate, CalendarDayStatus>()
             if (includeMemories) {
                 for (number in 1..month.lengthOfMonth()) {

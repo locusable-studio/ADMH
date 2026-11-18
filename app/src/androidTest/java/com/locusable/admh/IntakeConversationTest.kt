@@ -3,12 +3,12 @@ package com.locusable.admh
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
-import com.locusable.admh.agent.IntakeAgent
-import com.locusable.admh.agent.IntakeReview
-import com.locusable.admh.agent.IntakeVerdict
 import com.locusable.admh.ai.*
 import com.locusable.admh.application.conversation.ConversationCoordinator
+import com.locusable.admh.application.intake.IntakeAgent
 import com.locusable.admh.application.intake.IntakeCommitter
+import com.locusable.admh.application.intake.IntakeReview
+import com.locusable.admh.application.intake.IntakeVerdict
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.RecordingDatabase
 import com.locusable.admh.speech.*

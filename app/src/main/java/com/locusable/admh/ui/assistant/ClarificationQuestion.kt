@@ -2,7 +2,7 @@ package com.locusable.admh.ui.assistant
 
 import com.locusable.admh.R
 import com.locusable.admh.appText
-import com.locusable.admh.agent.IntakeReview
+import com.locusable.admh.application.intake.IntakeReview
 
 internal fun clarificationQuestion(issue: String): String {
     if (issue.isNotBlank() && issue !in IntakeReview.issues) return issue
@@ -13,4 +13,3 @@ internal fun clarificationQuestion(issue: String): String {
     else -> R.string.conversation_question_other
 })
 }
-
