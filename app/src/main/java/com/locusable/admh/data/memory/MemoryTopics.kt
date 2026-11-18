@@ -9,6 +9,7 @@ import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.MemoryTimelineEntry
 import com.locusable.admh.domain.memory.MemoryTopic
 import com.locusable.admh.domain.memory.TOPIC_BATCH_SIZE
+import com.locusable.admh.domain.memory.TOPIC_SILENCE_MILLIS
 import com.locusable.admh.domain.memory.TopicBatch
 import com.locusable.admh.domain.memory.TopicDraft
 import com.locusable.admh.domain.memory.isSingleCharacterMemory
@@ -35,7 +36,7 @@ internal object MemoryTopics {
     }
 
     suspend fun next(context: Context, cutoff: Long): TopicBatch? = SessionStore.locked(context) { db ->
-        val rows = db.rawQuery("SELECT m.id FROM ambient_memory m WHERE m.ended_at<=? AND NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id) AND NOT EXISTS (SELECT 1 FROM memory_topic_standalone u WHERE u.memory_id=m.id) ORDER BY m.started_at,m.rowid LIMIT ?", arrayOf(cutoff.toString(), TOPIC_BATCH_SIZE.toString())).use { c ->
+        val rows = db.rawQuery("SELECT m.id FROM ambient_memory m WHERE m.ended_at<=? AND NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id) AND NOT EXISTS (SELECT 1 FROM memory_topic_standalone u WHERE u.memory_id=m.id) ORDER BY m.started_at,m.rowid LIMIT ?", arrayOf(cutoff.toString(), (TOPIC_BATCH_SIZE + 1).toString())).use { c ->
             buildList { while(c.moveToNext()) add(checkNotNull(MemoryStore.read(db,c.getString(0)))) }
         }
         if (rows.isEmpty()) return@locked null
@@ -43,15 +44,28 @@ internal object MemoryTopics {
         val firstDay = java.time.Instant.ofEpochMilli(rows.first().startedAt).atZone(zone).toLocalDate()
         val selected = mutableListOf<MemorySegment>()
         var length = 0
+        var coveredThrough = db.latestDialogueEnd(rows.first().startedAt) ?: rows.first().startedAt
+        val startsAfterSilence = rows.first().startedAt - coveredThrough >= TOPIC_SILENCE_MILLIS
+        var endsAtSilence = false
         for (row in rows) {
-            if (selected.isNotEmpty() && (java.time.Instant.ofEpochMilli(row.startedAt).atZone(zone).toLocalDate() != firstDay || length + row.text.length > 20_000)) break
+            if (selected.isNotEmpty()) {
+                endsAtSilence = row.startedAt - coveredThrough >= TOPIC_SILENCE_MILLIS &&
+                    row.startedAt - (db.latestDialogueEnd(row.startedAt) ?: coveredThrough) >= TOPIC_SILENCE_MILLIS
+                if (endsAtSilence || selected.size == TOPIC_BATCH_SIZE ||
+                    java.time.Instant.ofEpochMilli(row.startedAt).atZone(zone).toLocalDate() != firstDay ||
+                    length + row.text.length > 20_000) break
+            }
             selected += row
             length += row.text.length
+            coveredThrough = maxOf(coveredThrough, row.endedAt)
+        }
+        if (selected.size == rows.size) {
+            endsAtSilence = cutoff - maxOf(coveredThrough, db.latestDialogueEnd(cutoff) ?: coveredThrough) >= TOPIC_SILENCE_MILLIS
         }
         val first = selected.first()
         val candidate = db.rawQuery("SELECT id FROM memory_topic ORDER BY started_at DESC,id DESC LIMIT 1", null).use {
             if(it.moveToFirst()) topic(db,it.getString(0)) else null
-        }?.takeIf { !it.closed && java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() == firstDay }
+        }?.takeIf { !startsAfterSilence && !it.closed && java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() == firstDay }
         fun evidenceRows(order: String, limit: Int): List<MemorySegment> {
             if (candidate == null) return emptyList()
             return db.rawQuery(
@@ -82,7 +96,7 @@ internal object MemoryTopics {
         }
         val evidence = if (previous == null) emptyList()
             else (evidenceRows("ASC", 3) + recent).distinctBy { it.id }
-        TopicBatch(selected, previous, evidence, intervening, complete)
+        TopicBatch(selected, previous, evidence, intervening, complete, endsAtSilence, startsAfterSilence)
     }
 
     suspend fun commit(context: Context, batch: TopicBatch, drafts: List<TopicDraft>, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db ->
@@ -90,6 +104,7 @@ internal object MemoryTopics {
         db.inTransaction {
             val assigned = batch.memories.any { row -> rawQuery("SELECT 1 FROM memory_topic_source WHERE memory_id=? UNION ALL SELECT 1 FROM memory_topic_standalone WHERE memory_id=?", arrayOf(row.id, row.id)).use { it.moveToFirst() } }
             if (assigned) { onCommitted(); return@inTransaction }
+            if (batch.startsAfterSilence) closeThrough(batch.memories.first().startedAt)
             if(drafts.firstOrNull()?.continues == true) {
                 val previous = checkNotNull(batch.previous)
                 check(topic(this,previous.id)?.let { !it.closed && it.revision == previous.revision } == true)
@@ -113,20 +128,24 @@ internal object MemoryTopics {
                 execSQL("INSERT INTO memory_topic_standalone(memory_id) VALUES (?)", arrayOf(it.id))
             }
             execSQL("UPDATE memory_topic SET closed=1 WHERE closed=0 AND id != (SELECT id FROM memory_topic ORDER BY started_at DESC,id DESC LIMIT 1)")
+            if (batch.endsAtSilence) closeThrough(batch.memories.maxOf { it.endedAt })
             onCommitted()
         }
         changes.value++
     }
 
-    suspend fun openTopic(context: Context, cutoff: Long): MemoryTopic? = SessionStore.locked(context) { db ->
-        db.rawQuery("SELECT id FROM memory_topic WHERE closed=0 AND ended_at<=? ORDER BY started_at DESC,id DESC LIMIT 1",
-            arrayOf(cutoff.toString())).use { if (it.moveToFirst()) topic(db, it.getString(0)) else null }
-    }
+    private fun SQLiteDatabase.latestDialogueEnd(before: Long): Long? =
+        rawQuery("SELECT MAX(ended_at) FROM ambient_memory WHERE started_at<?", arrayOf(before.toString())).use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+        }
 
-    suspend fun closeTopic(context: Context, topic: MemoryTopic) = SessionStore.locked(context) { db ->
-        val count = db.update("memory_topic", android.content.ContentValues().apply { put("closed", 1) },
-            "id=? AND closed=0 AND revision=?", arrayOf(topic.id, topic.revision.toString()))
-        if (count > 0) changes.value++
+    private fun SQLiteDatabase.closeThrough(endedAt: Long): Int =
+        update("memory_topic", android.content.ContentValues().apply { put("closed", 1) },
+            "closed=0 AND ended_at<=?", arrayOf(endedAt.toString()))
+
+    suspend fun closeAtSilence(context: Context, cutoff: Long) = SessionStore.locked(context) { db ->
+        val latestEnd = db.latestDialogueEnd(cutoff) ?: return@locked
+        if (cutoff - latestEnd >= TOPIC_SILENCE_MILLIS && db.closeThrough(latestEnd) > 0) changes.value++
     }
 
     suspend fun timeline(context: Context, before: Long = Long.MAX_VALUE, beforeId: String = "\uffff", day: MemoryDay? = null, topicsOnly: Boolean? = null, query: String = ""): List<MemoryTimelineEntry> = SessionStore.locked(context) { db ->

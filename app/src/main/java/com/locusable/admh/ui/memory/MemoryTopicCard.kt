@@ -42,9 +42,8 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val speakerLabel = if (!speakerRecognition) "" else when(memory.speaker.status) {
-            "matched" -> memory.speakerName?.takeIf { it.isNotBlank() } ?: appText(R.string.speaker_unidentified)
-            "other" -> appText(R.string.speaker_other)
-            "unidentified" -> appText(R.string.speaker_unidentified)
+            "matched" -> memory.speakerName?.takeIf { it.isNotBlank() } ?: appText(R.string.speaker_unknown)
+            "other", "unidentified" -> appText(R.string.speaker_unknown)
             else -> ""
         }
         if (showTime || speakerLabel.isNotBlank()) Text(

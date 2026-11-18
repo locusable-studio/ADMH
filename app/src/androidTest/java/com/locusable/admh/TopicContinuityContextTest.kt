@@ -23,6 +23,34 @@ class TopicContinuityContextTest {
         try { block(context) } finally { root.deleteRecursively() }
     }
 
+    @Test fun closesAtSilenceAfterFullBatchAndKeepsTheNextDialogue() = runBlocking {
+        withContext { context ->
+            val start = MemoryCardBatch.day(System.currentTimeMillis()).start + 3_600_000L
+            val rows = (0 until 101).map { index ->
+                val time = start + index * 1000L
+                MemorySegment("m$index", "session", time, time + 1000, "原文")
+            }
+            val after = rows.last().copy(id = "after",
+                startedAt = rows.last().endedAt + TOPIC_SILENCE_MILLIS,
+                endedAt = rows.last().endedAt + TOPIC_SILENCE_MILLIS + 1000)
+            (rows + after).forEach { MemoryStore.save(context, it) }
+            val first = checkNotNull(MemoryTopics.next(context, after.endedAt))
+            assertEquals(100, first.memories.size)
+            assertFalse(first.endsAtSilence)
+            MemoryTopics.commit(context, first, listOf(TopicDraft(first.memories.map { it.id }, false, "A")))
+
+            val second = checkNotNull(MemoryTopics.next(context, after.endedAt))
+            assertEquals(listOf("m100"), second.memories.map { it.id })
+            assertEquals("m0", second.previous?.id)
+            assertTrue(second.endsAtSilence)
+            MemoryTopics.commit(context, second, listOf(TopicDraft(listOf("m100"), true, "A")))
+
+            val next = checkNotNull(MemoryTopics.next(context, after.endedAt))
+            assertEquals(listOf("after"), next.memories.map { it.id })
+            assertNull(next.previous)
+        }
+    }
+
     @Test fun includesSkippedDiscussionEvenWhenTimestampsMatch() = runBlocking {
         withContext { context ->
             val rows = listOf("a", "b1", "b2", "a2").map {

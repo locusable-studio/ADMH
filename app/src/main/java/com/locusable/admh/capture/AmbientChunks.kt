@@ -70,6 +70,23 @@ internal class AmbientChunk private constructor(private val folder: File, val id
         fun pending(context: Context): List<String> = directory(context).listFiles().orEmpty()
             .filter { it.extension == "json" && it.nameWithoutExtension !in active && !File(it.parentFile, "${it.nameWithoutExtension}.failed").exists() }.map { it.nameWithoutExtension }.sorted()
         fun pendingBytes(context: Context): Long = directory(context).listFiles().orEmpty().sumOf { it.length() }
+        suspend fun transcriptionCutoff(context: Context, cutoff: Long): Long = processing.withLock {
+            val folder = directory(context)
+            val files = folder.listFiles() ?: return@withLock 0L
+            val chunkStarts = active.asSequence().plus(files.asSequence()
+                .filter { it.extension == "json" || it.name.endsWith(".json.bak") || it.name.endsWith(".json.new") }
+                .map { it.name.substringBefore(".json") }
+                .filter { !File(folder, "$it.failed").exists() })
+                .mapNotNull { it.substringBefore('-').toLongOrNull() }
+            val tailStarts = files.asSequence().filter { it.name.startsWith("aligned-") && it.extension == "state" }
+                .map { file ->
+                    runCatching {
+                        val state = JSONObject(String(AtomicFile(file).readFully()))
+                        if (state.has("pcm")) state.getLong("started_at") else cutoff
+                    }.getOrDefault(0L)
+                }
+            (chunkStarts + tailStarts).fold(cutoff) { boundary, startedAt -> minOf(boundary, startedAt) }
+        }
         fun create(context: Context, session: String, startedAt: Long): AmbientChunk {
             val chunk = AmbientChunk(directory(context), "$startedAt-${UUID.randomUUID()}")
             active.add(chunk.id)

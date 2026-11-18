@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.work.*
 import com.locusable.admh.application.agent.TaskExecution
+import com.locusable.admh.capture.AmbientChunk
 import com.locusable.admh.data.memory.MEMORY_PROCESSING_INTERVAL_MINUTES
 import com.locusable.admh.data.memory.MemoryProcessingQueue
 import com.locusable.admh.data.memory.MemoryTopics
@@ -31,18 +32,14 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                 },
                 process = { job ->
                     Log.i("MemoryProcessing", "job=${job.id} stage=${job.stage} cutoff=${job.cutoff} start")
-                    val batch = MemoryTopics.next(applicationContext, job.cutoff)
+                    val cutoff = AmbientChunk.transcriptionCutoff(applicationContext, job.cutoff)
+                    val batch = MemoryTopics.next(applicationContext, cutoff)
                     if (batch == null) {
-                        MemoryTopics.openTopic(applicationContext, job.cutoff)?.let { topic ->
-                            TopicPartitionSkill.shouldClose(topic, job.cutoff, config, TaskExecution(commit = { ended, _ ->
-                                checkConfig()
-                                if (ended) MemoryTopics.closeTopic(applicationContext, topic)
-                            }))
-                        }
+                        MemoryTopics.closeAtSilence(applicationContext, cutoff)
                         TopicSummaryWorker.enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
                         true
                     } else {
-                        val journal = ProcessingCheckpoint(applicationContext, "partition:${batch.memories.map { it.id }}")
+                        val journal = ProcessingCheckpoint(applicationContext, "partition:${batch.previous?.id}:${batch.previous?.revision}:${batch.endsAtSilence}:${batch.memories.map { it.id }}")
                         val topics = TopicPartitionSkill.partition(batch, config, execution = TaskExecution(
                             history = journal.read(), checkpoint = journal::write, commit = { value, receipt ->
                                 checkConfig()
@@ -51,8 +48,8 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                             },
                         ))
                         journal.complete()
-                        TopicSummaryWorker.enqueue(applicationContext)
-                        Log.i("MemoryProcessing", "partition sources=${batch.memories.size} groups=${topics.size} continues=${topics.firstOrNull()?.continues == true}")
+                        TopicSummaryWorker.enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
+                        Log.i("MemoryProcessing", "partition sources=${batch.memories.size} groups=${topics.size} continues=${topics.firstOrNull()?.continues == true} endsAtSilence=${batch.endsAtSilence}")
                         false
                     }
                 },
