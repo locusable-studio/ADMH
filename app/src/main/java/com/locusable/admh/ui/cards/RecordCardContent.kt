@@ -34,8 +34,6 @@ internal fun RecordCardContent(
                 style = MaterialTheme.typography.labelMedium, color = recordForegroundColor())
             TextButton(onClick = { editingReminder = true }, enabled = record.intakeComplete,
                 contentPadding = PaddingValues(horizontal = 8.dp)) {
-                com.locusable.admh.ui.common.AppIcon(R.drawable.ic_alarm, appText(R.string.todo_set_reminder))
-                Spacer(Modifier.width(6.dp))
                 Text(appText(R.string.todo_set_reminder), style = MaterialTheme.typography.labelLarge)
             }
         }
