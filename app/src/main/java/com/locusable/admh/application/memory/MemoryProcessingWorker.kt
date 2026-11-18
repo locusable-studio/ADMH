@@ -22,6 +22,7 @@ import org.json.JSONObject
 
 open class MemoryProcessingWorker(context: Context, params: WorkerParameters): CoroutineWorker(context,params) {
     override suspend fun doWork(): Result = lock.withLock {
+        if (!com.locusable.admh.data.AppStorage.available()) return@withLock Result.retry()
         var activeStage = "startup"
         try {
             MemoryProcessingQueue.enqueue(applicationContext,System.currentTimeMillis())
@@ -114,6 +115,10 @@ open class MemoryProcessingWorker(context: Context, params: WorkerParameters): C
             if (!complete) enqueueContinuation(applicationContext)
             Result.success()
         } catch (e: CancellationException) { throw e }
+        catch (e: com.locusable.admh.agent.AgentTurnLimitException) {
+            Log.w("MemoryProcessing", "stage=$activeStage reached turn limit")
+            Result.failure()
+        }
         catch (e: com.locusable.admh.agent.AgentPausedException) {
             enqueueContinuation(applicationContext)
             Result.success()

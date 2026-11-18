@@ -323,4 +323,7 @@
     <string name="custom_vocabulary_empty">还没有词汇，添加一个经常被识别错的名字试试。</string>
     <string name="custom_vocabulary_no_results">没有匹配的词汇</string>
     <string name="custom_vocabulary_duplicate">这个词汇已存在</string>
+    <string name="storage_access_title">允许访问 ADMH 数据目录</string>
+    <string name="storage_access_description">模型、记忆、录音和设置将保存在共享存储根目录的 ADMH 文件夹，卸载后仍保留。请允许所有文件访问后继续。</string>
+    <string name="storage_access_action">前往授权</string>
 </resources>

@@ -8,6 +8,7 @@ import kotlinx.coroutines.*
 
 class MemoryVectorWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (!com.locusable.admh.data.AppStorage.available()) return@withContext Result.retry()
         try {
             if (EmbeddingModelStore.get(applicationContext).state.value != EmbeddingModelState.Ready) return@withContext Result.success()
             for (memory in MemoryVectors.pending(applicationContext)) {

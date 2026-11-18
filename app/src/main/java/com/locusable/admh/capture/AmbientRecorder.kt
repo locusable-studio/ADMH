@@ -28,7 +28,7 @@ internal data class CaptureState(val recording: Boolean = false, val stopping: B
 internal object AmbientRecorder {
     internal val mutableState = MutableStateFlow(CaptureState())
     val state = mutableState.asStateFlow()
-    private fun prefs(context: Context) = context.getSharedPreferences("ambient-capture", Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = com.locusable.admh.data.settings.StoragePreferences.get(context, "ambient-capture")
     internal val recoveryCompleted = CompletableDeferred<Unit>()
     internal fun requested(context: Context): Boolean = prefs(context).getBoolean("enabled", prefs(context).getBoolean("active", false))
     internal fun rememberEnabled(context: Context, enabled: Boolean) {
@@ -78,6 +78,10 @@ class AmbientCaptureService : Service() {
     private var wake: PowerManager.WakeLock? = null
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!com.locusable.admh.data.AppStorage.available()) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (intent?.action == STOP) {
             AmbientRecorder.rememberEnabled(this, false)
             explicitStop = true
@@ -142,7 +146,7 @@ class AmbientCaptureService : Service() {
             while (true) {
                 currentCoroutineContext().ensureActive()
                 check(SpeechModelStore.get(this).state.value == ModelState.Ready) { appText(R.string.capture_model_required) }
-                check((AmbientChunk.pendingBytes(this) + com.locusable.admh.speaker.MemorySpeakerJobs.pendingBytes(this)) < 128L * 1024 * 1024 && noBackupFilesDir.usableSpace > 64L * 1024 * 1024) { appText(R.string.capture_storage_full) }
+                check((AmbientChunk.pendingBytes(this) + com.locusable.admh.speaker.MemorySpeakerJobs.pendingBytes(this)) < 128L * 1024 * 1024 && com.locusable.admh.data.AppStorage.directory(this, "recordings/ambient").usableSpace > 64L * 1024 * 1024) { appText(R.string.capture_storage_full) }
                 chunk = AmbientChunk.create(this, session, System.currentTimeMillis())
                 var count = 0
                 val boundary = SpeechSegmenter.create(this)

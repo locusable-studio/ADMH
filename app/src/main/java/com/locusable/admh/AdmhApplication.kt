@@ -36,6 +36,14 @@ class AdmhApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLanguage.initialize(this)
+        initializeStorage()
+    }
+
+    private var initialized = false
+    internal fun initializeStorage() {
+        if (initialized || !com.locusable.admh.data.AppStorage.available()) return
+        initialized = true
+        AppLanguage.initialize(this)
         if (getProcessName() != packageName) return
         scope.launch {
             com.locusable.admh.capture.AmbientRecorder.recover(this@AdmhApplication)

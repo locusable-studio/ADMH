@@ -30,11 +30,11 @@ internal data class SessionMessage(val text: String, val fromUser: Boolean, val 
 
 /** All methods ending in Locked run under RecordStorage.mutex. */
 internal object SessionStore {
-    private fun closedAt(context: Context): Long = context.getSharedPreferences("harness_sessions", Context.MODE_PRIVATE)
+    private fun closedAt(context: Context): Long = com.locusable.admh.data.settings.StoragePreferences.get(context, "harness_sessions")
         .getLong(context.filesDir.absolutePath, 0)
 
     fun markClosed(context: Context): Long = maxOf(System.currentTimeMillis(), closedAt(context) + 1).also {
-        context.getSharedPreferences("harness_sessions", Context.MODE_PRIVATE).edit().putLong(context.filesDir.absolutePath, it).apply()
+        com.locusable.admh.data.settings.StoragePreferences.get(context, "harness_sessions").edit().putLong(context.filesDir.absolutePath, it).apply()
     }
 
     fun sessionLocked(context: Context): String {

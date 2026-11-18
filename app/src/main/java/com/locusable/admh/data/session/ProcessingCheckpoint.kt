@@ -16,7 +16,7 @@ internal fun SQLiteDatabase.createTaskSessions() {
 
 internal class ProcessingCheckpoint(private val context: Context, key: String) {
     private val id = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8)).toString()
-    private val legacy = AtomicFile(File(File(context.filesDir, "processing-harness"), "$id.json"))
+    private val legacy = AtomicFile(File(com.locusable.admh.data.AppStorage.directory(context, "tasks/processing"), "$id.json"))
 
     suspend fun read(): JSONArray? = SessionStore.locked(context) { db ->
         db.rawQuery("SELECT history,receipt FROM agent_task_session WHERE id=?", arrayOf(id)).use { cursor ->

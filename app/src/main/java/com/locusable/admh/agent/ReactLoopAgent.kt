@@ -15,6 +15,7 @@ internal class ReactLoopAgent(
         var completedSteps = 0
         try {
             while (shouldContinue(completedSteps)) {
+                if (completedSteps >= 50) throw AgentTurnLimitException()
                 currentCoroutineContext().ensureActive()
                 val call = journal.pending() ?: journal.accept(next(journal.context()))
                 currentCoroutineContext().ensureActive()

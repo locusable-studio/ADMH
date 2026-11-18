@@ -47,7 +47,7 @@ internal object ContentIndex {
                 readCards(source).filter { it.intakeComplete }.forEach { record ->
                     val text = ContentVectors.source(record)
                     val fingerprint = ContentVectors.fingerprint(record)
-                    val vector = File(context.filesDir, "recordings/${record.id}.vector")
+                    val vector = File(AppStorage.directory(context, "recordings/cards"), "${record.id}.vector")
                     insertOrThrow("indexed_card", null, ContentValues().apply {
                         put("id", record.id); put("source_id", source); put("text", text); put("category", record.category)
                         put("created_at", record.createdAt); put("fingerprint", fingerprint)

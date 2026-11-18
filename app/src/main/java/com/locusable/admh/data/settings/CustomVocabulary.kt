@@ -6,7 +6,7 @@ import com.locusable.admh.speech.TimedTranscript
 import com.locusable.admh.speech.VocabularyCorrection
 
 internal object CustomVocabulary {
-    private fun preferences(context: Context) = context.getSharedPreferences("custom-vocabulary", Context.MODE_PRIVATE)
+    private fun preferences(context: Context) = com.locusable.admh.data.settings.StoragePreferences.get(context, "custom-vocabulary")
     fun load(context: Context): String = preferences(context).getString("words", "").orEmpty()
     fun words(text: String): List<String> = text.lineSequence().map(String::trim).filter(String::isNotEmpty).distinct().toList()
     fun valid(text: String): Boolean = text.length <= 20_000 && words(text).let { list ->

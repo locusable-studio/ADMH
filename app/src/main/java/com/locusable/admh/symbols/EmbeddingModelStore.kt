@@ -17,7 +17,7 @@ internal sealed interface EmbeddingModelState {
 }
 
 internal class EmbeddingModelStore internal constructor(context: Context) {
-    private val directory = File(context.noBackupFilesDir, "symbol-minilm-v1")
+    private val directory = com.locusable.admh.data.AppStorage.directory(context, "models/embedding")
     val model = File(directory, "model.onnx")
     val tokenizer = File(directory, "sentencepiece.model")
     private val marker = File(directory, "verified-v1")

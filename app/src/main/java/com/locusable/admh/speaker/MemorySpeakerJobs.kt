@@ -21,7 +21,7 @@ internal object MemorySpeakerJobs {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val signals = Channel<Context>(Channel.CONFLATED)
     private val lock = Mutex()
-    private fun directory(context: Context) = File(context.noBackupFilesDir, "memory-speaker-jobs").apply { mkdirs() }
+    private fun directory(context: Context) = com.locusable.admh.data.AppStorage.directory(context, "tasks/speaker").apply { mkdirs() }
     fun pendingBytes(context: Context) = directory(context).listFiles().orEmpty().sumOf { it.length() }
     init {
         scope.launch {

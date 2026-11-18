@@ -65,7 +65,7 @@ internal class AmbientChunk private constructor(private val folder: File, val id
         const val MAX_SAMPLES = 16_000 * 60
         private val active = ConcurrentHashMap.newKeySet<String>()
         private val processing = Mutex()
-        private fun directory(context: Context) = File(context.noBackupFilesDir, "ambient-chunks").apply { mkdirs() }
+        private fun directory(context: Context) = com.locusable.admh.data.AppStorage.directory(context, "recordings/ambient").apply { mkdirs() }
         fun pending(context: Context): List<String> = directory(context).listFiles().orEmpty()
             .filter { it.extension == "json" && it.nameWithoutExtension !in active && !File(it.parentFile, "${it.nameWithoutExtension}.failed").exists() }.map { it.nameWithoutExtension }.sorted()
         fun pendingBytes(context: Context): Long = directory(context).listFiles().orEmpty().sumOf { it.length() }
@@ -308,6 +308,7 @@ spans.forEachIndexed { index, span ->
 
 class AmbientTranscriptionWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        if (!com.locusable.admh.data.AppStorage.available()) return Result.retry()
         val id = inputData.getString("chunk") ?: return Result.failure()
         return try {
             val model = SpeechModelStore.get(applicationContext)

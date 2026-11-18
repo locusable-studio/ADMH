@@ -26,7 +26,7 @@ import kotlinx.coroutines.CancellationException
 @Composable
 internal fun AiSetupGate(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val preferences = remember(context) { context.getSharedPreferences("onboarding", android.content.Context.MODE_PRIVATE) }
+    val preferences = remember(context) { com.locusable.admh.data.settings.StoragePreferences.get(context, "onboarding") }
     var complete by remember { mutableStateOf(preferences.getBoolean("memory_setup_complete", false)) }
     if (complete) content() else AiSetupScreen {
         preferences.edit().putBoolean("memory_setup_complete", true).apply()
@@ -90,7 +90,7 @@ internal fun AiSetupScreen(initialStep: Int = 0, onFinish: () -> Unit) {
                                 0 -> speechState == ModelState.Ready
                                 1 -> embeddingState == EmbeddingModelState.Ready
                                 2 -> speakerState == SpeakerModelState.Ready
-                                else -> microphoneAllowed && batteryExempt && aiReady && modelsReady
+                                else -> com.locusable.admh.data.AppStorage.available() && microphoneAllowed && batteryExempt && aiReady && modelsReady
                             },
                             onClick = { if (step == 4) onFinish() else step++ })
                     }

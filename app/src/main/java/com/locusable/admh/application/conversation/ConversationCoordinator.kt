@@ -162,7 +162,7 @@ internal object ConversationCoordinator {
     internal fun closeConversation(context: Context, beforeTurnAt: Long? = null) {
         val cutoff = SessionStore.markClosed(context)
         cleanup.launch { SessionStore.locked(context) { SessionStore.closeLocked(context, cutoff) } }
-        context.getSharedPreferences("conversation_visibility", Context.MODE_PRIVATE).edit()
+        com.locusable.admh.data.settings.StoragePreferences.get(context, "conversation_visibility").edit()
             .putLong(context.filesDir.absolutePath, maxOf(closedConversationAt(context), beforeTurnAt?.minus(1) ?: System.currentTimeMillis())).apply()
         synchronized(sessionHistory) {
             sessionHistory.remove(context.filesDir.absolutePath)
@@ -186,7 +186,7 @@ internal object ConversationCoordinator {
     }
 
     private fun closedConversationAt(context: Context): Long =
-        context.getSharedPreferences("conversation_visibility", Context.MODE_PRIVATE)
+        com.locusable.admh.data.settings.StoragePreferences.get(context, "conversation_visibility")
             .getLong(context.filesDir.absolutePath, 0L)
 
     internal fun visibleConversation(context: Context, records: List<CardRecord>): CardRecord? {

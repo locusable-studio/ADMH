@@ -13,6 +13,7 @@ import com.locusable.admh.appText
 
 class MemoryRecoveryReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (!com.locusable.admh.data.AppStorage.available()) return
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         if (!AmbientRecorder.requested(context) || AmbientRecorder.state.value.recording) return
         val manager = context.getSystemService(NotificationManager::class.java)

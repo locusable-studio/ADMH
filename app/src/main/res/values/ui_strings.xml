@@ -322,4 +322,7 @@
     <string name="custom_vocabulary_empty">No terms yet. Add a name that is often transcribed incorrectly.</string>
     <string name="custom_vocabulary_no_results">No matching terms</string>
     <string name="custom_vocabulary_duplicate">This term already exists</string>
+    <string name="storage_access_title">Allow ADMH folder access</string>
+    <string name="storage_access_description">Models, memories, recordings and settings are saved in the ADMH folder in shared storage and remain after uninstalling. Allow all files access to continue.</string>
+    <string name="storage_access_action">Open settings</string>
 </resources>

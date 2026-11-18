@@ -13,8 +13,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.ViewModelProvider
@@ -37,6 +40,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         internal const val ACTION_OPEN_NOTES = "com.locusable.admh.OPEN_NOTES"
         internal const val ACTION_OPEN_MEMORY = "com.locusable.admh.OPEN_MEMORY"
     }
+    private var awaitingStorage = false
     private val voice by lazy { ViewModelProvider(this)[ConversationViewModel::class.java] }
     private var generation by mutableIntStateOf(0)
     private var memoryOpen by mutableStateOf(false)
@@ -56,6 +60,10 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     }
     override fun onResume() {
         super.onResume()
+        if (awaitingStorage) {
+            if (com.locusable.admh.data.AppStorage.available()) recreate()
+            return
+        }
         refreshPermissions()
         lifecycleScope.launch {
             AmbientRecorder.recoveryCompleted.await()
@@ -92,7 +100,25 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!com.locusable.admh.data.AppStorage.available()) {
+            awaitingStorage = true
+            setContent { MaterialTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+                        Text(getString(R.string.storage_access_title), style = MaterialTheme.typography.headlineSmall)
+                        Spacer(Modifier.height(16.dp))
+                        Text(getString(R.string.storage_access_description))
+                        Spacer(Modifier.height(24.dp))
+                        var microphone by com.locusable.admh.ui.settings.rememberMicrophoneAllowed()
+                        com.locusable.admh.ui.settings.SetupPermissionsPage(microphone) { microphone = it }
+                    }
+                }
+            } }
+            return
+        }
+        (application as AdmhApplication).initializeStorage()
         if (intent.action == ACTION_OPEN_MEMORY) memoryOpen = true
+
         enableEdgeToEdge()
         lifecycleScope.launch { voice.recordings.collect { records = it } }
         setContent { CuipTheme {

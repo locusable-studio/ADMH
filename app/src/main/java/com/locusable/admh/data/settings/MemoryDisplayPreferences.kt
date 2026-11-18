@@ -8,7 +8,7 @@ import androidx.compose.ui.platform.LocalContext
 internal const val HIDE_SHORT_MEMORIES = "hide-single-character"
 
 internal fun memoryDisplayPreferences(context: Context): SharedPreferences =
-    context.getSharedPreferences("memory-display", Context.MODE_PRIVATE)
+    com.locusable.admh.data.settings.StoragePreferences.get(context, "memory-display")
 
 @Composable
 internal fun rememberHideShortMemories(): Boolean {

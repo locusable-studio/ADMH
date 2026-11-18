@@ -19,7 +19,7 @@ sealed interface ModelState {
 
 class SpeechModelStore private constructor(context: Context) {
     internal val applicationContext = context.applicationContext
-    private val directory = File(context.noBackupFilesDir, "sensevoice").apply { mkdirs() }
+    private val directory = com.locusable.admh.data.AppStorage.directory(context, "models/speech").apply { mkdirs() }
     val model = File(directory, "model.int8.onnx")
     val tokens = File(directory, "tokens.txt")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

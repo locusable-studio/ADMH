@@ -10,6 +10,7 @@ import kotlinx.coroutines.*
 
 open class VectorIndexWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (!com.locusable.admh.data.AppStorage.available()) return@withContext Result.retry()
         try {
             val store = EmbeddingModelStore.get(applicationContext)
             DataMigration.modelAvailable = store.state.value == EmbeddingModelState.Ready

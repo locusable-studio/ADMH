@@ -135,6 +135,12 @@ internal suspend fun <T : Any> runToolSession(
             checkpoint(history)
         }
     }
-    AgentLoop.create(journal, next = { JSONObject().put("raw", next(it)) }, shouldContinue = { maxSteps == null || it < maxSteps }).run()
+    try {
+        AgentLoop.create(journal, next = { JSONObject().put("raw", next(it)) }, shouldContinue = { maxSteps == null || it < maxSteps }).run()
+    } catch (error: AgentTurnLimitException) {
+        history.put(JSONObject().put("role", "system").put("content", error.message).put("run_state", RunState.FAILED.name))
+        checkpoint(history)
+        throw error
+    }
     return completed ?: throw AgentPausedException()
 }

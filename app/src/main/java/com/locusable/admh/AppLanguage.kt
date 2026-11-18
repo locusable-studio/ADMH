@@ -18,8 +18,9 @@ internal object AppLanguage {
 
     fun initialize(app: Application) {
         application = app
+        if (!com.locusable.admh.data.AppStorage.available()) return
         if (Build.VERSION.SDK_INT >= 33) {
-           val preferences = app.getSharedPreferences("language", Context.MODE_PRIVATE)
+           val preferences = com.locusable.admh.data.settings.StoragePreferences.get(app, "language")
            val legacy = preferences.getString("tags", null)
            if (legacy != null) {
                val manager = app.getSystemService(LocaleManager::class.java)
@@ -30,7 +31,7 @@ internal object AppLanguage {
            }
        } else {
             AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(
-                app.getSharedPreferences("language", Context.MODE_PRIVATE).getString("tags", "") ?: ""))
+                com.locusable.admh.data.settings.StoragePreferences.get(app, "language").getString("tags", "") ?: ""))
         }
     }
 
@@ -40,7 +41,7 @@ internal object AppLanguage {
 
     fun select(tags: String) {
         if (Build.VERSION.SDK_INT < 33) {
-            application.getSharedPreferences("language", Context.MODE_PRIVATE).edit().putString("tags", tags).apply()
+            com.locusable.admh.data.settings.StoragePreferences.get(application, "language").edit().putString("tags", tags).apply()
         }
         AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tags))
     }

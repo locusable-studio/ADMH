@@ -142,7 +142,7 @@ WorkManager 是可延迟的后台调度，不保证整点或固定秒数执行�
 
 后台的 `partition_topics`、`summarize_topic`、`extract_memories`、`summarize_day` 是结果工具，分别校验任务产物。`skill` 加载其指引，`save_result` 提交，模型观察实际保存结果后才能 `finish`。`read_context`、`search_sources`、`read_source` 支持补查；`read_session` 分页回看完整会话。原始日志完整保留，上下文投影只保留预算内的完整调用/结果组，省略部分可重新读取。
 
-主聊天的工具结果与卡片变更在同一事务记录。后台 `agent_task_session` 的提交回执与对应业务变更也在同一事务写入；进程在提交后、记录工具结果前退出时，可从回执补回结果而不重复写入。旧原子文件检查点按需迁移。默认不设置回合步数上限（对照上游 agent-loop README 的 No built-in turn budget）；显式生命周期策略要求暂停时进入 PAUSED 并续跑，协程取消保留待执行步骤；录入恢复保存检索候选、草稿、修订和已提交状态。工具普通错误返回模型修正，传输错误保留日志交给调度重试。
+主聊天的工具结果与卡片变更在同一事务记录。后台 `agent_task_session` 的提交回执与对应业务变更也在同一事务写入；进程在提交后、记录工具结果前退出时，可从回执补回结果而不重复写入。旧原子文件检查点按需迁移。按应用策略每次 agent 执行最多 50 轮，达到上限直接结束，不自动续跑；显式生命周期策略要求暂停时进入 PAUSED 并续跑，协程取消保留待执行步骤；录入恢复保存检索候选、草稿、修订和已提交状态。工具普通错误返回模型修正，传输错误保留日志交给调度重试。
 
 这是 dsh 执行契约在 Android 本地业务上的适配，未嵌入 Cordis/Node 插件宿主、PTC、终端工具或文件系统 Skill 发现。模型连接测试、音频识别、向量计算和用户直接操作的系统设置是确定性基础设施，不增加 LLM 决策步骤；它们不绕过业务工具的权限和版本约束。
 
@@ -266,3 +266,18 @@ Debug 与 Release 使用同一应用 ID。覆盖安装必须使用相同签名�
 ## 第三方资源
 
 原生依赖、模型来源与许可证见 [third_party/README.md](third_party/README.md)，图标索引工具见 [tools/symbols/README.md](tools/symbols/README.md)。应用打包的许可证位于 [app/src/main/assets/licenses/](app/src/main/assets/licenses/)。依赖文档中的历史测试数据仅代表对应环境；当前运行行为以源码为准。
+
+### 共享数据目录
+
+应用需要「所有文件访问」权限，引导权限页将其列为第一项、必需项；未授权时不启动数据处理。
+持久数据保存在共享存储根目录 `ADMH/`，卸载应用不会删除该目录：
+
+- `models/speech`、`models/embedding`、`models/speaker`：下载的模型及校验标记。
+- `memory/admh.db`：卡片、回忆、主题、全天总结、对话、声纹及向量索引；SQLite 日志与数据库同目录。
+- `recordings/cards`、`recordings/ambient`、`recordings/drafts`：卡片音频、全天采集片段及录音草稿。
+- `tasks/speaker`、`tasks/processing`：待处理任务文件。
+- `settings`：普通偏好设置，使用原子文件保存。
+
+API 凭据继续保存在应用私有目录并由 Android Keystore 加密，卸载后需要重新配置。
+系统调度器自身的 WorkManager 数据仍由 Android 管理，内容任务状态保存在上述数据库中。
+本次存储路径调整不自动迁移旧私有目录；已有数据可在设备上手动复制，应用不执行迁移。

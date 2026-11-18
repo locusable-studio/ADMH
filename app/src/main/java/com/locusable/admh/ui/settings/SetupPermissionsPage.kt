@@ -18,9 +18,11 @@ import com.locusable.admh.reminders.ReminderManager
 @Composable
 internal fun SetupPermissionsPage(microphoneAllowed: Boolean, onMicrophoneAllowed: (Boolean) -> Unit) {
     val context = LocalContext.current
+    var storageAllowed by remember { mutableStateOf(com.locusable.admh.data.AppStorage.available()) }
     var notificationsAllowed by remember { mutableStateOf(ReminderManager.notificationsAllowed(context)) }
     var exactAllowed by remember { mutableStateOf(ReminderManager.exactAllowed(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        storageAllowed = com.locusable.admh.data.AppStorage.available()
         notificationsAllowed = ReminderManager.notificationsAllowed(context)
         exactAllowed = ReminderManager.exactAllowed(context)
     }
@@ -28,6 +30,14 @@ internal fun SetupPermissionsPage(microphoneAllowed: Boolean, onMicrophoneAllowe
         notificationsAllowed = ReminderManager.notificationsAllowed(context)
     }
     SettingsGroup {
+        PermissionStatusCard(R.drawable.ic_reminder, appText(R.string.storage_access_title),
+            appText(R.string.storage_access_description), storageAllowed, required = true) {
+            try { context.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:${context.packageName}"))) }
+            catch (_: android.content.ActivityNotFoundException) {
+                context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        }
         MicrophonePermissionRow(microphoneAllowed, onMicrophoneAllowed)
         PermissionStatusCard(R.drawable.ic_reminder, appText(R.string.notification_permission),
             appText(R.string.notification_description), notificationsAllowed) {

@@ -345,7 +345,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         private val databases = java.util.concurrent.ConcurrentHashMap<String, RecordingDatabase>()
 
         fun get(context: Context): RecordingDatabase {
-            val path = File(context.filesDir, "cuip.db").absolutePath
+            val path = File(AppStorage.directory(context, "memory"), "admh.db").absolutePath
             return databases.computeIfAbsent(path) {
                 RecordingDatabase(context.applicationContext, path).apply { setWriteAheadLoggingEnabled(true) }
             }

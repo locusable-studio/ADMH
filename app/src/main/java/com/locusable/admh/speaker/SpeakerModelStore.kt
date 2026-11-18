@@ -17,7 +17,7 @@ internal sealed interface SpeakerModelState {
 }
 
 internal class SpeakerModelStore internal constructor(context: Context) {
-    private val directory = File(context.noBackupFilesDir, "speaker-campplus-v1")
+    private val directory = com.locusable.admh.data.AppStorage.directory(context, "models/speaker")
     val model = File(directory, "model.onnx")
     val segmentation = File(directory, "segmentation.onnx")
     private val marker = File(directory, "verified-v1")

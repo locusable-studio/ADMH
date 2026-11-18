@@ -17,8 +17,8 @@ internal object ThemePreference {
     private var initialized = false
     fun state(context: Context): MutableStateFlow<Boolean> {
         if (!initialized) {
-            dynamic.value = context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getBoolean("dynamic", true)
-            mode.value = runCatching { ThemeMode.valueOf(context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getString("mode", "SYSTEM")!!) }.getOrDefault(ThemeMode.SYSTEM)
+            dynamic.value = com.locusable.admh.data.settings.StoragePreferences.get(context, "appearance").getBoolean("dynamic", true)
+            mode.value = runCatching { ThemeMode.valueOf(com.locusable.admh.data.settings.StoragePreferences.get(context, "appearance").getString("mode", "SYSTEM")!!) }.getOrDefault(ThemeMode.SYSTEM)
             initialized = true
         }
         return dynamic
@@ -29,11 +29,11 @@ internal object ThemePreference {
     }
     fun setMode(context: Context, value: ThemeMode) {
         modeState(context)
-        context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putString("mode", value.name).apply()
+        com.locusable.admh.data.settings.StoragePreferences.get(context, "appearance").edit().putString("mode", value.name).apply()
         mode.value = value
     }
     fun setDynamic(context: Context, enabled: Boolean) {
-        context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putBoolean("dynamic", enabled).apply()
+        com.locusable.admh.data.settings.StoragePreferences.get(context, "appearance").edit().putBoolean("dynamic", enabled).apply()
         state(context).value = enabled
     }
 }

@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 
 open class IntakeWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
+        if (!com.locusable.admh.data.AppStorage.available()) return Result.retry()
         if (inputData.getString("origin") != "new-record-v2") return Result.success()
         val id = inputData.getString("id") ?: return Result.failure()
         var record = CardRepository.get(applicationContext, id) ?: return Result.success()

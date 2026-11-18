@@ -122,7 +122,7 @@ internal class RecordingDraft private constructor(private val directory: File, v
     companion object {
         private val active = ConcurrentHashMap.newKeySet<String>()
         private val recoveryMutex = Mutex()
-        private fun root(context: Context) = File(context.noBackupFilesDir, "recording-drafts").apply { mkdirs() }
+        private fun root(context: Context) = com.locusable.admh.data.AppStorage.directory(context, "recordings/drafts").apply { mkdirs() }
 
         suspend fun begin(context: Context, conversation: CardRecord? = null): RecordingDraft = withContext(Dispatchers.IO) {
             var target = ConversationCoordinator.prepareNextTurn(context, conversation)
@@ -177,6 +177,7 @@ internal class RecordingDraft private constructor(private val directory: File, v
 
 class RecordingRecoveryWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
+        if (!com.locusable.admh.data.AppStorage.available()) return Result.retry()
         if (inputData.getString("origin") != "new-record-v2") return Result.success()
         val id = inputData.getString("id") ?: return Result.failure()
         return try {

@@ -23,7 +23,7 @@ internal object CardMemoryRepository {
             catch (_: Exception) { null }
             catch (_: LinkageError) { null }
         val semantic = if (vector == null) emptyList() else vectorRecords.mapNotNull { record ->
-            ContentVectors.read(java.io.File(context.filesDir, "recordings/${record.id}.vector"), record.fingerprint)?.let { record.id to cosine(vector, it) }
+            ContentVectors.read(java.io.File(com.locusable.admh.data.AppStorage.directory(context, "recordings/cards"), "${record.id}.vector"), record.fingerprint)?.let { record.id to cosine(vector, it) }
         }.filter { it.second > 0.0 }.sortedByDescending { it.second }
         val scores = mutableMapOf<String, Double>()
         for (ranking in listOf(lexical.map { it.id }, semantic.map { it.first })) {

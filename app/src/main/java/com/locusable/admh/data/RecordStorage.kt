@@ -34,12 +34,12 @@ internal object RecordStorage {
     }
 
     fun cachedList(context: Context): List<CardRecord>? = snapshot?.takeIf {
-        it.directory == File(context.filesDir, "recordings").absolutePath && it.revision == changes.value
+        it.directory == com.locusable.admh.data.AppStorage.directory(context, "recordings/cards").absolutePath && it.revision == changes.value
     }?.records
     private val changeVersion = kotlinx.coroutines.flow.MutableStateFlow(0L)
     val changes = changeVersion.asStateFlow()
     internal fun invalidate() { changeVersion.update { it + 1 } }
-    internal fun directory(context: Context) = File(context.filesDir, "recordings").apply { mkdirs() }
+    internal fun directory(context: Context) = com.locusable.admh.data.AppStorage.directory(context, "recordings/cards").apply { mkdirs() }
 
     internal fun database(context: Context): RecordingDatabase = RecordingDatabase.get(context).also { db ->
         val folder = directory(context)

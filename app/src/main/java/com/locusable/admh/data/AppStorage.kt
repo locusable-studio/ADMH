@@ -1,0 +1,17 @@
+package com.locusable.admh.data
+
+import android.content.Context
+import android.os.Environment
+import java.io.File
+
+internal object AppStorage {
+    fun available() = Environment.isExternalStorageManager()
+
+    fun directory(context: Context, category: String): File {
+        val root = if (context.filesDir != context.applicationContext.filesDir) File(context.filesDir, "ADMH")
+            else File(Environment.getExternalStorageDirectory(), "ADMH")
+        return File(root, category).apply {
+            check(isDirectory || mkdirs()) { "无法访问 ADMH 数据目录，请授予所有文件访问权限" }
+        }
+    }
+}

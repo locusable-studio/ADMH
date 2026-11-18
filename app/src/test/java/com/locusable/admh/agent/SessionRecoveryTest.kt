@@ -10,16 +10,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionRecoveryTest {
-@Test fun defaultLoopDoesNotPauseAfterArbitraryStepCounts() = runBlocking {
-    var requests = 0
-    val result = runToolSession<Int>(JSONArray(), next = {
-        requests++
-        "{\"tool\":\"next\"}"
-    }) {
-        AgentStep(JSONObject().put("status", "ok"), if (requests == 100) requests else null)
+    @Test fun defaultLoopStopsAfterFiftyRounds() = runBlocking {
+        var requests = 0
+        var executions = 0
+        val history = JSONArray()
+        try {
+            runToolSession<Int>(history, next = {
+                requests++
+                "{\"tool\":\"next\"}"
+            }) {
+                executions++
+                AgentStep(JSONObject().put("status", "ok"))
+            }
+            fail("Must end at the turn limit")
+        } catch (_: AgentTurnLimitException) { }
+        assertEquals(50, requests)
+        assertEquals(50, executions)
+        assertEquals("FAILED", history.getJSONObject(history.length() - 1).getString("run_state"))
     }
-    assertEquals(100, result)
-}
+
+    @Test fun completionOnFiftiethRoundSucceeds() = runBlocking {
+        var requests = 0
+        val result = runToolSession<Int>(JSONArray(), next = {
+            requests++
+            "{\"tool\":\"next\"}"
+        }) {
+            AgentStep(JSONObject(), if (requests == 50) requests else null)
+        }
+        assertEquals(50, result)
+    }
 
     @Test fun exhaustedSliceResumesWithItsRecordedResult() = runBlocking {
         val history = JSONArray()

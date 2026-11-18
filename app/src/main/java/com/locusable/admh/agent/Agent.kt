@@ -8,6 +8,8 @@ import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal class AgentTurnLimitException : Exception("已达到 50 轮上限，任务已结束")
+
 internal class AgentPausedException : Exception("任务已暂停，将从保存的步骤继续")
 
 internal enum class RunState { RUNNING, WAITING_USER, PAUSED, COMPLETED, CANCELLED, FAILED }
