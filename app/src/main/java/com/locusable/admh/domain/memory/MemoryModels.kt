@@ -36,5 +36,12 @@ val positions = batch.memories.mapIndexed { index, row -> row.id to index }.toMa
             batch.memories.first().startedAt >= (batch.context.maxOfOrNull { it.startedAt } ?: batch.previous.endedAt) &&
             java.time.Instant.ofEpochMilli(batch.memories.first().startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate() ==
                 java.time.Instant.ofEpochMilli(batch.previous.startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()))
+        var coveredThrough = if (draft.continues) checkNotNull(batch.previous).endedAt else rows.first().endedAt
+        for (row in rows) {
+            require(row.startedAt - coveredThrough < TOPIC_SILENCE_MILLIS) {
+                "Source ${row.id} starts after 15 minutes without dialogue in this topic; split the topic at that gap."
+            }
+            coveredThrough = maxOf(coveredThrough, row.endedAt)
+        }
     }
 }

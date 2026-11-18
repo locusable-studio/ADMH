@@ -51,6 +51,33 @@ class TopicContinuityContextTest {
         }
     }
 
+    @Test fun unrelatedDialogueDoesNotResetTopicIdleTime() = runBlocking {
+        withContext { context ->
+            val start = MemoryCardBatch.day(System.currentTimeMillis()).start + 3_600_000L
+            val topic = MemorySegment("topic", "session", start, start + 1_000L, "主题")
+            val deadline = topic.endedAt + TOPIC_SILENCE_MILLIS
+            val unrelated = MemorySegment("unrelated", "session", deadline - 10_000L, deadline + 1_000L, "零散对话")
+            listOf(topic, unrelated).forEach { MemoryStore.save(context, it) }
+            MemoryTopics.commit(context, TopicBatch(listOf(topic), null, emptyList()),
+                listOf(TopicDraft(listOf(topic.id), false, "主题")))
+
+            MemoryTopics.closeIdleTopics(context, deadline)
+            assertEquals(topic.id, MemoryTopics.next(context, unrelated.endedAt)?.previous?.id)
+
+            val batch = checkNotNull(MemoryTopics.next(context, unrelated.endedAt))
+            val late = unrelated.copy(id = "late", startedAt = deadline, endedAt = deadline + 1_000L)
+            assertTrue(runCatching {
+                validateTopicDrafts(batch.copy(memories = batch.memories + late),
+                    listOf(TopicDraft(listOf(late.id), true, "主题")))
+            }.exceptionOrNull() is IllegalArgumentException)
+            MemoryTopics.commit(context, batch, emptyList())
+            MemoryTopics.closeIdleTopics(context, unrelated.endedAt)
+            val after = unrelated.copy(id = "after", startedAt = unrelated.endedAt, endedAt = unrelated.endedAt + 1_000L)
+            MemoryStore.save(context, after)
+            assertNull(checkNotNull(MemoryTopics.next(context, after.endedAt)).previous)
+        }
+    }
+
     @Test fun includesSkippedDiscussionEvenWhenTimestampsMatch() = runBlocking {
         withContext { context ->
             val rows = listOf("a", "b1", "b2", "a2").map {

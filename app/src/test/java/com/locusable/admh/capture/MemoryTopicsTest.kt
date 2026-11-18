@@ -4,6 +4,7 @@ import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.MemoryTopic
 import com.locusable.admh.domain.memory.TopicBatch
 import com.locusable.admh.domain.memory.TopicDraft
+import com.locusable.admh.domain.memory.TOPIC_SILENCE_MILLIS
 import com.locusable.admh.domain.memory.validateTopicDrafts
 
 import org.junit.Assert.*
@@ -49,18 +50,18 @@ class MemoryTopicsTest {
         rejects(batch.copy(previous=previous.copy(closed=true)),draft("a","b","c",continues=true))
     }
 
-    @Test fun timeGapAloneDoesNotPreventContinuation() {
-        for (gap in listOf(299_999L, 300_000L, 17*60_000L, 3*60*60_000L)) {
-            val later = batch.copy(memories = listOf(row("a", previous.endedAt + gap)))
-            validateTopicDrafts(later, listOf(draft("a", continues = true)))
-        }
+    @Test fun continuationExpiresAtFifteenMinutes() {
+        val before = batch.copy(memories = listOf(row("a", previous.endedAt + TOPIC_SILENCE_MILLIS - 1)))
+        val at = batch.copy(memories = listOf(row("a", previous.endedAt + TOPIC_SILENCE_MILLIS)))
+        validateTopicDrafts(before, listOf(draft("a", continues = true)))
+        rejects(at, draft("a", continues = true))
     }
 
-    @Test fun modelCanKeepSparseSourcesTogetherOrSplitRealEvents() {
+    @Test fun modelMustSplitSourcesAcrossExpiredBoundary() {
         val a = row("a", 1000)
         val b = row("b", a.endedAt + 3*60*60_000L)
         val sparse = TopicBatch(listOf(a, b), null, emptyList())
-        validateTopicDrafts(sparse, listOf(draft("a", "b")))
+        rejects(sparse, draft("a", "b"))
         validateTopicDrafts(sparse, listOf(draft("a"), draft("b")))
         rejects(TopicBatch(listOf(a,b.copy(startedAt=b.startedAt+86_400_000L,endedAt=b.endedAt+86_400_000L)),null,emptyList()),draft("a","b"))
     }

@@ -143,9 +143,17 @@ internal object MemoryTopics {
         update("memory_topic", android.content.ContentValues().apply { put("closed", 1) },
             "closed=0 AND ended_at<=?", arrayOf(endedAt.toString()))
 
-    suspend fun closeAtSilence(context: Context, cutoff: Long) = SessionStore.locked(context) { db ->
-        val latestEnd = db.latestDialogueEnd(cutoff) ?: return@locked
-        if (cutoff - latestEnd >= TOPIC_SILENCE_MILLIS && db.closeThrough(latestEnd) > 0) changes.value++
+    suspend fun closeIdleTopics(context: Context, cutoff: Long) = SessionStore.locked(context) { db ->
+        val ungroupedStart = db.rawQuery("""
+            SELECT m.started_at FROM ambient_memory m
+            WHERE m.started_at<?
+              AND NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id)
+              AND NOT EXISTS (SELECT 1 FROM memory_topic_standalone u WHERE u.memory_id=m.id)
+            ORDER BY m.started_at LIMIT 1
+        """.trimIndent(), arrayOf(cutoff.toString())).use { rows ->
+            if (rows.moveToFirst()) rows.getLong(0) else cutoff
+        }
+        if (db.closeThrough(ungroupedStart - TOPIC_SILENCE_MILLIS) > 0) changes.value++
     }
 
     suspend fun timeline(context: Context, before: Long = Long.MAX_VALUE, beforeId: String = "\uffff", day: MemoryDay? = null, topicsOnly: Boolean? = null, query: String = ""): List<MemoryTimelineEntry> = SessionStore.locked(context) { db ->

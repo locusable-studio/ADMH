@@ -35,7 +35,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                     val cutoff = AmbientChunk.transcriptionCutoff(applicationContext, job.cutoff)
                     val batch = MemoryTopics.next(applicationContext, cutoff)
                     if (batch == null) {
-                        MemoryTopics.closeAtSilence(applicationContext, cutoff)
+                        MemoryTopics.closeIdleTopics(applicationContext, cutoff)
                         TopicSummaryWorker.enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
                         true
                     } else {
