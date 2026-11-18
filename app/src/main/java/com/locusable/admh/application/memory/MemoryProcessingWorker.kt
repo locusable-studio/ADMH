@@ -33,8 +33,13 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                     Log.i("MemoryProcessing", "job=${job.id} stage=${job.stage} cutoff=${job.cutoff} start")
                     val batch = MemoryTopics.next(applicationContext, job.cutoff)
                     if (batch == null) {
-                        MemoryTopics.closeCompletedDays(applicationContext, job.cutoff)
-                        TopicSummaryWorker.enqueue(applicationContext)
+                        MemoryTopics.openTopic(applicationContext, job.cutoff)?.let { topic ->
+                            TopicPartitionSkill.shouldClose(topic, job.cutoff, config, TaskExecution(commit = { ended, _ ->
+                                checkConfig()
+                                if (ended) MemoryTopics.closeTopic(applicationContext, topic)
+                            }))
+                        }
+                        TopicSummaryWorker.enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
                         true
                     } else {
                         val journal = ProcessingCheckpoint(applicationContext, "partition:${batch.memories.map { it.id }}")

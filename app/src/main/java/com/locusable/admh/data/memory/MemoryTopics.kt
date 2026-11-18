@@ -118,10 +118,14 @@ internal object MemoryTopics {
         changes.value++
     }
 
-    suspend fun closeCompletedDays(context: Context, cutoff: Long) = SessionStore.locked(context) { db ->
-        val boundary = com.locusable.admh.domain.memory.MemoryCardBatch.day(cutoff).start
+    suspend fun openTopic(context: Context, cutoff: Long): MemoryTopic? = SessionStore.locked(context) { db ->
+        db.rawQuery("SELECT id FROM memory_topic WHERE closed=0 AND ended_at<=? ORDER BY started_at DESC,id DESC LIMIT 1",
+            arrayOf(cutoff.toString())).use { if (it.moveToFirst()) topic(db, it.getString(0)) else null }
+    }
+
+    suspend fun closeTopic(context: Context, topic: MemoryTopic) = SessionStore.locked(context) { db ->
         val count = db.update("memory_topic", android.content.ContentValues().apply { put("closed", 1) },
-            "closed=0 AND started_at<?", arrayOf(boundary.toString()))
+            "id=? AND closed=0 AND revision=?", arrayOf(topic.id, topic.revision.toString()))
         if (count > 0) changes.value++
     }
 
