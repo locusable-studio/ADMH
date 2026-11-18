@@ -50,6 +50,12 @@ val instructions = loaded.getString("content")
             assertTrue(instructions.contains("body 只使用连贯的自然段"))
             assertTrue(instructions.contains("没有固定章节数量和最低字数"))
             assertTrue(instructions.contains("不能推断因果、动机、情绪"))
+            assertTrue(instructions.contains("不按主题分段"))
+            assertTrue(instructions.contains("没有记录或没有重要内容的时段直接省略"))
+            assertTrue(instructions.contains("当前 App 语言"))
+            assertTrue(body.getString("instructions").contains("Output language:"))
+            assertTrue(instructions.contains("仅用于内部判断先后顺序和宽泛时段"))
+            assertFalse(instructions.contains("各主题按首次出现时间排列"))
             val input=JSONObject(body.getJSONArray("input").getJSONObject(0).getString("content"))
             assertEquals("2026-11-16",input.getString("date"))
             assertEquals("Asia/Shanghai",input.getString("timezone"))
@@ -80,5 +86,31 @@ val instructions = loaded.getString("content")
             if (validated(body)) toolResponse("finish", JSONObject()) else response(result("source"))
         }
         assertFalse(output.getString("body").contains("##"))
+    }    @Test fun preciseClockTimesAreRejectedInSummaryAndHighlights() {
+        for (text in listOf("1:22。讨论修复", "上午09:30讨论修复", "晚上 21：15–22：00 讨论修复")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                com.locusable.admh.domain.memory.DailySummaryValidation.validate(batch,
+                    result("source").put("body", text))
+            }
+            val json = result("source")
+            json.getJSONArray("highlights").getJSONObject(0).put("text", text)
+            assertThrows(IllegalArgumentException::class.java) {
+                com.locusable.admh.domain.memory.DailySummaryValidation.validate(batch, json)
+            }
+        }
+        com.locusable.admh.domain.memory.DailySummaryValidation.validate(batch,
+            result("source").put("body", "上午讨论方案，之后用22分钟核对了3.14版本。到了下午，继续排查。"))
     }
+
+    @Test fun clockTimeFeedbackLetsAgentRewriteIntoBroadPeriods() = runBlocking {
+        var calls = 0
+        val output = DailySummaryAgent.summarize(batch, AiConfig("https://example.test/v1","test","scripted",true)) { _, _, body ->
+            calls++
+            if (validated(body)) toolResponse("finish", JSONObject())
+            else response(result("source").put("body", if (calls == 1) "09:30讨论修复。" else "上午讨论修复，之后核对方案。"))
+        }
+        assertEquals(3, calls)
+        assertEquals("上午讨论修复，之后核对方案。", output.getString("body"))
+    }
+
 }

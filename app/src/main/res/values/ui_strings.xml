@@ -325,4 +325,9 @@
     <string name="storage_access_title">Allow ADMH folder access</string>
     <string name="storage_access_description">Models, memories, recordings and settings are saved in the ADMH folder in shared storage and remain after uninstalling. Allow all files access to continue.</string>
     <string name="storage_access_action">Open settings</string>
+    <string name="day_period_early_morning">Early morning</string>
+    <string name="day_period_morning">Morning</string>
+    <string name="day_period_noon">Noon</string>
+    <string name="day_period_afternoon">Afternoon</string>
+    <string name="day_period_evening">Evening</string>
 </resources>

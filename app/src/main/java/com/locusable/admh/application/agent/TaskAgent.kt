@@ -94,6 +94,7 @@ internal suspend fun <T : Any> runTaskAgent(
         val body = JSONObject().put("model", config.model).put("store", false)
             .put("max_output_tokens", 8192).put("input", AgentTranscript.modelInput(SessionHistory.project(history, "validated=${staged != null}, committed=$saved")))
             .put("instructions", """
+                ${com.locusable.admh.AppLanguage.generationInstructions()}
                 处理当前后台整理任务，通过工具执行任务，不直接输出结果 JSON。Skill 只提供指引，不执行或保存。
                 结果工具：${skill.id}，校验并准备完整结果，不写入数据库。
                 先调用 skill 加载 ${skill.id} 的完整规则，通读全部输入并调用 ${skill.id}；观察工具结果，失败时按错误修正完整参数后重新调用。

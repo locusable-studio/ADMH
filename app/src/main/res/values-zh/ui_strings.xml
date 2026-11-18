@@ -326,4 +326,9 @@
     <string name="storage_access_title">允许访问 ADMH 数据目录</string>
     <string name="storage_access_description">模型、记忆、录音和设置将保存在共享存储根目录的 ADMH 文件夹，卸载后仍保留。请允许所有文件访问后继续。</string>
     <string name="storage_access_action">前往授权</string>
+    <string name="day_period_early_morning">凌晨</string>
+    <string name="day_period_morning">上午</string>
+    <string name="day_period_noon">中午</string>
+    <string name="day_period_afternoon">下午</string>
+    <string name="day_period_evening">晚上</string>
 </resources>

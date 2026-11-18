@@ -15,8 +15,6 @@ import com.locusable.admh.domain.memory.DailyMemorySummary
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.ui.components.AppShapes
 import com.locusable.admh.ui.components.disclosureClick
-import java.time.Instant
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 
 @Composable
@@ -85,11 +83,17 @@ internal fun DailyMemoryDetail(result: com.locusable.admh.domain.memory.DailySum
             }
             items(highlights.size, key = { "highlight-$it" }) { index ->
                 val highlight = highlights[index]
-                fun time(value: Long) = Instant.ofEpochMilli(value).atZone(day.zone)
-                    .format(DateTimeFormatter.ofPattern("HH:mm"))
+                val period = com.locusable.admh.domain.memory.DayPeriod.at(highlight.startedAt, day.zone)
+                val label = when (period) {
+                    com.locusable.admh.domain.memory.DayPeriod.EARLY_MORNING -> R.string.day_period_early_morning
+                    com.locusable.admh.domain.memory.DayPeriod.MORNING -> R.string.day_period_morning
+                    com.locusable.admh.domain.memory.DayPeriod.NOON -> R.string.day_period_noon
+                    com.locusable.admh.domain.memory.DayPeriod.AFTERNOON -> R.string.day_period_afternoon
+                    com.locusable.admh.domain.memory.DayPeriod.EVENING -> R.string.day_period_evening
+                }
                 Surface(shape = AppShapes.groupedItem(index, highlights.size), color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(time(highlight.startedAt) + "–" + time(highlight.endedAt), style = MaterialTheme.typography.labelMedium,
+                        Text(appText(label), style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(highlight.text, style = MaterialTheme.typography.bodyMedium)
                     }
