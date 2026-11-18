@@ -8,7 +8,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.locusable.admh.ui.AppContent
 import com.locusable.admh.ui.settings.settingLabel
 import com.locusable.admh.ui.settings.AiSetupScreen
-import com.locusable.admh.ui.theme.CuipTheme
+import com.locusable.admh.ui.theme.AdmhTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -20,7 +20,7 @@ class SettingsRouteHeaderTest {
     private fun heading(title: String) = compose.onNode(hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
 
     @Test fun allSettingsRoutesExposeTheSharedHeading() {
-        compose.setContent { CuipTheme { AppContent(true, emptyList(), {}, {}, initialSettings = true) } }
+        compose.setContent { AdmhTheme { AppContent(true, emptyList(), {}, {}, initialSettings = true) } }
         val routes = listOf(
             listOf("外观"), listOf("语音输入"), listOf("语音输入", "语音模型"),
             listOf("模型设置"), listOf("模型设置", "通用模型"),
@@ -40,12 +40,12 @@ class SettingsRouteHeaderTest {
     }
 
     @Test fun setupUsesSharedSemanticHeading() {
-        compose.setContent { CuipTheme { AiSetupScreen(onFinish = {}) } }
+        compose.setContent { AdmhTheme { AiSetupScreen(onFinish = {}) } }
         heading(appText(R.string.models)).assertIsDisplayed()
     }
 
     @Test fun aboutLanguageDialogKeepsSelectionAndCanDismiss() {
-        compose.setContent { CuipTheme { AppContent(true, emptyList(), {}, {}, initialSettings = true) } }
+        compose.setContent { AdmhTheme { AppContent(true, emptyList(), {}, {}, initialSettings = true) } }
         compose.onNodeWithText(settingLabel("关于")).performScrollTo().performClick()
         heading(appText(R.string.app_name)).assertIsDisplayed()
         capture("about-reference.png")

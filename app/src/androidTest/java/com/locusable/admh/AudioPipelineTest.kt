@@ -133,19 +133,20 @@ class AudioPipelineTest {
             assertEquals("disabled",MemoryStore.list(context).single().speaker.status)
         }
     }
-    @Test fun existingLegacyTailIsFlushedBeforeSwitchingPipeline() = runBlocking {
+    @Test fun alignedContinuationSurvivesTheNextChunk() = runBlocking {
         isolated { context ->
-            val first=AmbientChunk.create(context,"legacy",1000)
+            val first=AmbientChunk.create(context,"aligned",1000)
             first.append(ShortArray(16000) { 4000 },16000); first.markContinuation(); first.close()
-            assertTrue(AmbientChunk.process(context,first.id,recognize={ "旧尾句" },
-                segment={ SpeechSegment(0,it.size) },identify={ listOf(com.locusable.admh.speaker.SpeakerSpan(0,it.size,com.locusable.admh.speaker.SpeakerMatch())) }))
+            assertTrue(AmbientChunk.processAligned(context,first.id,
+                recognize={ TimedTranscript("前半句",listOf(TimedText("前半句",0,it.size)),true) },
+                segment={ SpeechSegment(0,it.size) },enqueueSpeakers={ _,_,_,_,_,_ -> }))
             assertTrue(MemoryStore.list(context).isEmpty())
-            val next=AmbientChunk.create(context,"legacy",2000)
+            val next=AmbientChunk.create(context,"aligned",2000)
             next.append(ShortArray(16000) { 4000 },16000); next.close()
             assertTrue(AmbientChunk.processAligned(context,next.id,
-                recognize={ TimedTranscript("继续完成。",listOf(TimedText("继续完成。",0,16000)),true) },
+                recognize={ TimedTranscript("前半句继续完成。",listOf(TimedText("前半句继续完成。",0,it.size)),true) },
                 segment={ SpeechSegment(0,it.size) },enqueueSpeakers={ _,_,_,_,_,_ -> }))
-            assertEquals("旧尾句继续完成。",MemoryStore.list(context).single().text)
+            assertEquals("前半句继续完成。",MemoryStore.list(context).single().text)
         }
     }
     @Test fun storageRejectsPunctuationButKeepsRealShortSpeech() = runBlocking {

@@ -5,6 +5,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 @Keep
 object WhisperNative {
-    init { System.loadLibrary("cuip-whisper") }
+    init { System.loadLibrary("admh-whisper") }
     external fun transcribe(path: String, audio: FloatArray, threads: Int, cancelled: AtomicBoolean): ByteArray
 }

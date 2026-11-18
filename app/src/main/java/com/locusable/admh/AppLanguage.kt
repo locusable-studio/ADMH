@@ -19,20 +19,11 @@ internal object AppLanguage {
     fun initialize(app: Application) {
         application = app
         if (!com.locusable.admh.data.AppStorage.available()) return
-        if (Build.VERSION.SDK_INT >= 33) {
-           val preferences = com.locusable.admh.data.settings.StoragePreferences.get(app, "language")
-           val legacy = preferences.getString("tags", null)
-           if (legacy != null) {
-               val manager = app.getSystemService(LocaleManager::class.java)
-               if (manager.applicationLocales.isEmpty && legacy.isNotEmpty()) {
-                   manager.applicationLocales = android.os.LocaleList.forLanguageTags(legacy)
-               }
-               preferences.edit().remove("tags").apply()
-           }
-       } else {
+        if (Build.VERSION.SDK_INT < 33) {
             AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(
                 com.locusable.admh.data.settings.StoragePreferences.get(app, "language").getString("tags", "") ?: ""))
         }
+
     }
 
     fun selection(): String = if (Build.VERSION.SDK_INT >= 33) {

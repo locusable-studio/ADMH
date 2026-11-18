@@ -10,7 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.ui.settings.SettingsPageTitle
-import com.locusable.admh.ui.theme.CuipTheme
+import com.locusable.admh.ui.theme.AdmhTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -22,7 +22,7 @@ class SettingsHeaderTest {
         compose.setContent {
             val density = LocalDensity.current.density
             CompositionLocalProvider(LocalDensity provides Density(density, scale)) {
-                CuipTheme {
+                AdmhTheme {
                     Column(Modifier.width(520.dp)) {
                         Box(Modifier.testTag("home")) { SettingsPageTitle("设置首页") }
                         Box(Modifier.testTag("child")) { SettingsPageTitle("模型设置", {}) }

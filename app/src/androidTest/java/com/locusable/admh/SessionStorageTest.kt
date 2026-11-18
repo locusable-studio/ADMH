@@ -400,5 +400,29 @@ class SessionStorageTest {
             assertEquals("none", saved.reminderState)
         }
     }
+    @Test fun unsupportedDatabaseVersionIsRejectedWithoutDeletingContent() {
+        val base = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val root = java.io.File(base.cacheDir, "schema-check-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+        val context = object : android.content.ContextWrapper(base) { override fun getFilesDir() = root }
+        val helper = com.locusable.admh.data.RecordingDatabase.get(context)
+        val path = java.io.File(com.locusable.admh.data.AppStorage.directory(context, "memory"), "admh.db")
+        try {
+            helper.writableDatabase.apply {
+                execSQL("CREATE TABLE retained_probe(value TEXT NOT NULL)")
+                execSQL("INSERT INTO retained_probe VALUES ('retained')")
+                version = 17
+            }
+            helper.close()
+            assertTrue(runCatching { helper.writableDatabase }.isFailure)
+            android.database.sqlite.SQLiteDatabase.openDatabase(path.absolutePath, null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use { db ->
+                assertEquals(17, db.version)
+                db.rawQuery("SELECT value FROM retained_probe", null).use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals("retained", it.getString(0))
+                }
+            }
+        } finally { helper.close(); root.deleteRecursively() }
+    }
 
 }

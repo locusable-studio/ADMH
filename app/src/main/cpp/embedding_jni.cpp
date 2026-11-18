@@ -83,7 +83,7 @@ static jfloatArray encode(
         auto& tokenizer = model->tokenizer;
         if (!tokenizer.Load(utf8(env, tokenizerPath)).ok()) throw std::runtime_error("Invalid tokenizer");
         auto& state = model->state;
-        check(api()->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "cuip-symbols", &state.environment));
+        check(api()->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "admh-symbols", &state.environment));
         check(api()->CreateSessionOptions(&state.options));
         check(api()->SetIntraOpNumThreads(state.options, 1));
         check(api()->SetInterOpNumThreads(state.options, 1));

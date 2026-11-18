@@ -19,8 +19,8 @@ import com.locusable.admh.speech.*
 import com.locusable.admh.ui.cards.RecordCardContent
 import com.locusable.admh.ui.cards.recordContainerColor
 import com.locusable.admh.ui.cards.recordForegroundColor
-import com.locusable.admh.ui.theme.CuipDarkColors
-import com.locusable.admh.ui.theme.CuipLightColors
+import com.locusable.admh.ui.theme.AdmhDarkColors
+import com.locusable.admh.ui.theme.AdmhLightColors
 import com.locusable.admh.ui.theme.Typography
 import java.io.File
 import org.junit.Assert.assertTrue
@@ -39,7 +39,7 @@ class CardAppearanceTest {
                 category = "item", items = listOf(ItemLocation("钥匙", "玄关抽屉", symbol = "key")))
         )
         compose.setContent {
-            MaterialTheme(colorScheme = if (dark) CuipDarkColors else CuipLightColors, typography = Typography) {
+            MaterialTheme(colorScheme = if (dark) AdmhDarkColors else AdmhLightColors, typography = Typography) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {

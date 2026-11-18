@@ -55,7 +55,7 @@ object AiSettings {
         } catch (error: kotlinx.coroutines.CancellationException) { throw error }
         catch (_: Exception) { false }
     }
-    private const val ALIAS = "cuip.ai.settings"
+    private const val ALIAS = "admh.ai.settings"
     private val lock = Any()
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

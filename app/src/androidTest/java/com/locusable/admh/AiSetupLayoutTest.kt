@@ -12,8 +12,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.admh.ai.*
 import com.locusable.admh.ui.settings.AiSetupScreen
-import com.locusable.admh.ui.theme.CuipDarkColors
-import com.locusable.admh.ui.theme.CuipLightColors
+import com.locusable.admh.ui.theme.AdmhDarkColors
+import com.locusable.admh.ui.theme.AdmhLightColors
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertFalse
@@ -45,7 +45,7 @@ class AiSetupLayoutTest {
         compose.setContent {
             val density = LocalDensity.current.density
             CompositionLocalProvider(LocalDensity provides Density(density, 1.8f)) {
-                MaterialTheme(colorScheme = if (dark) CuipDarkColors else CuipLightColors) {
+                MaterialTheme(colorScheme = if (dark) AdmhDarkColors else AdmhLightColors) {
                     Box(Modifier.width(320.dp).height(480.dp)) { AiSetupScreen { finished = true } }
                 }
             }

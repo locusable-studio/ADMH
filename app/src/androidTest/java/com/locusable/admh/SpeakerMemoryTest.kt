@@ -51,49 +51,32 @@ try { block(context) } finally {
             assertTrue(batch.input.contains("Bob"))
         }
     }
-    @Test fun crossChunkTextNeverJoinsDifferentSpeakersAndRetryIsIdempotent()=runBlocking {
-        isolated {context ->
-            val a=SpeakerStore.save(context,null,"A",floatArrayOf(1f,0f),false)
-            val b=SpeakerStore.save(context,null,"B",floatArrayOf(0f,1f),false)
-            suspend fun chunk(time:Long, text:String, speaker:String, continuation:Boolean):String {
-                val chunk=AmbientChunk.create(context,"s",time)
-                chunk.append(ShortArray(4000){1000},4000)
-                if(continuation)chunk.markContinuation()
-                chunk.close()
-                assertTrue(AmbientChunk.process(context,chunk.id,{text},{SpeechSegment(0,it.size)}, {listOf(SpeakerSpan(0,it.size,SpeakerMatch(speaker,"matched",.9f)))}))
-                return chunk.id
-            }
-            chunk(1000,"第一人的句子。",a,true)
-            val last=chunk(2000,"第二人的句子。",b,false)
-            val rows=MemoryStore.list(context)
-            assertEquals(2,rows.size)
-            assertEquals(setOf(a,b),rows.map{it.speaker.id}.toSet())
-            assertFalse(rows.any{it.text.contains("第一人") && it.text.contains("第二人")})
-            assertTrue(AmbientChunk.process(context,last,{error("must not run")}))
-            assertEquals(rows,MemoryStore.list(context))
-        }
-    }
-    @Test fun silentTranscriptionOfAnotherSpeakerStillBreaksContinuation()=runBlocking {
+    @Test fun alignedChunksRetainTextAndReceiveSpeakerResultsIndependently() = runBlocking {
         isolated { context ->
-            val a=SpeakerStore.save(context,null,"A",floatArrayOf(1f,0f),false)
-            val b=SpeakerStore.save(context,null,"B",floatArrayOf(0f,1f),false)
-            fun newChunk(time:Long,continuation:Boolean):AmbientChunk {
-                val chunk=AmbientChunk.create(context,"session",time)
-                chunk.append(ShortArray(8000){1000},8000)
-                if(continuation)chunk.markContinuation()
+            com.locusable.admh.data.settings.SpeakerRecognitionPreferences.preferences(context)
+                .edit().putLong("enabled-since", 0L).commit()
+            val a = SpeakerStore.save(context, null, "A", floatArrayOf(1f,0f), false)
+            val b = SpeakerStore.save(context, null, "B", floatArrayOf(0f,1f), false)
+            for ((index, profile) in listOf(a,b).withIndex()) {
+                val text = "第${index+1}人的句子。"
+                val chunk = AmbientChunk.create(context, "s", 1000L + index * 2000)
+                chunk.append(ShortArray(16000) { 4000 }, 16000)
                 chunk.close()
-                return chunk
+                assertTrue(AmbientChunk.processAligned(context, chunk.id,
+                    recognize = { com.locusable.admh.speech.TimedTranscript(text,
+                        listOf(com.locusable.admh.speech.TimedText(text,0,it.size)),true) },
+                    segment = { SpeechSegment(0,it.size) },
+                    enqueueSpeakers = { key,audio,start,session,enabled,rows ->
+                        com.locusable.admh.speaker.MemorySpeakerJobs.enqueue(context,key,audio,start,session,enabled,rows,schedule=false)
+                    }))
+                com.locusable.admh.speaker.MemorySpeakerJobs.drain(context) {
+                    listOf(SpeakerSpan(0,it.size,SpeakerMatch(profile,"matched",.9f)))
+                }
+                assertTrue(AmbientChunk.processAligned(context, chunk.id, recognize = { error("Must not repeat") }))
             }
-            val first=newChunk(1000,true)
-            AmbientChunk.process(context,first.id,{"原先的话。"},{SpeechSegment(0,it.size)}, {listOf(SpeakerSpan(0,it.size,SpeakerMatch(a,"matched")))})
-            val second=newChunk(2000,false)
-            var calls=0
-            AmbientChunk.process(context,second.id,{if(calls++==0) "" else "后来的一句。"},{SpeechSegment(0,it.size)}, {
-                listOf(SpeakerSpan(0,4000,SpeakerMatch(b,"matched")),SpeakerSpan(4000,8000,SpeakerMatch(a,"matched")))
-            })
-            val rows=MemoryStore.list(context)
-            assertEquals(2,rows.size)
-            assertFalse(rows.any{it.text.contains("原先") && it.text.contains("后来")})
+            val rows = MemoryStore.list(context)
+            assertEquals(2, rows.size)
+            assertEquals(setOf(a,b), rows.map { it.speaker.id }.toSet())
         }
     }
     @Test fun encryptedVoiceprintsAreBoundToTheirProfile() {

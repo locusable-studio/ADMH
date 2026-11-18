@@ -10,7 +10,7 @@ import com.locusable.admh.data.settings.AssistantPreferences
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.ui.cards.RecordContent
 import com.locusable.admh.ui.settings.VoiceOptions
-import com.locusable.admh.ui.theme.CuipTheme
+import com.locusable.admh.ui.theme.AdmhTheme
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
@@ -21,7 +21,7 @@ class AssistantImprovementsTest {
     @Test fun classificationMarkerDisappearsAndArchivedReminderHasNoTimeBadge() {
         var pending by mutableStateOf(true)
         val record = CardRecord("preview", File("unused"), "测试记录", 0, category = "pending", aiState = "pending")
-        compose.setContent { CuipTheme { Column {
+        compose.setContent { AdmhTheme { Column {
             if (pending) com.locusable.admh.ui.cards.ClassificationIndicator()
             RecordContent(record.copy(category = "todo", aiState = "ready", archived = true,
                 reminderText = "买牛奶", reminderAt = System.currentTimeMillis() + 3600000, reminderState = "scheduled"))
@@ -37,7 +37,7 @@ class AssistantImprovementsTest {
         val previous = AssistantPreferences.load(context)
         try {
             AssistantPreferences.save(context, previous.copy(autoRecord = true))
-            compose.setContent { CuipTheme { Column { VoiceOptions() } } }
+            compose.setContent { AdmhTheme { Column { VoiceOptions() } } }
             compose.onRoot().captureToImage().asAndroidBitmap().let { bitmap ->
                 File(context.cacheDir, "assistant-options.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             }

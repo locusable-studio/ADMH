@@ -52,11 +52,11 @@ class SpeechComparisonTest {
         runBlocking {
             val begin = System.nanoTime()
             SenseVoiceEngine.prepare(store)
-            Log.i("CuipSpeechTest", "Production preloadMs=${(System.nanoTime()-begin)/1000000}")
+            Log.i("AdmhSpeechTest", "Production preloadMs=${(System.nanoTime()-begin)/1000000}")
             repeat(2) {
                 val start = System.nanoTime()
                 val text = SenseVoiceEngine.transcribe(store, pcm)
-                Log.i("CuipSpeechTest", "Production warmMs=${(System.nanoTime()-start)/1000000} text=$text")
+                Log.i("AdmhSpeechTest", "Production warmMs=${(System.nanoTime()-start)/1000000} text=$text")
                 assertEquals("欢迎大家来体验达摩院推出的语音识别模型", text.filter { it in '\u4e00'..'\u9fff' })
             }
         }

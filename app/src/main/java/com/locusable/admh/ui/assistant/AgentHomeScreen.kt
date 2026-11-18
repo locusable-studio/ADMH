@@ -86,7 +86,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         }, false, key = "status:${current.id}")) else emptyList()
     val scroll = remember { androidx.compose.foundation.lazy.LazyListState() }
     val showScrollToBottom by remember { derivedStateOf { scroll.canScrollBackward } }
-    val messageKeys = messages.mapIndexed { index, message -> message.key.ifBlank { "legacy:$index" } }
+    val messageKeys = messages.mapIndexed { index, message -> message.key.ifBlank { "message:$index" } }
     val messageIndices = messageKeys.withIndex().associate { it.value to it.index }
     var followSentConversation by remember { mutableStateOf(false) }
     LaunchedEffect(scroll) {

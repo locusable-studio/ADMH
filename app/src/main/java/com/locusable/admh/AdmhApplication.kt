@@ -8,7 +8,7 @@ import com.locusable.admh.capture.MemoryVectorWorker
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.index.VectorIndexWorker
 import com.locusable.admh.data.memory.MemoryStore
-import com.locusable.admh.data.migration.DataMigration
+import com.locusable.admh.data.index.IndexingStatus
 import com.locusable.admh.data.session.ConversationVectorWorker
 import com.locusable.admh.data.session.ConversationVectors
 import com.locusable.admh.data.session.SessionStore
@@ -78,7 +78,7 @@ class AdmhApplication : Application() {
             combine(CardRepository.changes, com.locusable.admh.data.memory.MemoryStore.changes, EmbeddingModelStore.get(this@AdmhApplication).state) { _, _, model -> model }
                 .debounce(1500)
                 .collect { model ->
-                    DataMigration.modelAvailable = model == EmbeddingModelState.Ready
+                    IndexingStatus.modelAvailable = model == EmbeddingModelState.Ready
                     VectorIndexWorker.enqueue(this@AdmhApplication)
                     com.locusable.admh.capture.MemoryVectorWorker.enqueue(this@AdmhApplication)
                 }

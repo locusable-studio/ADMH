@@ -30,7 +30,7 @@ import com.locusable.admh.ui.AppContent
 import com.locusable.admh.ui.assistant.AgentHomeScreen
 import com.locusable.admh.ui.settings.ModelDownloadCard
 import com.locusable.admh.ui.assistant.ConversationViewModel
-import com.locusable.admh.ui.theme.CuipTheme
+import com.locusable.admh.ui.theme.AdmhTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -121,7 +121,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
 
         enableEdgeToEdge()
         lifecycleScope.launch { voice.recordings.collect { records = it } }
-        setContent { CuipTheme {
+        setContent { AdmhTheme {
             com.locusable.admh.ui.settings.AiSetupGate {
             Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().then(if (memoryOpen) Modifier.clearAndSetSemantics { } else Modifier)) {

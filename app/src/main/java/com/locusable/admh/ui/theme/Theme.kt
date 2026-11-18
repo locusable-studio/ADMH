@@ -38,7 +38,7 @@ internal object ThemePreference {
     }
 }
 
-internal val CuipLightColors = lightColorScheme(
+internal val AdmhLightColors = lightColorScheme(
     primary = Color(0xFF756B9E), onPrimary = Color.White,
     primaryContainer = Color(0xFFE8DFF8), onPrimaryContainer = Color(0xFF241B3E),
     secondary = Color(0xFF625B71), onSecondary = Color.White,
@@ -55,7 +55,7 @@ internal val CuipLightColors = lightColorScheme(
     inverseSurface = Color(0xFF322F36), inverseOnSurface = Color(0xFFF5EFF8), inversePrimary = Color(0xFFCFC0EF)
 )
 
-internal val CuipDarkColors = darkColorScheme(
+internal val AdmhDarkColors = darkColorScheme(
     primary = Color(0xFFCFC0EF), onPrimary = Color(0xFF362B50),
     primaryContainer = Color(0xFF4D4267), onPrimaryContainer = Color(0xFFE8DFF8),
     secondary = Color(0xFFCCC2DB), onSecondary = Color(0xFF332D40),
@@ -74,7 +74,7 @@ internal val CuipDarkColors = darkColorScheme(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun CuipTheme(content: @Composable () -> Unit) {
+fun AdmhTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val dynamic by ThemePreference.state(context).collectAsState()
     val mode by ThemePreference.modeState(context).collectAsState()
@@ -89,6 +89,6 @@ fun CuipTheme(content: @Composable () -> Unit) {
     }
     val colors = if (dynamic && Build.VERSION.SDK_INT >= 31) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else if (dark) CuipDarkColors else CuipLightColors
+    } else if (dark) AdmhDarkColors else AdmhLightColors
     MaterialExpressiveTheme(colorScheme = colors, typography = Typography, shapes = androidx.compose.material3.Shapes(), content = content)
 }

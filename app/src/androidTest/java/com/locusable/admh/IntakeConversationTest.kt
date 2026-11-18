@@ -120,28 +120,6 @@ class IntakeConversationTest {
         }
     }
 
-    @Test fun existingConversationTableMigratesWithoutLosingAnswers() = runBlocking {
-        isolated { context ->
-            val path = File(context.filesDir, "cuip.db")
-            android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(path, null).use { db ->
-                db.execSQL("CREATE TABLE conversation_turn (source_id TEXT NOT NULL, position INTEGER NOT NULL, id TEXT, text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(source_id, position))")
-                db.execSQL("INSERT INTO conversation_turn VALUES (?, ?, ?, ?, ?)", arrayOf("old", 0, "turn", "明天", 1))
-                db.version = 2
-            }
-            val db = RecordingDatabase.get(context).readableDatabase
-            assertEquals(4, db.version)
-            db.rawQuery("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'harness_%'", null).use {
-                assertTrue(it.moveToFirst())
-                assertEquals(6, it.getInt(0))
-            }
-            db.rawQuery("SELECT text, replyTo FROM conversation_turn", null).use {
-                assertTrue(it.moveToFirst())
-                assertEquals("明天", it.getString(0))
-                assertEquals("", it.getString(1))
-            }
-        }
-    }
-
     @Test fun exhaustedRepairIsAnErrorNotAQuestionOrPublishedCard() = runBlocking {
         isolated { context ->
             val id = CardRepository.save(context, FloatArray(160), "明天取快递")!!
@@ -171,44 +149,6 @@ class IntakeConversationTest {
             assertEquals("明天取快递", CardRepository.get(context, id)?.text)
             CardRepository.update(context, id) { it.put("aiState", "ready") }
             assertTrue(CardRepository.list(context).any { it.id == id && it.intakeComplete && !it.archived })
-        }
-    }
-
-    @Test fun clarifiedConversationPublishesOnlyAfterAcceptanceWithoutAudio() = runBlocking {
-        isolated { context ->
-            val id = CardRepository.save(context, FloatArray(160) { 0.1f }, "那天提醒我还钱")!!
-            CardRepository.update(context, id) { it.put("aiState", "pending") }
-            val first = CardRepository.get(context, id)!!
-            val deferred = IntakeReview.unresolved(first.text, emptyList(), IntakeVerdict("clarify", "time", question = "哪一天几点还钱？"))
-            assertTrue(IntakeCommitter.commitIntake(context, first, deferred))
-            val waiting = ConversationCoordinator.conversation(context)!!
-            assertFalse(waiting.intakeComplete)
-            assertEquals("哪一天几点还钱？", ConversationCoordinator.conversationIssue(context, id))
-            assertTrue(CardRepository.indexedSearch(context, "还钱", "").first.isEmpty())
-            val turn = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
-            assertEquals(id, ConversationCoordinator.appendConversation(context, id, waiting.revision, turn, FloatArray(320) { 0.2f }, "明天下午三点"))
-            val turns = JSONArray(ConversationCoordinator.conversationContext(context, id))
-            assertEquals("哪一天几点还钱？", turns.getJSONObject(1).getString("replyTo"))
-            val combined = CardRepository.get(context, id)!!
-            assertEquals("那天提醒我还钱\n明天下午三点", combined.text)
-            assertFalse(combined.audio.exists())
-            assertEquals(30, combined.durationMillis)
-            assertEquals(1, CardRepository.list(context).size)
-            assertFalse(combined.intakeComplete)
-            assertEquals(id, ConversationCoordinator.appendConversation(context, id, waiting.revision, turn, FloatArray(320), "明天下午三点"))
-            assertEquals(combined.revision, CardRepository.get(context, id)!!.revision)
-            assertEquals(combined.durationMillis, CardRepository.get(context, id)!!.durationMillis)
-            val commands = ArrayDeque(listOf(JSONObject().put("tool", "stage").put("text", combined.text).toString(), "{\"tool\":\"finish\"}"))
-            val accepted = IntakeAgent(next = { commands.removeFirst() }, search = { emptyList() },
-                extract = { _, _ -> JSONObject().put("category", "todo").put("reminderText", "还钱")
-                    .put("reminderAt", System.currentTimeMillis() + 86400000).put("reminderState", "scheduled") }).run(combined.text)
-            assertTrue(IntakeCommitter.commitIntake(context, combined, accepted))
-            assertNull(ConversationCoordinator.conversation(context))
-            assertTrue(CardRepository.get(context, id)!!.intakeComplete)
-            assertEquals(2, JSONArray(ConversationCoordinator.conversationContext(context, id)).length())
-            assertEquals(id, CardRepository.indexedSearch(context, "还钱", "").first.single().id)
-            CardRepository.delete(context, id)
-            assertFalse(combined.audio.exists())
         }
     }
 
@@ -250,15 +190,5 @@ class IntakeConversationTest {
         }
     }
 
-    @Test fun modelChoosesClarificationForMissingReminderTime() = runBlocking {
-        var calls = 0
-        val result = IntakeAgent(next = {
-            if (calls++ % 2 == 0) JSONObject().put("tool", "stage").put("text", "那天提醒我还钱").toString()
-            else JSONObject().put("tool", "clarify").put("issue", "time").put("question", "哪一天几点还钱？").toString()
-        }, search = { emptyList() },
-            extract = { _, _ -> JSONObject().put("category", "todo").put("reminderText", "还钱").put("reminderAt", 0).put("reminderState", "needs_time") }).run("那天提醒我还钱")
-        assertEquals("needs_confirmation", result.single().getString("aiState"))
-        assertEquals("clarify", result.single().getJSONObject("intakeReview").getString("completion"))
-        assertEquals(2, calls)
-    }
+
 }

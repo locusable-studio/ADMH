@@ -15,7 +15,7 @@ import org.junit.Test
 
 class IntakeBatchTest {
     private fun entry(text: String, category: String = "note", data: JSONObject = JSONObject()) =
-        JSONObject().put("text", text).put("draft", JSONObject().put("category", category).put("data", data))
+        JSONObject().put("evidence", JSONArray(listOf(text))).put("operation", "create").put("draft", JSONObject().put("category", category).put("data", data))
     private fun submit(vararg entries: JSONObject) = JSONObject().put("tool", "submit")
         .put("entries", JSONArray(entries.map { it.put("intent", JSONObject().put("mode", "auto").put("category", "auto").put("quote", "")) })).toString()
     private suspend fun prepare(text: String, draft: JSONObject, memory: CardMemory?): JSONObject =

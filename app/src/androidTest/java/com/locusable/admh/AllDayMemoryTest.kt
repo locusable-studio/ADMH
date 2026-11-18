@@ -105,63 +105,6 @@ class AllDayMemoryTest {
     }
 
     private val config = AiConfig("https://example.test/v1", "test", "scripted", true)
-    @Test fun malformedChunkIsRetainedWithoutBlockingLaterMemory() = runBlocking {
-        isolated { context ->
-            val bad = AmbientChunk.create(context, "bad-session", 1000)
-            bad.append(ShortArray(4000) { 1000 }, 4000)
-            bad.close()
-            File(bad.pcm.parentFile, "${bad.id}.json").writeText("{")
-            assertTrue(AmbientChunk.process(context, bad.id, { error("must not transcribe corrupt metadata") }))
-            assertTrue(bad.pcm.exists())
-            assertEquals(8000L, bad.pcm.length())
-            assertFalse(AmbientChunk.pending(context).contains(bad.id))
-            val good = AmbientChunk.create(context, "good-session", 2000)
-            good.append(ShortArray(4000) { 1000 }, 4000)
-            good.close()
-            assertTrue(AmbientChunk.process(context, good.id, { "继续保存。" }, { SpeechSegment(0, it.size) }))
-            assertEquals("继续保存。", MemoryStore.list(context).single().text)
-        }
-    }
-
-    @Test fun earlierRetryDoesNotBlockADifferentRecordingSession() = runBlocking {
-        isolated { context ->
-            val old = AmbientChunk.create(context, "old-session", 1000)
-            old.append(ShortArray(4000) { 1000 }, 4000); old.close()
-            val next = AmbientChunk.create(context, "new-session", 2000)
-            next.append(ShortArray(4000) { 1000 }, 4000); next.close()
-            assertTrue(AmbientChunk.process(context, next.id, { "新的会话。" }, { SpeechSegment(0, it.size) }))
-            assertTrue(AmbientChunk.pending(context).contains(old.id))
-            assertEquals("新的会话。", MemoryStore.list(context).single().text)
-        }
-    }
-
-    @Test fun forcedChunksJoinUntilPauseAndSurviveRetry() = runBlocking {
-        isolated { context ->
-            suspend fun chunk(time: Long, text: String, continued: Boolean): String {
-                val value = AmbientChunk.create(context, "joined-session", time)
-                value.append(ShortArray(1600) { 120 }, 1600)
-                if (continued) value.markContinuation()
-                value.close()
-                assertTrue(AmbientChunk.process(context, value.id, { text }, { SpeechSegment(0, it.size) }))
-                return value.id
-            }
-            chunk(1000, "明天讨论预算。我们需要准备。", true)
-            assertEquals(listOf("明天讨论预算。"), MemoryStore.list(context).map { it.text })
-            val last = chunk(2000, "三份材料。然后确认时间。", false)
-            val rows = MemoryStore.list(context)
-            assertTrue(rows.any { it.text == "我们需要准备三份材料。" })
-            assertTrue(rows.any { it.text == "然后确认时间。" })
-            assertTrue(AmbientChunk.process(context, last, { error("must not repeat") }))
-            assertEquals(rows, MemoryStore.list(context))
-            chunk(3000, "最后还需要", true)
-            AmbientChunk.finishInterruptedSessions(context)
-            for (id in AmbientChunk.pending(context)) {
-                assertTrue(AmbientChunk.process(context, id, { error("empty end marker") }))
-            }
-            assertTrue(MemoryStore.list(context).any { it.text == "最后还需要" })
-        }
-    }
-
     @Test fun memoryHybridSearchCombinesSignalsAndKeepsTimeAndPagination() = runBlocking {
         isolated { context ->
             val lexical = MemorySegment("lexical", "session", 1000, 1100, "budget review")
@@ -184,34 +127,6 @@ class AllDayMemoryTest {
         }
     }
 
-    @Test fun versionSixUpgradeBackfillsExistingMemoriesWithoutChangingText() = runBlocking {
-        isolated { context ->
-            val row = MemorySegment("existing", "session", 1000, 1100, "保留原始记忆")
-            MemoryStore.save(context, row)
-            SessionStore.locked(context) { db ->
-                db.execSQL("DROP TABLE memory_vector")
-                db.execSQL("DROP INDEX ambient_memory_speaker_time")
-                db.execSQL("DROP INDEX ambient_memory_session_time")
-                db.execSQL("ALTER TABLE ambient_memory DROP COLUMN speaker_id")
-                db.execSQL("ALTER TABLE ambient_memory DROP COLUMN speaker_status")
-                db.execSQL("ALTER TABLE ambient_memory DROP COLUMN speaker_score")
-                db.execSQL("DROP TABLE speaker_profile")
-                db.execSQL("DROP TABLE IF EXISTS memory_day_summary")
-                db.execSQL("DROP TABLE IF EXISTS memory_processing_queue")
-                db.execSQL("DROP TABLE IF EXISTS memory_topic_draft")
-                db.execSQL("DROP TABLE IF EXISTS memory_topic_source")
-                db.execSQL("DROP TABLE IF EXISTS memory_topic")
-                db.execSQL("DROP TABLE IF EXISTS memory_topic_standalone")
-                db.execSQL("DROP TABLE agent_task_session")
-                db.execSQL("DROP TABLE conversation_vector")
-                db.version = 6
-                com.locusable.admh.data.RecordStorage.database(context).close()
-            }
-            assertEquals(listOf(row), MemoryStore.list(context))
-            assertEquals(listOf(row), MemoryVectors.pending(context))
-        }
-    }
-
     @Test fun emptyAndDuplicateTranscriptsDoNotRefreshTheTimeline() = runBlocking {
         isolated { context ->
             val initial = MemoryStore.changes.value
@@ -223,22 +138,6 @@ class AllDayMemoryTest {
             val saved = MemoryStore.changes.value
             MemoryStore.save(context, row)
             assertEquals(saved, MemoryStore.changes.value)
-        }
-    }
-
-    @Test fun ambientQualityRejectsQuietAudioAndPreservesRecognizedWords() = runBlocking {
-        isolated { context ->
-            suspend fun process(time: Long, amplitude: Int, recognize: suspend (FloatArray) -> String) {
-                val chunk = AmbientChunk.create(context, "quality", time)
-                chunk.append(ShortArray(1600) { amplitude.toShort() }, 1600)
-                chunk.close()
-                assertTrue(AmbientChunk.process(context, chunk.id, recognize, { SpeechSegment(0, it.size) }))
-            }
-            process(1000, 10) { error("quiet audio must not invoke ASR") }
-            process(2000, 120) { "嗯。啊。" }
-            assertEquals(setOf("嗯。", "啊。"), MemoryStore.list(context).map { it.text }.toSet())
-            process(3000, 120) { "嗯。明天下午三点开会。" }
-            assertTrue(MemoryStore.list(context).any { it.text == "明天下午三点开会。" })
         }
     }
 
@@ -360,19 +259,6 @@ private fun output(request: JSONObject, json: JSONObject): String {
             assertEquals("todo", note.category)
             assertNull(note.reminderAt)
             assertEquals("none", note.reminderState)
-        }
-    }
-    @Test fun transcribedChunkIsSavedOnceWithoutEnteringTheAgentLoop() = runBlocking {
-        isolated { context ->
-            val chunk = AmbientChunk.create(context, "session", 1000)
-            chunk.append(ShortArray(1600) { 120 }, 1600)
-            assertFalse(AmbientChunk.process(context, chunk.id, { error("active chunks cannot be processed") }))
-            chunk.close()
-            assertTrue(AmbientChunk.process(context, chunk.id, { "周五前确认预算" }, { SpeechSegment(0, it.size) }))
-            assertTrue(AmbientChunk.process(context, chunk.id, { error("must not transcribe twice") }))
-            assertEquals(1, MemoryStore.list(context).size)
-            assertTrue(AmbientChunk.pending(context).isEmpty())
-            assertTrue(CardRepository.list(context).isEmpty())
         }
     }
     @Test fun agentRecallsTimeBoundMemoryAsDataAndReturnsASource() = runBlocking {
@@ -498,68 +384,6 @@ private fun output(request: JSONObject, json: JSONObject): String {
         }
     }
 
-    @Test fun versionFourUpgradeKeepsExistingRecordsAndAddsIndependentMemoryTables() = runBlocking {
-        isolated { context ->
-            val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "必须保留的旧笔记"))
-            SessionStore.locked(context) { db ->
-                db.execSQL("DROP TABLE memory_vector")
-                db.execSQL("DROP INDEX ambient_memory_speaker_time")
-                db.execSQL("DROP INDEX ambient_memory_session_time")
-                db.execSQL("ALTER TABLE ambient_memory DROP COLUMN speaker_id")
-                db.execSQL("ALTER TABLE ambient_memory DROP COLUMN speaker_status")
-                db.execSQL("ALTER TABLE ambient_memory DROP COLUMN speaker_score")
-                db.execSQL("DROP TABLE speaker_profile")
-                db.execSQL("DROP TABLE ambient_memory")
-                db.execSQL("DROP TABLE memory_summary")
-                db.execSQL("DROP TABLE IF EXISTS memory_day_summary")
-                db.execSQL("DROP TABLE IF EXISTS memory_processing_queue")
-                db.execSQL("DROP TABLE IF EXISTS memory_topic_draft")
-                db.execSQL("DROP TABLE IF EXISTS memory_topic_source")
-                db.execSQL("DROP TABLE IF EXISTS memory_topic")
-                db.execSQL("DROP TABLE IF EXISTS memory_topic_standalone")
-                db.execSQL("DROP TABLE agent_task_session")
-                db.execSQL("DROP TABLE conversation_vector")
-                db.version = 4
-                com.locusable.admh.data.RecordStorage.database(context).close()
-            }
-            assertEquals("必须保留的旧笔记", CardRepository.get(context, id)?.text)
-            MemoryStore.save(context, memory("升级后的全天记忆"))
-            assertEquals(1, MemoryStore.list(context).size)
-            assertEquals("必须保留的旧笔记", CardRepository.get(context, id)?.text)
-        }
-    }
-    @Test fun oldArchivedCardsReturnWithoutReactivatingReminders() = runBlocking {
-        isolated { context ->
-            val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "旧卡片"))
-            CardRepository.update(context, id) {
-                it.put("aiState", "ready").put("category", "todo").put("archived", true)
-                    .put("reminderAt", System.currentTimeMillis() + 86400000).put("reminderState", "scheduled")
-            }
-            SessionStore.locked(context) { db ->
-                db.execSQL("DROP TABLE memory_vector")
-                db.execSQL("DROP INDEX ambient_memory_speaker_time")
-                db.execSQL("DROP INDEX ambient_memory_session_time")
-                db.execSQL("ALTER TABLE ambient_memory DROP COLUMN speaker_id")
-                db.execSQL("ALTER TABLE ambient_memory DROP COLUMN speaker_status")
-                db.execSQL("ALTER TABLE ambient_memory DROP COLUMN speaker_score")
-                db.execSQL("DROP TABLE speaker_profile")
-                db.execSQL("DROP TABLE IF EXISTS memory_day_summary")
-                db.execSQL("DROP TABLE IF EXISTS memory_processing_queue")
-                db.execSQL("DROP TABLE IF EXISTS memory_topic_draft")
-                db.execSQL("DROP TABLE IF EXISTS memory_topic_source")
-                db.execSQL("DROP TABLE IF EXISTS memory_topic")
-                db.execSQL("DROP TABLE IF EXISTS memory_topic_standalone")
-                db.execSQL("DROP TABLE agent_task_session")
-                db.execSQL("DROP TABLE conversation_vector")
-                db.version = 5
-                com.locusable.admh.data.RecordStorage.database(context).close()
-            }
-            val card = checkNotNull(CardRepository.get(context, id))
-            assertFalse(card.archived)
-            assertNull(card.reminderAt)
-            assertEquals("none", card.reminderState)
-        }
-    }
     @Test fun archiveAndRestoreAreNotAvailableToTheAgent() {
         val schema = com.locusable.admh.application.conversation.ChatAgentProtocol.schemas().getValue("apply_changes").toString()
         assertFalse(schema.contains("archive"))

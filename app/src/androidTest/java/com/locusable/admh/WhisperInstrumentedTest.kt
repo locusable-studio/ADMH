@@ -40,7 +40,7 @@ class WhisperInstrumentedTest {
         assertTrue(pcm.isNotEmpty())
         val start = System.nanoTime()
         val text = WhisperNative.transcribe(model.absolutePath, pcm, 4, AtomicBoolean(false)).toString(Charsets.UTF_8)
-        Log.i("CuipSpeechTest", "durationMs=${(System.nanoTime() - start) / 1_000_000}; text=$text")
+        Log.i("AdmhSpeechTest", "durationMs=${(System.nanoTime() - start) / 1_000_000}; text=$text")
         assertTrue("未正确识别中文样本：$text", text.contains("语音识别"))
     }
 }

@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Cuip"
+rootProject.name = "ADMH"
 include(":app")

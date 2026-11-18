@@ -6,8 +6,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val releaseSigningDirectory = File(providers.environmentVariable("CUIP_SIGNING_DIR").orNull
-    ?: File(System.getProperty("user.home"), "Documents/Cuip签名").path)
+val releaseSigningDirectory = File(providers.environmentVariable("ADMH_SIGNING_DIR").orNull
+    ?: File(System.getProperty("user.home"), "Documents/ADMH签名").path)
 val releaseSigningProperties = Properties().apply {
     val propertiesFile = File(releaseSigningDirectory, "keystore.properties")
     if (propertiesFile.isFile) propertiesFile.inputStream().use { load(it) }
@@ -30,9 +30,9 @@ android {
         applicationId = "com.locusable.admh"
         minSdk = 30
         ndk { abiFilters += listOf("arm64-v8a") }
-        externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release"; targets += listOf("cuip-whisper", "cuip-embedding") } }
+        externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release"; targets += listOf("admh-whisper", "admh-embedding") } }
         targetSdk = 37
-        versionCode = 1320
+        versionCode = 1322
         versionName = "2026.11.18"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

@@ -3,25 +3,24 @@ package com.locusable.admh.data.index
 import android.content.Context
 import androidx.work.*
 import com.locusable.admh.data.CardRepository
-import com.locusable.admh.data.migration.DataMigration
 import com.locusable.admh.symbols.*
 import java.io.*
 import kotlinx.coroutines.*
 
-open class VectorIndexWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+class VectorIndexWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         if (!com.locusable.admh.data.AppStorage.available()) return@withContext Result.retry()
         try {
             val store = EmbeddingModelStore.get(applicationContext)
-            DataMigration.modelAvailable = store.state.value == EmbeddingModelState.Ready
+            IndexingStatus.modelAvailable = store.state.value == EmbeddingModelState.Ready
             val pending = CardRepository.pendingVectors(applicationContext)
-            if (!DataMigration.modelAvailable) return@withContext Result.success()
+            if (!IndexingStatus.modelAvailable) return@withContext Result.success()
             var failed = false
             var completed = 0
             for ((index, job) in pending.take(32).withIndex()) {
                 ensureActive()
                 if (store.state.value != EmbeddingModelState.Ready) {
-                    DataMigration.modelAvailable = false
+                    IndexingStatus.modelAvailable = false
                     break
                 }
                 val (id, fingerprint) = job
@@ -36,24 +35,24 @@ open class VectorIndexWorker(context: Context, parameters: WorkerParameters) : C
                     ensureActive()
                     if (CardRepository.saveVector(applicationContext, record, vector)) {
                         completed++
-                        DataMigration.advanced()
+                        IndexingStatus.advanced()
                     }
                 } catch (error: CancellationException) { throw error }
                 catch (_: Exception) { failed = true }
                 if ((index + 1) % 8 == 0) CardRepository.pendingVectors(applicationContext)
                 yield()
             }
-            DataMigration.modelAvailable = store.state.value == EmbeddingModelState.Ready
+            IndexingStatus.modelAvailable = store.state.value == EmbeddingModelState.Ready
             val remaining = CardRepository.pendingVectors(applicationContext)
-            if (DataMigration.modelAvailable && remaining.isNotEmpty() && completed == 0) failed = true
-            if (failed) DataMigration.failed()
+            if (IndexingStatus.modelAvailable && remaining.isNotEmpty() && completed == 0) failed = true
+            if (failed) IndexingStatus.failed()
             if (failed) Result.retry() else {
-                if (DataMigration.modelAvailable && remaining.isNotEmpty()) enqueue(applicationContext)
+                if (IndexingStatus.modelAvailable && remaining.isNotEmpty()) enqueue(applicationContext)
                 Result.success()
             }
         } catch (error: CancellationException) { throw error }
-        catch (_: Exception) { DataMigration.failed(); Result.retry() }
-        catch (_: LinkageError) { DataMigration.failed(); Result.failure() }
+        catch (_: Exception) { IndexingStatus.failed(); Result.retry() }
+        catch (_: LinkageError) { IndexingStatus.failed(); Result.failure() }
     }
 
     companion object {

@@ -6,7 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.card.LedgerEntry
 import com.locusable.admh.ui.AppContent
-import com.locusable.admh.ui.theme.CuipTheme
+import com.locusable.admh.ui.theme.AdmhTheme
 import com.locusable.admh.ui.theme.ThemePreference
 import java.io.File
 import org.junit.Assert.*
@@ -16,7 +16,7 @@ import org.junit.Test
 class LibraryLayoutTest {
     @get:Rule val compose = createComposeRule()
     @Test fun oldCardsRemainVisibleAndRemovedActionsAreAbsent() {
-        compose.setContent { CuipTheme {
+        compose.setContent { AdmhTheme {
             AppContent(true, listOf(CardRecord("active", File("unused"), "未归档内容", 1),
                 CardRecord("archived", File("unused"), "归档内容", 2, archived = true)), {}, {})
         } }
@@ -35,7 +35,7 @@ class LibraryLayoutTest {
     }
 
     @Test fun searchIncludesTitlesTagsAndStructuredFields() {
-        compose.setContent { CuipTheme {
+        compose.setContent { AdmhTheme {
             AppContent(true, listOf(CardRecord("active", File("unused"), "正文", 1, title = "装修", tags = listOf("厨房")),
                 CardRecord("ledger", File("unused"), "午餐支出", 3, category = "ledger",
                     ledgerEntry = LedgerEntry("35", "expense", items = listOf("咖啡")))), {}, {})
@@ -53,7 +53,7 @@ class LibraryLayoutTest {
         val records = mutableStateOf(listOf(CardRecord("note", File("unused"), "待归档笔记", 1),
             CardRecord("item", File("unused"), "物品原文", 2, category = "item",
                 items = listOf(com.locusable.admh.domain.card.ItemLocation("钥匙", "玄关")))))
-        compose.setContent { CuipTheme {
+        compose.setContent { AdmhTheme {
             AppContent(true, records.value, { target -> records.value = records.value.map {
                 if (it.id == target.id) it.copy(archived = true) else it
             } }, {})
@@ -72,7 +72,7 @@ class LibraryLayoutTest {
         val previous = ThemePreference.state(context).value
         try {
             ThemePreference.setDynamic(context, false)
-            compose.setContent { CuipTheme { AppContent(true, emptyList(), {}, {}, initialSettings = true) } }
+            compose.setContent { AdmhTheme { AppContent(true, emptyList(), {}, {}, initialSettings = true) } }
             compose.onNodeWithText(com.locusable.admh.ui.settings.settingLabel("外观")).performClick()
             compose.onNodeWithText(appText(R.string.dynamic_colors)).assertIsOff().performClick().assertIsOn()
         } finally { ThemePreference.setDynamic(context, previous) }

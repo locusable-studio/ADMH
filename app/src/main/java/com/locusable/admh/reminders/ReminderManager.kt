@@ -40,10 +40,11 @@ object ReminderManager {
     fun exactAllowed(context: Context) = Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
     private fun intent(context: Context, id: String, action: String, at: Long = 0): PendingIntent = PendingIntent.getBroadcast(context, 0,
-        Intent(context, ReminderReceiver::class.java).setAction(action).setData(Uri.parse("cuip://reminder/$id/$action"))
+        Intent(context, ReminderReceiver::class.java).setAction(action).setData(Uri.parse("admh://reminder/$id/$action"))
             .putExtra("id", id).putExtra("at", at), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     fun schedule(context: Context, record: CardRecord) {
+
         if (record.archived) {
             context.getSystemService(AlarmManager::class.java).cancel(intent(context, record.id, "ALARM"))
             NotificationManagerCompat.from(context).cancel(record.id, 1)
@@ -74,7 +75,7 @@ object ReminderManager {
         createChannel(context)
         if (!notificationsAllowed(context)) return false
         val content = record.reminderTitle.ifBlank { record.text }
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).setData(Uri.parse("cuip://record/${record.id}"))
+        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).setData(Uri.parse("admh://record/${record.id}"))
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_reminder).setContentTitle(appText(R.string.reminder_title)).setContentText(content)

@@ -17,7 +17,7 @@ import com.locusable.admh.domain.authorization.AuthorizationOutcome
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 
-open class IntakeWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+class IntakeWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         if (!com.locusable.admh.data.AppStorage.available()) return Result.retry()
         if (inputData.getString("origin") != "new-record-v2") return Result.success()
@@ -48,13 +48,13 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
             }
             suspend fun requestModel(phase: String, config: AiConfig, profile: AiProfile, request: org.json.JSONObject): String {
                 val started = android.os.SystemClock.elapsedRealtime()
-                android.util.Log.d("CuipIntake", "phase=$phase started")
+                android.util.Log.d("AdmhIntake", "phase=$phase started")
                 return try {
                     ResponsesClient.request(config, profile, request).also {
-                        android.util.Log.d("CuipIntake", "phase=$phase elapsedMs=${android.os.SystemClock.elapsedRealtime() - started} success")
+                        android.util.Log.d("AdmhIntake", "phase=$phase elapsedMs=${android.os.SystemClock.elapsedRealtime() - started} success")
                     }
                 } catch (error: Exception) {
-                    android.util.Log.d("CuipIntake", "phase=$phase elapsedMs=${android.os.SystemClock.elapsedRealtime() - started} failure=${error.javaClass.simpleName}")
+                    android.util.Log.d("AdmhIntake", "phase=$phase elapsedMs=${android.os.SystemClock.elapsedRealtime() - started} failure=${error.javaClass.simpleName}")
                     throw error
                 }
             }
@@ -104,7 +104,7 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
             tools.settle(drafts)
             tools.publish()
             val committed = tools.committed
-            android.util.Log.d("CuipIntake", "revision=${record.revision} committed=$committed state=${drafts.first().optString("aiState", "ready")} count=${drafts.size}")
+            android.util.Log.d("AdmhIntake", "revision=${record.revision} committed=$committed state=${drafts.first().optString("aiState", "ready")} count=${drafts.size}")
             Result.success()
         } catch (error: CancellationException) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
@@ -116,12 +116,12 @@ open class IntakeWorker(context: Context, parameters: WorkerParameters) : Corout
         } catch (error: Exception) {
             executor?.takeIf { it.committed }?.let {
                 it.publish()
-                android.util.Log.w("CuipIntake", "保存已完成，后续模型请求失败；保留实际执行结果", error)
+                android.util.Log.w("AdmhIntake", "保存已完成，后续模型请求失败；保留实际执行结果", error)
                 return Result.success()
             }
             if (!AiSettings.ready(applicationContext)) return markAwaitingModels(id, record.revision)
             val retry = (error is java.io.IOException || (error is AiHttpException && (error.status == 429 || error.status >= 500))) && runAttemptCount == 0
-            android.util.Log.d("CuipIntake", "revision=${record.revision} failure=${error.javaClass.simpleName} retry=$retry")
+            android.util.Log.d("AdmhIntake", "revision=${record.revision} failure=${error.javaClass.simpleName} retry=$retry")
             if (retry) CardRepository.update(applicationContext, id, record.revision) {
                 it.put("aiError", com.locusable.admh.appText(com.locusable.admh.R.string.intake_retrying))
             }

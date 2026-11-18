@@ -49,7 +49,7 @@ class LiveAmbientTranscriptionTest {
                     assertFalse(AmbientChunk.pending(context).contains(chunk.id))
                     chunk.close()
                     assertTrue(AmbientChunk.pending(context).contains(chunk.id))
-                    assertTrue(AmbientChunk.process(context, chunk.id, { SenseVoiceEngine.transcribe(model, it) }))
+                    assertTrue(AmbientChunk.processAligned(context, chunk.id, { SenseVoiceEngine.transcribeTimed(model, it) }))
                     val rows = MemoryStore.list(context)
                     assertTrue(rows.size > previousCount)
                     assertTrue(rows.any { it.id == chunk.id && it.text.contains("欢迎大家") })

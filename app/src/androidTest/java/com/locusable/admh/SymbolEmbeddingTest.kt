@@ -76,7 +76,7 @@ assertEquals(EmbeddingModelState.Missing, store.state.value)
         }
         val matches = SymbolMatcher.nearest(context, vectors).map { it.substringAfter(':') }
         val message = "embedding texts=${texts.size} ms=$elapsed baselinePssKiB=$baseline peakPssKiB=${peak.get()} afterPssKiB=${pss()} matches=$matches"
-        android.util.Log.i("CuipEmbeddingTest", message)
+        android.util.Log.i("AdmhEmbeddingTest", message)
         File(directory, "metrics.txt").writeText(message)
         assertEquals("eyeglasses", matches[0])
         assertEquals("key", matches[1])

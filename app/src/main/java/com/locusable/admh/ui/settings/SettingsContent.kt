@@ -115,7 +115,7 @@ displaySettings -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().vertical
     .padding(padding),
     verticalArrangement = Arrangement.spacedBy(12.dp)) {
     SettingsPageTitle(appText(R.string.settings))
-    DataMigrationBanner {
+    IndexingBanner {
         onPage("向量模型")
     }
     SettingsGroup {

@@ -14,7 +14,6 @@ import com.locusable.admh.data.memory.createStandaloneMemories
 import com.locusable.admh.data.session.createConversationVectors
 import com.locusable.admh.data.session.createSessionTables
 import com.locusable.admh.data.session.createTaskSessions
-import com.locusable.admh.speaker.allowDuplicateSpeakerNames
 import com.locusable.admh.speaker.createSpeakerTables
 import java.io.File
 import org.json.JSONArray
@@ -60,7 +59,6 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
                 PRIMARY KEY(source_id, position)
             )
         """.trimIndent())
-        db.execSQL("CREATE TABLE migration (name TEXT PRIMARY KEY NOT NULL)")
         db.execSQL("CREATE TABLE index_version (id INTEGER PRIMARY KEY, version TEXT NOT NULL, complete INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE index_dirty (source_id TEXT PRIMARY KEY NOT NULL)")
         db.execSQL("""
@@ -95,77 +93,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 18) db.createTaskSessions()
-        if (oldVersion in 8..16) db.allowDuplicateSpeakerNames()
-        if (oldVersion < 12) db.createStandaloneMemories()
-        if (oldVersion < 5) db.createMemoryTables()
-        if (oldVersion < 7) db.createMemoryVectors()
-        if (oldVersion < 8) db.createSpeakerTables()
-        if (oldVersion < 9) db.createMemoryTopics()
-        if (oldVersion in 9..15) db.execSQL("ALTER TABLE memory_topic ADD COLUMN provisional_title TEXT NOT NULL DEFAULT ''")
-        if (oldVersion in 9..12) db.execSQL("ALTER TABLE memory_topic ADD COLUMN is_other INTEGER NOT NULL DEFAULT 0")
-        if (oldVersion < 10) {
-            if (oldVersion >= 9) {
-                db.execSQL("ALTER TABLE memory_topic ADD COLUMN closed INTEGER NOT NULL DEFAULT 1")
-                db.execSQL("UPDATE memory_topic SET closed=0,title='',summary='' WHERE id=(SELECT id FROM memory_topic ORDER BY started_at DESC,id DESC LIMIT 1)")
-            }
-            db.createMemoryProcessingQueue()
-        }
-        if (oldVersion < 11) {
-            if (oldVersion >= 10) {
-                db.execSQL("ALTER TABLE memory_processing_queue RENAME TO memory_processing_queue_old")
-                db.execSQL("DROP INDEX memory_processing_pending")
-                db.execSQL("CREATE TABLE memory_processing_queue (id INTEGER PRIMARY KEY AUTOINCREMENT, slot INTEGER NOT NULL UNIQUE, cutoff INTEGER NOT NULL, stage TEXT NOT NULL DEFAULT 'partition' CHECK(stage IN ('partition','titles','cards','daily','done')))")
-                db.execSQL("INSERT INTO memory_processing_queue(id,slot,cutoff,stage) SELECT id,slot,cutoff,stage FROM memory_processing_queue_old")
-                db.execSQL("DROP TABLE memory_processing_queue_old")
-                db.execSQL("CREATE INDEX memory_processing_pending ON memory_processing_queue(id) WHERE stage!='done'")
-            }
-            db.createDailyMemorySummaries()
-        }
-        if (oldVersion < 4) db.createSessionTables()
-        if (oldVersion < 14) db.createConversationVectors()
-        if (oldVersion < 15) {
-            val now = System.currentTimeMillis()
-            db.execSQL("DELETE FROM memory_topic_draft")
-            db.execSQL("DELETE FROM memory_topic_source")
-            db.execSQL("DELETE FROM memory_topic")
-            val pending = db.rawQuery("SELECT id FROM memory_processing_queue WHERE stage!='done' ORDER BY id LIMIT 1", null).use {
-                if (it.moveToFirst()) it.getLong(0) else null
-            }
-            if (pending != null) db.execSQL("UPDATE memory_processing_queue SET stage='partition',cutoff=MAX(cutoff,?) WHERE id=?", arrayOf(now, pending))
-            else db.execSQL("INSERT INTO memory_processing_queue(slot,cutoff,stage) VALUES (?,?,'partition') ON CONFLICT(slot) DO UPDATE SET cutoff=excluded.cutoff,stage='partition'",
-                arrayOf(now / (15 * 60_000L), now))
-        }
-        if (oldVersion < 3) db.execSQL("ALTER TABLE conversation_turn ADD COLUMN replyTo TEXT NOT NULL DEFAULT ''")
-        if (oldVersion < 2) {
-            db.createRecordingDetails()
-            db.rawQuery("SELECT id FROM recording", null).use { ids ->
-                while (ids.moveToNext()) {
-                    val id = ids.getString(0)
-                    read(db, id)?.let { db.saveRecording(id, it) }
-                }
-            }
-        }
-        if (oldVersion < 6) {
-            val ids = db.rawQuery("SELECT id FROM recording", null).use { cursor ->
-                buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
-            }
-            fun restoreCard(card: JSONObject) {
-                if (card.optBoolean("archived")) {
-                    card.put("archived", false).put("reminderAt", 0)
-                    if (card.optString("reminderState") != "completed") card.put("reminderState", "none")
-                    card.optJSONArray("items")?.let { items -> repeat(items.length()) { items.getJSONObject(it).put("archived", false) } }
-                }
-            }
-            ids.forEach { id -> read(db, id)?.let { root ->
-                if (!root.optBoolean("conversationOnly") && root.optString("harnessSessionId").isBlank() && root.optString("aiState") == "ready" && !root.optBoolean("manualOperation")) restoreCard(root)
-                root.optJSONArray("cards")?.let { cards ->
-                    repeat(cards.length()) { restoreCard(cards.getJSONObject(it)) }
-                }
-                db.saveRecording(id, root)
-            } }
-            db.execSQL("INSERT OR IGNORE INTO index_dirty(source_id) SELECT id FROM recording")
-        }
+        error("数据库版本不匹配：$oldVersion，当前版本：$newVersion")
     }
 
     fun sourceIds(): List<String> = readableDatabase.rawQuery(
@@ -254,50 +182,6 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
 
     private fun SQLiteDatabase.markIndexDirty(sourceId: String) {
         execSQL("INSERT OR IGNORE INTO index_dirty(source_id) VALUES (?)", arrayOf(sourceId))
-    }
-
-    private var legacyImported = false
-
-    fun importLegacy(ids: () -> List<String>, read: (String) -> JSONObject?, progress: (Int, Int) -> Unit) {
-        if (legacyImported) return
-        val db = writableDatabase
-        val done = db.rawQuery("SELECT 1 FROM migration WHERE name = 'legacy_recordings'", null)
-            .use { it.moveToFirst() }
-        if (done) {
-            legacyImported = true
-            return
-        }
-        val sources = ids()
-        if (sources.isNotEmpty()) progress(0, sources.size)
-        var processed = 0
-        var unreadable = false
-        for (batch in sources.chunked(64)) {
-            db.inTransaction {
-                for (id in batch) {
-                    val exists = rawQuery("SELECT 1 FROM recording WHERE id = ?", arrayOf(id)).use { it.moveToFirst() }
-                    if (!exists) {
-                        val legacy = try {
-                            read(id)
-                        } catch (_: org.json.JSONException) {
-                            unreadable = true
-                            null
-                        } catch (_: java.io.IOException) {
-                            unreadable = true
-                            null
-                        }
-                        if (legacy != null) saveRecording(id, legacy)
-                    }
-                }
-            }
-            processed += batch.size
-            progress(processed, sources.size)
-        }
-        if (unreadable) {
-            android.util.Log.w("CuipMigration", "Unreadable legacy metadata retained for another import attempt")
-        } else {
-            db.execSQL("INSERT OR IGNORE INTO migration(name) VALUES ('legacy_recordings')")
-        }
-        legacyImported = true
     }
 
     private fun JSONObject.values(columns: Set<String>): ContentValues = ContentValues().apply {

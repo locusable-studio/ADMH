@@ -14,7 +14,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.ui.library.NoteLibraryScreen
-import com.locusable.admh.ui.theme.CuipTheme
+import com.locusable.admh.ui.theme.AdmhTheme
 import java.io.File
 import kotlinx.coroutines.*
 import org.json.JSONObject
@@ -51,7 +51,7 @@ class RecordScaleTest {
             val libraryRecords = runBlocking { CardRepository.list(context) }
             compose.setContent {
                 CompositionLocalProvider(LocalContext provides context) {
-                    CuipTheme { NoteLibraryScreen(libraryRecords, false, androidx.compose.foundation.layout.PaddingValues(16.dp), {}, {}) }
+                    AdmhTheme { NoteLibraryScreen(libraryRecords, false, androidx.compose.foundation.layout.PaddingValues(16.dp), {}, {}) }
                 }
             }
             compose.onNodeWithText("性能记录 9999").assertIsDisplayed()
@@ -61,7 +61,7 @@ class RecordScaleTest {
             compose.onRoot().captureToImage().asAndroidBitmap().let { bitmap ->
                 File(app.cacheDir, "scale-end.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             }
-            Log.i("CuipScale", "oldest bounds=" + compose.onNodeWithText("性能记录 0").fetchSemanticsNode().boundsInRoot)
+            Log.i("AdmhScale", "oldest bounds=" + compose.onNodeWithText("性能记录 0").fetchSemanticsNode().boundsInRoot)
             compose.onNodeWithTag("note-library").assertIsDisplayed()
             compose.onNodeWithText("性能记录 0").assertIsDisplayed()
             list.performTouchInput { swipeUp(durationMillis = 250) }
@@ -71,7 +71,7 @@ class RecordScaleTest {
                     androidx.compose.ui.geometry.Offset(width * 0.85f, height * 0.2f), durationMillis = 250)
             } }
             compose.onNodeWithTag("note-library").assertIsDisplayed()
-            Log.i("CuipScale", "records=10000 coldMs=${coldAndWarm.first} changedRecordRefreshMs=${coldAndWarm.second}")
+            Log.i("AdmhScale", "records=10000 coldMs=${coldAndWarm.first} changedRecordRefreshMs=${coldAndWarm.second}")
         } finally {
             root.deleteRecursively()
         }

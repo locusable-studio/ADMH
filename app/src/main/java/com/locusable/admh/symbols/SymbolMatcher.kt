@@ -11,7 +11,7 @@ import kotlinx.coroutines.sync.withLock
 internal object EmbeddingNative {
     init {
         System.loadLibrary("onnxruntime")
-        System.loadLibrary("cuip-embedding")
+        System.loadLibrary("admh-embedding")
     }
     external fun release()
     external fun encodeContent(model: ByteArray, tokenizer: ByteArray, texts: Array<ByteArray>): FloatArray

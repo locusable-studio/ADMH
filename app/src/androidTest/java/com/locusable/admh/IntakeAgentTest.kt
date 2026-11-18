@@ -17,91 +17,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class IntakeAgentTest {
-    private fun stage(text: String) = JSONObject().put("tool", "stage").put("text", text).toString()
     private fun draft(text: String) = JSONObject().put("text", text).put("category", "note")
-
-    @Test fun modelSeesToolResultsAndCorrectsOmissionsAndDuplicates() = runBlocking {
-        val commands = ArrayDeque(listOf(
-            stage("编造"), stage("甲，"), stage("甲，"),
-            stage("乙"), """{"tool":"finish"}"""))
-        var errors = 0
-        var extractions = 0
-        val result = IntakeAgent(next = { history ->
-            if (history.length() > 1 && history.getJSONObject(history.length() - 1).getString("content").contains("error")) errors++
-            commands.removeFirst()
-        }, search = { emptyList() }, extract = { text, _ -> extractions++; draft(text) }).run("甲，乙")
-        assertEquals(2, errors)
-        assertEquals(3, extractions)
-        assertEquals(listOf("甲，", "乙"), result.map { it.getString("text") })
-    }
-
-    @Test fun searchIsAnOptionalModelChosenToolAndDoesNotCreateDrafts() = runBlocking {
-        val commands = ArrayDeque(listOf("""{"tool":"search","query":"护照"}""", stage("护照在包里"), """{"tool":"finish"}"""))
-        var searches = 0
-        val result = IntakeAgent(next = { commands.removeFirst() }, search = {
-            searches++; listOf(CardMemory("past-card", 0, "历史原文", "note", 0))
-        }, extract = { text, _ -> draft(text) }).run("护照在包里")
-        assertEquals(1, searches)
-        assertEquals(1, result.size)
-    }
-
-    @Test fun recalledCardSuppliesIdentityButNotOldLocationAndMustStillExistAtCommit() = runBlocking {
-        val base = InstrumentationRegistry.getInstrumentation().targetContext
-        val folder = java.nio.file.Files.createTempDirectory(base.cacheDir.toPath(), "card-memory-").toFile()
-        val context = object : android.content.ContextWrapper(base) { override fun getFilesDir() = folder }
-        try {
-            val oldId = CardRepository.save(context, floatArrayOf(0.1f), "胶卷相机放在玄关")!!
-            CardRepository.update(context, oldId) {
-                it.put("aiState", "ready").put("category", "item")
-                    .put("items", org.json.JSONArray("""[{"name":"胶卷相机","location":"玄关"}]"""))
-            }
-            LegacyCardFixtures.archive(context, oldId)
-            assertTrue(CardMemoryRepository.search(context, "上次那台相机", "").isEmpty())
-            CardRepository.update(context, oldId) { it.put("archived", false).getJSONArray("items").getJSONObject(0).put("archived", false) }
-            val source = "上次那台相机现在放在书柜"
-            val id = CardRepository.save(context, floatArrayOf(0.1f), source)!!
-            CardRepository.update(context, id) { it.put("aiState", "pending") }
-            val pending = CardRepository.get(context, id)!!
-            val commands = ArrayDeque(listOf(
-                """{"tool":"search","query":"相机"}""",
-                JSONObject(stage(source)).put("memoryId", oldId).put("reference", "上次那台相机").toString(),
-                """{"tool":"finish"}""",
-            ))
-            val drafts = IntakeAgent(next = { commands.removeFirst() },
-                search = { query -> CardMemoryRepository.search(context, query, id) },
-                extract = { _, memory ->
-                    assertEquals(oldId, memory?.id)
-                    val reply = """{"items":[{"name":"胶卷相机","location":"书柜"}]}"""
-                    assertEquals("胶卷相机", CardExtractionParser.parseItems(reply, source, memory).single().name)
-                    assertTrue(runCatching { CardExtractionParser.parseItems(reply.replace("书柜", "玄关"), source, memory) }.isFailure)
-                    JSONObject(reply).put("category", "item")
-                },
-            ).run(source)
-            val acceptedId = CardRepository.save(context, floatArrayOf(0.1f), source)!!
-            CardRepository.update(context, acceptedId) { it.put("aiState", "pending") }
-            assertTrue(IntakeCommitter.commitIntake(context, CardRepository.get(context, acceptedId)!!, drafts))
-            assertEquals("书柜", CardRepository.get(context, acceptedId)!!.items.single().location)
-            LegacyCardFixtures.archive(context, oldId)
-            assertTrue(runCatching { IntakeCommitter.commitIntake(context, pending, drafts) }.isFailure)
-            assertFalse(CardRepository.get(context, id)!!.intakeComplete)
-            LegacyCardFixtures.archive(context, acceptedId)
-            val archivedOnly = ArrayDeque(listOf(
-                """{"tool":"search","query":"相机"}""", """{"tool":"clarify","issue":"reference","question":"指的是哪张卡片？"}""",
-            ))
-            val waiting = IntakeAgent(next = { archivedOnly.removeFirst() },
-                search = { query -> CardMemoryRepository.search(context, query, id) },
-                extract = { text, _ -> draft(text) },
-            ).run(source).single()
-            assertEquals("needs_confirmation", waiting.getString("aiState"))
-            assertEquals("reference", waiting.getJSONObject("intakeReview").getString("issue"))
-        } finally {
-            folder.deleteRecursively()
-        }
-    }
 
     @Test fun invalidCommandsTerminateWithoutUnboundedCalls() = runBlocking {
         var calls = 0
-        val result = runCatching { IntakeAgent(next = { calls++; "not JSON" }, search = { emptyList() }, extract = { text, _ -> draft(text) }).run("原文") }
+        val result = runCatching { IntakeAgent(next = { calls++; "not JSON" }, search = { emptyList() }, prepare = { text, _, _ -> draft(text) }).run("原文") }
         assertTrue(result.isFailure)
         assertEquals(24, calls)
     }
@@ -110,18 +30,11 @@ class IntakeAgentTest {
         val commands = ArrayDeque(listOf("""{"tool":"clarify","issue":"time","question":"哪一天几点还钱？"}"""))
         val result = IntakeAgent(
             next = { commands.removeFirst() },
-            search = { emptyList() }, extract = { text, _ -> draft(text) },
+            search = { emptyList() }, prepare = { text, _, _ -> draft(text) },
 
         ).run("那一天提醒我还钱。").single()
         assertEquals("needs_confirmation", result.getString("aiState"))
         assertEquals("time", result.getJSONObject("intakeReview").getString("issue"))
-    }
-
-    @Test fun networkFailurePropagatesForWorkerRetry() = runBlocking {
-        var calls = 0
-        val result = runCatching { IntakeAgent(next = { calls++; stage("原文") }, search = { emptyList() }, extract = { _, _ -> throw java.io.IOException("offline") }).run("原文") }
-        assertTrue(result.exceptionOrNull() is java.io.IOException)
-        assertEquals(1, calls)
     }
 
     @Test fun atomicCommitSharesAudioAndSupportsIndependentMutationAndDeletion() = runBlocking {

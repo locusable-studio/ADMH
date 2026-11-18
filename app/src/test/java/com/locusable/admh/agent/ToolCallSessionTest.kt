@@ -47,14 +47,14 @@ class ToolCallSessionTest {
     }
 
     @Test fun intakeCannotWriteAgainAfterCommittedResult() = runBlocking {
-        val stage = """{"tool":"stage","text":"材料周五截止"}"""
-        val commands = ArrayDeque(listOf(stage, """{"tool":"finish"}""", stage, """{"tool":"complete"}"""))
+        val submit = """{"tool":"submit","entries":[{"evidence":["材料周五截止"],"operation":"create","intent":{"mode":"auto","category":"auto","quote":""},"draft":{"category":"note","data":{"contentParts":["材料周五截止"]}}}]}"""
+        val commands = ArrayDeque(listOf(submit, submit, """{"tool":"complete"}"""))
         var writes = 0
         var calls = 0
         val result = IntakeAgent(next = { history ->
-            if (++calls == 4) assertTrue(JSONObject(history.getJSONObject(history.length() - 1).getString("content")).has("error"))
+            if (++calls == 3) assertTrue(JSONObject(history.getJSONObject(history.length() - 1).getString("content")).has("error"))
             commands.removeFirst()
-        }, search = { emptyList() }, extract = { text, _ -> JSONObject().put("text", text).put("category", "note") },
+        }, search = { emptyList() }, prepare = { text, _, _ -> JSONObject().put("text", text).put("category", "note") },
             execute = {
                 writes++
                 AgentToolResult(JSONObject().put("status", "saved"), committed = true)
@@ -62,4 +62,18 @@ class ToolCallSessionTest {
         assertEquals(1, writes)
         assertEquals(1, result.size)
     }
+
+    @Test fun undeclaredOldToolsCannotExecuteBeforeCurrentSubmit() = runBlocking {
+        val submit = """{"tool":"submit","entries":[{"evidence":["保存内容"],"operation":"create","intent":{"mode":"auto","category":"auto","quote":""},"draft":{"category":"note","data":{"contentParts":["保存内容"]}}}]}"""
+        val commands = ArrayDeque(listOf("""{"tool":"stage","text":"保存内容"}""", """{"tool":"finish"}""", submit))
+        var calls = 0
+        val result = IntakeAgent(next = { history ->
+            if (calls++ > 0) assertTrue(history.toString().contains("error"))
+            commands.removeFirst()
+        }, search = { emptyList() }).run("保存内容")
+        assertEquals(3, calls)
+        assertEquals(1, result.size)
+        assertEquals("保存内容", result.single().getString("text"))
+    }
+
 }

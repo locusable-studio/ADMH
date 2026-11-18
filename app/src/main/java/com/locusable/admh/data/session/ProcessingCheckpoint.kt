@@ -2,10 +2,8 @@ package com.locusable.admh.data.session
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.util.AtomicFile
 import com.locusable.admh.agent.AgentTranscript
 import com.locusable.admh.data.inTransaction
-import java.io.File
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,7 +14,6 @@ internal fun SQLiteDatabase.createTaskSessions() {
 
 internal class ProcessingCheckpoint(private val context: Context, key: String) {
     private val id = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8)).toString()
-    private val legacy = AtomicFile(File(com.locusable.admh.data.AppStorage.directory(context, "tasks/processing"), "$id.json"))
 
     suspend fun read(): JSONArray? = SessionStore.locked(context) { db ->
         db.rawQuery("SELECT history,receipt FROM agent_task_session WHERE id=?", arrayOf(id)).use { cursor ->
@@ -33,12 +30,7 @@ internal class ProcessingCheckpoint(private val context: Context, key: String) {
                     }
                 }
                 history
-            } else {
-                val old = try { JSONArray(legacy.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }) }
-                    catch (_: java.io.FileNotFoundException) { null }
-                if (old != null) writeLocked(db, old)
-                old
-            }
+            } else null
         }
     }
 
@@ -59,6 +51,5 @@ internal class ProcessingCheckpoint(private val context: Context, key: String) {
 
     suspend fun complete() = SessionStore.locked(context) { db ->
         db.execSQL("DELETE FROM agent_task_session WHERE id=?", arrayOf(id))
-        legacy.delete()
     }
 }

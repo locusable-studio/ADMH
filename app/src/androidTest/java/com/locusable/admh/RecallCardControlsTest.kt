@@ -17,7 +17,7 @@ class RecallCardControlsTest {
     @Test fun recallUsesSearchWithoutTypeOrColorControls() {
         val now = System.currentTimeMillis()
         compose.setContent {
-            MaterialTheme(colorScheme = CuipLightColors, typography = Typography) {
+            MaterialTheme(colorScheme = AdmhLightColors, typography = Typography) {
                 SettingsScaffold { padding ->
                     NoteLibraryScreen(listOf(
                         CardRecord("note", File("unused"), "笔记正文", now, title = "测试笔记"),

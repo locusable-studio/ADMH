@@ -20,7 +20,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
-open class MemoryProcessingWorker(context: Context, params: WorkerParameters): CoroutineWorker(context,params) {
+class MemoryProcessingWorker(context: Context, params: WorkerParameters): CoroutineWorker(context,params) {
     override suspend fun doWork(): Result = lock.withLock {
         if (!com.locusable.admh.data.AppStorage.available()) return@withLock Result.retry()
         var activeStage = "startup"

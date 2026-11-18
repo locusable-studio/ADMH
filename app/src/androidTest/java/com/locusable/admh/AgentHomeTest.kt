@@ -11,7 +11,7 @@ import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.capture.CaptureState
 import com.locusable.admh.ui.assistant.AgentHomeScreen
 import com.locusable.admh.ui.assistant.ConversationViewModel
-import com.locusable.admh.ui.theme.CuipTheme
+import com.locusable.admh.ui.theme.AdmhTheme
 import java.io.File
 import org.junit.Rule
 import org.junit.Test
@@ -29,7 +29,7 @@ class AgentHomeTest {
         val previous = AmbientRecorder.state.value
         try {
             AmbientRecorder.mutableState.value = CaptureState(recording = true)
-            compose.setContent { CuipTheme {
+            compose.setContent { AdmhTheme {
                 AgentHomeScreen(voice, PaddingValues(16.dp), {}, { notesOpened = true }, { memoriesOpened = true }, {})
             } }
             val bitmap = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()

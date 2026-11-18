@@ -4,7 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import com.locusable.admh.data.index.ContentVectors
-import com.locusable.admh.data.migration.DataMigration
+import com.locusable.admh.data.index.IndexingStatus
 import com.locusable.admh.domain.card.CardRecord
 import java.io.File
 import java.util.Locale
@@ -30,7 +30,7 @@ internal object ContentIndex {
 
     fun refresh(context: Context, readCards: (String) -> List<CardRecord>): IndexProgress {
         val db = RecordingDatabase.get(context).writableDatabase
-        val version = "$VERSION:${DataMigration.version(context)}"
+        val version = VERSION
         val result = db.inTransaction {
             val previous = rawQuery("SELECT version, complete FROM index_version WHERE id = 1", null).use {
                 if (it.moveToFirst()) it.getString(0) to (it.getInt(1) != 0) else null
@@ -39,7 +39,7 @@ internal object ContentIndex {
             val sources = rawQuery(if (rebuild) "SELECT id FROM recording" else "SELECT source_id FROM index_dirty", null)
                 .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
             if (rebuild) {
-                if (sources.isNotEmpty()) DataMigration.preparing(context, 0, sources.size)
+                if (sources.isNotEmpty()) IndexingStatus.preparing(context, 0, sources.size)
                 delete("indexed_card", null, null)
             }
             sources.forEachIndexed { index, source ->
@@ -58,7 +58,7 @@ internal object ContentIndex {
                         execSQL("INSERT INTO indexed_term(card_id, term) VALUES (?, ?)", arrayOf(record.id, term))
                     }
                 }
-                if (rebuild) DataMigration.preparing(context, index + 1, sources.size)
+                if (rebuild) IndexingStatus.preparing(context, index + 1, sources.size)
             }
             if (sources.isNotEmpty()) delete("index_dirty", null, null)
             val counts = rawQuery("SELECT count(*), coalesce(sum(vector_ready), 0) FROM indexed_card", null).use {
@@ -72,7 +72,7 @@ internal object ContentIndex {
             }
             IndexProgress(complete, counts.first, counts.second)
         }
-        DataMigration.publish(context, result)
+        IndexingStatus.publish(context, result)
         return result
     }
 

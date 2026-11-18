@@ -2,7 +2,6 @@ package com.locusable.admh.data
 
 import android.content.Context
 import android.util.AtomicFile
-import com.locusable.admh.data.migration.DataMigration
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.card.ItemLocation
 import com.locusable.admh.domain.card.LedgerEntry
@@ -41,23 +40,7 @@ internal object RecordStorage {
     internal fun invalidate() { changeVersion.update { it + 1 } }
     internal fun directory(context: Context) = com.locusable.admh.data.AppStorage.directory(context, "recordings/cards").apply { mkdirs() }
 
-    internal fun database(context: Context): RecordingDatabase = RecordingDatabase.get(context).also { db ->
-        val folder = directory(context)
-        db.importLegacy(
-            ids = { checkNotNull(folder.listFiles()).filter { it.extension == "wav" && validId(it.nameWithoutExtension) }
-                .map { it.nameWithoutExtension } },
-            read = { id ->
-                val metadata = AtomicFile(File(folder, "$id.json"))
-                val legacyText = File(folder, "$id.txt")
-                if (metadata.baseFile.exists() || File(folder, "$id.json.bak").exists()) {
-                    JSONObject(String(metadata.readFully(), Charsets.UTF_8))
-                } else if (legacyText.isFile && legacyText.readText().isNotBlank()) {
-                    JSONObject().put("id", id).put("text", legacyText.readText()).put("category", "note")
-                } else null
-            },
-            progress = { completed, total -> DataMigration.preparing(context, completed, total) },
-        )
-    }
+    internal fun database(context: Context): RecordingDatabase = RecordingDatabase.get(context)
 
     internal fun persist(context: Context, id: String, metadata: JSONObject) {
         database(context).save(id, metadata)

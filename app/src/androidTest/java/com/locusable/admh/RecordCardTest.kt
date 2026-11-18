@@ -12,7 +12,7 @@ import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.card.ItemLocation
 import com.locusable.admh.speech.*
 import com.locusable.admh.ui.cards.RecordContent
-import com.locusable.admh.ui.theme.CuipTheme
+import com.locusable.admh.ui.theme.AdmhTheme
 import java.io.File
 import org.junit.Rule
 import org.junit.Test
@@ -21,7 +21,7 @@ class RecordCardTest {
     @get:Rule val compose = createComposeRule()
     @Test fun cardsShowDistinctContentWithoutInlineTodoActions() {
         compose.setContent {
-            CuipTheme {
+            AdmhTheme {
                 Surface {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         listOf(

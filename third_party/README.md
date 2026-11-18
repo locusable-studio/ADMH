@@ -14,7 +14,7 @@ No model is bundled in the APK. Downloads are staged, checked, then atomically r
 The instrumentation-only Chinese WAV fixture comes from FunASR's public tutorial:
 https://modelscope.github.io/FunASR/tutorial.html
 https://isv-data.oss-cn-hangzhou.aliyuncs.com/ics/MaaS/ASR/test_audio/asr_example_zh.wav
-It is not included in the production APK. The device test requires first downloading the model in Cuip.
+It is not included in the production APK. The device test requires first downloading the model in Admh.
 
 ## Default Android recognizer: SenseVoice Small INT8
 
@@ -49,7 +49,7 @@ Model + tokenizer download: 123,377,177 bytes. Neither file is packaged in the A
 
 The bundled index has 4,106 normalized 384-dimensional float32 vectors (6,306,816 bytes), including individual Chinese aliases. The font is 1,220,312 bytes. All model/index/tokenizer/font hashes and pooling details are recorded in assets/symbols/manifest.json. Both Android and the offline generator use mean pooling, L2 normalization, and a maximum of 64 tokens. Android uses the original SentencePiece model with XLM-R token ID offsets, not a handwritten approximation.
 
-The native bridge dynamically loads the existing sherpa-onnx AAR's libonnxruntime.so with C API v17. No second ONNX runtime or additional Java ML runtime is bundled. SentencePiece v0.2.1 is statically linked into libcuip-embedding.so (approximately 1.9 MB per ABI). Its upstream CMake macro-prefix-map flag was changed to a quoted compile option to support paths with spaces; only the embedding and Whisper Android targets are built.
+The native bridge dynamically loads the existing sherpa-onnx AAR's libonnxruntime.so with C API v17. No second ONNX runtime or additional Java ML runtime is bundled. SentencePiece v0.2.1 is statically linked into libadmh-embedding.so (approximately 1.9 MB per ABI). Its upstream CMake macro-prefix-map flag was changed to a quoted compile option to support paths with spaces; only the embedding and Whisper Android targets are built.
 
 Resource bounds:
 - At most 20 item names per invocation; two CPU threads; CPU arena/memory pattern disabled.

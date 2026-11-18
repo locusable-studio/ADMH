@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.Cuip.Assist" parent="android:style/Theme.Material.Light.NoActionBar">
+    <style name="Theme.Admh.Assist" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowNoTitle">true</item>

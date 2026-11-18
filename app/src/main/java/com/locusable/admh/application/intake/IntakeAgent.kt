@@ -18,7 +18,6 @@ internal class IntakeAgent(
     private val checkpoint: suspend (JSONArray) -> Unit = {},
     private val search: suspend (String) -> List<CardMemory>,
     private val read: suspend (String) -> CardMemory = { error("当前环境不支持读取卡片") },
-    private val extract: suspend (String, CardMemory?) -> JSONObject = { _, _ -> error("请使用 submit 并提供完整草稿") },
     private val prepare: suspend (String, JSONObject, CardMemory?) -> JSONObject = { _, draft, _ -> draft },
 ) {
     suspend fun run(source: String, messages: JSONArray? = null, authorized: List<JSONObject>? = null): List<JSONObject> {
@@ -52,7 +51,7 @@ internal class IntakeAgent(
             committed = restored.getBoolean("committed")
         }
 
-        suspend fun stage(command: JSONObject): JSONObject {
+        suspend fun prepareEntry(command: JSONObject): JSONObject {
             require(drafts.size < 12) { "最多拆分12项" }
             val entry = PlannedEntry.decode(command, source)
             val text = entry.sourceText
@@ -67,7 +66,7 @@ internal class IntakeAgent(
 
             val draft = if (operation == CardOperation.CREATE) entry.draft?.let {
                 runResultTool(CardExtractionTool, ExtractionInput(text, it, memory, prepare))
-            } ?: extract(text, memory)
+            } ?: error("创建卡片必须提供完整 draft")
             else runResultTool(CardMutationTool, MutationInput(text, operation.value, entry.patch, memory))
             intent?.let { draft.put("intent", it.toJson()) }
             IntentTool.validateDraft(draft)
@@ -89,7 +88,7 @@ internal class IntakeAgent(
             if (outcome.concluded) return authorized
         }
         suspend fun dispatch(incoming: JSONObject): AgentStep<List<JSONObject>> {
-            var command = incoming
+            val command = incoming
 
             if (command.getString("tool") == "submit") {
                 check(!committed) { "本轮整批写入已完成，不能重复写入；请依据工具结果完成回复或继续检索" }
@@ -98,7 +97,7 @@ internal class IntakeAgent(
                 drafts.clear()
                 try {
                     for (index in 0 until entries.length()) try {
-                        stage(entries.getJSONObject(index))
+                        prepareEntry(entries.getJSONObject(index))
                     } catch (error: ToolValidationException) {
                         val field = if (error.field == "$") "entries[$index]" else "entries[$index].${error.field}"
                         throw ToolValidationException(error.skill, field, error.message ?: "事项校验失败")
@@ -107,7 +106,12 @@ internal class IntakeAgent(
                     drafts.clear()
                     throw error
                 }
-                command = JSONObject().put("tool", "finish")
+                IntakeReview.validate(source, drafts, memories)
+                if (execute == null) return AgentStep(JSONObject().put("status", "validated"), drafts.toList())
+                val outcome = execute.invoke(drafts.toList())
+                executed = drafts.toList()
+                committed = outcome.committed
+                return AgentStep(outcome.output, if (outcome.concluded) drafts.toList() else null)
             }
             val result = when (command.getString("tool")) {
                 "read_session" -> SessionHistory.read(history, command.getInt("event"), command.optInt("offset", 0), command.optInt("limit", 4000))
@@ -162,29 +166,12 @@ internal class IntakeAgent(
                     JSONObject().put("candidates", JSONArray(candidates.map(CardMemory::toJson)))
                         .put("hasMore", results.size > offset + candidates.size).put("nextOffset", offset + candidates.size)
                 }
-                "stage" -> {
-                    check(!committed) { "本轮写入已完成，不能重复写入" }
-                    stage(command)
-                }
-                "finish" -> {
-                    check(!committed) { "本轮写入已完成，使用complete结束" }
-                    IntakeReview.validate(source, drafts, memories)
-                    if (execute == null) return AgentStep(JSONObject().put("status", "validated"), drafts.toList())
-                    val outcome = execute.invoke(drafts.toList())
-                    executed = drafts.toList()
-                    committed = outcome.committed
-                    if (outcome.concluded) {
-                        return AgentStep(outcome.output, drafts.toList())
-                    }
-                    outcome.output
-                }
                 else -> error("未知工具，只支持当前任务声明的工具")
             }
             return AgentStep(result)
         }
         val tools = com.locusable.admh.tools.ToolsService<AgentStep<List<JSONObject>>>()
-        val schemas = IntakeProtocol.schemas() + mapOf(
-            "stage" to JSONObject().put("type", "object"), "finish" to JSONObject().put("type", "object"))
+        val schemas = IntakeProtocol.schemas()
         schemas.forEach { (name, schema) ->
             tools.register(name, com.locusable.admh.tools.ToolDefinition(schema) { args ->
                 dispatch(JSONObject(args.toString()).put("tool", name))

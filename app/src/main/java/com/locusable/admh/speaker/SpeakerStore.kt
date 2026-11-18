@@ -19,19 +19,6 @@ internal fun SQLiteDatabase.createSpeakerTables() {
     execSQL("CREATE INDEX ambient_memory_session_time ON ambient_memory(session_id,started_at,id)")
 }
 
-internal fun SQLiteDatabase.allowDuplicateSpeakerNames() {
-    execSQL("CREATE TEMP TABLE speaker_links_backup AS SELECT id,speaker_id FROM ambient_memory WHERE speaker_id IS NOT NULL")
-    execSQL("CREATE TABLE speaker_profile_new(id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, embedding TEXT NOT NULL, model_version TEXT NOT NULL, is_self INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)")
-    execSQL("INSERT INTO speaker_profile_new SELECT id,name,embedding,model_version,is_self,created_at FROM speaker_profile")
-    execSQL("DROP TABLE speaker_profile")
-    execSQL("ALTER TABLE speaker_profile_new RENAME TO speaker_profile")
-    execSQL("CREATE UNIQUE INDEX speaker_self ON speaker_profile(is_self) WHERE is_self=1")
-    execSQL("CREATE INDEX speaker_name ON speaker_profile(name)")
-    execSQL("UPDATE ambient_memory SET speaker_id=(SELECT speaker_id FROM speaker_links_backup WHERE speaker_links_backup.id=ambient_memory.id) WHERE id IN (SELECT id FROM speaker_links_backup)")
-    execSQL("DROP TABLE speaker_links_backup")
-    rawQuery("PRAGMA foreign_key_check", null).use { check(!it.moveToFirst()) }
-}
-
 internal data class SpeakerProfile(val id: String, val name: String, val embedding: FloatArray, val isSelf: Boolean, val createdAt: Long)
 internal data class SpeakerMatch(val id: String? = null, val status: String = "disabled", val score: Float = 0f) {
     fun json() = JSONObject().put("id", id ?: JSONObject.NULL).put("status", status).put("score", score)

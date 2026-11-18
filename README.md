@@ -142,7 +142,7 @@ WorkManager 是可延迟的后台调度，不保证整点或固定秒数执行�
 
 后台的 `partition_topics`、`summarize_topic`、`extract_memories`、`summarize_day` 是结果工具，分别校验任务产物。`skill` 加载其指引，`save_result` 提交，模型观察实际保存结果后才能 `finish`。`read_context`、`search_sources`、`read_source` 支持补查；`read_session` 分页回看完整会话。原始日志完整保留，上下文投影只保留预算内的完整调用/结果组，省略部分可重新读取。
 
-主聊天的工具结果与卡片变更在同一事务记录。后台 `agent_task_session` 的提交回执与对应业务变更也在同一事务写入；进程在提交后、记录工具结果前退出时，可从回执补回结果而不重复写入。旧原子文件检查点按需迁移。按应用策略每次 agent 执行最多 50 轮，达到上限直接结束，不自动续跑；显式生命周期策略要求暂停时进入 PAUSED 并续跑，协程取消保留待执行步骤；录入恢复保存检索候选、草稿、修订和已提交状态。工具普通错误返回模型修正，传输错误保留日志交给调度重试。
+主聊天的工具结果与卡片变更在同一事务记录。后台 `agent_task_session` 的提交回执与对应业务变更也在同一事务写入；进程在提交后、记录工具结果前退出时，可从回执补回结果而不重复写入。按应用策略每次 agent 执行最多 50 轮，达到上限直接结束，不自动续跑；显式生命周期策略要求暂停时进入 PAUSED 并续跑，协程取消保留待执行步骤；录入恢复保存检索候选、草稿、修订和已提交状态。工具普通错误返回模型修正，传输错误保留日志交给调度重试。
 
 这是 dsh 执行契约在 Android 本地业务上的适配，未嵌入 Cordis/Node 插件宿主、PTC、终端工具或文件系统 Skill 发现。模型连接测试、音频识别、向量计算和用户直接操作的系统设置是确定性基础设施，不增加 LLM 决策步骤；它们不绕过业务工具的权限和版本约束。
 
@@ -246,7 +246,7 @@ AI 服务需要兼容 Responses API 与函数调用；仅填写提供方名称�
 
 ### Release 签名
 
-签名材料保存在仓库之外。当前构建脚本保留环境变量名 `CUIP_SIGNING_DIR`，指向包含 `keystore.properties` 的目录：
+签名材料保存在仓库之外。构建脚本使用环境变量 `ADMH_SIGNING_DIR`，指向包含 `keystore.properties` 的目录：
 
 ```properties
 storeFile=/absolute/path/to/release.jks
@@ -256,7 +256,7 @@ keyPassword=<local-secret>
 ```
 
 ```bash
-CUIP_SIGNING_DIR="/path/to/private-signing" ./gradlew assembleRelease
+ADMH_SIGNING_DIR="/path/to/private-signing" ./gradlew assembleRelease
 ```
 
 Debug 与 Release 使用同一应用 ID。覆盖安装必须使用相同签名；不要通过卸载已有应用解决签名不一致，以免删除用户数据。未配置签名时生成的 Release 产物需要另行签名。
@@ -275,9 +275,11 @@ Debug 与 Release 使用同一应用 ID。覆盖安装必须使用相同签名�
 - `models/speech`、`models/embedding`、`models/speaker`：下载的模型及校验标记。
 - `memory/admh.db`：卡片、回忆、主题、全天总结、对话、声纹及向量索引；SQLite 日志与数据库同目录。
 - `recordings/cards`、`recordings/ambient`、`recordings/drafts`：卡片音频、全天采集片段及录音草稿。
-- `tasks/speaker`、`tasks/processing`：待处理任务文件。
+- `tasks/speaker`：待处理声纹任务文件；其他任务检查点保存在数据库中。
 - `settings`：普通偏好设置，使用原子文件保存。
 
 API 凭据继续保存在应用私有目录并由 Android Keystore 加密，卸载后需要重新配置。
 系统调度器自身的 WorkManager 数据仍由 Android 管理，内容任务状态保存在上述数据库中。
 本次存储路径调整不自动迁移旧私有目录；已有数据可在设备上手动复制，应用不执行迁移。
+
+当前应用只使用现行数据库和协议，不导入旧文件、不升级历史数据库、不注册旧 Worker 或旧工具入口。不支持的数据库版本会明确报错并保留原文件。

@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
 class MaterialContrastTest {
     @Test fun textRolesRemainReadableInLightAndDarkSchemes() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val schemes = mutableListOf("brand-light" to com.locusable.admh.ui.theme.CuipLightColors, "brand-dark" to com.locusable.admh.ui.theme.CuipDarkColors)
+        val schemes = mutableListOf("brand-light" to com.locusable.admh.ui.theme.AdmhLightColors, "brand-dark" to com.locusable.admh.ui.theme.AdmhDarkColors)
         if (Build.VERSION.SDK_INT >= 31) {
             schemes += "dynamic-light" to dynamicLightColorScheme(context)
             schemes += "dynamic-dark" to dynamicDarkColorScheme(context)
@@ -24,7 +24,7 @@ class MaterialContrastTest {
         for ((name, scheme) in schemes) {
             fun check(label: String, foreground: Color, background: Color) {
                 val contrast = ColorUtils.calculateContrast(foreground.toArgb(), background.toArgb())
-                Log.i("CuipContrast", "$name $label: $contrast")
+                Log.i("AdmhContrast", "$name $label: $contrast")
                 assertTrue("$name $label contrast=$contrast", contrast >= 4.5)
             }
             check("primary-button", scheme.onPrimary, scheme.primary)

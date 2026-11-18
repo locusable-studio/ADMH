@@ -104,8 +104,5 @@ class SkillPipelineTest {
         assertTrue(failure is CancellationException)
     }
 
-    @Test fun persistedWorkerNamesStillResolveAfterPackageMigration() {
-        assertTrue(IntakeWorker::class.java.isAssignableFrom(Class.forName("com.locusable.admh.ai.AnalysisWorker")))
-        assertTrue(VectorIndexWorker::class.java.isAssignableFrom(Class.forName("com.locusable.admh.speech.ContentVectorWorker")))
-    }
+
 }

@@ -59,7 +59,7 @@ class LiveSpeechInstrumentedTest {
                 val final = SenseVoiceEngine.transcribe(store, all.copyOfRange(speech.start, speech.end))
                 assertTrue(final.contains("欢迎大家"))
                 assertEquals(2, Regex("语音识别模型").findAll(final).count())
-                Log.i("CuipSpeechTest", "Whole utterance recognized with both sentences")
+                Log.i("AdmhSpeechTest", "Whole utterance recognized with both sentences")
             }
         }
     }

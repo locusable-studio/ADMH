@@ -52,7 +52,7 @@ class AllPagesLayoutTest {
         var dark by mutableStateOf(false)
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
-                MaterialTheme(colorScheme = if (dark) CuipDarkColors else CuipLightColors, typography = Typography) {
+                MaterialTheme(colorScheme = if (dark) AdmhDarkColors else AdmhLightColors, typography = Typography) {
                     Box(Modifier.width(320.dp).height(600.dp)) {
                         AppContent(false, emptyList(), {}, {}, initialSettings = true, notificationsAllowed = false, exactAllowed = false)
                     }
@@ -116,7 +116,7 @@ class AllPagesLayoutTest {
         var dark by mutableStateOf(false)
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
-                MaterialTheme(colorScheme = if (dark) CuipDarkColors else CuipLightColors) {
+                MaterialTheme(colorScheme = if (dark) AdmhDarkColors else AdmhLightColors) {
                     Column(Modifier.width(320.dp).height(600.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         records.forEach { record -> Surface(color = recordContainerColor(), contentColor = recordForegroundColor()) {
                             RecordCardContent(record, {})
