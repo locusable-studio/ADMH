@@ -41,6 +41,7 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
     speakerRecognition: Boolean = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled(),
     groupOffset: Int = 0, groupSize: Int = parts.size,
 ) {
+    val showAudioTags = com.locusable.admh.data.settings.rememberShowAudioTags()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val speakerLabel = if (!speakerRecognition) "" else when(memory.speaker.status) {
             "matched" -> memory.speakerName?.takeIf { it.isNotBlank() } ?: appText(R.string.speaker_unknown)
@@ -66,9 +67,7 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
                 Surface(modifier = Modifier.fillMaxWidth(), shape = AppShapes.groupedItem(index + groupOffset, groupSize),
                     color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        part.audioTags?.label()?.takeIf { it.isNotBlank() }?.let { labels ->
-                            Text(labels, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        if (showAudioTags) part.audioTags?.let { AudioTagLabels(it) }
                         SelectionContainer {
                             Text(com.locusable.admh.ui.components.searchHighlight(part.text), style = MaterialTheme.typography.bodyMedium)
                         }

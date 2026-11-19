@@ -1,5 +1,7 @@
 <resources>
     <string name="audio_emotion_tag">情绪：%1$s</string>
+    <string name="show_audio_tags">显示音频标签</string>
+    <string name="show_audio_tags_hint">在记忆原文中显示情绪和声音标签。</string>
     <string name="audio_event_tag">声音：%1$s</string>
     <string name="audio_emotion_happy">开心</string>
     <string name="audio_emotion_sad">悲伤</string>

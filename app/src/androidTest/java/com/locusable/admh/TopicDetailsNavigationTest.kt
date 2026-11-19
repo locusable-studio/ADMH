@@ -12,6 +12,42 @@ import org.junit.Test
 class TopicDetailsNavigationTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun featureSwitchHidesAndRestoresAudioTagsWithoutHidingTranscript() {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val root = java.io.File(app.cacheDir, "audio-tags-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+        val context = object : android.content.ContextWrapper(app) {
+            override fun getFilesDir() = root
+        }
+        try {
+            val memory = com.locusable.admh.domain.memory.MemorySegment("tagged", "fixture", 0, 1, "一条转写",
+                audioTags = com.locusable.admh.domain.memory.AudioTags("neutral", "speech"))
+            compose.setContent {
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalContext provides context) {
+                    MaterialTheme {
+                        androidx.compose.foundation.layout.Column {
+                            com.locusable.admh.ui.memory.MemoryTranscriptContent(memory, speakerRecognition = false)
+                            com.locusable.admh.ui.settings.FeatureSettings(onVocabulary = {})
+                        }
+                    }
+                }
+            }
+            val emotion = compose.onNodeWithContentDescription(appText(R.string.audio_emotion_tag, appText(R.string.audio_emotion_neutral)))
+            val sound = compose.onNodeWithContentDescription(appText(R.string.audio_event_tag, appText(R.string.audio_event_speech)))
+            val toggle = compose.onNodeWithText(appText(R.string.show_audio_tags))
+            emotion.assertIsDisplayed()
+            sound.assertIsDisplayed()
+            toggle.performClick()
+            emotion.assertDoesNotExist()
+            sound.assertDoesNotExist()
+            compose.onNodeWithText(memory.text).assertIsDisplayed()
+            toggle.performClick()
+            emotion.assertIsDisplayed()
+            sound.assertIsDisplayed()
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
 @Test fun summaryAreaOpensTopicAndDetailsHaveSearch() {
     var open by mutableStateOf(false)
     val topic = MemoryTopic("navigation-fixture", "测试主题", "点击摘要进入", 0, 1, 0)

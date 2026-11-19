@@ -1,5 +1,7 @@
 <resources>
     <string name="audio_emotion_tag">Emotion: %1$s</string>
+    <string name="show_audio_tags">Show audio tags</string>
+    <string name="show_audio_tags_hint">Show emotion and sound labels alongside memory transcripts.</string>
     <string name="audio_event_tag">Audio: %1$s</string>
     <string name="audio_emotion_happy">Happy</string>
     <string name="audio_emotion_sad">Sad</string>

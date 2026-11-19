@@ -7,8 +7,10 @@ import com.locusable.admh.appText
 import com.locusable.admh.capture.AmbientChunk
 import com.locusable.admh.data.settings.AmbientAudioPreferences
 import com.locusable.admh.data.settings.HIDE_SHORT_MEMORIES
+import com.locusable.admh.data.settings.SHOW_AUDIO_TAGS
 import com.locusable.admh.data.settings.memoryDisplayPreferences
 import com.locusable.admh.data.settings.rememberHideShortMemories
+import com.locusable.admh.data.settings.rememberShowAudioTags
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -16,6 +18,7 @@ import kotlinx.coroutines.launch
 internal fun FeatureSettings(onVocabulary: () -> Unit) {
     val context = LocalContext.current
     val hideShort = rememberHideShortMemories()
+    val showAudioTags = rememberShowAudioTags()
     val speakerRecognition = rememberSpeakerRecognitionEnabled()
     var deleteOriginalAudio by remember(context) {
         mutableStateOf(AmbientAudioPreferences.deleteAfterTranscription(context))
@@ -30,6 +33,9 @@ internal fun FeatureSettings(onVocabulary: () -> Unit) {
         }
         OptionSwitch(appText(R.string.speaker_recognition), "", speakerRecognition) {
             com.locusable.admh.data.settings.SpeakerRecognitionPreferences.setEnabled(context, it)
+        }
+        OptionSwitch(appText(R.string.show_audio_tags), appText(R.string.show_audio_tags_hint), showAudioTags) {
+            memoryDisplayPreferences(context).edit().putBoolean(SHOW_AUDIO_TAGS, it).apply()
         }
         OptionSwitch(appText(R.string.delete_original_audio), appText(R.string.delete_original_audio_hint),
             deleteOriginalAudio, enabled = !updatingAudioRetention) { enabled ->
