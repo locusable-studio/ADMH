@@ -110,6 +110,12 @@ class AllDayMemoryTest {
             assertEquals(rows.drop(1).map { it.id }, afterRaw.map { it.id })
             val afterTopic = MemoryTopics.timeline(context, rows[1].startedAt, rows[1].id)
             assertEquals(listOf(rows.last().id), afterTopic.map { it.id })
+
+            val originals = MemoryTopics.timeline(context, topicsOnly = false)
+            assertEquals(listOf(raw.id, topic.id, older.id), originals.map { it.memory?.id })
+            val nextOriginals = MemoryTopics.timeline(context, originals.first().startedAt, originals.first().id, topicsOnly = false)
+            assertEquals(originals.drop(1), nextOriginals)
+            assertEquals(listOf(topic.id, older.id), MemoryTopics.timeline(context, topicsOnly = false, query = "TOPIC").map { it.memory?.id })
         }
     }
 

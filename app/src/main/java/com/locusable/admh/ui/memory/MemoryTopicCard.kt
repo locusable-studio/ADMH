@@ -11,10 +11,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
@@ -22,6 +18,7 @@ import com.locusable.admh.capture.*
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.memory.MemoryTopics
 import com.locusable.admh.domain.memory.MemoryDay
+import com.locusable.admh.domain.memory.AudioTags
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.MemoryTopic
 import com.locusable.admh.domain.memory.isSingleCharacterMemory
@@ -41,77 +38,102 @@ internal fun memoryTime(at: Long, pattern: String = "MM-dd HH:mm:ss"): String =
 internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = true, parts: List<MemorySegment> = listOf(memory),
     speakerRecognition: Boolean = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled(),
     flowZone: ZoneId? = null,
+    showAudioTags: Boolean = com.locusable.admh.data.settings.rememberShowAudioTags(),
+    precedingTags: AudioTags? = null,
+    showDate: Boolean = false,
 ) {
-    val showAudioTags = com.locusable.admh.data.settings.rememberShowAudioTags()
-    Column(verticalArrangement = Arrangement.spacedBy(if (flowZone != null) 4.dp else 8.dp)) {
-        val speakerLabel = if (!speakerRecognition) "" else when(memory.speaker.status) {
-            "matched" -> memory.speakerName?.takeIf { it.isNotBlank() } ?: appText(R.string.speaker_unknown)
-            "other", "unidentified" -> appText(R.string.speaker_unknown)
-            "overlap" -> appText(R.string.speaker_overlap)
-            else -> ""
-        }
-        if (showTime || (flowZone == null && speakerLabel.isNotBlank())) Text(
-            buildAnnotatedString {
-                if (showTime) append(
-                    if (flowZone == null) memoryTime(memory.startedAt)
-                    else Instant.ofEpochMilli(memory.startedAt).atZone(flowZone).format(DateTimeFormatter.ofPattern("HH:mm"))
-                )
-                if (speakerLabel.isNotBlank()) {
-                    if (showTime) append(" · ")
-                    if (memory.speaker.status == "matched" && !memory.speakerName.isNullOrBlank()) {
-                        withStyle(SpanStyle(color = if (flowZone == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)) {
-                            append(speakerLabel)
-                        }
-                    } else append(speakerLabel)
-                }
-            },
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            parts.forEach { part ->
-                Box(Modifier.fillMaxWidth()) {
-                    SelectionContainer(Modifier.padding(vertical = if (flowZone == null) 4.dp else 0.dp)) {
-                        Column {
-                            AudioTaggedTranscript(
-                                text = com.locusable.admh.ui.components.searchHighlight(part.text),
-                                tags = part.audioTags.takeIf { showAudioTags },
-                                metadataAbove = flowZone != null,
-                            )
-                        }
+    val fromUser = memory.isOwnSpeech()
+    val speakerLabel = if (!speakerRecognition) "" else when (memory.speaker.status) {
+        "matched" -> memory.speakerName?.takeIf { it.isNotBlank() } ?: appText(R.string.speaker_unknown)
+        "other", "unidentified" -> appText(R.string.speaker_unknown)
+        "overlap" -> appText(R.string.speaker_overlap)
+        else -> ""
+    }
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = if (fromUser) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        com.locusable.admh.ui.components.ConversationBubble(fromUser) {
+            SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    parts.forEachIndexed { index, part ->
+                        val previousTags = if (index == 0) precedingTags else parts[index - 1].audioTags
+                        AudioTaggedTranscript(
+                            text = com.locusable.admh.ui.components.searchHighlight(part.text),
+                            tags = part.audioTags.takeIf { showAudioTags && it != previousTags },
+                            metadataAbove = true,
+                        )
                     }
                 }
             }
         }
+        if (showTime) {
+            val timestamp = if (flowZone == null) memoryTime(memory.startedAt)
+                else Instant.ofEpochMilli(memory.startedAt).atZone(flowZone)
+                    .format(DateTimeFormatter.ofPattern(if (showDate) "MM-dd HH:mm" else "HH:mm"))
+            val metadata = if (speakerLabel.isBlank()) timestamp else "$timestamp · $speakerLabel"
+            Text(metadata, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
+private fun MemorySegment.isOwnSpeech(): Boolean = speakerIsSelf && speaker.status == "matched"
+
 @Composable
-internal fun MemoryTranscriptCard(parts: List<MemorySegment>,
-    speakerRecognition: Boolean = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled()) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        MemoryTranscriptContent(parts.first(), parts = parts, speakerRecognition = speakerRecognition)
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+internal fun MemoryTranscriptRow(parts: List<MemorySegment>, previous: MemorySegment?,
+    speakerRecognition: Boolean, showAudioTags: Boolean, zone: ZoneId, showDate: Boolean = false) {
+    val current = parts.first()
+    val sameSession = previous?.sessionId == current.sessionId
+    val gap = previous?.let {
+        if (it.startedAt > current.startedAt) it.startedAt - current.endedAt else current.startedAt - it.endedAt
+    } ?: 0L
+    val sectionBreak = previous != null && (!sameSession || gap >= 5 * 60_000L)
+    val sameHeader = previous != null && sameSession && previous.isOwnSpeech() == current.isOwnSpeech() &&
+        previous.startedAt / 60_000 == current.startedAt / 60_000 &&
+        (!speakerRecognition || previous.speakerHeader() == current.speakerHeader())
+    Column(Modifier.fillMaxWidth()) {
+        if (sectionBreak) {
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+            )
+        }
+        Column(Modifier.padding(top = if (!sectionBreak && previous != null && !sameHeader) 12.dp else 0.dp)) {
+            MemoryTranscriptContent(current, showTime = !sameHeader, parts = parts, speakerRecognition = speakerRecognition,
+                flowZone = zone, showAudioTags = showAudioTags, precedingTags = previous?.audioTags.takeIf { sameHeader },
+                showDate = showDate)
+        }
     }
+}
+
+private fun MemorySegment.speakerHeader(): String? = when (speaker.status) {
+    "matched" -> speaker.id?.let { "matched:$it" } ?: speakerName?.let { "name:$it" } ?: "unknown"
+    "other", "unidentified" -> "unknown"
+    "overlap" -> "overlap"
+    else -> null
 }
 
 @Composable
 internal fun MemorySummaryCard(title: String, summary: String, onOpen: () -> Unit,
     overline: String? = null,
+    time: String? = null,
     summaryMaxLines: Int = 3,
+    actionLabel: String = appText(R.string.memory_topic_sources),
     containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainerLow,
     contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface) {
-    Card(Modifier.fillMaxWidth().disclosureClick(appText(R.string.memory_topic_sources), onOpen),
+    Card(Modifier.fillMaxWidth().disclosureClick(actionLabel, onOpen),
         shape = AppShapes.container,
         colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = contentColor)) {
         Column(Modifier.padding(com.locusable.admh.ui.components.CollectionCardPadding),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (overline != null || time != null) {
+                com.locusable.admh.ui.components.CollectionCardMetadata(overline, time, contentColor.copy(alpha = .7f))
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (!overline.isNullOrBlank()) Text(overline, style = MaterialTheme.typography.labelMedium,
-                        color = contentColor.copy(alpha = .7f))
-                    Text(com.locusable.admh.ui.components.searchHighlight(title),
-                        style = MaterialTheme.typography.titleMedium)
-                }
+                Text(com.locusable.admh.ui.components.searchHighlight(title), Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium)
                 com.locusable.admh.ui.common.AppIcon(R.drawable.ic_chevron)
             }
             if (summary.isNotBlank()) Text(com.locusable.admh.ui.components.searchHighlight(summary),
@@ -125,8 +147,9 @@ internal fun MemorySummaryCard(title: String, summary: String, onOpen: () -> Uni
 internal fun MemoryTopicCard(topic: MemoryTopic, onOpen: () -> Unit) {
     val title = topic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }
     val sameDay = memoryTime(topic.startedAt, "yyyy-MM-dd") == memoryTime(topic.endedAt, "yyyy-MM-dd")
-    val time = memoryTime(topic.startedAt, "MM-dd HH:mm") + "–" + memoryTime(topic.endedAt, if (sameDay) "HH:mm" else "MM-dd HH:mm")
-    MemorySummaryCard(title, topic.summary, onOpen, overline = time, summaryMaxLines = 3)
+    val pattern = if (sameDay) "HH:mm" else "MM-dd HH:mm"
+    val time = memoryTime(topic.startedAt, pattern) + "–" + memoryTime(topic.endedAt, pattern)
+    MemorySummaryCard(title, topic.summary, onOpen, time = time)
 }
 
 @Composable
@@ -147,6 +170,8 @@ internal fun TopicTranscriptScreen(topic: MemoryTopic, hideShort: Boolean, day: 
     var loadedRevision by remember(topic.id, day, query) { mutableStateOf<Pair<Int, Long>?>(null) }
     val memoryRevision by MemoryStore.changes.collectAsState()
     val speakerRecognition = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled()
+    val showAudioTags = com.locusable.admh.data.settings.rememberShowAudioTags()
+    val transcriptZone = day?.zone ?: ZoneId.systemDefault()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(query) { listState.scrollToItem(0) }
     LaunchedEffect(topic.id, day, topic.revision, memoryRevision, query, pages, retry) {
@@ -185,12 +210,13 @@ internal fun TopicTranscriptScreen(topic: MemoryTopic, hideShort: Boolean, day: 
 androidx.activity.compose.BackHandler(onBack = back)
 CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
 com.locusable.admh.ui.settings.SettingsScaffold(onBack = back) { padding ->
-    com.locusable.admh.ui.components.AppCollectionList(listState, padding, header = {
+    com.locusable.admh.ui.components.AppCollectionList(listState, padding, itemSpacing = 4.dp, header = {
         com.locusable.admh.ui.settings.SettingsPageTitle(title, highlightVocabulary = true)
         com.locusable.admh.ui.components.AppSearchField(query, { query = it.take(300) }, appText(R.string.collection_search))
-        Text(time, style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }) {
+        item(key = "topic-time") {
+            Text(time, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (topic.summary.isNotBlank()) {
             item(key = "topic-summary") {
                 Surface(
@@ -214,9 +240,10 @@ com.locusable.admh.ui.settings.SettingsScaffold(onBack = back) { padding ->
             Text(appText(R.string.memory_view_original), Modifier.padding(top = 4.dp).semantics { heading() },
                 style = MaterialTheme.typography.titleSmall)
         }
-        groups.forEach { parts ->
+        groups.forEachIndexed { index, parts ->
             item(key = parts.first().id, contentType = "transcript") {
-                MemoryTranscriptCard(parts, speakerRecognition)
+                MemoryTranscriptRow(parts, groups.getOrNull(index - 1)?.lastOrNull(),
+                    speakerRecognition, showAudioTags, transcriptZone, showDate = day == null)
             }
         }
         if (failed) item(key = "error") {

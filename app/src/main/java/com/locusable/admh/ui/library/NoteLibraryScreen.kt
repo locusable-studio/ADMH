@@ -87,16 +87,14 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
         } else {
             val index = filtered.indexOfFirst { it.id == target.id }
             if (index >= 0) {
-                listState.requestScrollToItem(index)
+                listState.requestScrollToItem(index + if (searchOpen) 1 else 0)
                 targetPositioned = true
             } else {
                 query = ""
             }
         }
     }
-    com.locusable.admh.ui.components.AppCollectionList(listState, padding, Modifier.testTag("note-library"), header = {
-        SettingsPageTitle(appText(R.string.note_library), actions = { com.locusable.admh.ui.components.CollectionSearchToggle(searchOpen) { searchOpen = !searchOpen; focusSearch = searchOpen; if (!searchOpen) query = "" } })
-        if (searchOpen) com.locusable.admh.ui.components.CollectionSearchField(query, { query = it }, focusSearch) { focusSearch = false }
+    val dateSelector: @Composable ColumnScope.() -> Unit = {
         MemoryDaySelector(day.date, today, Triple(contentDays, summaryRevision, zone),
             loadMarkers = { month ->
                 contentDays.filter { java.time.YearMonth.from(it) == month }
@@ -104,8 +102,12 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
                     com.locusable.admh.data.memory.MemoryCalendarStore.month(calendarContext, month, zone, false)
             }
         ) { selectedDate = it.toString() }
-
-    }) {
+    }
+    com.locusable.admh.ui.components.AppCollectionList(listState, padding, Modifier.testTag("note-library"), header = {
+        SettingsPageTitle(appText(R.string.note_library), actions = { com.locusable.admh.ui.components.CollectionSearchToggle(searchOpen) { searchOpen = !searchOpen; focusSearch = searchOpen; listState.requestScrollToItem(0); if (!searchOpen) query = "" } })
+        if (searchOpen) com.locusable.admh.ui.components.CollectionSearchField(query, { query = it }, focusSearch) { focusSearch = false }
+        if (!searchOpen) dateSelector()
+    }, scrollingHeader = dateSelector.takeIf { searchOpen }) {
         if (filtered.isEmpty()) item(key = "empty") {
             com.locusable.admh.ui.components.AppEmptyState(
                 appText(if (query.isNotBlank()) R.string.no_results else R.string.collection_empty), onClear = if (query.isNotBlank()) ({ query = "" }) else null)

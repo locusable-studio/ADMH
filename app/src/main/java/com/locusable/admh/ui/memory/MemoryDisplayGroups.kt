@@ -19,25 +19,30 @@ internal fun memoryTranscriptGroups(rows: List<MemorySegment>): List<List<Memory
     }
 
 internal fun groupMemoryTranscripts(rows: List<MemorySegment>): List<MemorySegment> =
-    memoryTranscriptGroups(rows).map { ordered ->
-        val key = ordered.first().displayKey()
-        ordered.first().copy(
-            id = "display-${key.chunk}-${key.start}-${key.end}-${key.speaker}-${key.status}",
-            text = ordered.joinToString("\n\n") { it.text })
-    }
+    memoryTranscriptGroups(rows).map { it.mergeTranscript() }
+
+private fun List<MemorySegment>.mergeTranscript(): MemorySegment {
+    val key = first().displayKey()
+    return first().copy(
+        id = "display-${key.chunk}-${key.start}-${key.end}-${key.speaker}-${key.status}",
+        text = joinToString("\n\n") { it.text },
+    )
+}
 
 internal fun groupMemoryTimeline(rows: List<MemoryTimelineEntry>): List<MemoryTimelineEntry> {
     val shown = mutableSetOf<MemoryDisplayKey>()
-    val originals = rows.mapNotNull { it.memory }.groupBy { it.displayKey() }
+    val originals = memoryTranscriptGroups(rows.mapNotNull { it.memory }).associateBy { it.first().displayKey() }
     return buildList {
         rows.forEach { entry ->
             val memory = entry.memory
             if (memory == null) add(entry)
-            else if (shown.add(memory.displayKey())) {
+            else {
                 val key = memory.displayKey()
-                val parts = checkNotNull(originals[key])
-                val merged = groupMemoryTranscripts(parts).single()
-                add(entry.copy(id = merged.id, memory = merged, transcriptParts = memoryTranscriptGroups(parts).single()))
+                if (shown.add(key)) {
+                    val parts = originals.getValue(key)
+                    val merged = parts.mergeTranscript()
+                    add(entry.copy(id = merged.id, memory = merged, transcriptParts = parts))
+                }
             }
         }
     }

@@ -27,14 +27,10 @@ internal fun RecordContent(record: CardRecord) {
     val heading = cardHeading(record)
     val foreground = recordForegroundColor()
     val accent = foreground.copy(alpha = 0.7f)
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        com.locusable.admh.ui.components.CollectionCardMetadata(label, record.timeLabel, accent) {
             if (record.aiState == "pending" && !record.archived) ClassificationIndicator(size = 16.dp, color = accent)
             else Icon(painterResource(icon), null, Modifier.size(16.dp), tint = accent)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = accent)
-            Spacer(Modifier.weight(1f))
-            Text(record.timeLabel, style = MaterialTheme.typography.labelMedium, color = accent)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (heading.isNotBlank()) Text(com.locusable.admh.ui.components.searchHighlight(heading), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = foreground)

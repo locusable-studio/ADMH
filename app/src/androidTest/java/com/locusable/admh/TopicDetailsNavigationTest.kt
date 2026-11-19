@@ -1,6 +1,7 @@
 package com.locusable.admh
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -11,6 +12,57 @@ import org.junit.Test
 
 class TopicDetailsNavigationTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun onlyMatchedSelfUsesTheOutgoingBubble() {
+        val own = com.locusable.admh.domain.memory.MemorySegment(
+            "self", "fixture", 0, 1, "本人原文",
+            speaker = com.locusable.admh.speaker.SpeakerMatch(id = "self", status = "matched"),
+            speakerIsSelf = true,
+        )
+        val other = own.copy(id = "other", text = "他人原文",
+            speaker = own.speaker.copy(id = "other"), speakerIsSelf = false)
+        val unknown = own.copy(id = "unknown", text = "未知原文",
+            speaker = own.speaker.copy(status = "unidentified"))
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    listOf(own, other, unknown).forEach { row ->
+                        com.locusable.admh.ui.memory.MemoryTranscriptContent(row,
+                            speakerRecognition = true, showAudioTags = false)
+                    }
+                }
+            }
+        }
+        val ownBounds = compose.onNodeWithText(own.text).getUnclippedBoundsInRoot()
+        val otherBounds = compose.onNodeWithText(other.text).getUnclippedBoundsInRoot()
+        val unknownBounds = compose.onNodeWithText(unknown.text).getUnclippedBoundsInRoot()
+        org.junit.Assert.assertTrue(ownBounds.left > otherBounds.left)
+        org.junit.Assert.assertEquals(otherBounds.left, unknownBounds.left)
+    }
+
+    @Test fun repeatedUnknownMetadataDoesNotHideTranscriptOrBridgeSessions() {
+        val tags = com.locusable.admh.domain.memory.AudioTags("neutral", "speech")
+        val first = com.locusable.admh.domain.memory.MemorySegment("first", "one", 1000, 2000, "第一句",
+            audioTags = tags, speaker = com.locusable.admh.speaker.SpeakerMatch(status = "unidentified"))
+        val second = first.copy(id = "second", startedAt = 3000, endedAt = 4000, text = "第二句")
+        val third = second.copy(id = "third", sessionId = "two", text = "第三句")
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    var previous: com.locusable.admh.domain.memory.MemorySegment? = null
+                    listOf(first, second, third).forEach { segment ->
+                        com.locusable.admh.ui.memory.MemoryTranscriptRow(listOf(segment), previous,
+                            speakerRecognition = true, showAudioTags = true, zone = java.time.ZoneOffset.UTC)
+                        previous = segment
+                    }
+                }
+            }
+        }
+        listOf(first, second, third).forEach { compose.onNodeWithText(it.text).assertIsDisplayed() }
+        compose.onAllNodesWithText(appText(R.string.speaker_unknown), substring = true).assertCountEquals(2)
+        compose.onAllNodesWithContentDescription(appText(R.string.audio_event_tag, appText(R.string.audio_event_speech)))
+            .assertCountEquals(2)
+    }
 
     @Test fun featureSwitchHidesAndRestoresAudioTagsWithoutHidingTranscript() {
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()

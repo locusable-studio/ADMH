@@ -45,6 +45,7 @@ internal fun DailyMemoryCard(day: MemoryDay, onOpen: (String) -> Unit) {
     }
     MemorySummaryCard(result.title, preview, { onOpen(result.encoded) },
         overline = appText(R.string.memory_daily_summary),
+        actionLabel = appText(R.string.memory_daily_summary),
         containerColor = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
 }

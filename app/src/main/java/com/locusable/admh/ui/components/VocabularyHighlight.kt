@@ -10,12 +10,12 @@ import androidx.compose.ui.text.SpanStyle
 import com.locusable.admh.R
 
 internal enum class HighlightColor(val label: Int, private val light: Long, private val dark: Long) {
-    RED(R.string.highlight_red, 0xFFB51D2D, 0xFFFF8F91),
+    RED(R.string.highlight_red, 0xFFB51D2D, 0xFFFFA3A6),
     ORANGE(R.string.highlight_orange, 0xFFA44900, 0xFFFFAE64),
     YELLOW(R.string.highlight_yellow, 0xFF795A00, 0xFFFFDA57),
     GREEN(R.string.highlight_green, 0xFF13733B, 0xFF75D999),
     BLUE(R.string.highlight_blue, 0xFF006595, 0xFF74CEFF),
-    INDIGO(R.string.highlight_indigo, 0xFF4146A5, 0xFFA5A9FF),
+    INDIGO(R.string.highlight_indigo, 0xFF4146A5, 0xFFB6B9FF),
     PURPLE(R.string.highlight_purple, 0xFF872D9D, 0xFFE9A5F2);
 
     fun color(darkTheme: Boolean): Color = Color(if (darkTheme) dark else light)

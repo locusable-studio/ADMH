@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -22,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -35,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CustomVocabularyPage(padding: PaddingValues, highlight: Boolean = false) {
     val context = LocalContext.current
@@ -119,70 +122,86 @@ internal fun CustomVocabularyPage(padding: PaddingValues, highlight: Boolean = f
         val showColors = highlight && !deleting
         val changed = term != original || terms[original] != value
         fun save() { if (valid && changed && !saving) persist(next) }
-        AlertDialog(
-            onDismissRequest = { if (!saving) { editing = null; deleting = false } },
-            modifier = if (showColors) Modifier.padding(horizontal = 4.dp).widthIn(max = 408.dp).fillMaxWidth()
-                else Modifier,
-            properties = DialogProperties(usePlatformDefaultWidth = !showColors),
-            title = { Text(appText(if (deleting) R.string.custom_vocabulary_delete else if (original.isEmpty())
-                R.string.custom_vocabulary_add else R.string.custom_vocabulary_edit)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (deleting) Text(original) else {
-                        AppTextField(draft, { draft = it }, Modifier.fillMaxWidth(),
-                            enabled = !saving, singleLine = true, isError = error != null,
-                            placeholder = { Text(appText(R.string.custom_vocabulary_placeholder)) },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { save() }))
-                        error?.let {
-                            Text(appText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                        }
-                        if (showColors) {
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-                                horizontalArrangement = Arrangement.Center) {
-                                HighlightColor.entries.forEach { option ->
-                                    val selected = draftColor == option.name
-                                    val label = appText(option.label)
-                                    val color = option.color(darkTheme)
-                                    Box(
-                                        Modifier.size(48.dp)
-                                            .selectable(selected = selected, enabled = !saving,
-                                                role = Role.RadioButton, onClick = { draftColor = option.name })
-                                            .semantics { contentDescription = label },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Box(Modifier.size(24.dp).background(color, CircleShape),
-                                            contentAlignment = Alignment.Center) {
-                                            if (selected) Icon(painterResource(R.drawable.ic_check), null,
-                                                Modifier.size(16.dp),
-                                                tint = if (color.luminance() > .179f) Color.Black else Color.White)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (saveFailed) Text(appText(R.string.custom_vocabulary_failed), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            confirmButton = {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    if (original.isNotEmpty() && !deleting) {
-                        TextButton(enabled = !saving, onClick = { deleting = true },
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                            Text(appText(R.string.custom_vocabulary_delete))
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(enabled = !saving, onClick = { if (deleting) deleting = false else editing = null }) {
-                        Text(appText(R.string.cancel))
-                    }
-                    TextButton(enabled = !saving && (deleting || (valid && changed)), onClick = {
-                        if (deleting) persist(terms - original) else save()
-                    }) {
-                        Text(appText(if (saving) R.string.saving else if (deleting) R.string.custom_vocabulary_delete else R.string.save))
+        val dismiss: () -> Unit = { if (!saving) { editing = null; deleting = false } }
+        val title = appText(if (deleting) R.string.custom_vocabulary_delete else if (original.isEmpty())
+            R.string.custom_vocabulary_add else R.string.custom_vocabulary_edit)
+        val editor: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (deleting) Text(original) else {
+                    AppTextField(draft, { draft = it }, Modifier.fillMaxWidth(),
+                        enabled = !saving, singleLine = true, isError = error != null,
+                        placeholder = { Text(appText(R.string.custom_vocabulary_placeholder)) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { save() }))
+                    error?.let {
+                        Text(appText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
-            })
+                if (saveFailed) Text(appText(R.string.custom_vocabulary_failed), color = MaterialTheme.colorScheme.error)
+            }
+        }
+        val actions: @Composable () -> Unit = {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                if (original.isNotEmpty() && !deleting) {
+                    TextButton(enabled = !saving, onClick = { deleting = true },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                        Text(appText(R.string.custom_vocabulary_delete))
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(enabled = !saving, onClick = { if (deleting) deleting = false else editing = null }) {
+                    Text(appText(R.string.cancel))
+                }
+                TextButton(enabled = !saving && (deleting || (valid && changed)), onClick = {
+                    if (deleting) persist(terms - original) else save()
+                }) {
+                    Text(appText(if (saving) R.string.saving else if (deleting) R.string.custom_vocabulary_delete else R.string.save))
+                }
+            }
+        }
+        if (showColors) {
+            BasicAlertDialog(
+                onDismissRequest = dismiss,
+                modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 408.dp).fillMaxWidth(),
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(title, Modifier.padding(horizontal = 24.dp).semantics { heading() },
+                            style = MaterialTheme.typography.headlineSmall)
+                        Box(Modifier.padding(horizontal = 24.dp)) { editor() }
+                        HighlightColorRow(draftColor, !saving, darkTheme) { draftColor = it }
+                        Box(Modifier.padding(horizontal = 24.dp)) { actions() }
+                    }
+                }
+            }
+        } else {
+            AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = editor, confirmButton = actions)
+        }
+    }
+}
+
+@Composable
+private fun HighlightColorRow(selectedColor: String, enabled: Boolean, darkTheme: Boolean, onSelect: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).horizontalScroll(rememberScrollState()).selectableGroup(),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        HighlightColor.entries.forEach { option ->
+            val selected = selectedColor == option.name
+            val label = appText(option.label)
+            val color = option.color(darkTheme)
+            Box(
+                Modifier.size(48.dp).selectable(selected, enabled = enabled, role = Role.RadioButton) { onSelect(option.name) }
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(24.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+                    if (selected) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp),
+                        tint = if (color.luminance() > .179f) Color.Black else Color.White)
+                }
+            }
+        }
     }
 }

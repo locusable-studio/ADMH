@@ -135,7 +135,6 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         }
         val inputLines = if (maxHeight < 360.dp) 2 else 4
         val compactComposer = typing && maxHeight < 220.dp
-        val bubbleWidth = maxWidth * 0.86f
         Column(Modifier.fillMaxSize().testTag("agent-home"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!compactComposer) SettingsPageTitle(appText(R.string.app_name), actions = {
                 IconButton(onClick = { closeVoiceInput(); onOpenSettings() }) {
@@ -211,12 +210,8 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Surface(
-                                Modifier.widthIn(max = bubbleWidth),
-                                shape = com.locusable.admh.ui.components.AppShapes.container,
-                                color = if (message.fromUser) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                            ) {
-                                ConversationMessageText(message.text, message.fromUser, Modifier.padding(12.dp),
+                            com.locusable.admh.ui.components.ConversationBubble(message.fromUser) {
+                                ConversationMessageText(message.text, message.fromUser,
                                     style = MaterialTheme.typography.bodyMedium)
                             }
                             if (timestamp != null) Text(timestamp.format(timeFormat),
