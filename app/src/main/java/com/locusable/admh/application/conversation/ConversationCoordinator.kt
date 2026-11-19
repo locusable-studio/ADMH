@@ -19,6 +19,7 @@ import com.locusable.admh.domain.authorization.ConfirmationSession
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.ClarificationAnswer
 import com.locusable.admh.domain.conversation.ClarificationPrompt
+import com.locusable.admh.domain.conversation.ClarificationQuestion
 import com.locusable.admh.domain.conversation.OperationApproval
 import com.locusable.admh.domain.conversation.ConversationLimit
 import com.locusable.admh.domain.text.hasTranscriptContent
@@ -255,7 +256,14 @@ internal object ConversationCoordinator {
         val options = storedOptions?.let { values ->
             List(values.length()) { values.getString(it) }.filter(::hasTranscriptContent)
         }.orEmpty()
-        return ClarificationPrompt(id, options)
+        val questions = review.optJSONArray("questions")?.let { batch ->
+            List(batch.length()) { index ->
+                val question = batch.getJSONObject(index)
+                val labels = question.optJSONArray("options")?.let { List(it.length(), it::getString) }.orEmpty()
+                ClarificationQuestion(question.getString("question"), question.optString("detail"), labels, question.optBoolean("multiple"))
+            }
+        } ?: listOf(ClarificationQuestion(review.optString("question"), options = options))
+        return ClarificationPrompt(id, options, questions)
     }
 
     internal suspend fun appendConversation(context: Context, id: String, expectedRevision: Int, turnId: String,
@@ -273,22 +281,41 @@ internal object ConversationCoordinator {
                 if ((0 until turns.length()).any { turns.getJSONObject(it).optString("id") == turnId }) return@withLock id
                 val approval = operationApproval(root, current)
                 val decision = answer?.approve
+                val replies = answer?.replies
+                var batchAnswer: org.json.JSONArray? = null
                 if (decision != null) {
                     if (approval?.id != answer.questionId || current.revision != expectedRevision ||
                         (decision && approval.expiresAt <= System.currentTimeMillis())) return@withLock null
                 } else if (answer != null) {
                     val question = clarification(root, current)
-                    if (question?.id != answer.questionId || (answer.selected && text !in question.options))
+                    if (question?.id != answer.questionId) return@withLock null
+                    if (replies != null) {
+                        if (question.questions.isEmpty() || replies.size != question.questions.size) return@withLock null
+                        val items = org.json.JSONArray()
+                        for ((item, reply) in question.questions.zip(replies)) {
+                            val selected = reply.selected
+                            val custom = reply.custom.trim()
+                            if (custom.length > 1000 || selected.distinct().size != selected.size ||
+                                selected.any { it !in item.options } || (!item.multiple && selected.size + (if (custom.isEmpty()) 0 else 1) > 1) ||
+                                (reply.skipped != (selected.isEmpty() && custom.isEmpty()))) return@withLock null
+                            items.put(JSONObject().put("question", item.question).put("selected", org.json.JSONArray(selected))
+                                .put("custom", custom).put("skipped", reply.skipped))
+                        }
+                        batchAnswer = items
+                    } else if (root.optJSONObject("intakeReview")?.has("questions") == true || (answer.selected && text !in question.options)) {
                         return@withLock null
+                    }
                 }
                 val questionText = root.optJSONObject("intakeReview")?.optString("question").orEmpty()
                 turns.put(JSONObject().put("id", turnId).put("text", text.trim()).put("at", turnId.substringBefore('-').toLong())
                     .put("replyTo", questionText).apply {
                         if (answer != null) put("clarificationAnswer", JSONObject()
                             .put("questionId", answer.questionId).put("question", questionText)
-                            .put(if (answer.selected) "selected" else "custom", text.trim()).apply {
-                            if (decision != null) put("approval", decision)
-                        })
+                            .apply {
+                                if (batchAnswer != null) put("answers", batchAnswer)
+                                else put(if (answer.selected) "selected" else "custom", text.trim())
+                                if (decision != null) put("approval", decision)
+                            })
                     })
                 root.put("conversationTurns", turns).put("text", turns.joinUserText(0)).put("aiState", "pending")
                     .put("aiError", "").put("category", "pending").put("revision", current.revision + 1)

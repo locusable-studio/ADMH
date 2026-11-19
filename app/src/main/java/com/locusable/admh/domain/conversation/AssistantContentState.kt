@@ -5,8 +5,12 @@ import com.locusable.admh.domain.card.CardRecord
 internal data class ConversationMessage(val text: String, val fromUser: Boolean,
     val references: List<com.locusable.admh.domain.conversation.NoteReference> = emptyList(), val key: String = "", val at: Long = 0L)
 
-internal data class ClarificationPrompt(val id: String, val options: List<String>)
-internal data class ClarificationAnswer(val questionId: String, val selected: Boolean, val approve: Boolean? = null)
+internal data class ClarificationQuestion(val question: String, val detail: String = "", val options: List<String> = emptyList(),
+    val multiple: Boolean = false)
+internal data class ClarificationPrompt(val id: String, val options: List<String>,
+    val questions: List<ClarificationQuestion> = emptyList())
+internal data class QuestionReply(val selected: List<String> = emptyList(), val custom: String = "", val skipped: Boolean = false)
+internal data class ClarificationAnswer(val questionId: String, val selected: Boolean, val approve: Boolean? = null, val replies: List<QuestionReply>? = null)
 
 internal data class OperationApproval(val id: String, val changes: List<String>, val expiresAt: Long)
 

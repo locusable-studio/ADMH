@@ -276,15 +276,32 @@ internal class ChatAgent(
                             ToolResult(JSONObject().put("status", "ok").put("task", call.arguments))
                         }
                         "ask_user" -> {
-                            val question = call.arguments.getString("question").trim()
-                            require(question.isNotBlank() && question.length <= 4000)
-                            val options = call.arguments.optJSONArray("options")?.let { values ->
-                                List(values.length()) { values.getString(it).trim() }
-                            }.orEmpty()
-                            require(options.all { com.locusable.admh.domain.text.hasTranscriptContent(it) } && options.distinct().size == options.size) {
-                                "澄清选项必须有可发送的内容且互不重复"
+                            val batch = call.arguments.optJSONArray("questions")
+                            if (batch != null) {
+                                require(!call.arguments.has("question") && !call.arguments.has("options"))
+                                for (index in 0 until batch.length()) {
+                                    val question = batch.getJSONObject(index)
+                                    require(question.getString("question").isNotBlank())
+                                    val options = question.optJSONArray("options")
+                                    require(!question.optBoolean("multiple") || options != null)
+                                    if (options != null) {
+                                        val labels = List(options.length()) { options.getString(it).trim() }
+                                        require(labels.all { com.locusable.admh.domain.text.hasTranscriptContent(it) } && labels.distinct().size == labels.size)
+                                        question.put("options", JSONArray(labels))
+                                    }
+                                }
+                                ToolResult(JSONObject().put("status", "awaiting_user"), RunState.WAITING_USER, questions = batch)
+                            } else {
+                                val question = call.arguments.getString("question").trim()
+                                require(question.isNotBlank() && question.length <= 4000)
+                                val options = call.arguments.optJSONArray("options")?.let { values ->
+                                    List(values.length()) { values.getString(it).trim() }
+                                }.orEmpty()
+                                require(options.all { com.locusable.admh.domain.text.hasTranscriptContent(it) } && options.distinct().size == options.size) {
+                                    "澄清选项必须有可发送的内容且互不重复"
+                                }
+                                ToolResult(JSONObject().put("status", "awaiting_user"), RunState.WAITING_USER, question, options)
                             }
-                            ToolResult(JSONObject().put("status", "awaiting_user"), RunState.WAITING_USER, question, options)
                         }
                         "finish", "cancel_task" -> {
                             require(active.proposal == null) { "仍有未解决授权提案，请先等待用户处理" }

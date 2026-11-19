@@ -84,7 +84,14 @@ internal object ChatAgentProtocol {
             "update_task" to JsonSchema.obj("goal" to JsonSchema.string(), "progress" to strings(), "remaining" to strings(), "note_ids" to strings()),
             "ask_user" to JsonSchema.obj("question" to JsonSchema.string(),
                 "options" to JsonSchema.array(JsonSchema.string().put("minLength", 1).put("maxLength", 80))
-                    .put("minItems", 2).put("maxItems", 5), required = listOf("question")),
+                                        .put("minItems", 2).put("maxItems", 5),
+                    "questions" to JsonSchema.array(JsonSchema.obj(
+                        "question" to JsonSchema.string().put("minLength", 1).put("maxLength", 500),
+                        "detail" to JsonSchema.string().put("maxLength", 4000),
+                        "options" to JsonSchema.array(JsonSchema.string().put("minLength", 1).put("maxLength", 80))
+                            .put("minItems", 2).put("maxItems", 5),
+                        "multiple" to JSONObject().put("type", "boolean"), required = listOf("question")))
+                        .put("minItems", 1).put("maxItems", 5), required = emptyList()),
             "finish" to JsonSchema.obj("message" to JsonSchema.string()),
             "cancel_task" to JsonSchema.obj("message" to JsonSchema.string())).onEach { (name, schema) ->
                 if (name in com.locusable.admh.domain.query.QueryWindow.searchTools) schema.getJSONObject("properties")

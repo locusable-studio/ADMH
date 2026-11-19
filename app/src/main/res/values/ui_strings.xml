@@ -390,4 +390,11 @@
     <string name="approval_dissolve_topic">Dissolve “%1$s” and show its %2$d entries separately.</string>
     <string name="approval_restore_topic">Restore “%1$s” and group its %2$d entries.</string>
     <string name="approval_rename_topic">Rename “%1$s” to “%2$s”.</string>
+    <string name="question_position">Question %1$d of %2$d</string>
+    <string name="question_custom">Your own answer</string>
+    <string name="question_previous">Previous</string>
+    <string name="question_next">Next</string>
+    <string name="question_skip">Skip</string>
+    <string name="question_submit">Submit answers</string>
+    <string name="question_skipped">Skipped</string>
 </resources>

@@ -26,7 +26,7 @@ internal data class AgentRun(
 )
 
 internal data class ToolResult(val output: JSONObject, val state: RunState = RunState.RUNNING, val message: String = "",
-    val clarificationOptions: List<String> = emptyList())
+    val clarificationOptions: List<String> = emptyList(), val questions: JSONArray? = null)
 internal data class SessionMessage(val text: String, val fromUser: Boolean, val references: List<NoteReference> = emptyList())
 
 /** All methods ending in Locked run under RecordStorage.mutex. */
@@ -195,7 +195,7 @@ internal object SessionStore {
             appendLocked(db, run.sessionId, run.id, AgentTranscript.toolResult(call.id, call.name, result.output))
             if (result.state != RunState.RUNNING)
                 settleLocked(context, db, active, result.state, result.message, result.clarificationOptions,
-                    questionId = if (call.name == "ask_user") "${run.id}:${call.id}" else null)
+                    questionId = if (call.name == "ask_user") "${run.id}:${call.id}" else null, questions = result.questions)
             result
         }
     }
@@ -233,6 +233,7 @@ internal object SessionStore {
     fun settleLocked(context: Context, db: SQLiteDatabase, run: AgentRun, state: RunState, message: String,
         clarificationOptions: List<String> = emptyList(),
         questionId: String? = null,
+        questions: JSONArray? = null,
         responseCompleted: Boolean = state == RunState.COMPLETED || state == RunState.WAITING_USER,
     ) {
         val root = checkNotNull(RecordStorage.metadata(context, run.sourceId))
@@ -244,6 +245,7 @@ internal object SessionStore {
         if (waiting) root.put("intakeReview", JSONObject().put("question", message).put("issue", "other").apply {
             if (state == RunState.WAITING_USER && questionId != null) {
                 put("questionId", questionId)
+                if (questions != null) put("questions", questions)
                 if (clarificationOptions.isNotEmpty()) put("options", JSONArray(clarificationOptions))
             }
         })

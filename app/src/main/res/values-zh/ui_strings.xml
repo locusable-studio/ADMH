@@ -391,4 +391,11 @@
     <string name="approval_dissolve_topic">解散主题「%1$s」，%2$d 条原文将独立显示。</string>
     <string name="approval_restore_topic">恢复主题「%1$s」及其 %2$d 条原文的分组关系。</string>
     <string name="approval_rename_topic">将主题「%1$s」重命名为「%2$s」。</string>
+    <string name="question_position">第 %1$d / %2$d 题</string>
+    <string name="question_custom">自定义回答</string>
+    <string name="question_previous">上一题</string>
+    <string name="question_next">下一题</string>
+    <string name="question_skip">跳过</string>
+    <string name="question_submit">提交回答</string>
+    <string name="question_skipped">已跳过</string>
 </resources>

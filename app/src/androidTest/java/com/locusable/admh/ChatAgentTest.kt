@@ -14,6 +14,7 @@ import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.ClarificationAnswer
+import com.locusable.admh.domain.conversation.QuestionReply
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -187,6 +188,39 @@ class ChatAgentTest {
             ConversationMemoryWorker.extract(context, next, config) { _, _, _ ->
                 error("The completed batch must not run again")
             }
+        }
+    }
+
+    @Test fun clarificationBatchReturnsSelectedCustomAndSkippedAnswersToTheSameRun() = runBlocking {
+        isolated { context, source ->
+            val batch = JSONArray()
+                .put(JSONObject().put("question", "包含哪些资料？").put("detail", "可多选")
+                    .put("options", JSONArray(listOf("方案", "预算"))).put("multiple", true))
+                .put(JSONObject().put("question", "标题是什么？"))
+            assertEquals(RunState.WAITING_USER, runner(context, source) { _, _, _ ->
+                response("ask_user", JSONObject().put("questions", batch))
+            }.run())
+            val waiting = checkNotNull(CardRepository.get(context, source.id))
+            val prompt = checkNotNull(ConversationCoordinator.clarification(context, waiting))
+            assertEquals("可多选", prompt.questions.first().detail)
+            val waitingRun = SessionStore.locked(context) { db -> checkNotNull(SessionStore.findLocked(db, source.id)) }
+            suspend fun answer(replies: List<QuestionReply>) = ConversationCoordinator.appendConversation(
+                context, source.id, waiting.revision, "${System.currentTimeMillis()}-${UUID.randomUUID()}",
+                floatArrayOf(0f), "方案、预算、进度；跳过标题", ClarificationAnswer(prompt.id, selected = false, replies = replies))
+            assertNull(answer(listOf(QuestionReply(listOf("无效选项")), QuestionReply(skipped = true))))
+            assertEquals(source.id, answer(listOf(QuestionReply(listOf("方案", "预算"), "进度"), QuestionReply(skipped = true))))
+            assertEquals(RunState.COMPLETED, runner(context, checkNotNull(CardRepository.get(context, source.id))) { _, _, request ->
+                val input = request.getJSONArray("input")
+                val user = (0 until input.length()).map(input::getJSONObject).last { it.optString("role") == "user" }
+                val answer = JSONObject(user.getString("content")).getJSONObject("clarificationAnswer")
+                assertEquals(prompt.id, answer.getString("questionId"))
+                val replies = answer.getJSONArray("answers")
+                assertEquals(JSONArray(listOf("方案", "预算")).toString(), replies.getJSONObject(0).getJSONArray("selected").toString())
+                assertEquals("进度", replies.getJSONObject(0).getString("custom"))
+                assertTrue(replies.getJSONObject(1).getBoolean("skipped"))
+                response("finish", JSONObject().put("message", "已继续"))
+            }.run())
+            assertEquals(waitingRun.id, SessionStore.locked(context) { db -> SessionStore.findLocked(db, source.id)?.id })
         }
     }
 

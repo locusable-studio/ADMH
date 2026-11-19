@@ -14,6 +14,10 @@ import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.capture.CaptureState
 import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.ui.assistant.AgentHomeScreen
+import com.locusable.admh.ui.assistant.ClarificationCard
+import com.locusable.admh.domain.conversation.ClarificationPrompt
+import com.locusable.admh.domain.conversation.ClarificationQuestion
+import com.locusable.admh.domain.conversation.QuestionReply
 import com.locusable.admh.ui.assistant.OperationApprovalPanel
 import com.locusable.admh.domain.conversation.OperationApproval
 import com.locusable.admh.ui.assistant.ConversationViewModel
@@ -64,6 +68,33 @@ class AgentHomeTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("val second = 2", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("已完成").assertIsDisplayed()
         compose.onNodeWithText("val second = 2", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun clarificationCardAdvancesSingleChoiceAndSubmitsMultipleAndSkippedTogether() {
+        val prompt = ClarificationPrompt("questionnaire", emptyList(), listOf(
+            ClarificationQuestion("选哪个项目？", "项目范围", listOf("甲", "乙")),
+            ClarificationQuestion("选哪些资料？", options = listOf("方案", "预算"), multiple = true),
+            ClarificationQuestion("需要标题吗？"),
+        ))
+        var submission: List<QuestionReply>? = null
+        compose.setContent { AdmhTheme { ClarificationCard(prompt, enabled = true) { submission = it } } }
+        compose.onNodeWithText("项目范围").assertIsDisplayed()
+        compose.onNodeWithText("甲").performClick()
+        compose.onNodeWithText("选哪些资料？").assertIsDisplayed()
+        compose.onNodeWithText("方案").performClick()
+        compose.onNodeWithText("预算").performClick()
+        compose.onNodeWithTag("clarification-custom").performScrollTo().performTextInput("进度")
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        compose.onNodeWithText(appText(R.string.question_previous)).performClick()
+        compose.onNodeWithText("甲").assertIsSelected().performClick()
+        compose.onNodeWithTag("clarification-custom").assertTextContains("进度")
+        compose.onNodeWithText(appText(R.string.question_next)).performClick()
+        compose.onNodeWithText(appText(R.string.question_skip)).performClick()
+        compose.runOnIdle { assertNull(submission) }
+        compose.onNodeWithText(appText(R.string.question_submit)).performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(QuestionReply(listOf("甲")), QuestionReply(listOf("方案", "预算"), "进度"), QuestionReply(skipped = true)), submission)
+        }
     }
 
     @Test fun approvalPanelShowsEachChangeAndOnlyAllowsActiveProposals() {
