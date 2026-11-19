@@ -96,8 +96,8 @@ internal fun ClarificationCard(prompt: ClarificationPrompt, enabled: Boolean, on
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
                 if (page > 0) TextButton(onClick = { page-- }, enabled = enabled) { Text(appText(R.string.question_previous)) }
                 TextButton(onClick = {
-                    update(QuestionReply(skipped = true))
-                    if (!last) page++
+                    val next = update(QuestionReply(skipped = true))
+                    if (last) submit(next) else page++
                 }, enabled = enabled && !answer.skipped) { Text(appText(R.string.question_skip)) }
                 Button(onClick = { if (last) submit(answers) else page++ },
                     enabled = enabled && (answer.skipped || answer.selected.isNotEmpty() || answer.custom.isNotBlank())) {

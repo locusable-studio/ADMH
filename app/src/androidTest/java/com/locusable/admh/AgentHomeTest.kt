@@ -90,8 +90,6 @@ class AgentHomeTest {
         compose.onNodeWithTag("clarification-custom").assertTextContains("进度")
         compose.onNodeWithText(appText(R.string.question_next)).performClick()
         compose.onNodeWithText(appText(R.string.question_skip)).performClick()
-        compose.runOnIdle { assertNull(submission) }
-        compose.onNodeWithText(appText(R.string.question_submit)).performClick()
         compose.runOnIdle {
             assertEquals(listOf(QuestionReply(listOf("甲")), QuestionReply(listOf("方案", "预算"), "进度"), QuestionReply(skipped = true)), submission)
         }
