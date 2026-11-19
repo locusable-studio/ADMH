@@ -22,13 +22,15 @@ internal object ChatAgentProtocol {
     private val descriptions = mapOf(
         "search_topics" to "按关键词和时间范围查找对话主题。",
         "read_topic" to "按 ID 分页读取对话主题。",
+        "rename_topic" to "按主题 ID 和版本提出重命名，等待用户确认。",
+        "dissolve_topic" to "按主题 ID 和版本提出解散。原文独立显示，等待用户确认。",
         "memory_overview" to "查看指定时间范围内的记忆概览。",
         "read_memory_context" to "读取指定记忆附近的对话。",
         "search_memory" to "按内容、说话人和时间查找记忆。",
         "read_memory" to "按 ID 分页读取记忆原文。",
         "search_notes" to "查找笔记或事项，返回可用于后续读取的卡片。",
         "read_note" to "按 ID 分页读取卡片及其当前版本。",
-        "apply_changes" to "提交卡片变更，涉及确认时返回待确认提案。",
+        "apply_changes" to "提交卡片变更，删除卡片须确认。",
         "set_reminder" to "按卡片 ID 和版本提交提醒变更。",
         "undo_changes" to "按变更 ID 请求撤销。",
         "list_changes" to "分页查看已记录的变更。",
@@ -43,7 +45,7 @@ internal object ChatAgentProtocol {
         val structured = JSONObject(CardExtractionTool.outputSchema.toString())
         structured.put("anyOf", structured.remove("oneOf"))
         val change = JsonSchema.obj(
-            "operation" to JsonSchema.string("create", "edit", "complete", "cancel_reminder"),
+            "operation" to JsonSchema.string("create", "edit", "complete", "cancel_reminder", "delete"),
             "id" to JsonSchema.string(), "revision" to integer(),
             "content" to JsonSchema.string(), "title" to JsonSchema.string(), "tags" to strings(),
             "edits" to JsonSchema.array(JsonSchema.obj("before" to JsonSchema.string(), "after" to JsonSchema.string())),
@@ -54,6 +56,9 @@ internal object ChatAgentProtocol {
             "search_topics" to JsonSchema.obj("query" to JsonSchema.string(), "after" to integer(), "before" to integer(),
                 "offset" to integer(), "limit" to integer(), required = listOf("query")),
             "read_topic" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to integer(), required = listOf("id")),
+            "rename_topic" to JsonSchema.obj("key" to JsonSchema.string(), "id" to JsonSchema.string(),
+                "revision" to integer(), "title" to JsonSchema.string()),
+            "dissolve_topic" to JsonSchema.obj("key" to JsonSchema.string(), "id" to JsonSchema.string(), "revision" to integer()),
             "memory_overview" to JsonSchema.obj("after" to integer(), "before" to integer(), "offset" to integer(), required = emptyList()),
             "read_memory_context" to JsonSchema.obj("id" to JsonSchema.string(), "before" to integer(), "after" to integer(), required = listOf("id")),
             "search_memory" to JsonSchema.obj("speaker" to JsonSchema.string(), "query" to JsonSchema.string(), "after" to integer(), "before" to integer(),

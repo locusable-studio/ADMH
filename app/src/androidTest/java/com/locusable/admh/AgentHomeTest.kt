@@ -3,6 +3,7 @@ package com.locusable.admh
 import android.app.Application
 import android.content.ContextWrapper
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -11,6 +12,7 @@ import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.capture.CaptureState
 import com.locusable.admh.ui.assistant.AgentHomeScreen
 import com.locusable.admh.ui.assistant.ConversationViewModel
+import com.locusable.admh.ui.assistant.ConversationMessageText
 import com.locusable.admh.ui.theme.AdmhTheme
 import java.io.File
 import org.junit.Rule
@@ -19,6 +21,20 @@ import org.junit.Assert.*
 
 class AgentHomeTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun assistantRendersMarkdownBeforeTheStreamFinishes() {
+        val reply = mutableStateOf("# 更新进度\n\n- **已完成**")
+        compose.setContent {
+            AdmhTheme { ConversationMessageText(reply.value, fromUser = false, streaming = true) }
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("已完成").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("更新进度").assertIsDisplayed()
+        compose.runOnIdle { reply.value += "\n\n```kotlin\nval first = 1\nval second = 2" }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("val second = 2", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("已完成").assertIsDisplayed()
+        compose.onNodeWithText("val second = 2", substring = true).assertIsDisplayed()
+    }
+
     @Test fun homeUsesTextAndSeparatesMemoriesFromCards() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val root = File(app.cacheDir, "agent-home-${System.nanoTime()}").apply { mkdirs() }

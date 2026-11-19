@@ -1,0 +1,124 @@
+package com.locusable.admh.data.memory
+
+import android.database.sqlite.SQLiteDatabase
+import com.locusable.admh.tools.canonicalJson
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal object TopicChanges {
+    fun plan(db: SQLiteDatabase, id: String, revision: Int, title: String?): JSONObject {
+        val before = requireNotNull(snapshot(db, id)) { "主题不存在" }
+        require(before.getInt("revision") == revision) { "主题版本已变化，请重新读取" }
+        val after = JSONObject(before.toString()).put("revision", revision + 1)
+        if (title == null) after.put("present", false)
+        else {
+            val name = title.trim()
+            require(name.isNotEmpty() && name.length <= 100) { "主题标题须为 1 至 100 个字符" }
+            require(name != displayTitle(before)) { "新标题与当前标题相同" }
+            after.put("title", name)
+        }
+        return change(id, before, after)
+    }
+
+    fun undo(db: SQLiteDatabase, change: JSONObject): JSONObject {
+        verify(db, change, "after")
+        val before = change.getJSONObject("after")
+        val after = JSONObject(change.getJSONObject("before").toString())
+            .put("revision", before.getInt("revision") + 1)
+        return change(change.getString("id"), before, after)
+    }
+
+    fun verify(db: SQLiteDatabase, change: JSONObject, side: String = "before") {
+        val id = change.getString("id")
+        val expected = change.getJSONObject(side)
+        val current = snapshot(db, id)
+        if (expected.getBoolean("present")) {
+            require(canonicalJson(current) == canonicalJson(expected)) { "主题已变化，请重新读取并提出变更" }
+        } else {
+            require(current == null && sources(expected).all { source ->
+                db.rawQuery("""
+                    SELECT 1 FROM memory_topic_standalone u
+                    WHERE u.memory_id=? AND NOT EXISTS (
+                        SELECT 1 FROM memory_topic_source s WHERE s.memory_id=u.memory_id
+                    )
+                """.trimIndent(), arrayOf(source)).use { it.moveToFirst() }
+            }) { "主题原文已重新分组，无法恢复旧分组" }
+        }
+    }
+
+    fun apply(db: SQLiteDatabase, change: JSONObject): JSONObject {
+        val id = change.getString("id")
+        val before = change.getJSONObject("before")
+        val after = change.getJSONObject("after")
+        val present = after.getBoolean("present")
+        if (!present) {
+            db.execSQL("""
+                INSERT INTO memory_topic_standalone(memory_id)
+                SELECT memory_id FROM memory_topic_source WHERE topic_id=?
+            """.trimIndent(), arrayOf(id))
+            db.execSQL("DELETE FROM memory_topic WHERE id=?", arrayOf(id))
+        } else if (before.getBoolean("present")) {
+            db.execSQL("UPDATE memory_topic SET title=?,revision=? WHERE id=?",
+                arrayOf<Any>(after.getString("title"), after.getInt("revision"), id))
+        } else {
+            if (!after.getBoolean("closed")) {
+                require(!db.rawQuery(
+                    "SELECT 1 FROM memory_topic WHERE closed=0 OR (started_at,id)>(?,?) LIMIT 1",
+                    arrayOf(after.getLong("started_at").toString(), id),
+                ).use { it.moveToFirst() }) { "已有后续主题，不能恢复为进行中的主题" }
+            }
+            db.execSQL("""
+                INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed,provisional_title)
+                VALUES(?,?,?,?,?,?,?,?)
+            """.trimIndent(), arrayOf<Any>(id, after.getString("title"), after.getString("summary"),
+                after.getLong("started_at"), after.getLong("ended_at"), after.getInt("revision"),
+                if (after.getBoolean("closed")) 1 else 0, after.getString("provisional_title")))
+            for (source in sources(after)) {
+                db.execSQL("DELETE FROM memory_topic_standalone WHERE memory_id=?", arrayOf(source))
+                db.execSQL("INSERT INTO memory_topic_source(memory_id,topic_id) VALUES(?,?)", arrayOf(source, id))
+            }
+            after.optJSONObject("draft")?.let { draft ->
+                db.execSQL("INSERT INTO memory_topic_draft(topic_id,cursor_at,cursor_id,title,summary) VALUES(?,?,?,?,?)",
+                    arrayOf<Any>(id, draft.getLong("cursor_at"), draft.getString("cursor_id"),
+                        draft.getString("title"), draft.getString("summary")))
+            }
+        }
+        MemoryTopics.changes.value++
+        return JSONObject().put("id", id).put("title", displayTitle(after))
+            .put("revision", after.getInt("revision")).put("dissolved", !present)
+    }
+
+    fun description(change: JSONObject): String {
+        val before = change.getJSONObject("before")
+        val after = change.getJSONObject("after")
+        return when {
+            !after.getBoolean("present") -> "解散主题「${displayTitle(before)}」，${sources(before).size} 条原文将独立显示。"
+            !before.getBoolean("present") -> "恢复主题「${displayTitle(after)}」及其 ${sources(after).size} 条原文的分组关系。"
+            else -> "将主题「${displayTitle(before)}」重命名为「${displayTitle(after)}」。"
+        }
+    }
+
+    private fun change(id: String, before: JSONObject, after: JSONObject) =
+        JSONObject().put("kind", "topic").put("id", id).put("before", before).put("after", after)
+
+    private fun displayTitle(topic: JSONObject) = topic.getString("title").ifBlank { topic.getString("provisional_title") }
+
+    private fun sources(topic: JSONObject): List<String> {
+        val ids = topic.getJSONArray("source_ids")
+        return List(ids.length(), ids::getString)
+    }
+
+    private fun snapshot(db: SQLiteDatabase, id: String): JSONObject? {
+        val topic = MemoryTopics.topic(db, id) ?: return null
+        val draft = db.rawQuery(
+            "SELECT cursor_at,cursor_id,title,summary FROM memory_topic_draft WHERE topic_id=?", arrayOf(id),
+        ).use {
+            if (it.moveToFirst()) JSONObject().put("cursor_at", it.getLong(0)).put("cursor_id", it.getString(1))
+                .put("title", it.getString(2)).put("summary", it.getString(3)) else JSONObject.NULL
+        }
+        return JSONObject().put("present", true).put("title", topic.title).put("summary", topic.summary)
+            .put("started_at", topic.startedAt).put("ended_at", topic.endedAt).put("revision", topic.revision)
+            .put("closed", topic.closed).put("provisional_title", topic.provisionalTitle)
+            .put("source_ids", JSONArray(MemoryTopics.sourceIds(db, id))).put("draft", draft)
+    }
+}

@@ -46,7 +46,7 @@ internal class ChatAgent(
     private val context: Context,
     private val source: CardRecord,
     private val config: AiConfig,
-    private val request: suspend (AiConfig, AiProfile, JSONObject) -> String = ResponsesClient::request,
+    private val request: (suspend (AiConfig, AiProfile, JSONObject) -> String)? = null,
     private val ready: suspend () -> Boolean = { AiSettings.ready(context) },
 ) : SessionJournal<JSONObject, ToolCall> {
     companion object {
@@ -57,6 +57,7 @@ internal class ChatAgent(
     private var turnAt = source.createdAt
     private var currentWindow: QueryWindow? = null
     private var previousWindow: QueryWindow? = null
+    private var stream: ChatPreview.Stream? = null
     private val workspace = CardWorkspace(context)
     private val settingsRevision = AiSettings.changes.value
     private val tools = ToolsService<RunState>().apply {
@@ -84,7 +85,9 @@ internal class ChatAgent(
                             .put("current", currentWindow?.json() ?: JSONObject.NULL)
                             .put("previous", previousWindow?.json() ?: JSONObject.NULL),
                         advertisedTools = tools.schemas())
-                    ChatAgentProtocol.decode(request(config, AiProfile.GENERAL, body))
+                    val response = request?.invoke(config, AiProfile.GENERAL, body)
+                        ?: requestWithPreview(body)
+                    ChatAgentProtocol.decode(response)
                 }).run()
 
         } catch (error: CancellationException) { throw error }
@@ -94,6 +97,24 @@ internal class ChatAgent(
                     else com.locusable.admh.appText(com.locusable.admh.R.string.chat_request_failed, ResponsesClient.userMessage(error)))
             }
             RunState.FAILED
+        } finally {
+            stream?.close()
+            stream = null
+        }
+    }
+
+    private suspend fun requestWithPreview(body: JSONObject): String {
+        stream?.close()
+        val currentStream = ChatPreview.start(context, source.id, source.revision).also { stream = it }
+        val preview = StringBuilder()
+        var lastPreviewAt = -1L
+        return ResponsesClient.requestStreaming(config, AiProfile.GENERAL, body) { delta ->
+            preview.append(delta)
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (lastPreviewAt < 0 || now - lastPreviewAt >= 33) {
+                lastPreviewAt = now
+                currentStream.publish(preview.toString())
+            }
         }
     }
 
@@ -116,6 +137,7 @@ internal class ChatAgent(
     }
 
     private suspend fun executeRegistered(call: ToolCall): RunState {
+        if (call.name != "finish") stream?.close()
 
         checkSettings()
         val result = try {
@@ -152,6 +174,7 @@ internal class ChatAgent(
                             ToolResult(com.locusable.admh.data.memory.MemoryTopicTools.read(db,
                                 args.getString("id"), args.optInt("offset", 0), args.optInt("limit", 10)))
                         }
+                        "rename_topic", "dissolve_topic" -> workspace.changeTopic(db, active, call)
                         "memory_overview" -> {
                             val args = call.arguments
                             ToolResult(com.locusable.admh.data.memory.MemoryContextTools.overview(db,
@@ -196,14 +219,23 @@ internal class ChatAgent(
                             require(offset in 0..100_000)
                             val changes = JSONArray()
                             db.rawQuery("SELECT id, run_id, snapshots, created_at, undone FROM harness_change WHERE created_at>=? AND created_at<? ORDER BY created_at DESC, rowid DESC LIMIT 21 OFFSET ?", arrayOf(queryWindow.after.toString(), queryWindow.before.toString(), offset.toString())).use { cursor ->
-                                while (cursor.moveToNext()) changes.put(JSONObject().put("change_id", cursor.getString(0)).put("run_id", cursor.getString(1))
-                                    .put("notes", JSONArray().apply {
-                                        val snapshots = JSONArray(cursor.getString(2))
-                                        for (index in 0 until snapshots.length()) {
-                                            val snapshot = snapshots.getJSONObject(index)
-                                            put(JSONObject().put("source_id", snapshot.getString("id")).put("content", snapshot.getJSONObject("after").optString("text").take(200)))
+                                while (cursor.moveToNext()) {
+                                    val notes = JSONArray()
+                                    val topics = JSONArray()
+                                    val snapshots = JSONArray(cursor.getString(2))
+                                    for (index in 0 until snapshots.length()) {
+                                        val snapshot = snapshots.getJSONObject(index)
+                                        if (snapshot.optString("kind") == "topic") {
+                                            topics.put(JSONObject().put("topic_id", snapshot.getString("id"))
+                                                .put("description", com.locusable.admh.data.memory.TopicChanges.description(snapshot)))
+                                        } else {
+                                            notes.put(JSONObject().put("source_id", snapshot.getString("id"))
+                                                .put("content", snapshot.getJSONObject("after").optString("text").take(200)))
                                         }
-                                    }).put("at", cursor.getLong(3)).put("undone", cursor.getInt(4) != 0))
+                                    }
+                                    changes.put(JSONObject().put("change_id", cursor.getString(0)).put("run_id", cursor.getString(1))
+                                        .put("notes", notes).put("topics", topics).put("at", cursor.getLong(3)).put("undone", cursor.getInt(4) != 0))
+                                }
                             }
                             val more = changes.length() > 20
                             if (more) changes.remove(20)
@@ -297,7 +329,7 @@ internal class ChatAgent(
         val pending = pending()?.takeIf { it.name == "authorized_changes" }
         val decision = if (pending != null && stillValid) AuthorizationOutcome.valueOf(pending.arguments.getString("outcome")) else if (stillValid) {
             checkSettings()
-            AuthorizationSkill.decide(config, proposal, context(), request)
+            AuthorizationSkill.decide(config, proposal, context(), request ?: ResponsesClient::request)
         } else AuthorizationOutcome.REVISE
         checkSettings()
         val id = "authorization:${proposal.getString("call_id")}:${run.inputCount}"
@@ -340,8 +372,10 @@ internal class ChatAgent(
         val notes = output.optJSONArray("notes") ?: return
         withContext(NonCancellable) {
             for (index in 0 until notes.length()) {
-                val id = notes.getJSONObject(index).getString("id")
+                val note = notes.getJSONObject(index)
+                val id = note.getString("id")
                 try {
+                    if (note.optBoolean("deleted")) ReminderManager.cancel(context, id)
                     val source = RecordStorage.sourceId(id)
                     CardRepository.list(context).filter { it.sourceId == source }.forEach { ReminderManager.schedule(context, it) }
                 } catch (_: Exception) { /* Startup reconciliation retries platform scheduling. */ }

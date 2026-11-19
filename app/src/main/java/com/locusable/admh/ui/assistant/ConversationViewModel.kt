@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import com.locusable.admh.application.conversation.ConversationController
+import com.locusable.admh.application.conversation.ChatPreview
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.ClarificationAnswer
@@ -18,6 +19,7 @@ class ConversationViewModel internal constructor(application: Application, conte
     val models = SpeechModelStore.get(application)
     internal val recordings = CardRepository.changes.map { CardRepository.list(context) }
     internal val homeAssistantContent = controller.homeAssistantContent
+    internal val chatPreviews = ChatPreview.observe(context)
     internal suspend fun loadOlderMessages(session: String, before: Long) = controller.loadOlderMessages(session, before)
     internal suspend fun cancelTask(record: CardRecord) = controller.cancelTask(record)
     internal suspend fun sendText(text: String, turnId: String = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}",

@@ -78,7 +78,7 @@ internal object RecordStorage {
     internal fun metadata(context: Context, id: String): JSONObject? = database(context).read(sourceId(id))
 
     internal fun entry(root: JSONObject?, id: String): JSONObject? {
-        if (sourceId(id) == id) return root
+        if (sourceId(id) == id) return root?.takeUnless { it.optBoolean("deleted") }
         val cards = root?.optJSONArray("cards") ?: return null
         return (0 until cards.length()).map { cards.getJSONObject(it) }.firstOrNull { it.optString("id") == id && !it.optBoolean("deleted") }
     }
@@ -96,29 +96,28 @@ internal object RecordStorage {
         val turn = root.optString("conversationAudio")?.takeIf { validId(it) }
         val audio = if (turn == null) File(directory(context), "$source.wav")
             else File(directory(context), ".conversation-audio/$source/$turn.wav")
-        val record = entry(root, id)
-        if (source != id && record == null) return null
-        val text = if (record?.optString("category") == "note" && record.optString("aiState") == "ready")
-            record.optString("noteText").ifBlank { record.optString("text") } else record?.optString("text").orEmpty()
+        val record = entry(root, id) ?: return null
+        val text = if (record.optString("category") == "note" && record.optString("aiState") == "ready")
+            record.optString("noteText").ifBlank { record.optString("text") } else record.optString("text")
         if (text.isBlank()) return null
         val ledger = LedgerEntry.read(record)
         val measurement = MeasurementEntry.read(record)
-        val category = when (val saved = record?.optString("category", "note") ?: "note") {
+        val category = when (val saved = record.optString("category", "note")) {
             "ledger" -> if (ledger == null) "note" else saved
             "measurement" -> if (measurement == null) "note" else saved
             else -> saved
         }
         return CardRecord(id, audio, text, id.substringBefore('-').toLongOrNull() ?: audio.lastModified(),
             root.optInt("durationMillis", ((audio.length() - 44).coerceAtLeast(0) / 32).toInt()),
-            category, record?.optString("aiState", "ready") ?: "ready",
-            record?.optString("reminderText", "") ?: "", record?.optLong("reminderAt", 0)?.takeIf { it > 0 },
-            record?.optString("reminderState", "none") ?: "none", record?.optInt("revision", 0) ?: 0,
-            record?.optString("zoneId", java.time.ZoneId.systemDefault().id) ?: java.time.ZoneId.systemDefault().id,
-            record?.optString("aiError", "") ?: "", readItems(record), record?.optBoolean("archived", false) ?: false, record?.optInt("colorIndex", 0) ?: 0, ledger, measurement, source, root.optString("sourceText", root.optString("text", text)), record?.optBoolean("vectorEligible", false) ?: false,
-            root.optString("harnessSessionId"), record?.optString("title").orEmpty(),
-            record?.optJSONArray("tags")?.let { values -> (0 until values.length()).map { values.getString(it) } }.orEmpty(),
-            record?.optJSONArray("memorySources")?.let { values -> (0 until values.length()).map { values.getString(it) } }.orEmpty(),
-            suggestedReminderAt = record?.optLong("suggestedReminderAt", 0)?.takeIf { it > 0 })
+            category, record.optString("aiState", "ready"),
+            record.optString("reminderText"), record.optLong("reminderAt", 0).takeIf { it > 0 },
+            record.optString("reminderState", "none"), record.optInt("revision"),
+            record.optString("zoneId", java.time.ZoneId.systemDefault().id),
+            record.optString("aiError"), readItems(record), record.optBoolean("archived"), record.optInt("colorIndex"), ledger, measurement, source, root.optString("sourceText", root.optString("text", text)), record.optBoolean("vectorEligible"),
+            root.optString("harnessSessionId"), record.optString("title"),
+            record.optJSONArray("tags")?.let { values -> (0 until values.length()).map { values.getString(it) } }.orEmpty(),
+            record.optJSONArray("memorySources")?.let { values -> (0 until values.length()).map { values.getString(it) } }.orEmpty(),
+            suggestedReminderAt = record.optLong("suggestedReminderAt", 0).takeIf { it > 0 })
     }
 
     internal fun readItems(record: JSONObject?): List<ItemLocation> {

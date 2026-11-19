@@ -1,0 +1,46 @@
+package com.locusable.admh.ai
+
+import java.io.FilterInputStream
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.nio.charset.CodingErrorAction
+import org.json.JSONObject
+
+internal object ResponsesStream {
+    fun read(input: InputStream, ensureActive: () -> Unit, onText: (String) -> Unit): String {
+        val bounded = object : FilterInputStream(input) {
+            var remaining = 8 * 1024 * 1024
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (length == 0) return 0
+                check(remaining > 0) { "流式响应过大" }
+                return super.read(buffer, offset, minOf(length, remaining)).also { if (it > 0) remaining -= it }
+            }
+        }
+        val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        val reader = InputStreamReader(bounded, decoder).buffered()
+        val data = StringBuilder()
+        while (true) {
+            ensureActive()
+            val line = reader.readLine() ?: break
+            if (line.startsWith("data:")) {
+                if (data.isNotEmpty()) data.append('\n')
+                data.append(line.removePrefix("data:").removePrefix(" "))
+            }
+            if (line.isNotEmpty() || data.isEmpty()) continue
+
+            val payload = data.toString()
+            data.clear()
+            if (payload == "[DONE]") break
+            val event = JSONObject(payload)
+            ensureActive()
+            when (event.optString("type")) {
+                "response.output_text.delta" -> onText(event.getString("delta"))
+                "response.completed" -> return event.getJSONObject("response").toString()
+                "error", "response.failed", "response.incomplete" -> error("模型流式响应未完成，请重试")
+            }
+        }
+        error("模型流式响应提前结束，请重试")
+    }
+}

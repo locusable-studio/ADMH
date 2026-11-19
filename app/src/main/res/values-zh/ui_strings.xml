@@ -363,7 +363,7 @@
     <string name="memory_daily_highlight_entry">%1$s：%2$s</string>
     <string name="permission_optional">可选</string>
     <string name="collection_search_day">搜索当天内容</string>
-    <string name="capture_on_status">录音中</string>
+    <string name="capture_on_status">持续录音中</string>
     <string name="capture_off_status">录音已关闭</string>
     <string name="chat_voice_finish">结束语音输入</string>
     <string name="settings_preferences_section">偏好</string>

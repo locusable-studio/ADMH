@@ -362,8 +362,8 @@
     <string name="memory_daily_highlight_entry">%1$s: %2$s</string>
     <string name="permission_optional">Optional</string>
     <string name="collection_search_day">Search this day</string>
-    <string name="capture_on_status">Recording</string>
-    <string name="capture_off_status">Recording off</string>
+    <string name="capture_on_status">Continuous recording</string>
+    <string name="capture_off_status">Recording is off</string>
     <string name="chat_voice_finish">Finish voice input</string>
     <string name="settings_preferences_section">Preferences</string>
     <string name="settings_maintenance_section">System and maintenance</string>

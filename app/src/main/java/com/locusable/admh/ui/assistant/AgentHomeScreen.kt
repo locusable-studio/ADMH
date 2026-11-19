@@ -40,6 +40,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     onOpenNotes: () -> Unit, onOpenMemories: () -> Unit,
     onCapture: (Boolean) -> Unit, onOpenPrerequisite: (String) -> Unit = { onOpenSettings() }) {
     val content by voice.homeAssistantContent.collectAsState(initial = AssistantContentState())
+    val chatPreviews by voice.chatPreviews.collectAsState(initial = emptyList())
     val capture by AmbientRecorder.state.collectAsState()
     val typing = WindowInsets.isImeVisible
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -74,8 +75,11 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     val scope = rememberCoroutineScope()
     val current = content.conversation
     val running = current?.aiState == "pending"
+    val preview = if (running) chatPreviews.firstOrNull {
+        it.sourceId == current.id && it.revision == current.revision && it.text.isNotBlank()
+    }?.text else null
     val status = when (current?.aiState) {
-        "pending" -> appText(R.string.conversation_processing)
+        "pending" -> preview ?: appText(R.string.conversation_processing)
         "needs_confirmation" -> clarificationQuestion(content.issue)
         "awaiting_model" -> appText(R.string.conversation_model_required)
         "error" -> current.aiError.takeIf { it.isNotBlank() }
@@ -225,7 +229,8 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                             }
                             com.locusable.admh.ui.components.ConversationBubble(message.fromUser) {
                                 ConversationMessageText(message.text, message.fromUser,
-                                    style = MaterialTheme.typography.bodyMedium)
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    streaming = preview != null && message.key == "status:${current?.id}")
                             }
                             val options = content.clarification?.options.orEmpty()
                             if (current?.aiState == "needs_confirmation" && message.key == "status:${current.id}" &&

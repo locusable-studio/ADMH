@@ -10,6 +10,7 @@ import com.locusable.admh.application.intake.DraftPreparer
 import com.locusable.admh.application.intake.ExtractionInput
 import com.locusable.admh.data.RecordStorage
 import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.memory.TopicChanges
 import com.locusable.admh.data.session.AgentRun
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.session.ToolResult
@@ -114,6 +115,7 @@ internal class CardWorkspace(private val context: Context) {
         val before = linkedMapOf<String, JSONObject?>()
         val targets = mutableSetOf<String>()
         val noteIds = mutableListOf<String>()
+        val deletedIds = mutableListOf<String>()
         for (index in 0 until changes.length()) {
             val change = changes.getJSONObject(index)
             require(change.keys().asSequence().all { it in setOf("operation", "id", "revision", "content", "title", "tags", "edits", "sources", "memory_sources", "structured") ||
@@ -245,6 +247,11 @@ internal class CardWorkspace(private val context: Context) {
                     require(record!!.category == "todo") { "只有待办可以标记完成" }
                     note.put("reminderState", "completed").put("reminderAt", 0)
                 }
+                "delete" -> {
+                    requireOnlyOperation(change)
+                    note.put("deleted", true)
+                    deletedIds.add(id)
+                }
                 else -> error("未知笔记操作")
             }
             if (record != null) note.put("revision", record.revision + 1)
@@ -252,12 +259,27 @@ internal class CardWorkspace(private val context: Context) {
             noteIds.add(id)
         }
         return JSONObject().put("key", key).put("request", canonicalJson(changes)).put("note_ids", JSONArray(noteIds))
+            .put("deleted_ids", JSONArray(deletedIds))
             .put("snapshots", JSONArray(roots.map { (id, after) -> JSONObject().put("id", id).put("before", before[id] ?: JSONObject.NULL).put("after", after) }))
+    }
+
+    fun changeTopic(db: SQLiteDatabase, run: AgentRun, call: ToolCall): ToolResult {
+        val args = call.arguments
+        val key = args.getString("key")
+        require(key.isNotBlank() && key.length <= 120)
+        val request = canonicalJson(JSONObject(args.toString()).put("operation", call.name))
+        applied(db, run, key, request)?.let { return it }
+        val title = if (call.name == "rename_topic") args.getString("title") else null
+        val snapshot = TopicChanges.plan(db, args.getString("id"), args.getInt("revision"), title)
+        return apply(db, run, call, JSONObject().put("key", key).put("request", request)
+            .put("note_ids", JSONArray()).put("snapshots", JSONArray().put(snapshot)))
     }
 
     fun apply(db: SQLiteDatabase, run: AgentRun, call: ToolCall, plan: JSONObject, approved: Boolean = false): ToolResult {
         applied(db, run, plan.getString("key"), plan.getString("request"))?.let { return it }
         val snapshots = plan.getJSONArray("snapshots")
+        val topicChange = snapshots.optJSONObject(0)?.takeIf { it.optString("kind") == "topic" }
+        val deletedIds = plan.optJSONArray("deleted_ids") ?: JSONArray()
         for (index in 0 until snapshots.length()) {
             val after = snapshots.getJSONObject(index).getJSONObject("after")
             require(!after.optBoolean("archived") || after.optBoolean("conversationOnly")) { "归档功能已移除，请重新提出卡片修改" }
@@ -265,14 +287,20 @@ internal class CardWorkspace(private val context: Context) {
                 repeat(cards.length()) { require(!cards.getJSONObject(it).optBoolean("archived")) { "归档功能已移除" } }
             }
         }
-        verifySnapshots(snapshots)
-        if (!approved && requiresConfirmation(snapshots, plan.getJSONArray("note_ids").length())) return propose(db, run, call, plan)
-        val records = linkedMapOf<String, JSONObject>()
-        for (index in 0 until snapshots.length()) {
-            val snapshot = snapshots.getJSONObject(index)
-            records[snapshot.getString("id")] = snapshot.getJSONObject("after")
+        if (topicChange != null) TopicChanges.verify(db, topicChange) else verifySnapshots(snapshots)
+        if (!approved && (topicChange != null || deletedIds.length() > 0 ||
+                requiresConfirmation(snapshots, plan.getJSONArray("note_ids").length()))) {
+            return propose(db, run, call, plan)
         }
-        RecordStorage.database(context).saveAll(records)
+        val records = linkedMapOf<String, JSONObject>()
+        val topicResult = if (topicChange != null) TopicChanges.apply(db, topicChange) else {
+            for (index in 0 until snapshots.length()) {
+                val snapshot = snapshots.getJSONObject(index)
+                records[snapshot.getString("id")] = snapshot.getJSONObject("after")
+            }
+            RecordStorage.database(context).saveAll(records)
+            null
+        }
         val id = UUID.randomUUID().toString()
         db.execSQL("INSERT INTO harness_change(id, run_id, call_id, snapshots, operation_key, request, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             arrayOf(id, run.id, call.id, snapshots.toString(), plan.getString("key"), plan.getString("request"), System.currentTimeMillis()))
@@ -281,7 +309,8 @@ internal class CardWorkspace(private val context: Context) {
         db.execSQL("UPDATE harness_run SET proposal = NULL WHERE id = ?", arrayOf(run.id))
         val source = checkNotNull(RecordStorage.metadata(context, run.sourceId))
         source.remove("operationConfirmation")
-        source.put("aiError", "已保存${plan.getJSONArray("note_ids").length()}项笔记变更，正在继续处理。")
+        source.put("aiError", if (topicResult != null) "已保存主题变更，正在继续处理。"
+            else "已保存${plan.getJSONArray("note_ids").length()}项笔记变更，正在继续处理。")
         RecordStorage.persist(context, run.sourceId, source)
         RecordStorage.markChanged(context, run.sourceId)
         val notes = plan.getJSONArray("note_ids")
@@ -289,7 +318,11 @@ internal class CardWorkspace(private val context: Context) {
         for (index in 0 until notes.length()) RecordStorage.read(context, notes.getString(index))?.let { record ->
             revisions.put(JSONObject().put("id", record.id).put("revision", record.revision).put("archived", record.archived))
         }
+        for (index in 0 until deletedIds.length()) {
+            revisions.put(JSONObject().put("id", deletedIds.getString(index)).put("deleted", true))
+        }
         return ToolResult(JSONObject().put("status", "committed").put("change_id", id).put("notes", revisions)
+            .apply { if (topicResult != null) put("topic", topicResult) }
             .put("message", "变更已持久化；同一key重试不会重复写入，可通过change_id撤销。"))
     }
 
@@ -310,6 +343,10 @@ internal class CardWorkspace(private val context: Context) {
         val notes = mutableListOf<String>()
         for (index in 0 until snapshots.length()) {
             val snapshot = snapshots.getJSONObject(index)
+            if (snapshot.optString("kind") == "topic") {
+                inverse.put(TopicChanges.undo(db, snapshot))
+                continue
+            }
             val id = snapshot.getString("id")
             val current = checkNotNull(RecordStorage.metadata(context, id)) { "笔记已删除，不能撤销" }
             require(canonicalJson(current) == canonicalJson(snapshot.getJSONObject("after"))) { "笔记在该变更后已修改，不能覆盖后来的修改；请重新读取" }
@@ -361,11 +398,26 @@ internal class CardWorkspace(private val context: Context) {
 
     private fun propose(db: SQLiteDatabase, run: AgentRun, call: ToolCall, plan: JSONObject): ToolResult {
         val expires = System.currentTimeMillis() + 300_000
-        val details = (0 until plan.getJSONArray("snapshots").length()).joinToString("\n\n") { index ->
-            val snapshot = plan.getJSONArray("snapshots").getJSONObject(index)
-            val before = snapshot.optJSONObject("before")
-            val after = snapshot.getJSONObject("after")
-            "${if (before == null) "新建" else if (after.optString("reminderState") == "completed") "完成" else "修改"} ${after.optString("title").ifBlank { after.optString("text") }.take(160)}"
+        val snapshots = plan.getJSONArray("snapshots")
+        val notes = plan.getJSONArray("note_ids")
+        val roots = (0 until snapshots.length()).associate {
+            val snapshot = snapshots.getJSONObject(it)
+            snapshot.getString("id") to snapshot
+        }
+        val topicChange = snapshots.optJSONObject(0)?.takeIf { it.optString("kind") == "topic" }
+        val details = topicChange?.let(TopicChanges::description) ?: (0 until notes.length()).joinToString("\n\n") { index ->
+            val id = notes.getString(index)
+            val snapshot = roots.getValue(RecordStorage.sourceId(id))
+            val before = RecordStorage.entry(snapshot.optJSONObject("before"), id)
+            val after = RecordStorage.entry(snapshot.getJSONObject("after"), id)
+            val action = when {
+                after == null -> "删除"
+                before == null -> "新建"
+                after.optString("reminderState") == "completed" -> "完成"
+                else -> "修改"
+            }
+            val note = checkNotNull(after ?: before)
+            "$action ${note.optString("title").ifBlank { note.optString("text") }.take(160)}"
         }
         val proposal = JSONObject().put("plan", plan).put("call_id", call.id).put("session", ConfirmationSession.current)
             .put("expires_at", expires).put("input_count", run.inputCount)

@@ -31,7 +31,7 @@ internal fun SQLiteDatabase.createMemoryTopics() {
 internal object MemoryTopics {
     val changes = MutableStateFlow(0L)
 
-    private fun sourceIds(db: SQLiteDatabase, id: String): List<String> = db.rawQuery("""
+    internal fun sourceIds(db: SQLiteDatabase, id: String): List<String> = db.rawQuery("""
         SELECT m.id FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id
         WHERE s.topic_id=? ORDER BY m.started_at,m.rowid
     """.trimIndent(), arrayOf(id)).use { cursor ->

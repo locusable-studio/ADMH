@@ -10,7 +10,7 @@ import com.locusable.admh.domain.memory.TopicText
 
 internal object ClosedTopicSummaries {
     suspend fun next(context: Context): ClosedTopicBatch? = SessionStore.locked(context) { db ->
-        val topic = db.rawQuery("SELECT id FROM memory_topic WHERE closed=1 AND title='' ORDER BY started_at,id LIMIT 1",null).use {
+        val topic = db.rawQuery("SELECT id FROM memory_topic WHERE closed=1 AND summary='' ORDER BY started_at,id LIMIT 1",null).use {
             if (it.moveToFirst()) checkNotNull(MemoryTopics.topic(db,it.getString(0))) else return@locked null
         }
         var at = -1L
@@ -42,15 +42,18 @@ internal object ClosedTopicSummaries {
     suspend fun commit(context: Context, batch: ClosedTopicBatch, text: TopicText, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db ->
         text.validate()
         db.inTransaction {
-            val current = checkNotNull(MemoryTopics.topic(db,batch.topic.id))
-            if (current.title.isNotBlank()) { onCommitted(); return@inTransaction }
-            check(current.closed && current.revision == batch.topic.revision)
+            val current = MemoryTopics.topic(db, batch.topic.id)
+            if (current == null || current.summary.isNotBlank() || current.revision != batch.topic.revision) {
+                onCommitted()
+                return@inTransaction
+            }
+            check(current.closed)
             rawQuery("SELECT cursor_at,cursor_id FROM memory_topic_draft WHERE topic_id=?",arrayOf(current.id)).use {
                 if (it.moveToFirst()) check(it.getLong(0) == batch.cursorAt && it.getString(1) == batch.cursorId)
                 else check(batch.cursorAt == -1L && batch.cursorId.isEmpty())
             }
             if (batch.last) {
-                execSQL("UPDATE memory_topic SET title=?,summary=? WHERE id=? AND closed=1 AND revision=?",
+                execSQL("UPDATE memory_topic SET title=CASE WHEN title='' THEN ? ELSE title END,summary=? WHERE id=? AND closed=1 AND revision=?",
                     arrayOf(text.title,text.summary,current.id,current.revision))
                 execSQL("DELETE FROM memory_topic_draft WHERE topic_id=?",arrayOf(current.id))
             } else {

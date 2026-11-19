@@ -45,7 +45,16 @@ object ResponsesClient {
             put("reasoning", reasoning.put("effort", "low"))
         }
 
-    internal suspend fun request(config: AiConfig, profile: AiProfile, request: JSONObject): String = suspendCancellableCoroutine { continuation ->
+    internal suspend fun request(config: AiConfig, profile: AiProfile, request: JSONObject): String =
+        exchange(config, profile, request)
+
+    internal suspend fun requestStreaming(
+        config: AiConfig, profile: AiProfile, request: JSONObject, onText: (String) -> Unit,
+    ): String = exchange(config, profile, request, onText)
+
+    private suspend fun exchange(
+        config: AiConfig, profile: AiProfile, request: JSONObject, onText: ((String) -> Unit)? = null,
+    ): String = suspendCancellableCoroutine { continuation ->
         config.validate(profile)
         val connection = URL(config.endpoint(profile)).openConnection() as HttpURLConnection
         continuation.invokeOnCancellation {
@@ -61,8 +70,10 @@ object ResponsesClient {
                 connection.doOutput = true
                 connection.setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
                 connection.setRequestProperty("Content-Type", "application/json")
-                connection.setRequestProperty("Accept", "application/json")
-                val bytes = requestBody(request).toString().toByteArray(Charsets.UTF_8)
+                connection.setRequestProperty("Accept", if (onText == null) "application/json" else "text/event-stream, application/json")
+                val body = requestBody(request)
+                if (onText != null) body.put("stream", true)
+                val bytes = body.toString().toByteArray(Charsets.UTF_8)
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
                 continuation.context.ensureActive()
@@ -76,7 +87,11 @@ object ResponsesClient {
                         else -> "请求失败（HTTP $status），请确认服务支持 ${profile.endpointPath} 接口"
                     }
                 )
-                val body = connection.inputStream.use { input ->
+                val result = connection.inputStream.use { input ->
+                    if (onText != null && connection.contentType?.substringBefore(';')?.trim()
+                            .equals("text/event-stream", ignoreCase = true)) {
+                        return@use ResponsesStream.read(input, { continuation.context.ensureActive() }, onText)
+                    }
                     val output = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(8192)
                     while (true) {
@@ -90,7 +105,7 @@ object ResponsesClient {
                         .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
                         .decode(java.nio.ByteBuffer.wrap(output.toByteArray())).toString()
                 }
-                continuation.resumeWith(Result.success(body))
+                continuation.resumeWith(Result.success(result))
             } catch (error: Throwable) {
                 continuation.resumeWith(Result.failure(error))
             } finally { connection.disconnect() }

@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -23,7 +26,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.compose.LocalMarkdownComponents
+import com.mikepenz.markdown.compose.LocalMarkdownColors
+import com.mikepenz.markdown.compose.LocalMarkdownDimens
+import com.mikepenz.markdown.compose.LocalMarkdownPadding
 import com.mikepenz.markdown.compose.MarkdownElement
+import com.mikepenz.markdown.compose.elements.MarkdownCodeBackground
+import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.elements.MarkdownCheckBox
@@ -33,6 +41,7 @@ import com.mikepenz.markdown.compose.elements.MarkdownTable
 import com.mikepenz.markdown.compose.elements.MarkdownTableHeader
 import com.mikepenz.markdown.compose.elements.MarkdownTableRow
 import com.mikepenz.markdown.model.markdownPadding
+import com.mikepenz.markdown.model.rememberMarkdownState
 
 @Composable
 internal fun ConversationMessageText(
@@ -41,6 +50,7 @@ internal fun ConversationMessageText(
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.bodyLarge,
     highlightVocabulary: Boolean = false,
+    streaming: Boolean = false,
 ) {
     val terms = if (highlightVocabulary) LocalHighlightVocabulary.current else emptyMap()
     val darkTheme = highlightDarkTheme()
@@ -58,7 +68,7 @@ internal fun ConversationMessageText(
     SelectionContainer(modifier) {
         if (fromUser) Text(if (highlightVocabulary) searchHighlight(content) else androidx.compose.ui.text.AnnotatedString(content), style = style)
         else Markdown(
-            content = content,
+            markdownState = rememberMarkdownState(content = content, retainState = streaming),
             annotator = annotator,
             modifier = Modifier.fillMaxWidth(),
             colors = markdownColor(text = MaterialTheme.colorScheme.onSurface, dividerColor = Color.Transparent),
@@ -88,6 +98,26 @@ internal fun ConversationMessageText(
             components = markdownComponents(
                 horizontalRule = { Spacer(Modifier.height(8.dp)) },
                 image = {},
+                codeFence = { model ->
+                    val children = model.node.children
+                    if (!streaming || children.any { it.type == MarkdownTokenTypes.CODE_FENCE_END }) {
+                        MarkdownCodeFence(model.content, model.node, style = model.typography.code)
+                    } else {
+                        val first = children.firstOrNull { it.type == MarkdownTokenTypes.CODE_FENCE_CONTENT }
+                        val last = children.lastOrNull { it.type == MarkdownTokenTypes.CODE_FENCE_CONTENT }
+                        if (first != null && last != null) {
+                            val code = model.content.substring(first.startOffset, last.endOffset).replaceIndent()
+                            MarkdownCodeBackground(
+                                color = LocalMarkdownColors.current.codeBackground,
+                                shape = RoundedCornerShape(LocalMarkdownDimens.current.codeBackgroundCornerSize),
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            ) {
+                                Text(code, Modifier.horizontalScroll(rememberScrollState())
+                                    .padding(LocalMarkdownPadding.current.codeBlock), style = model.typography.code)
+                            }
+                        }
+                    }
+                },
                 table = { model -> MarkdownTable(model.content, model.node, model.typography.table,
                     headerBlock = { text, node, width, textStyle -> MarkdownTableHeader(text, node, width, textStyle, maxLines = Int.MAX_VALUE) },
                     rowBlock = { text, node, width, textStyle -> MarkdownTableRow(text, node, width, textStyle, maxLines = Int.MAX_VALUE) }) },
@@ -104,7 +134,9 @@ internal fun ConversationMessageText(
                     }
                 },
             ),
-            loading = { Text(if (highlightVocabulary) searchHighlight(content) else androidx.compose.ui.text.AnnotatedString(content), style = style) },
+            loading = {
+                if (!streaming) Text(if (highlightVocabulary) searchHighlight(content) else androidx.compose.ui.text.AnnotatedString(content), style = style)
+            },
             error = { Text(if (highlightVocabulary) searchHighlight(content) else androidx.compose.ui.text.AnnotatedString(content), style = style) },
         )
     }

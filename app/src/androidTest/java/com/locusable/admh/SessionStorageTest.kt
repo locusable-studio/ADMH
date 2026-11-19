@@ -9,10 +9,14 @@ import com.locusable.admh.application.card.CardWorkspace
 import com.locusable.admh.application.conversation.ConversationCoordinator
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.RecordStorage
+import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.memory.MemoryTopics
+import com.locusable.admh.data.memory.MemoryTopicTools
 import com.locusable.admh.data.session.AgentRun
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.session.ToolResult
 import com.locusable.admh.domain.card.CardRecord
+import com.locusable.admh.domain.memory.MemorySegment
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -370,6 +374,120 @@ class SessionStorageTest {
                 assertTrue(saved.text.endsWith("已核对"))
                 assertTrue(saved.measurementEntry != null || saved.ledgerEntry != null)
             }
+        }
+    }
+
+    @Test fun topicEditsRequireConfirmationAndUndoPreservesOriginals() = runBlocking {
+        isolated { context, source, initialRun, workspace ->
+            val first = MemorySegment("first-memory", "ambient", 1_000, 2_000, "原始内容".repeat(160))
+            val second = MemorySegment("second-memory", "ambient", 2_000, 3_000, "第二条内容")
+            MemoryStore.saveSegments(context, listOf(first, second))
+            val topicId = "sample-topic"
+            SessionStore.locked(context) { db ->
+                db.execSQL(
+                    "INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed) VALUES(?,'旧标题','摘要',1000,3000,1,1)",
+                    arrayOf(topicId),
+                )
+                for (memory in listOf(first, second)) {
+                    db.execSQL("INSERT INTO memory_topic_source(memory_id,topic_id) VALUES(?,?)", arrayOf(memory.id, topicId))
+                }
+                val page = MemoryTopicTools.read(db, topicId, 0, 1)
+                assertEquals(first.id, page.getJSONArray("memories").getJSONObject(0).getString("id"))
+                assertTrue(page.getJSONArray("memories").getJSONObject(0).getBoolean("truncated"))
+                assertTrue(page.getBoolean("has_more"))
+                val last = MemoryTopicTools.read(db, topicId, page.getInt("next_offset"), 1)
+                assertEquals(second.id, last.getJSONArray("memories").getJSONObject(0).getString("id"))
+                assertFalse(last.getBoolean("has_more"))
+            }
+            var run = initialRun
+            suspend fun approve(waiting: ToolResult): JSONObject {
+                assertEquals(RunState.WAITING_USER, waiting.state)
+                val current = checkNotNull(CardRepository.get(context, source.id))
+                val turnId = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
+                ConversationCoordinator.appendConversation(context, source.id, current.revision, turnId, floatArrayOf(0f), "确认执行")
+                run = SessionStore.attach(context, checkNotNull(CardRepository.get(context, source.id)))
+                val plan = checkNotNull(run.proposal).getJSONObject("plan")
+                val approval = call(context, run, "authorized_changes", JSONObject())
+                return SessionStore.execute(context, run, approval) { db, active ->
+                    workspace.apply(db, active, approval, plan, approved = true)
+                }.output
+            }
+            suspend fun propose(name: String, args: JSONObject): ToolResult {
+                val action = call(context, run, name, args)
+                return SessionStore.execute(context, run, action) { db, active ->
+                    if (name == "undo_changes") {
+                        workspace.apply(db, active, action, workspace.undoPlan(db, active, args.getString("change_id")))
+                    } else workspace.changeTopic(db, active, action)
+                }
+            }
+            suspend fun title() = SessionStore.locked(context) { MemoryTopics.topic(it, topicId)?.title }
+            val rename = propose("rename_topic", JSONObject().put("key", "rename").put("id", topicId)
+                .put("revision", 1).put("title", "新标题"))
+            assertEquals("旧标题", title())
+            val renamed = approve(rename)
+            assertEquals("新标题", title())
+            approve(propose("undo_changes", JSONObject().put("change_id", renamed.getString("change_id"))))
+            assertEquals("旧标题", title())
+
+            val dissolve = propose("dissolve_topic", JSONObject().put("key", "dissolve").put("id", topicId).put("revision", 3))
+            assertTrue(dissolve.output.getString("message").contains("2 条原文"))
+            assertEquals("旧标题", title())
+            val dissolved = approve(dissolve)
+            assertNull(title())
+            SessionStore.locked(context) { db ->
+                assertEquals(emptyList<String>(), MemoryTopics.sourceIds(db, topicId))
+                assertEquals(first.text, MemoryStore.read(db, first.id)?.text)
+                assertEquals(second.text, MemoryStore.read(db, second.id)?.text)
+                db.rawQuery("SELECT count(*) FROM memory_topic_standalone", null).use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals(2, it.getInt(0))
+                }
+            }
+            approve(propose("undo_changes", JSONObject().put("change_id", dissolved.getString("change_id"))))
+            SessionStore.locked(context) { db ->
+                assertEquals("旧标题", MemoryTopics.topic(db, topicId)?.title)
+                assertEquals(listOf(first.id, second.id), MemoryTopics.sourceIds(db, topicId))
+                assertEquals(first.text, MemoryStore.read(db, first.id)?.text)
+                db.rawQuery("SELECT count(*) FROM memory_topic_standalone", null).use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals(0, it.getInt(0))
+                }
+            }
+        }
+    }
+
+    @Test fun dialogueDeletionRequiresConfirmationAndCanBeUndone() = runBlocking {
+        isolated { context, source, run, workspace ->
+            val (id, _) = create(context, run, workspace, "待删除的回忆")
+            val note = read(context, run, workspace, id)
+            val changes = JSONArray().put(JSONObject().put("operation", "delete")
+                .put("id", id).put("revision", note.getInt("revision")))
+            val deletion = call(context, run, "apply_changes", JSONObject().put("key", "delete-card").put("changes", changes))
+            val waiting = SessionStore.execute(context, run, deletion) { db, active ->
+                workspace.apply(db, active, deletion, workspace.plan(db, active, deletion, emptyMap()))
+            }
+            assertEquals(RunState.WAITING_USER, waiting.state)
+            assertTrue(waiting.output.getString("message").contains("删除 待删除的回忆"))
+            assertNotNull(CardRepository.get(context, id))
+            val current = checkNotNull(CardRepository.get(context, source.id))
+            val turnId = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
+            ConversationCoordinator.appendConversation(context, source.id, current.revision, turnId, floatArrayOf(0f), "确认执行")
+            val resumed = SessionStore.attach(context, checkNotNull(CardRepository.get(context, source.id)))
+            val plan = checkNotNull(resumed.proposal).getJSONObject("plan")
+            val approval = call(context, resumed, "authorized_changes", JSONObject())
+            val committed = SessionStore.execute(context, resumed, approval) { db, active ->
+                workspace.apply(db, active, approval, plan, approved = true)
+            }
+            assertEquals("committed", committed.output.getString("status"))
+            assertTrue(committed.output.getJSONArray("notes").getJSONObject(0).getBoolean("deleted"))
+            assertNull(CardRepository.get(context, id))
+            assertFalse(CardRepository.list(context).any { it.id == id })
+            val changeId = committed.output.getString("change_id")
+            val undo = call(context, resumed, "undo_changes", JSONObject().put("change_id", changeId))
+            SessionStore.execute(context, resumed, undo) { db, active ->
+                workspace.apply(db, active, undo, workspace.undoPlan(db, active, changeId))
+            }
+            assertEquals("待删除的回忆", CardRepository.get(context, id)?.text)
         }
     }
 

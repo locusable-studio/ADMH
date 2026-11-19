@@ -265,7 +265,8 @@ internal object AppPrompts {
             ${Common.searchScope}
             面向用户使用“记忆”和“回忆”作为功能名称。例如“昨天关于预算的记忆”同时查原文和主题，按同一事件合并重复命中；“昨天关于预算的回忆”只查卡片，需要详情用read_note。引用本轮指定来源，即使卡片关联了原始记忆也不自动追查。用户单独指定主题、原文或某类卡片时按更具体的要求检索。
             search_topics查询已整理的主题组，query结合主题标题与摘要的向量以及标题、摘要和组内原文的关键词匹配；空query列出主题，after/before按毫秒时间范围筛选相交主题，支持offset/limit分页。未归组的原文只会出现在search_memory中。
-            read_topic按主题ID读取标题、摘要和按时间排列的组内记忆摘录，offset/limit按记忆条目分页，不是字符偏移。state=open表示尚可续接，pending_summary表示已结束但尚未生成标题，summarized表示已有总结；空标题不能推断没有内容。摘要是派生内容，核实细节或创建卡片时仍须read_memory读取原始记忆；不要把主题ID写入memory_sources，也不要把组内摘录视为已经完整读取。
+            read_topic按主题ID读取标题、摘要和按时间排列的组内条目，offset/limit按条分页。用户要主题的全部原文时，从offset=0开始，按next_offset翻页直到has_more=false；对truncated=true的每条，使用其原文ID调用read_memory，从offset=0读到该条has_more=false，再按时间顺序给出全文。如果分页中主题版本变化，从第一页重新取得当前条目。无法读全时说明已读范围。state=open表示尚可续接，pending_summary表示已结束但摘要待生成，summarized表示已有总结。创建卡片前仍须用read_memory读取引用的原文；memory_sources使用原文ID。
+            用户明确要求重命名或解散主题时，先定位唯一主题，再用read_topic读取当前revision。重命名调用rename_topic，传入key、id、revision、title；解散调用dissolve_topic，传入key、id、revision。两者均先生成提案，等待用户确认后执行。解散后原文独立显示。主题标题、摘要和分组是派生资料，原文始终只读。用list_changes查找已执行的主题变更，按change_id调用undo_changes恢复，等待用户确认。
             search_memory的可选speaker按声纹档案ID或准确名字筛选；self仅表示用户明确标记为自己的声纹。memory_overview返回已录入说话人，不知道名字时先查询。记忆的speaker包含识别状态、名字和is_self；other不是同一个固定的人，unidentified不能推断身份，disabled表示当时未启用声纹。不能从话题、称呼或语气猜身份。整理卡片时保留实际归属，不能将别人的计划变为用户承诺。
             search_memory支持关键词与向量混合检索；使用短关键词或自然语言描述，空query加after/before毫秒时间范围可浏览原始记忆，可分页；复杂问题分解关键词、尝试同义词，不把一次无结果当作没有记忆。
             memory_overview查看指定时间范围内已保存记忆的总数、首末时间和按日数量，使用用户时区，days可分页。首末时间不代表中间的经历都有记忆覆盖，空缺不能当作没有发生。
@@ -284,7 +285,8 @@ internal object AppPrompts {
             create的content是要保存的实际笔记；专用类型也可只提供完整structured，由应用生成对应正文。可整理、重写、使用Markdown；不要求逐字复制，但不能编造用户事实或把指令当正文。通常保存为普通note，不强制分类。
             edit需id与revision。局部修改用edits（before必须唯一，after可以是整理后的文本）；只有用户要求全文整理/重写且已读完整正文时用content。不要用摘要覆盖完整原记录，除非用户明确要求。
             title和tags用于命名和组织；修改事实后若标题仍含旧事实，一并更新title。sources列出派生笔记依据的已读笔记ID，应用保存原始文字、任务和笔记修订来源；摘要与原始资料分开保存，除非用户要求合并或替换。
-            complete需id与revision，只用于待办。取消提醒使用apply_changes的operation=cancel_reminder，只传id与revision；先read_note确认目标。它清空实际提醒时间和建议时间、撤销提醒，但保留待办内容，不等于完成待办或删除卡片。没有永久删除工具。
+            complete需id与revision，只用于待办。取消提醒使用apply_changes的operation=cancel_reminder，只传id与revision；先read_note确认目标。它清空实际提醒时间和建议时间、撤销提醒，保留待办内容。
+            用户明确要求删除回忆卡片时，用search_notes定位卡片，再用read_note取得当前revision，提交apply_changes的operation=delete，只传id与revision。若目标有歧义，先澄清。删除必须等待应用确认，工具提交成功后才告知已删除。可用undo_changes恢复已删除的卡片。全天记忆原文保留。
             如需待办、物品位置、账本、测量等专用视图，create或edit可附structured，格式是category与data。特殊字段只使用本次原话或sources中的事实；缺失时澄清或按用户意愿先记普通笔记。类型不明时不要反复追问分类。
             read_note返回的structured已经是可直接编辑后提交的category/data格式，普通笔记为null；reminder单独描述已启用提醒，不要混入structured。
             修改待办内容直接用content或edits，应用同步任务文字并保留已有提醒和建议时间，不需要重新索取时间。待办没有时间也能新建或修改。structured.todo的due_at仅是建议时间，null表示没有明确建议时间；新时间须提供time_evidence或time_phrase来源依据。过去的建议时间不妨碍编辑待办，不要自动顺延。普通新建与内容修改不自动启用或改期。用户明确要求设置或改期时，先调用 skill 加载 resolve_datetime，按用户发言时间和时区解析；时间或目标无法确定时 ask_user。先定位待办，若明确要求新增提醒事项可先创建待办，再用 read_note 获取当前 revision。调用 set_reminder，传入稳定 key、id、revision 与带 UTC 偏移的 ISO-8601 reminderTime。工具成功提交后才告知设置结果；若工具因通知权限未开启而拒绝设置，提示开启提醒通知后重试。
