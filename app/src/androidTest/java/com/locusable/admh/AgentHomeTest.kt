@@ -32,7 +32,7 @@ class AgentHomeTest {
         val root = File(app.cacheDir, "memory-editor-${System.nanoTime()}").apply { mkdirs() }
         val context = object : ContextWrapper(app) { override fun getFilesDir() = root }
         try {
-            runBlocking { ConversationMemory.save(context, "原来的长期偏好") }
+            assertTrue(ConversationMemory.replace(context, ConversationMemory.read(context).revision, "原来的长期偏好"))
             compose.setContent {
                 CompositionLocalProvider(LocalContext provides context) {
                     AdmhTheme { ConversationMemorySettings() }

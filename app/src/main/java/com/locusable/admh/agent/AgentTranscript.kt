@@ -5,6 +5,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object AgentTranscript {
+    fun withLongTermMemory(input: JSONArray, memory: String): JSONArray {
+        if (memory.isBlank()) return input
+        return JSONArray().put(JSONObject().put("role", "user").put("content",
+            JSONObject().put("longTermMemory", memory).toString())).apply {
+            for (index in 0 until input.length()) put(input.getJSONObject(index))
+        }
+    }
+
     fun toolResult(callId: String, tool: String, result: JSONObject): JSONObject {
         val visible = JSONObject(result.toString())
         val prepared = visible.remove("_prepared")

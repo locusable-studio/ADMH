@@ -51,17 +51,34 @@ class ConversationMemoryWorker(context: Context, params: WorkerParameters) : Cor
                 val base = ConversationMemory.read(context)
                 if (base.through >= through) return
                 val batch = ConversationMemory.batch(context, base.through, through) ?: return
-                if (batch.transcript.isBlank() || base.text.length >= ConversationMemory.MAX_LENGTH) {
-                    ConversationMemory.append(context, base, batch.through, emptyList())
-                    continue
-                }
-                val input = JSONArray().put(JSONObject().put("role", "user").put("content", JSONObject()
+                val input = JSONObject()
                     .put("existingMemory", base.text).put("transcript", batch.transcript)
-                    .put("externalContext", batch.externalContext).toString()))
-                runTaskAgent(config, input, resultTool(batch.externalContext), fixedInput = true, request = request,
-                    execution = TaskExecution(maxSteps = 1, maxOutputTokens = 2048, commit = { entries, _ ->
-                        if (isCurrent()) ConversationMemory.append(context, base, batch.through, entries)
-                    }))
+                    .put("externalContext", batch.externalContext)
+                val entries = if (batch.transcript.isBlank()) emptyList() else runTaskAgent(
+                    config, modelInput(input), resultTool(batch.externalContext), fixedInput = true, request = request,
+                    execution = TaskExecution(maxSteps = 1, maxOutputTokens = 2048, commit = { _, _ -> }),
+                )
+                if (!isCurrent()) return
+                if (ConversationMemory.read(context).revision != base.revision) continue
+                val text = if (entries.isEmpty() && ConversationMemory.fits(base.text)) base.text
+                    else runTaskAgent(config, modelInput(JSONObject().put("existingMemory", base.text)
+                        .put("newMemories", JSONArray(entries)).put("today", java.time.LocalDate.now().toString())),
+                        consolidationTool(), fixedInput = true, request = request,
+                        execution = TaskExecution(maxSteps = 1, maxOutputTokens = 2048, commit = { _, _ -> }))
+                if (isCurrent()) ConversationMemory.replace(context, base.revision, text, batch.through)
+            }
+        }
+
+        private fun modelInput(data: JSONObject) =
+            JSONArray().put(JSONObject().put("role", "user").put("content", data.toString()))
+
+        private fun consolidationTool() = StructuredResultTool(
+            id = "consolidate_conversation_memory",
+            instructions = AppPrompts.Skills.consolidateConversationMemory(),
+            outputSchema = JsonSchema.obj("text" to JsonSchema.string()),
+        ) { result ->
+            result.getString("text").also {
+                require(ConversationMemory.fits(it)) { "长期记忆全文不能超过500字" }
             }
         }
 

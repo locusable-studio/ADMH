@@ -20,6 +20,7 @@ internal object MemoryCardProcessing {
         else try {
             val journal = ProcessingCheckpoint(context, "cards:${batch.id}")
             MemoryExtractionSkill.summarize(context, batch, config, execution = TaskExecution(
+                longTermMemory = com.locusable.admh.data.session.ConversationMemory.read(context).text,
                 history = journal.read(), checkpoint = journal::write, tools = com.locusable.admh.application.memory.processingTools(context, cutoff), commit = { value, receipt ->
                     checkConfig()
                     receipt.put("batch_id", batch.id).put("cards", value.size)

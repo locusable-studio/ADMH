@@ -11,53 +11,38 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 
 internal object ConversationMemory {
-    const val MAX_LENGTH = 12_000
+    const val MAX_LENGTH = 500
 
-    data class Snapshot(val text: String, val through: Long)
+    data class Snapshot(val text: String, val through: Long, val revision: Long)
     data class Batch(val through: Long, val transcript: String, val externalContext: Boolean)
 
     private fun preferences(context: Context) = StoragePreferences.get(context, "chat-long-term-memory")
     private fun snapshot(preferences: SharedPreferences) = Snapshot(
-        preferences.getString("text", "").orEmpty(), preferences.getLong("through", 0),
+        preferences.getString("text", "").orEmpty(), preferences.getLong("through", 0), preferences.getLong("revision", 0),
     )
 
     fun read(context: Context): Snapshot = preferences(context).let { synchronized(it) { snapshot(it) } }
 
     fun observe(context: Context) = callbackFlow {
         val preferences = preferences(context)
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(read(context).text) }
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(read(context)) }
         preferences.registerOnSharedPreferenceChangeListener(listener)
-        trySend(read(context).text)
+        trySend(read(context))
         awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
-    suspend fun save(context: Context, text: String) {
-        require(text.length <= MAX_LENGTH)
-        SessionStore.locked(context) { db ->
-            val preferences = preferences(context)
-            synchronized(preferences) {
-                // A manual edit supersedes every message that was already in the log.
-                preferences.edit().putString("text", text)
-                    .putLong("through", maxOf(snapshot(preferences).through, latestPosition(db))).apply()
-            }
-        }
-    }
+    fun fits(text: String): Boolean = text.codePointCount(0, text.length) <= MAX_LENGTH
 
-    fun append(context: Context, base: Snapshot, through: Long, candidates: List<String>): Boolean {
-        require(through > base.through)
+    fun replace(context: Context, revision: Long, text: String, through: Long? = null): Boolean {
+        require(fits(text))
         val preferences = preferences(context)
         return synchronized(preferences) {
-            if (snapshot(preferences) != base) return@synchronized false
-            val text = StringBuilder(base.text)
-            val entries = base.text.lineSequence().map { it.trim().removePrefix("- ").trim() }.toMutableSet()
-            for (candidate in candidates) {
-                val entry = candidate.trim().lines().joinToString("\n  ")
-                if (entry.isBlank() || !entries.add(entry) || "\n- $entry\n" in "\n${base.text}\n") continue
-                val separator = if (text.isEmpty() || text.endsWith("\n")) "" else "\n"
-                if (text.length + separator.length + 2 + entry.length <= MAX_LENGTH)
-                    text.append(separator).append("- ").append(entry)
-            }
-            preferences.edit().putString("text", text.toString()).putLong("through", through).apply()
+            val current = snapshot(preferences)
+            if (current.revision != revision) return@synchronized false
+            val cursor = maxOf(current.through, through ?: current.through)
+            if (current.text == text && current.through == cursor) return@synchronized true
+            preferences.edit().putString("text", text).putLong("through", cursor)
+                .putLong("revision", current.revision + 1).apply()
             true
         }
     }

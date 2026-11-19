@@ -24,51 +24,68 @@ import com.locusable.admh.appText
 import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.ui.components.AppTextField
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ConversationMemorySettings() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var saved by remember { mutableStateOf<String?>(null) }
+    var saved by remember { mutableStateOf<ConversationMemory.Snapshot?>(null) }
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
+    var draftRevision by rememberSaveable { mutableStateOf<Long?>(null) }
     var loadFailed by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
+    var conflict by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     LaunchedEffect(context) {
         ConversationMemory.observe(context).catch { loadFailed = true }.collect { saved = it }
     }
-    val text = draft ?: saved.orEmpty()
+    val text = draft ?: saved?.text.orEmpty()
+    val fits = ConversationMemory.fits(text)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(appText(R.string.long_term_memory_description), style = MaterialTheme.typography.bodyMedium)
         AppTextField(
             value = text,
-            onValueChange = { draft = it; saveFailed = false },
+            onValueChange = {
+                if (draft == null) draftRevision = saved?.revision
+                draft = it
+                saveFailed = false
+            },
             modifier = Modifier.fillMaxWidth().height(320.dp),
             enabled = saved != null && !saving,
             label = { Text(appText(R.string.long_term_memory)) },
-            isError = text.length > ConversationMemory.MAX_LENGTH,
+            isError = !fits,
         )
         val message = when {
             loadFailed -> appText(R.string.read_failed)
             saveFailed -> appText(R.string.long_term_memory_save_failed)
-            text.length > ConversationMemory.MAX_LENGTH ->
+            conflict -> appText(R.string.long_term_memory_conflict)
+            !fits ->
                 appText(R.string.long_term_memory_limit, ConversationMemory.MAX_LENGTH)
             else -> null
         }
         if (message != null) Text(message, color = MaterialTheme.colorScheme.error)
         Button(
             modifier = Modifier.align(Alignment.End),
-            enabled = saved != null && !saving && text != saved && text.length <= ConversationMemory.MAX_LENGTH,
+            enabled = saved != null && !saving && text != saved?.text && fits,
             onClick = {
                 saving = true
                 saveFailed = false
                 scope.launch {
                     try {
-                        ConversationMemory.save(context, text)
-                        saved = text
-                        draft = null
+                        val revision = draftRevision ?: checkNotNull(saved).revision
+                        val (written, latest) = withContext(Dispatchers.IO) {
+                            ConversationMemory.replace(context, revision, text) to ConversationMemory.read(context)
+                        }
+                        saved = latest
+                        conflict = !written
+                        if (written) {
+                            draft = null
+                            draftRevision = null
+                        } else draftRevision = latest.revision
                     } catch (error: CancellationException) {
                         throw error
                     } catch (_: Exception) {

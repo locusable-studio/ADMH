@@ -41,6 +41,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                     } else {
                         val journal = ProcessingCheckpoint(applicationContext, "partition-v3:${batch.previous?.id}:${batch.previous?.revision}:${batch.endsAtSilence}:${batch.memories.map { it.id }}")
                         val topics = TopicPartitionSkill.partition(batch, config, execution = TaskExecution(
+                            longTermMemory = com.locusable.admh.data.session.ConversationMemory.read(applicationContext).text,
                             history = journal.read(), checkpoint = journal::write, commit = { value, receipt ->
                                 checkConfig()
                                 receipt.put("groups", value.size)

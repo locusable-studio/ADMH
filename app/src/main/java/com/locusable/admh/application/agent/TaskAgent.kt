@@ -138,8 +138,10 @@ internal suspend fun <T : Any> runTaskAgent(
         }
         val body = JSONObject()
             .put("model", config.model).put("store", false)
-            .put("max_output_tokens", execution.maxOutputTokens).put("input", modelInput)
-            .put("instructions", AppPrompts.Agents.background(com.locusable.admh.AppLanguage.generationInstructions(), commit != null, skill.id, state, fixedInput, context.keys.joinToString(), execution.tools.keys.joinToString(), skillInstructions))
+            .put("max_output_tokens", execution.maxOutputTokens)
+            .put("input", AgentTranscript.withLongTermMemory(modelInput, execution.longTermMemory))
+            .put("instructions", AppPrompts.Agents.background(com.locusable.admh.AppLanguage.generationInstructions(), commit != null, skill.id, state, fixedInput, context.keys.joinToString(), execution.tools.keys.joinToString(), skillInstructions,
+                hasLongTermMemory = execution.longTermMemory.isNotBlank()))
             .put("tools", tools.schemas()).put("parallel_tool_calls", false).put("tool_choice", "required")
             .put("include", JSONArray().put("reasoning.encrypted_content"))
         com.locusable.admh.ai.ResponsesOutput.readCommand(request(config, AiProfile.GENERAL, body))

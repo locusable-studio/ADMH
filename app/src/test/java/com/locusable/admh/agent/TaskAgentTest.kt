@@ -25,6 +25,34 @@ class TaskAgentTest {
     private fun cards(vararg values: JSONObject) = JSONObject().put("cards", JSONArray(values.toList()))
     private fun input() = JSONArray().put(JSONObject().put("role", "user").put("content", JSONArray().put(source).toString()))
 
+    @Test fun backgroundMemoryIsSeparateFromEvidenceAndCannotSupplyNewSources() = runBlocking {
+        for (fixedInput in listOf(false, true)) {
+            val memory = "先写结论。旧材料编号是 b。"
+            val original = input()
+            var requests = 0
+            var writes = 0
+            runTaskAgent(config, original, skill(), fixedInput = fixedInput, execution = TaskExecution(
+                longTermMemory = memory,
+                commit = { result, _ ->
+                    writes++
+                    assertEquals("a", result.single().getJSONArray("memorySources").getString(0))
+                },
+            )) { _, _, body ->
+                val items = body.getJSONArray("input")
+                assertEquals(memory, JSONObject(items.getJSONObject(0).getString("content")).getString("longTermMemory"))
+                assertEquals(original.getJSONObject(0).getString("content"), items.getJSONObject(1).getString("content"))
+                assertTrue(body.getString("instructions").contains("事实、时间、主题边界和来源必须来自当前批次"))
+                if (++requests == 1) toolResponse("extract_memories", cards(card(id = "b")))
+                else {
+                    assertEquals(0, writes)
+                    toolResponse("extract_memories", cards(card()))
+                }
+            }
+            assertEquals(2, requests)
+            assertEquals(1, writes)
+        }
+    }
+
     @Test fun tinyContextPagesAreRejectedAndNormalPagesRemainBounded() = runBlocking {
         val commands = ArrayDeque(listOf(
             toolResponse("read_context",JSONObject().put("section","sources").put("limit",100)),

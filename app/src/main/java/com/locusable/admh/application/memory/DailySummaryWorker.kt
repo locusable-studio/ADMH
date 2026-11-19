@@ -38,6 +38,7 @@ class DailySummaryWorker(context: Context, params: WorkerParameters) : Coroutine
                             val material = dailyReviewMaterial(applicationContext, batch)
                             val journal = ProcessingCheckpoint(applicationContext, "daily-narrative:${batch.day}:${batch.revision}:${batch.cursorAt}:${batch.cursorId}")
                             DailySummarySkill.summarize(batch.copy(overview = material.overview), config, execution = TaskExecution(
+                                longTermMemory = com.locusable.admh.data.session.ConversationMemory.read(applicationContext).text,
                                 history = journal.read(), checkpoint = journal::write,
                                 tools = processingTools(applicationContext, batch.cutoff) + material.tools, commit = { value, receipt ->
                                     checkConfig()

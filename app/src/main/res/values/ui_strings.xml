@@ -250,7 +250,7 @@
     <string name="indexing_retry">Retry</string>
     <string name="conversation_title">Current conversation</string>
     <string name="conversation_listening">Listening</string>
-    <string name="conversation_processing">Working…</string>
+    <string name="conversation_processing">Thinking…</string>
     <string name="conversation_question_time">Which day and time should I remind you?</string>
     <string name="conversation_question_amount">How much was it, and did you pay or receive it?</string>
     <string name="conversation_question_reference">Which person or item do you mean?</string>
@@ -368,9 +368,10 @@
     <string name="chat_voice_finish">Finish voice input</string>
     <string name="settings_preferences_section">Preferences</string>
     <string name="long_term_memory">Long-term memory</string>
-    <string name="long_term_memory_description">The assistant uses this text in future chats. It can add lasting details from your conversations. Your saved edits take priority.</string>
+    <string name="long_term_memory_description">The assistant uses this text in future chats and may update it as new information replaces old details. You can edit the same text here.</string>
     <string name="long_term_memory_save_failed">Could not save long-term memory. Try again.</string>
     <string name="long_term_memory_limit">Use at most %1$d characters.</string>
+    <string name="long_term_memory_conflict">Memory changed while you were editing. Save again to replace the latest version with your draft.</string>
     <string name="settings_maintenance_section">System and maintenance</string>
     <string name="open_search">Open search</string>
     <string name="close_search">Close search</string>

@@ -11,4 +11,5 @@ internal data class TaskExecution<T : Any>(
     val tools: Map<String, ToolDefinition<JSONObject>> = emptyMap(),
     val maxSteps: Int? = null,
     val maxOutputTokens: Int = 8192,
+    val longTermMemory: String = "",
 )

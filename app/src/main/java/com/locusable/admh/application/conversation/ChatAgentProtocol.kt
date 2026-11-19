@@ -30,6 +30,8 @@ internal object ChatAgentProtocol {
         "read_memory" to "按 ID 分页读取记忆原文。",
         "search_notes" to "查找笔记或事项，返回可用于后续读取的卡片。",
         "read_note" to "按 ID 分页读取卡片及其当前版本。",
+        "read_long_term_memory" to "读取设置中的完整长期记忆及其版本。",
+        "remember_preference" to "用合并、去重和压缩后的完整文本替换长期记忆。先读取最新版本，全文最多500字。",
         "apply_changes" to "提交卡片变更，删除卡片须确认。",
         "set_reminder" to "按卡片 ID 和版本提交提醒变更。",
         "undo_changes" to "按变更 ID 请求撤销。",
@@ -67,6 +69,11 @@ internal object ChatAgentProtocol {
             "search_notes" to JsonSchema.obj("query" to JsonSchema.string(),
                 "offset" to integer(), "limit" to integer(), required = listOf("query")),
             "read_note" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to integer(), required = listOf("id")),
+            "read_long_term_memory" to JsonSchema.obj(),
+            "remember_preference" to JsonSchema.obj(
+                "revision" to integer(),
+                "text" to JsonSchema.string(),
+                "evidence" to JsonSchema.string().put("minLength", 1).put("maxLength", 400)),
             "apply_changes" to JsonSchema.obj("key" to JsonSchema.string(), "changes" to JsonSchema.array(change)),
             "set_reminder" to JsonSchema.obj("key" to JsonSchema.string(), "id" to JsonSchema.string(),
                 "revision" to integer(), "reminderTime" to JsonSchema.string()),
@@ -100,11 +107,7 @@ internal object ChatAgentProtocol {
         .put("tools", advertisedTools)
         .put("tool_choice", "auto").put("parallel_tool_calls", false).put("include", JSONArray().put("reasoning.encrypted_content"))
         .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), queryContext.toString(), skills(now, zone, queryContext).catalog()))
-        .put("input", AgentTranscript.modelInput(if (longTermMemory.isBlank()) history else JSONArray().apply {
-            put(JSONObject().put("role", "user").put("content",
-                JSONObject().put("longTermMemory", longTermMemory).toString()))
-            for (index in 0 until history.length()) put(history.getJSONObject(index))
-        }))
+        .put("input", AgentTranscript.withLongTermMemory(AgentTranscript.modelInput(history), longTermMemory))
 
     fun skills(now: Long, zone: String, queryContext: JSONObject = JSONObject()) = com.locusable.admh.skill.SkillRegistry(listOf(
         com.locusable.admh.skill.SkillDefinition("memory-assistant", AppPrompts.Skills.description("memory-assistant"), AppPrompts.Skills.memoryAssistant(java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString(), queryContext.toString())), com.locusable.admh.application.intake.DateTimeSkill.definition))

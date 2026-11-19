@@ -251,7 +251,7 @@
     <string name="indexing_retry">重试</string>
     <string name="conversation_title">当前对话</string>
     <string name="conversation_listening">正在听</string>
-    <string name="conversation_processing">正在处理…</string>
+    <string name="conversation_processing">思考中…</string>
     <string name="conversation_question_time">哪一天、几点提醒你？</string>
     <string name="conversation_question_amount">金额是多少？是付出还是收到的钱？</string>
     <string name="conversation_question_reference">你指的是哪个人或哪件物品？</string>
@@ -369,9 +369,10 @@
     <string name="chat_voice_finish">结束语音输入</string>
     <string name="settings_preferences_section">偏好</string>
     <string name="long_term_memory">长期记忆</string>
-    <string name="long_term_memory_description">助手会在以后的聊天中参考这份内容，也会从聊天中补充长期有用的信息。以你保存的内容为准。</string>
+    <string name="long_term_memory_description">助手会在后续聊天中参考这份内容，并根据新信息整理旧条目。你也可以在这里修改同一份文本。</string>
     <string name="long_term_memory_save_failed">保存长期记忆失败，请重试。</string>
     <string name="long_term_memory_limit">最多可保存 %1$d 个字符。</string>
+    <string name="long_term_memory_conflict">编辑期间记忆已更新。再次保存会用当前草稿替换最新版本。</string>
     <string name="settings_maintenance_section">系统与维护</string>
     <string name="open_search">打开搜索</string>
     <string name="close_search">关闭搜索</string>

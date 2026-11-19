@@ -57,7 +57,40 @@ class ChatAgentTest {
     private fun runner(context: Context, source: CardRecord, request: suspend (AiConfig, AiProfile, JSONObject) -> String) =
         ChatAgent(context, source, config, request = request, ready = { true })
 
-    @Test fun longTermMemoryIsExtractedAndManualEditsWinOverAnInFlightModelResult() = runBlocking {
+    @Test fun explicitPreferenceSavesToLongTermMemoryWithoutCreatingARecollection() = runBlocking {
+        isolated { context, source ->
+            val memory = "整理项目笔记时保留原始资料"
+            val base = ConversationMemory.read(context)
+            assertTrue(ConversationMemory.replace(context, base.revision, "旧整理规则"))
+            var revision = 0L
+            fun arguments(text: String) = JSONObject().put("revision", revision)
+                .put("text", text).put("evidence", "不覆盖原始资料")
+            var step = 0
+            assertEquals(RunState.COMPLETED, runner(context, source) { _, _, request ->
+                when (step++) {
+                    0 -> response("read_long_term_memory", JSONObject())
+                    1 -> {
+                        val snapshot = lastOutput(request)
+                        assertEquals("旧整理规则", snapshot.getString("text"))
+                        revision = snapshot.getLong("revision")
+                        response("remember_preference", arguments("字".repeat(501)))
+                    }
+                    2 -> {
+                        assertEquals("error", lastOutput(request).getString("status"))
+                        response("remember_preference", arguments(memory))
+                    }
+                    else -> {
+                        assertEquals("saved", lastOutput(request).getString("status"))
+                        response("finish", JSONObject().put("message", "已保存到长期记忆。"))
+                    }
+                }
+            }.run())
+            assertEquals(memory, ConversationMemory.read(context).text)
+            assertTrue(CardRepository.list(context).none { it.id != source.id && it.category == "note" })
+        }
+    }
+
+    @Test fun backgroundMemoryConsolidationRebasesOnConcurrentEdits() = runBlocking {
         isolated { context, source ->
             fun extraction(request: JSONObject, quote: String, memory: String): String {
                 val input = request.getJSONArray("input")
@@ -79,26 +112,43 @@ class ChatAgentTest {
             }
             ConversationCoordinator.closeConversation(context)
             ConversationMemoryWorker.extract(context, through, config) { _, _, request ->
-                extraction(request, "不覆盖原始资料", "整理资料时保留原文")
+                val data = JSONObject(request.getJSONArray("input").getJSONObject(0).getString("content"))
+                if (data.has("transcript")) extraction(request, "不覆盖原始资料", "整理资料时保留原文")
+                else {
+                    assertEquals(1, data.getJSONArray("newMemories").length())
+                    response("consolidate_conversation_memory", JSONObject().put("text", "整理资料时保留原文"))
+                }
             }
-            assertEquals("- 整理资料时保留原文", ConversationMemory.read(context).text)
+            assertEquals("整理资料时保留原文", ConversationMemory.read(context).text)
 
             val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "今后先写结论", harness = true))
             assertEquals(RunState.COMPLETED, runner(context, checkNotNull(CardRepository.get(context, id))) { _, _, request ->
                 val input = request.getJSONArray("input")
-                assertEquals("- 整理资料时保留原文",
+                assertEquals("整理资料时保留原文",
                     JSONObject(input.getJSONObject(0).getString("content")).getString("longTermMemory"))
                 response("finish", JSONObject().put("message", "知道了"))
             }.run())
             val next = SessionStore.locked(context, ConversationMemory::latestPosition)
             ConversationCoordinator.closeConversation(context)
+            var merges = 0
             ConversationMemoryWorker.extract(context, next, config) { _, _, request ->
-                ConversationMemory.save(context, "手动偏好\n  保留我的格式")
-                extraction(request, "今后先写结论", "先写结论")
+                val data = JSONObject(request.getJSONArray("input").getJSONObject(0).getString("content"))
+                if (data.has("transcript")) extraction(request, "今后先写结论", "先写结论")
+                else when (++merges) {
+                    1 -> {
+                        assertTrue(ConversationMemory.replace(context, ConversationMemory.read(context).revision, "手动偏好：先写摘要"))
+                        response("consolidate_conversation_memory", JSONObject().put("text", "过时的整理稿"))
+                    }
+                    else -> {
+                        assertEquals("手动偏好：先写摘要", data.getString("existingMemory"))
+                        response("consolidate_conversation_memory", JSONObject().put("text", "先写结论"))
+                    }
+                }
             }
-            assertEquals("手动偏好\n  保留我的格式", ConversationMemory.read(context).text)
+            assertEquals(2, merges)
+            assertEquals("先写结论", ConversationMemory.read(context).text)
             ConversationMemoryWorker.extract(context, next, config) { _, _, _ ->
-                error("Manual save must supersede this historical batch")
+                error("The completed batch must not run again")
             }
         }
     }

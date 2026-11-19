@@ -160,6 +160,33 @@ internal class ChatAgent(
             withContext(NonCancellable) {
                 SessionStore.execute(context, run, call) { db, active ->
                     when (call.name) {
+                        "read_long_term_memory" -> {
+                            val memory = com.locusable.admh.data.session.ConversationMemory.read(context)
+                            ToolResult(JSONObject().put("text", memory.text).put("revision", memory.revision))
+                        }
+                        "remember_preference" -> {
+                            val revision = call.arguments.getLong("revision")
+                            val memory = call.arguments.getString("text")
+                            val evidence = call.arguments.getString("evidence").trim()
+                            val read = db.rawQuery("""
+                                SELECT result FROM harness_call
+                                WHERE run_id = ? AND name = 'read_long_term_memory' AND result IS NOT NULL
+                            """.trimIndent(), arrayOf(active.id)).use { cursor ->
+                                generateSequence { if (cursor.moveToNext()) JSONObject(cursor.getString(0)) else null }
+                                    .any { it.optLong("revision", -1) == revision }
+                            }
+                            require(read) { "请先调用 read_long_term_memory 读取最新版本" }
+                            val events = SessionStore.eventsLocked(db, active.sessionId)
+                            require(evidence.isNotBlank() && (0 until events.length()).any {
+                                val event = events.getJSONObject(it)
+                                event.optString("role") == "user" && event.optString("content").contains(evidence)
+                            }) { "长期记忆必须有当前会话中的用户原话依据" }
+                            val storage = com.locusable.admh.data.session.ConversationMemory
+                            require(storage.fits(memory)) { "长期记忆全文不能超过500字，请压缩后重试" }
+                            val saved = storage.replace(context, revision, memory)
+                            ToolResult(JSONObject().put("status", if (saved) "saved" else "conflict")
+                                .put("destination", "long_term_memory"))
+                        }
                         "skill" -> ToolResult(ChatAgentProtocol.skills(turnAt, queryZone, JSONObject()
                             .put("default", QueryWindow.default(turnAt, queryZone).json())
                             .put("current", currentWindow?.json() ?: JSONObject.NULL)
