@@ -18,8 +18,8 @@ object ResponsesClient {
         .put("tools", org.json.JSONArray().put(JSONObject().put("type", "function").put("name", "connection_test")
             .put("parameters", com.locusable.admh.tools.JsonSchema.obj("ok" to JSONObject().put("type", "boolean")))
             .put("strict", false)))
-        .put("tool_choice", if (config.supportsThinking && config.thinkingEnabled) "auto" else "required").put("parallel_tool_calls", false)
-        .put("max_output_tokens", if (config.supportsThinking && config.thinkingEnabled) 8192 else 512)
+        .put("tool_choice", "auto").put("parallel_tool_calls", false)
+        .put("max_output_tokens", 8192)
 
     internal fun validateResponse(body: String) {
         val response = JSONObject(body)
@@ -39,14 +39,10 @@ object ResponsesClient {
         validate(request(config, profile, request))
     }
 
-    internal fun requestBody(profile: AiProfile, request: JSONObject, config: AiConfig = AiConfig()): JSONObject =
+    internal fun requestBody(request: JSONObject): JSONObject =
         JSONObject(request.toString()).apply {
-            if (profile == AiProfile.GENERAL) {
-                val reasoning = optJSONObject("reasoning") ?: JSONObject()
-                put("reasoning", reasoning.put("effort", if (config.supportsThinking && config.thinkingEnabled) "low" else "none"))
-                if (config.supportsThinking && config.thinkingEnabled && has("max_output_tokens"))
-                    put("max_output_tokens", maxOf(8192, getInt("max_output_tokens")))
-            }
+            val reasoning = optJSONObject("reasoning") ?: JSONObject()
+            put("reasoning", reasoning.put("effort", "low"))
         }
 
     internal suspend fun request(config: AiConfig, profile: AiProfile, request: JSONObject): String = suspendCancellableCoroutine { continuation ->
@@ -61,12 +57,12 @@ object ResponsesClient {
                 connection.requestMethod = "POST"
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 15_000
-                connection.readTimeout = if (profile == AiProfile.GENERAL && config.supportsThinking && config.thinkingEnabled) 90_000 else 45_000
+                connection.readTimeout = 90_000
                 connection.doOutput = true
                 connection.setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.setRequestProperty("Accept", "application/json")
-                val bytes = requestBody(profile, request, config).toString().toByteArray(Charsets.UTF_8)
+                val bytes = requestBody(request).toString().toByteArray(Charsets.UTF_8)
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
                 continuation.context.ensureActive()

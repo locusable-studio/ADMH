@@ -284,8 +284,6 @@
     <string name="saved_card_result">Saved: %1$s</string>
     <string name="card_task_acknowledged">Done.</string>
     <string name="card_query_empty">No matching active recollections found. Which record do you mean?</string>
-    <string name="ai_thinking">Thinking mode</string>
-    <string name="ai_thinking_hint">Requires model support; replies may take longer</string>
     <string name="conversation_turn_count">%1$d / %2$d turns</string>
     <string name="conversation_turn_limit">%1$d / %2$d turns · Start a new conversation to continue</string>
     <string name="capture_interrupted">Recording stopped unexpectedly. Saved transcripts are kept. Turn recording on again.</string>

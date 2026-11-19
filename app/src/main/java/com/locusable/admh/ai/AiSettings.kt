@@ -74,12 +74,12 @@ object AiSettings {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
             val json = JSONObject(String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8))
-            AiConfig(json.getString("baseUrl"), json.getString("apiKey"), json.getString("model"), json.optBoolean("verified", false), json.optBoolean("thinkingEnabled", false))
+            AiConfig(json.getString("baseUrl"), json.getString("apiKey"), json.getString("model"), json.optBoolean("verified", false))
         }
     }
     suspend fun save(context: Context, config: AiConfig, profile: AiProfile = AiProfile.GENERAL) = withContext(Dispatchers.IO) {
         synchronized(lock) {
-            val json = JSONObject().put("baseUrl", config.baseUrl).put("apiKey", config.apiKey).put("model", config.model).put("verified", config.verified).put("thinkingEnabled", config.thinkingEnabled)
+            val json = JSONObject().put("baseUrl", config.baseUrl).put("apiKey", config.apiKey).put("model", config.model).put("verified", config.verified)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key())
             val bytes = cipher.iv + cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))

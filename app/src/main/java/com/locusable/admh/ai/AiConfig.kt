@@ -6,14 +6,7 @@ enum class AiProfile(val fileName: String, val title: String, val defaultUrl: St
     GENERAL("ai-settings.enc", "通用模型", "https://api.openai.com/v1", "responses")
 }
 
-class AiConfig(val baseUrl: String = "https://api.openai.com/v1", val apiKey: String = "", val model: String = "", val verified: Boolean = false, val thinkingEnabled: Boolean = false) {
-    val supportsThinking: Boolean
-        get() = runCatching {
-            val uri = URI(baseUrl.trim())
-            uri.scheme.equals("https", true) && uri.userInfo == null &&
-                uri.host?.lowercase() in setOf("api.deepseek.com", "api.openai.com")
-        }.getOrDefault(false)
-
+class AiConfig(val baseUrl: String = "https://api.openai.com/v1", val apiKey: String = "", val model: String = "", val verified: Boolean = false) {
     fun endpoint(profile: AiProfile = AiProfile.GENERAL): String {
         val uri = try { URI(baseUrl.trim()) } catch (_: Exception) { throw IllegalArgumentException("服务地址格式不正确") }
         require(uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null && uri.fragment == null) { "请输入不含账号、查询参数的 HTTPS 服务地址" }

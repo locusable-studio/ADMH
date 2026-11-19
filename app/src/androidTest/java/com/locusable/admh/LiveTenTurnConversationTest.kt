@@ -36,7 +36,7 @@ class LiveTenTurnConversationTest {
         var round = 0
         fun report(message: String) = LiveModelProbe.report("TEN_TURNS $message")
         try {
-            suspend fun turn(text: String): String = withTimeout(if (config.supportsThinking && config.thinkingEnabled) 150_000L else 75_000L) {
+            suspend fun turn(text: String): String = withTimeout(150_000L) {
                 round++
                 val start = android.os.SystemClock.elapsedRealtime()
                 val current = ConversationCoordinator.prepareNextTurn(context, ConversationCoordinator.conversation(context))

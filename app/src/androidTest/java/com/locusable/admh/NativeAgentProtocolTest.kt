@@ -39,7 +39,7 @@ class NativeAgentProtocolTest {
     @Test fun toolsAreNativeAndOnlyGeneralProfileRemains() {
         val request = IntakeModelRequest.request(AiConfig(), JSONArray(), 0, "UTC")
         assertEquals(listOf(AiProfile.GENERAL), AiProfile.entries.toList())
-        assertEquals("required", request.getString("tool_choice"))
+        assertEquals("auto", request.getString("tool_choice"))
         assertFalse(request.getBoolean("parallel_tool_calls"))
         assertEquals(8, request.getJSONArray("tools").length())
         assertFalse(request.has("text"))
@@ -50,7 +50,7 @@ class NativeAgentProtocolTest {
 
     @Test fun thinkingRequestsDoNotForceToolSelection() {
         for (url in listOf("https://api.deepseek.com/responses", "https://api.openai.com/v1/responses")) {
-            val config = AiConfig(baseUrl = url, thinkingEnabled = true)
+            val config = AiConfig(baseUrl = url)
             assertEquals("auto", IntakeModelRequest.request(config, JSONArray(), 0, "UTC").getString("tool_choice"))
             assertEquals("auto", ResponsesClient.testRequest(config).getString("tool_choice"))
         }

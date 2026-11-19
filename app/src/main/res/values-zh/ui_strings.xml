@@ -285,8 +285,6 @@
     <string name="new_conversation">新对话</string>
     <string name="card_task_acknowledged">本次回忆操作已结束。</string>
     <string name="card_query_empty">没有找到匹配的未归档回忆，你指的是哪条记录？</string>
-    <string name="ai_thinking">思考模式</string>
-    <string name="ai_thinking_hint">需模型支持，回复可能更慢</string>
     <string name="conversation_turn_count">%1$d / %2$d 轮</string>
     <string name="conversation_turn_limit">%1$d / %2$d 轮 · 请开启新对话继续</string>
     <string name="capture_interrupted">录音已中断，已保存的文字仍在。请重新开启记录。</string>

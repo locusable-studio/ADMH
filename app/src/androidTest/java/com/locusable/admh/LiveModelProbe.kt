@@ -29,7 +29,7 @@ internal object LiveModelProbe {
                     connection.doOutput = true
                     connection.setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
                     connection.setRequestProperty("Content-Type", "application/json")
-                    connection.outputStream.use { it.write(ResponsesClient.requestBody(AiProfile.GENERAL, request, config).toString().toByteArray()) }
+                    connection.outputStream.use { it.write(ResponsesClient.requestBody(request).toString().toByteArray()) }
                     val status = connection.responseCode
                     val body = connection.errorStream?.bufferedReader()?.use { it.readText().take(8000) }.orEmpty()
                     report("host=${URL(config.endpoint()).host} model=${config.model} status=$status error=${body.replace(config.apiKey.trim(), "[redacted]")}")

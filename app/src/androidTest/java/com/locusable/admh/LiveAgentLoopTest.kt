@@ -39,7 +39,7 @@ class LiveAgentLoopTest {
             val targetId = CardRepository.save(context, FloatArray(160), "车停在负一层")!!
             CardRepository.update(context, targetId) { it.put("category", "item").put("aiState", "ready")
                 .put("items", JSONArray().put(JSONObject().put("name", "车").put("location", "负一层"))) }
-            suspend fun turn(text: String) = withTimeout(if (general.supportsThinking && general.thinkingEnabled) 150_000L else 75_000L) {
+            suspend fun turn(text: String) = withTimeout(150_000L) {
                 val id = CardRepository.save(context, FloatArray(160), text,
                     conversationHistory = ConversationCoordinator.modelHistory(context).toString())!!
                 val record = CardRepository.get(context, id)!!

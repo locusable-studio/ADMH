@@ -36,7 +36,7 @@ class LiveReminderHarnessTest {
         val context = object : ContextWrapper(base) { override fun getFilesDir() = folder }
         fun report(text: String) { instrumentation.sendStatus(0, Bundle().apply { putString("stream", "LIVE_REMINDER $text\n") }) }
         try {
-            suspend fun process(id: String) = withTimeout(if (general.supportsThinking && general.thinkingEnabled) 150_000L else 75_000L) {
+            suspend fun process(id: String) = withTimeout(150_000L) {
                 val record = CardRepository.get(context, id)!!
                 val tools = IntakeToolExecutor(context, record)
                 val turns = ConversationCoordinator.conversationContext(context, id)?.let(::JSONArray)

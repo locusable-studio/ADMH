@@ -1,6 +1,5 @@
 package com.locusable.admh.application.intake
 
-import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.tools.JsonSchema
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,13 +30,13 @@ internal object IntakeProtocol {
             "complete" to JsonSchema.obj())
     }
 
-    fun command(config: AiConfig, request: JSONObject): JSONObject = request
+    fun command(request: JSONObject): JSONObject = request
         .put("tools", JSONArray(schemas().map { (name, schema) ->
             JSONObject().put("type", "function").put("name", name).put("parameters", schema)
                 .put("strict", false)
         }))
         .put("parallel_tool_calls", false)
-        .put("tool_choice", if (config.supportsThinking && config.thinkingEnabled) "auto" else "required")
+        .put("tool_choice", "auto")
         .put("include", JSONArray().put("reasoning.encrypted_content"))
 
 }
