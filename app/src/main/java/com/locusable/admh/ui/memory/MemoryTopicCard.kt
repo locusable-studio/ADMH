@@ -66,11 +66,11 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
             parts.forEachIndexed { index, part ->
                 Surface(modifier = Modifier.fillMaxWidth(), shape = AppShapes.groupedItem(index + groupOffset, groupSize),
                     color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (showAudioTags) part.audioTags?.let { AudioTagLabels(it) }
-                        SelectionContainer {
-                            Text(com.locusable.admh.ui.components.searchHighlight(part.text), style = MaterialTheme.typography.bodyMedium)
-                        }
+                    SelectionContainer(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        AudioTaggedTranscript(
+                            text = com.locusable.admh.ui.components.searchHighlight(part.text),
+                            tags = part.audioTags.takeIf { showAudioTags },
+                        )
                     }
                 }
             }
