@@ -7,6 +7,7 @@ import com.locusable.admh.data.session.ConversationHistory
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.conversation.AssistantContentState
 import com.locusable.admh.domain.conversation.ConversationMessage
+import com.locusable.admh.domain.conversation.ClarificationAnswer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -44,6 +45,7 @@ internal class ConversationController(private val recordsContext: Context) {
                 historySession = page?.session,
                 oldestMessage = page?.oldest,
                 hasOlderMessages = page?.hasOlder == true,
+                clarification = conversation?.let { ConversationCoordinator.clarification(recordsContext, it) },
                 completedMessages = if (harness) {
                     if (conversation == null) sessionMessages else emptyList()
                 } else ConversationCoordinator.messages(recordsContext).map { ConversationMessage(it.text, it.fromUser) },
@@ -74,7 +76,9 @@ internal class ConversationController(private val recordsContext: Context) {
         }
         else CardRepository.update(recordsContext, record.id) { it.put("aiState", "cancelled") }
     }
-    internal suspend fun sendText(text: String, turnId: String = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"): Boolean = withContext(Dispatchers.IO) {
+    internal suspend fun sendText(text: String, turnId: String = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}",
+        answer: ClarificationAnswer? = null,
+    ): Boolean = withContext(Dispatchers.IO) {
         require(text.isNotBlank() && text.length <= 12_000)
         val existing = CardRepository.get(recordsContext, turnId)
         if (existing != null) {
@@ -85,12 +89,15 @@ internal class ConversationController(private val recordsContext: Context) {
             return@withContext true
         }
         var current = ConversationCoordinator.conversation(recordsContext)
+        if (answer != null && (current?.agentSessionId.isNullOrBlank() || current?.aiState != "needs_confirmation"))
+            return@withContext false
         if (current?.agentSessionId?.isNotBlank() == true && current.aiState == "pending")
             current = com.locusable.admh.data.session.SessionStore.interruptForInput(recordsContext, current) ?: current
         val id = turnId
         try {
             val saved = if (current?.agentSessionId?.isNotBlank() == true)
-                ConversationCoordinator.appendConversation(recordsContext, current.id, current.revision, id, floatArrayOf(0f), text)
+                ConversationCoordinator.appendConversation(recordsContext, current.id, current.revision, id, floatArrayOf(0f), text,
+                    answer = answer)
             else CardRepository.save(recordsContext, floatArrayOf(0f), text, id,
                 com.locusable.admh.ai.AiSettings.ready(recordsContext), harness = true)
             if (saved != null && CardRepository.get(recordsContext, saved)?.aiState == "pending")
@@ -101,12 +108,12 @@ internal class ConversationController(private val recordsContext: Context) {
             else if (saved != null && CardRepository.get(recordsContext, saved)?.aiState == "awaiting_model")
                 com.locusable.admh.data.session.SessionStore.finishInput(recordsContext,
                     checkNotNull(CardRepository.get(recordsContext, saved)), com.locusable.admh.appText(com.locusable.admh.R.string.chat_ai_setup_required))
-            if (saved == null) current?.let { if (com.locusable.admh.data.session.SessionStore.resumeInterruptedInput(recordsContext, it.id, it.revision))
+            if (saved == null && answer == null) current?.let { if (com.locusable.admh.data.session.SessionStore.resumeInterruptedInput(recordsContext, it.id, it.revision))
                 com.locusable.admh.application.intake.IntakeWorker.enqueue(recordsContext, it.id, replace = true) }
             saved != null
         } catch (error: Exception) {
             withContext(NonCancellable) {
-            current?.let { if (com.locusable.admh.data.session.SessionStore.resumeInterruptedInput(recordsContext, it.id, it.revision))
+            if (answer == null) current?.let { if (com.locusable.admh.data.session.SessionStore.resumeInterruptedInput(recordsContext, it.id, it.revision))
                 com.locusable.admh.application.intake.IntakeWorker.enqueue(recordsContext, it.id, replace = true) }
             }
             throw error

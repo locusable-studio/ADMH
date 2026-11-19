@@ -8,7 +8,9 @@ import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.ResponsesOutput
 import com.locusable.admh.application.intake.CardExtractionTool
 import com.locusable.admh.domain.query.QueryWindow
+import com.locusable.admh.skill.SkillRegistry
 import com.locusable.admh.tools.JsonSchema
+import com.locusable.admh.tools.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,6 +18,26 @@ internal object ChatAgentProtocol {
     private fun integer() = JSONObject().put("type", "integer")
     private fun boolean() = JSONObject().put("type", "boolean")
     private fun strings() = JsonSchema.array(JsonSchema.string())
+    private val internalTools = setOf("finish", "cancel_task", "update_task")
+    private val descriptions = mapOf(
+        "search_topics" to "按关键词和时间范围查找对话主题。",
+        "read_topic" to "按 ID 分页读取对话主题。",
+        "memory_overview" to "查看指定时间范围内的记忆概览。",
+        "read_memory_context" to "读取指定记忆附近的对话。",
+        "search_memory" to "按内容、说话人和时间查找记忆。",
+        "read_memory" to "按 ID 分页读取记忆原文。",
+        "search_notes" to "查找笔记或事项，返回可用于后续读取的卡片。",
+        "read_note" to "按 ID 分页读取卡片及其当前版本。",
+        "apply_changes" to "提交卡片变更，涉及确认时返回待确认提案。",
+        "set_reminder" to "按卡片 ID 和版本提交提醒变更。",
+        "undo_changes" to "按变更 ID 请求撤销。",
+        "list_changes" to "分页查看已记录的变更。",
+        "recall_conversation" to "检索历史对话，或读取指定日志位置。",
+        "ask_user" to "在缺少必要信息时询问用户并暂停。",
+        "finish" to "结束当前任务。",
+        "cancel_task" to "取消当前任务。",
+        "update_task" to "记录任务目标和进度。",
+    )
 
     fun schemas(includeInternal: Boolean = false): Map<String, JSONObject> {
         val structured = JSONObject(CardExtractionTool.outputSchema.toString())
@@ -28,7 +50,7 @@ internal object ChatAgentProtocol {
             "sources" to strings(), "memory_sources" to strings(), "structured" to structured,
             required = listOf("operation"))
         return linkedMapOf(
-            "skill" to JsonSchema.obj("name" to JsonSchema.string()),
+            "skill" to SkillRegistry.loadTool().schema,
             "search_topics" to JsonSchema.obj("query" to JsonSchema.string(), "after" to integer(), "before" to integer(),
                 "offset" to integer(), "limit" to integer(), required = listOf("query")),
             "read_topic" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to integer(), required = listOf("id")),
@@ -48,19 +70,28 @@ internal object ChatAgentProtocol {
             "recall_conversation" to JsonSchema.obj("query" to JsonSchema.string(), "offset" to integer(),
                 "event_position" to integer(), "character_offset" to integer(), required = emptyList()),
             "update_task" to JsonSchema.obj("goal" to JsonSchema.string(), "progress" to strings(), "remaining" to strings(), "note_ids" to strings()),
-            "ask_user" to JsonSchema.obj("question" to JsonSchema.string()),
+            "ask_user" to JsonSchema.obj("question" to JsonSchema.string(),
+                "options" to JsonSchema.array(JsonSchema.string().put("minLength", 1).put("maxLength", 80))
+                    .put("minItems", 2).put("maxItems", 5), required = listOf("question")),
             "finish" to JsonSchema.obj("message" to JsonSchema.string()),
             "cancel_task" to JsonSchema.obj("message" to JsonSchema.string())).onEach { (name, schema) ->
                 if (name in com.locusable.admh.domain.query.QueryWindow.searchTools) schema.getJSONObject("properties")
                     .put("time_scope", JsonSchema.string("default", "explicit", "inherit", "all", "recent_days", "recent_weeks", "this_week", "last_week"))
                     .put("after", integer()).put("before", integer()).put("count", integer())
-            }.filterKeys { includeInternal || it !in setOf("finish", "cancel_task", "update_task") }
+            }.filterKeys { includeInternal || it !in internalTools }
     }
 
-    fun request(config: AiConfig, history: JSONArray, now: Long, zone: String, queryContext: JSONObject = JSONObject()): JSONObject = JSONObject()
+    fun tools(): List<ToolSpec> = schemas(includeInternal = true).map { (name, schema) ->
+        if (name == "skill") SkillRegistry.loadTool()
+        else ToolSpec(name, schema, descriptions.getValue(name), modelVisible = name !in internalTools)
+    }
+
+    fun request(config: AiConfig, history: JSONArray, now: Long, zone: String,
+        queryContext: JSONObject = JSONObject(),
+        advertisedTools: JSONArray = JSONArray(tools().filter(ToolSpec::modelVisible).map(ToolSpec::responsesSchema)),
+    ): JSONObject = JSONObject()
         .put("model", config.model.trim()).put("store", false).put("max_output_tokens", 8192)
-        .put("tools", JSONArray(schemas().map { (name, schema) -> JSONObject().put("type", "function").put("name", name)
-            .put("parameters", schema).put("strict", false) }))
+        .put("tools", advertisedTools)
         .put("tool_choice", "auto").put("parallel_tool_calls", false).put("include", JSONArray().put("reasoning.encrypted_content"))
         .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), queryContext.toString(), skills(now, zone, queryContext).catalog()))
         .put("input", AgentTranscript.modelInput(history))
@@ -69,18 +100,8 @@ internal object ChatAgentProtocol {
         com.locusable.admh.skill.SkillDefinition("memory-assistant", AppPrompts.Skills.description("memory-assistant"), AppPrompts.Skills.memoryAssistant(java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString(), queryContext.toString())), com.locusable.admh.application.intake.DateTimeSkill.definition))
 
     fun decode(body: String): JSONObject {
-        val response = JSONObject(body)
-        require(response.optString("status") == "completed") { "模型输出未完成；没有执行截断参数" }
-        val items = response.getJSONArray("output")
-        val calls = JSONArray()
-        for (index in 0 until items.length()) {
-            val item = items.getJSONObject(index)
-            if (item.optString("type") != "function_call") continue
-            val arguments = runCatching { JSONObject(item.getString("arguments")) }.getOrElse {
-                JSONObject().put("_argumentError", "工具参数必须为完整JSON对象")
-            }
-            calls.put(ToolCall(item.getString("call_id"), item.getString("name"), arguments).toJson())
-        }
+        val (items, toolCalls) = ResponsesOutput.readTurn(body)
+        val calls = JSONArray(toolCalls.map(ToolCall::toJson))
         if (calls.length() == 0) {
             val message = ResponsesOutput.outputText(body)
             val id = java.util.UUID.randomUUID().toString()

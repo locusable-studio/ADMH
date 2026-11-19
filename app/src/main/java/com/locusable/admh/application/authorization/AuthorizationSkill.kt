@@ -32,9 +32,19 @@ internal object AuthorizationSkill {
     }
 
     private fun state(proposal: JSONObject, messages: JSONArray): JSONObject = JSONObject()
-        .put("pendingAuthorization", proposal).put("conversation", messages)
+        .put("pendingAuthorization", proposal).put("conversation", JSONArray().apply {
+            for (index in 0 until messages.length()) {
+                val event = messages.getJSONObject(index)
+                val message = JSONObject()
+                for (key in listOf("role", "content", "tool", "callId", "responseItems")) {
+                    if (event.has(key)) message.put(key, event.get(key))
+                }
+                put(message)
+            }
+        })
         .put("latestUser", (messages.length() - 1 downTo 0).firstOrNull {
-            messages.getJSONObject(it).optString("role") == "user"
+            val event = messages.getJSONObject(it)
+            event.optString("role") == "user" && !event.has("skill_catalog")
         }?.let { messages.getJSONObject(it).getString("content") }.orEmpty())
 
     private fun outcome(value: String): AuthorizationOutcome = when (value) {

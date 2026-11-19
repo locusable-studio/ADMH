@@ -25,7 +25,8 @@ internal data class AgentRun(
     val inputCount: Int, val state: RunState, val task: JSONObject, val proposal: JSONObject?,
 )
 
-internal data class ToolResult(val output: JSONObject, val state: RunState = RunState.RUNNING, val message: String = "")
+internal data class ToolResult(val output: JSONObject, val state: RunState = RunState.RUNNING, val message: String = "",
+    val clarificationOptions: List<String> = emptyList())
 internal data class SessionMessage(val text: String, val fromUser: Boolean, val references: List<NoteReference> = emptyList())
 
 /** All methods ending in Locked run under RecordStorage.mutex. */
@@ -107,7 +108,9 @@ internal object SessionStore {
             for (index in (previous?.inputCount ?: 0) until turns.length()) {
                 val turn = turns.getJSONObject(index)
                 appendLocked(db, session, id, JSONObject().put("role", "user").put("content", turn.getString("text"))
-                    .put("at", turn.getLong("at")))
+                    .put("at", turn.getLong("at")).apply {
+                        turn.optJSONObject("clarificationAnswer")?.let { put("clarificationAnswer", it) }
+                    })
             }
             db.execSQL("UPDATE harness_run SET source_revision = ?, input_count = ?, state = 'RUNNING', updated_at = ? WHERE id = ?",
                 arrayOf(source.revision, turns.length(), now, id))
@@ -190,7 +193,9 @@ internal object SessionStore {
             val result = action(db, active)
             db.execSQL("UPDATE harness_call SET result = ? WHERE run_id = ? AND call_id = ?", arrayOf(result.output.toString(), run.id, call.id))
             appendLocked(db, run.sessionId, run.id, AgentTranscript.toolResult(call.id, call.name, result.output))
-            if (result.state != RunState.RUNNING) settleLocked(context, db, active, result.state, result.message)
+            if (result.state != RunState.RUNNING)
+                settleLocked(context, db, active, result.state, result.message, result.clarificationOptions,
+                    questionId = if (call.name == "ask_user") "${run.id}:${call.id}" else null)
             result
         }
     }
@@ -225,14 +230,22 @@ internal object SessionStore {
         }
     }
 
-    fun settleLocked(context: Context, db: SQLiteDatabase, run: AgentRun, state: RunState, message: String) {
+    fun settleLocked(context: Context, db: SQLiteDatabase, run: AgentRun, state: RunState, message: String,
+        clarificationOptions: List<String> = emptyList(),
+        questionId: String? = null,
+    ) {
         val root = checkNotNull(RecordStorage.metadata(context, run.sourceId))
         val waiting = state in setOf(RunState.WAITING_USER, RunState.PAUSED)
         root.put("aiState", if (waiting) "needs_confirmation" else "ready")
             .put("archived", !waiting).put("conversationOnly", !waiting)
             .put("vectorEligible", false).put("revision", root.optInt("revision") + 1)
             .put("executionResult", message).put("aiError", "")
-        if (waiting) root.put("intakeReview", JSONObject().put("question", message).put("issue", "other"))
+        if (waiting) root.put("intakeReview", JSONObject().put("question", message).put("issue", "other").apply {
+            if (state == RunState.WAITING_USER && questionId != null) {
+                put("questionId", questionId)
+                if (clarificationOptions.isNotEmpty()) put("options", JSONArray(clarificationOptions))
+            }
+        })
         else { root.remove("intakeReview"); root.remove("operationConfirmation"); root.remove("harnessListening") }
         RecordStorage.persist(context, run.sourceId, root)
         db.execSQL("UPDATE harness_run SET state = ?, source_revision = ?, updated_at = ? WHERE id = ?",

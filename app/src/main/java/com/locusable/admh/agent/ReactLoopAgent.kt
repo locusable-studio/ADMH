@@ -4,11 +4,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
-import org.json.JSONObject
 
-internal class ReactLoopAgent(
-    private val journal: SessionJournal,
-    private val next: suspend (JSONArray) -> JSONObject,
+internal class ReactLoopAgent<Turn, Pending : Any>(
+    private val journal: SessionJournal<Turn, Pending>,
+    private val next: suspend (JSONArray) -> Turn,
     private val shouldContinue: suspend (completedSteps: Int) -> Boolean = { true },
 ) : Agent {
     override suspend fun run(): RunState {

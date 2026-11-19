@@ -1,14 +1,54 @@
 package com.locusable.admh.agent
 
-
 import com.locusable.admh.tools.ToolCall
-
 import com.locusable.admh.tools.ToolValidationException
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class AgentStep<T : Any>(val output: JSONObject, val completed: T? = null)
+
+internal class SessionCompletion<T : Any>(
+    val snapshot: (T) -> JSONObject,
+    val restore: (JSONObject) -> T,
+    val restoreLegacy: (ToolCall) -> T? = { null },
+)
+
+private data class PendingResponse(val eventIndex: Int, val calls: List<ToolCall>) {
+    companion object {
+        fun restore(index: Int, event: JSONObject): PendingResponse {
+            val raw = event.getString("pending_command")
+            val id = event.getString("pending_id")
+            val command = runCatching { JSONObject(raw) }.getOrNull()
+            val calls = when {
+                command == null -> listOf(ToolCall(id, "invalid", JSONObject()
+                    .put("_argumentError", "命令必须为合法 JSON，参数类型必须正确")))
+                !command.has("_callId") && command.optString("tool") in setOf("_response", "_parallel") -> {
+                    val items = command.getJSONArray("_responseItems")
+                    buildList {
+                        for (position in 0 until items.length()) {
+                            val item = items.getJSONObject(position)
+                            if (item.optString("type") != "function_call") continue
+                            val args = runCatching { JSONObject(item.getString("arguments")) }.getOrElse {
+                                JSONObject().put("_argumentError", "工具参数必须为合法 JSON 对象")
+                            }
+                            add(ToolCall(item.getString("call_id"), item.getString("name"), args))
+                        }
+                    }
+                }
+                else -> {
+                    val name = command.optString("tool", "invalid")
+                    if (!command.has("tool")) command.put("_argumentError", "命令缺少工具名称")
+                    command.remove("tool")
+                    command.remove("_callId")
+                    command.remove("_responseItems")
+                    listOf(ToolCall(id, name, command))
+                }
+            }
+            return PendingResponse(index, calls)
+        }
+    }
+}
 
 internal suspend fun <T : Any> runToolSession(
     history: JSONArray,
@@ -17,59 +57,22 @@ internal suspend fun <T : Any> runToolSession(
     maxSteps: Int? = null,
     onText: suspend () -> T? = { null },
     onToolError: suspend () -> Unit = {},
-    execute: suspend (JSONObject) -> AgentStep<T>,
+    completion: SessionCompletion<T>? = null,
+    turnStart: Int = 0,
+    execute: suspend (ToolCall) -> AgentStep<T>,
 ): T {
     require(maxSteps == null || maxSteps > 0)
-    suspend fun step(raw: String): T? {
-        val response = runCatching { JSONObject(raw) }.getOrNull()
-        if (response != null && !response.has("_callId") && response.optString("tool") in setOf("_response", "_parallel")) {
-            val items = response.getJSONArray("_responseItems")
-            // The response was journaled by accept before execution.
-            if (response.getString("tool") == "_response") {
-                val completed = onText()
-                if (completed != null) {
-                    checkpoint(history)
-                    return completed
-                }
-                history.put(JSONObject().put("role", "system").put("content",
-                    "文字不能代替工具执行。使用当前任务声明的工具继续；只有获得真实结果后才能结束。"))
-            } else {
-                var completed: T? = null
-                var terminated = false
-                for (index in 0 until items.length()) {
-                    val call = items.getJSONObject(index)
-                    if (call.optString("type") != "function_call") continue
-                    val id = call.getString("call_id")
-                    val answered = (0 until history.length()).map { history.getJSONObject(it) }.firstOrNull {
-                        it.optString("role") == "tool" && it.optString("callId") == id
-                    }
-                    if (answered != null) {
-                        if (answered.optBoolean("terminal")) terminated = true
-                        continue
-                    }
-                    if (terminated || completed != null) {
-                        history.put(AgentTranscript.toolResult(id, call.getString("name"),
-                            JSONObject().put("status", "cancelled").put("message", "任务已结束，此调用未执行")))
-                        checkpoint(history)
-                        continue
-                    }
-                    val args = runCatching { JSONObject(call.getString("arguments")) }.getOrElse {
-                        JSONObject().put("_argumentError", "工具参数必须为合法 JSON 对象")
-                    }
-                    completed = step(args.put("tool", call.getString("name")).put("_callId", id).toString())
-                }
-                checkpoint(history)
-                return completed
-            }
-            checkpoint(history)
-            return null
+    require(turnStart in 0..history.length())
+    if (completion != null) {
+        for (index in history.length() - 1 downTo turnStart) {
+            history.getJSONObject(index).optJSONObject("completed_step")?.let { return completion.restore(it) }
         }
-        val callId = response?.optString("_callId").orEmpty().ifBlank { java.util.UUID.randomUUID().toString() }
+    }
 
-        val step = try {
-            val command = JSONObject(raw)
-            require(!command.has("_argumentError")) { command.getString("_argumentError") }
-            execute(command)
+    suspend fun runCall(call: ToolCall): T? {
+        val result = try {
+            require(!call.arguments.has("_argumentError")) { call.arguments.getString("_argumentError") }
+            execute(call)
         } catch (error: CancellationException) { throw error }
         catch (error: ModelCallException) { throw error }
         catch (error: java.io.IOException) { throw error }
@@ -78,66 +81,84 @@ internal suspend fun <T : Any> runToolSession(
         catch (error: IllegalStateException) { AgentStep<T>(JSONObject().put("error", error.message)) }
         catch (error: org.json.JSONException) { AgentStep<T>(JSONObject().put("error", "命令必须为合法 JSON，参数类型必须正确")) }
         catch (error: Exception) { AgentStep<T>(JSONObject().put("error", error.message ?: "工具执行失败")) }
-        if (step.output.has("error")) onToolError()
-        history.put(AgentTranscript.toolResult(callId, response?.optString("tool", "invalid") ?: "invalid", step.output)
-            .put("terminal", step.completed != null))
-        checkpoint(history)
-        return step.completed
+        if (result.output.has("error")) onToolError()
+        history.put(AgentTranscript.toolResult(call.id, call.name, result.output)
+            .put("terminal", result.completed != null))
+        return result.completed
     }
+
     var completed: T? = null
-    val journal = object : SessionJournal {
+    val journal = object : SessionJournal<String, PendingResponse> {
         override suspend fun context() = history
-        override suspend fun pending(): ToolCall? {
-            for (index in 0 until history.length()) {
+
+        override suspend fun pending(): PendingResponse? {
+            for (index in turnStart until history.length()) {
                 val event = history.getJSONObject(index)
-                if (!event.has("pending_command")) continue
-                val raw = event.getString("pending_command")
-                val id = event.getString("pending_id")
-                val answered = (index + 1 until history.length()).any {
-                    val result = history.getJSONObject(it)
-                    result.optString("role") == "tool" && result.optString("callId") == id
-                }
-                if (answered) {
-                    event.remove("pending_command")
-                    event.remove("pending_id")
-                    continue
-                }
-                return ToolCall(id, "dispatch", JSONObject().put("raw", raw).put("index", index))
+                if (event.has("pending_command")) return PendingResponse.restore(index, event)
             }
             return null
         }
-        override suspend fun accept(command: JSONObject): ToolCall {
-            var raw = command.getString("raw")
-            val parsed = runCatching { JSONObject(raw) }.getOrNull()
+
+        override suspend fun accept(turn: String): PendingResponse {
+            val parsed = runCatching { JSONObject(turn) }.getOrNull()
             val special = parsed?.optString("tool") in setOf("_response", "_parallel") && parsed?.has("_callId") == false
             val id = parsed?.optString("_callId").orEmpty().ifBlank { java.util.UUID.randomUUID().toString() }
-            val event = if (special) JSONObject().put("role", "assistant").put("content", "")
-                .put("responseItems", parsed!!.getJSONArray("_responseItems"))
-            else {
-                if (parsed != null) raw = parsed.put("_callId", id).toString()
-                JSONObject().put("role", "assistant").put("callId", id).put("content", raw)
-            }
+            val raw = if (special || parsed == null) turn else parsed.put("_callId", id).toString()
+            val event = JSONObject().put("role", "assistant")
+            if (special) event.put("content", "").put("responseItems", parsed!!.getJSONArray("_responseItems"))
+            else event.put("callId", id).put("content", raw)
             val index = history.length()
             history.put(event.put("pending_command", raw).put("pending_id", id))
             checkpoint(history)
-            return ToolCall(id, "dispatch", JSONObject().put("raw", raw).put("index", index))
+            return PendingResponse.restore(index, event)
         }
-        override suspend fun execute(call: ToolCall): RunState {
-            completed = step(call.arguments.getString("raw"))
-            history.getJSONObject(call.arguments.getInt("index")).apply {
+
+        override suspend fun execute(call: PendingResponse): RunState {
+            val (eventIndex, calls) = call
+            val answered = (eventIndex + 1 until history.length()).map { history.getJSONObject(it) }
+                .filter { it.optString("role") == "tool" }.associateBy { it.getString("callId") }.toMutableMap()
+            var terminated = false
+            if (calls.isEmpty()) {
+                completed = onText()
+                if (completed == null) history.put(JSONObject().put("role", "system").put("content",
+                    "文字不能代替工具执行。使用当前任务声明的工具继续；只有获得真实结果后才能结束。"))
+            }
+            for ((index, toolCall) in calls.withIndex()) {
+                val prior = answered[toolCall.id]
+                if (prior != null) {
+                    if (prior.optBoolean("terminal")) {
+                        completed = completion?.restoreLegacy?.invoke(toolCall)
+                        terminated = true
+                    }
+                    continue
+                }
+                if (terminated) {
+                    history.put(AgentTranscript.toolResult(toolCall.id, toolCall.name,
+                        JSONObject().put("status", "cancelled").put("message", "任务已结束，此调用未执行")))
+                    continue
+                }
+                completed = runCall(toolCall)
+                answered[toolCall.id] = history.getJSONObject(history.length() - 1)
+                terminated = completed != null
+                if (!terminated && index < calls.lastIndex) checkpoint(history)
+            }
+            // The terminal result, completion snapshot, and pending cleanup share one checkpoint.
+            history.getJSONObject(eventIndex).apply {
+                completed?.let { value -> completion?.let { put("completed_step", it.snapshot(value)) } }
                 remove("pending_command")
                 remove("pending_id")
             }
             checkpoint(history)
             return if (completed == null) RunState.RUNNING else RunState.COMPLETED
         }
+
         override suspend fun pause(reason: String) {
             history.put(JSONObject().put("role", "system").put("content", reason).put("run_state", RunState.PAUSED.name))
             checkpoint(history)
         }
     }
     try {
-        AgentLoop.create(journal, next = { JSONObject().put("raw", next(it)) }, shouldContinue = { maxSteps == null || it < maxSteps }).run()
+        AgentLoop.create(journal, next, shouldContinue = { maxSteps == null || it < maxSteps }).run()
     } catch (error: AgentTurnLimitException) {
         history.put(JSONObject().put("role", "system").put("content", error.message).put("run_state", RunState.FAILED.name))
         checkpoint(history)

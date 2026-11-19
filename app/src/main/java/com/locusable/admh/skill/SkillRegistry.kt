@@ -1,14 +1,18 @@
 package com.locusable.admh.skill
 
-
 import com.locusable.admh.tools.JsonSchema
-import com.locusable.admh.tools.ToolDefinition
+import com.locusable.admh.tools.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class SkillDefinition(val name: String, val description: String, val content: String)
 
 internal class SkillRegistry(skills: List<SkillDefinition>) {
+    companion object {
+        private const val loadDescription = "按名称加载可用技能的完整规则。"
+        fun loadTool() = ToolSpec("skill", JsonSchema.obj("name" to JsonSchema.string()), loadDescription)
+    }
+
     private val definitions = skills.associateBy { it.name }
     init {
         require(definitions.size == skills.size) { "Duplicate skill name" }
@@ -25,8 +29,8 @@ internal class SkillRegistry(skills: List<SkillDefinition>) {
         return JSONObject().put("name", skill.name).put("content", skill.content)
     }
 
-    fun tool() = ToolDefinition(JsonSchema.obj("name" to JsonSchema.string()),
-        description = "加载指定技能的完整规则。") { args -> load(args.getString("name")) }
+    fun instructions(names: Collection<String> = definitions.keys): String =
+        definitions.values.filter { it.name in names }.joinToString("\n\n") { "【${it.name}】\n${it.content}" }
 
     fun publish(history: JSONArray) {
         val catalog = catalog()

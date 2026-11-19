@@ -11,6 +11,7 @@ import com.locusable.admh.application.conversation.ConversationCoordinator
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.card.CardRecord
+import com.locusable.admh.domain.conversation.ClarificationAnswer
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -53,6 +54,59 @@ class ChatAgentTest {
     }
     private fun runner(context: Context, source: CardRecord, request: suspend (AiConfig, AiProfile, JSONObject) -> String) =
         ChatAgent(context, source, config, request = request, ready = { true })
+
+    @Test fun clarificationOptionResumesTheOriginalRunAndRejectsStaleSelection() = runBlocking {
+        isolated { context, source ->
+            val options = listOf("项目甲", "项目乙")
+            val state = runner(context, source) { _, _, _ ->
+                response("ask_user", JSONObject().put("question", "你想整理哪个项目？")
+                    .put("options", JSONArray(options)))
+            }.run()
+            assertEquals(RunState.WAITING_USER, state)
+            val waiting = checkNotNull(CardRepository.get(context, source.id))
+            val question = checkNotNull(ConversationCoordinator.clarification(context, waiting))
+            assertEquals(options, question.options)
+            val waitingRun = SessionStore.locked(context) { db -> checkNotNull(SessionStore.findLocked(db, source.id)) }
+
+            suspend fun select(option: String) = ConversationCoordinator.appendConversation(context, source.id,
+                waiting.revision, "${System.currentTimeMillis()}-${UUID.randomUUID()}", floatArrayOf(0f), option,
+                answer = ClarificationAnswer(question.id, selected = true))
+
+            assertNull(select("其他项目"))
+            assertEquals(source.id, select("项目乙"))
+            assertNull(select("项目甲"))
+            val pending = checkNotNull(CardRepository.get(context, source.id))
+            assertNull(ConversationCoordinator.clarification(context, pending))
+            val nextQuestion = runner(context, pending) { _, _, request ->
+                val input = request.getJSONArray("input")
+                val replies = List(input.length()) { input.getJSONObject(it) }.filter { it.optString("role") == "user" }
+                val answer = JSONObject(replies.last().getString("content")).getJSONObject("clarificationAnswer")
+                assertEquals(question.id, answer.getString("questionId"))
+                assertEquals("项目乙", answer.getString("selected"))
+                response("ask_user", JSONObject().put("question", "要整理哪个时间段？"))
+            }.run()
+            assertEquals(RunState.WAITING_USER, nextQuestion)
+            val waitingAgain = checkNotNull(CardRepository.get(context, source.id))
+            val timeQuestion = checkNotNull(ConversationCoordinator.clarification(context, waitingAgain))
+            assertTrue(timeQuestion.options.isEmpty())
+            suspend fun typeAnswer(questionId: String) = ConversationCoordinator.appendConversation(context, source.id,
+                waitingAgain.revision, "${System.currentTimeMillis()}-${UUID.randomUUID()}", floatArrayOf(0f), "上周",
+                answer = ClarificationAnswer(questionId, selected = false))
+            assertNull(typeAnswer(question.id))
+            assertEquals(source.id, typeAnswer(timeQuestion.id))
+            val result = runner(context, checkNotNull(CardRepository.get(context, source.id))) { _, _, request ->
+                val input = request.getJSONArray("input")
+                val user = List(input.length()) { input.getJSONObject(it) }.last { it.optString("role") == "user" }
+                val answer = JSONObject(user.getString("content")).getJSONObject("clarificationAnswer")
+                assertEquals(timeQuestion.id, answer.getString("questionId"))
+                assertEquals("上周", answer.getString("custom"))
+                response("finish", JSONObject().put("message", "已继续整理项目乙。"))
+            }.run()
+            assertEquals(RunState.COMPLETED, result)
+            val completed = SessionStore.locked(context) { db -> checkNotNull(SessionStore.findLocked(db, source.id)) }
+            assertEquals(waitingRun.id, completed.id)
+        }
+    }
 
     @Test fun modelCanCreateReadRewriteAndFinishInOneDurableRun() = runBlocking {
         isolated { context, source ->

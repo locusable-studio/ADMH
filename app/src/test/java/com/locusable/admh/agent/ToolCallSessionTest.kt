@@ -3,6 +3,7 @@ package com.locusable.admh.agent
 import com.locusable.admh.application.intake.IntakeAgent
 import com.locusable.admh.application.intake.IntakeProtocol
 import com.locusable.admh.capture.toolResponse
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -26,10 +27,35 @@ class ToolCallSessionTest {
             }
         }) { command ->
             executions++
-            AgentStep(JSONObject().put("status", "done"), if (command.getString("tool") == "finish") "done" else null)
+            AgentStep(JSONObject().put("status", "done"), if (command.name == "finish") "done" else null)
         }
         assertEquals("done", result)
         assertEquals(3, executions)
+    }
+
+    @Test fun interruptedParallelResponseReusesRecordedToolResults() = runBlocking {
+        val items = JSONArray()
+        for (name in listOf("first", "second")) {
+            items.put(JSONObject().put("type", "function_call").put("name", name)
+                .put("call_id", name).put("arguments", "{}"))
+        }
+        val body = JSONObject().put("status", "completed").put("output", items).toString()
+        var durable = JSONArray()
+        try {
+            runToolSession<String>(JSONArray(), next = {
+                com.locusable.admh.ai.ResponsesOutput.readCommand(body)
+            }, checkpoint = { durable = JSONArray(it.toString()) }) { call ->
+                if (call.name == "second") throw CancellationException()
+                AgentStep(JSONObject().put("status", "ok"))
+            }
+            fail("Expected the second tool to be interrupted")
+        } catch (_: CancellationException) { }
+
+        val result = runToolSession(durable, next = { error("Pending tools must run before the model") }) { call ->
+            assertEquals("second", call.id)
+            AgentStep(JSONObject().put("status", "ok"), "done")
+        }
+        assertEquals("done", result)
     }
 
     @Test fun intakeStillSearchesAndReturnsObservedResultsThroughSharedLoop() = runBlocking {

@@ -18,10 +18,10 @@ import org.junit.Test
 class AgentLoopTest {
     @Test fun failedExecutionEndsWithFailureInsteadOfCompletion() = runBlocking {
         var requests = 0
-        val journal = object : SessionJournal {
+        val journal = object : SessionJournal<JSONObject, ToolCall> {
             override suspend fun context() = JSONArray()
             override suspend fun pending(): ToolCall? = null
-            override suspend fun accept(command: JSONObject) = ToolCall("failed", "read", JSONObject())
+            override suspend fun accept(turn: JSONObject) = ToolCall("failed", "read", JSONObject())
             override suspend fun execute(call: ToolCall) = RunState.FAILED
             override suspend fun pause(reason: String) = Unit
         }
@@ -41,14 +41,14 @@ class AgentLoopTest {
         }
     }
 
-    private class Journal : SessionJournal {
+    private class Journal : SessionJournal<JSONObject, ToolCall> {
         val events = JSONArray()
         val executions = mutableListOf<String>()
         var queued: ToolCall? = null
         var paused = false
         override suspend fun context() = events
         override suspend fun pending() = queued
-        override suspend fun accept(command: JSONObject): ToolCall = ToolCall.fromJson(command).also { queued = it }
+        override suspend fun accept(turn: JSONObject): ToolCall = ToolCall.fromJson(turn).also { queued = it }
         override suspend fun execute(call: ToolCall): RunState {
             executions.add(call.name)
             queued = null
@@ -87,10 +87,10 @@ class AgentLoopTest {
     }
 
     @Test fun journalFailureDoesNotExecuteUnrecordedResponse() = runBlocking {
-        val journal = object : SessionJournal {
+        val journal = object : SessionJournal<JSONObject, ToolCall> {
             override suspend fun context() = JSONArray()
             override suspend fun pending(): ToolCall? = null
-            override suspend fun accept(command: JSONObject): ToolCall = error("disk full")
+            override suspend fun accept(turn: JSONObject): ToolCall = error("disk full")
             override suspend fun execute(call: ToolCall): RunState { fail("must not execute before journal commit"); return RunState.RUNNING }
             override suspend fun pause(reason: String) = Unit
         }

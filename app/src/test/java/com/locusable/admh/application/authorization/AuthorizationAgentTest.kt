@@ -17,7 +17,11 @@ class AuthorizationAgentTest {
             toolResponse("review_authorization", JSONObject().put("outcome", "revise").put("explanation", "用户仍在修改要求")),
             toolResponse("finish", JSONObject()),
         ))
-        val input = JSONArray().put(JSONObject().put("role", "user").put("content", "先改一下标题"))
+        val input = JSONArray()
+            .put(JSONObject().put("role", "assistant").put("content", "是否保存？")
+                .put("completed_step", JSONObject().put("drafts", JSONArray().put("local-completion")))
+                .put("intake_state", JSONObject().put("drafts", JSONArray().put("local-intake"))))
+            .put(JSONObject().put("role", "user").put("content", "先改一下标题"))
         var requests = 0
         val outcome = AuthorizationSkill.decide(AiConfig(model = "scripted"), JSONObject().put("id", "proposal"), input) { _, _, request ->
             requests++
@@ -25,6 +29,12 @@ class AuthorizationAgentTest {
             val names = (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }
             assertFalse("save_result" in names)
             assertFalse("apply_changes" in names)
+            val modelInput = request.getJSONArray("input")
+            val state = JSONObject(modelInput.getJSONObject(0).getString("content"))
+            assertEquals("先改一下标题", state.getString("latestUser"))
+            assertEquals("是否保存？", state.getJSONArray("conversation").getJSONObject(0).getString("content"))
+            assertFalse(modelInput.toString().contains("local-completion"))
+            assertFalse(modelInput.toString().contains("local-intake"))
             if (requests == 3) assertTrue(request.getJSONArray("input").toString().contains("error"))
             commands.removeFirst()
         }

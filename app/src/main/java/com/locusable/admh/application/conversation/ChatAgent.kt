@@ -31,7 +31,7 @@ import com.locusable.admh.domain.authorization.ConfirmationSession
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.query.QueryWindow
 import com.locusable.admh.reminders.ReminderManager
-import com.locusable.admh.tools.JsonSchema
+import com.locusable.admh.tools.ToolsService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -48,7 +48,7 @@ internal class ChatAgent(
     private val config: AiConfig,
     private val request: suspend (AiConfig, AiProfile, JSONObject) -> String = ResponsesClient::request,
     private val ready: suspend () -> Boolean = { AiSettings.ready(context) },
-) : SessionJournal {
+) : SessionJournal<JSONObject, ToolCall> {
     companion object {
         private val sessions = Array(32) { Mutex() }
     }
@@ -59,6 +59,9 @@ internal class ChatAgent(
     private var previousWindow: QueryWindow? = null
     private val workspace = CardWorkspace(context)
     private val settingsRevision = AiSettings.changes.value
+    private val tools = ToolsService<RunState>().apply {
+        ChatAgentProtocol.tools().forEach { register(it, this@ChatAgent::executeRegistered) }
+    }
 
     suspend fun run(): RunState = sessions[(context.filesDir.absolutePath + source.agentSessionId).hashCode().ushr(1) % sessions.size].withLock {
         runLocked()
@@ -79,7 +82,8 @@ internal class ChatAgent(
                     val body = ChatAgentProtocol.request(config, history, turnAt, queryZone,
                         JSONObject().put("default", QueryWindow.default(turnAt, queryZone).json())
                             .put("current", currentWindow?.json() ?: JSONObject.NULL)
-                            .put("previous", previousWindow?.json() ?: JSONObject.NULL))
+                            .put("previous", previousWindow?.json() ?: JSONObject.NULL),
+                        advertisedTools = tools.schemas())
                     ChatAgentProtocol.decode(request(config, AiProfile.GENERAL, body))
                 }).run()
 
@@ -100,16 +104,10 @@ internal class ChatAgent(
 
     override suspend fun context(): JSONArray = SessionStore.context(context, run)
     override suspend fun pending(): ToolCall? = SessionStore.pending(context, run)
-    override suspend fun accept(command: JSONObject): ToolCall = SessionStore.accept(context, run, command)
+    override suspend fun accept(turn: JSONObject): ToolCall = SessionStore.accept(context, run, turn)
     override suspend fun pause(reason: String) = SessionStore.pause(context, run, reason)
 
     override suspend fun execute(call: ToolCall): RunState {
-        val tools = com.locusable.admh.tools.ToolsService<RunState>()
-        ChatAgentProtocol.schemas(includeInternal = true).forEach { (name, schema) ->
-            tools.register(name, com.locusable.admh.tools.ToolDefinition(schema) { args ->
-                executeRegistered(call.copy(name = name, arguments = args))
-            })
-        }
         return try { tools.execute(call) }
         catch (error: CancellationException) { throw error }
         catch (error: Exception) {
@@ -121,9 +119,6 @@ internal class ChatAgent(
 
         checkSettings()
         val result = try {
-            require(!call.arguments.has("_argumentError")) { call.arguments.optString("_argumentError") }
-            val schema = ChatAgentProtocol.schemas(includeInternal = true)[call.name] ?: error("未知工具：${call.name}")
-            JsonSchema.validate("chat_agent", schema, call.arguments, "arguments")
             val queryWindow = if (call.name in QueryWindow.searchTools && !(call.name == "recall_conversation" && call.arguments.optLong("event_position") > 0))
                 QueryWindow.resolve(call.arguments, turnAt, queryZone, currentWindow, previousWindow)
                 else currentWindow ?: QueryWindow.default(turnAt, queryZone)
@@ -223,7 +218,13 @@ internal class ChatAgent(
                         "ask_user" -> {
                             val question = call.arguments.getString("question").trim()
                             require(question.isNotBlank() && question.length <= 4000)
-                            ToolResult(JSONObject().put("status", "awaiting_user"), RunState.WAITING_USER, question)
+                            val options = call.arguments.optJSONArray("options")?.let { values ->
+                                List(values.length()) { values.getString(it).trim() }
+                            }.orEmpty()
+                            require(options.all { com.locusable.admh.domain.text.hasTranscriptContent(it) } && options.distinct().size == options.size) {
+                                "澄清选项必须有可发送的内容且互不重复"
+                            }
+                            ToolResult(JSONObject().put("status", "awaiting_user"), RunState.WAITING_USER, question, options)
                         }
                         "finish", "cancel_task" -> {
                             require(active.proposal == null) { "仍有未解决授权提案，请先等待用户处理" }

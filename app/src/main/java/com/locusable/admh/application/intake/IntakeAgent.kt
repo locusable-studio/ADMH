@@ -1,7 +1,5 @@
 package com.locusable.admh.application.intake
 
-import com.locusable.admh.tools.ToolCall
-
 import com.locusable.admh.agent.*
 import com.locusable.admh.domain.conversation.ConversationLimit
 import com.locusable.admh.domain.memory.CardMemory
@@ -24,6 +22,7 @@ internal class IntakeAgent(
         val history = messages?.let { JSONArray(it.toString()) }
             ?: JSONArray().put(JSONObject().put("role", "user").put("content", source))
         require(ConversationLimit.userTurns(history) <= ConversationLimit.MAX_TURNS) { "会话超过10轮，请开启新会话" }
+        val skills = IntakeSkills.registry()
         val drafts = mutableListOf<JSONObject>()
         var searches = 0
         val memories = linkedMapOf<String, CardMemory>()
@@ -87,6 +86,27 @@ internal class IntakeAgent(
             checkpoint(history)
             if (outcome.concluded) return authorized
         }
+        fun responseDraft(tool: String) = listOf(JSONObject().put("text", source)
+            .put(if (tool == "cancel") "cancelIntake" else "acknowledge", true))
+
+        fun queryDrafts(command: JSONObject): List<JSONObject> {
+            val ids = command.getJSONArray("ids")
+            require(ids.length() in 0..5) { "最多展示5张卡片" }
+            require(memories.isNotEmpty() || searches > 0) { "查询必须先检索或读取卡片" }
+            val selected = (0 until ids.length()).map { ids.getString(it) }
+            require(selected.distinct().size == selected.size)
+            val references = selected.map { id ->
+                val memory = requireNotNull(memories[id]) { "只能展示本轮检索到的卡片" }
+                JSONObject().put("id", id).put("revision", memory.revision)
+            }
+            val answer = command.optString("answer").trim()
+            require(answer.length <= 2000)
+            return listOf(JSONObject().put("text", source).put("queryCards", JSONArray(references)).put("answer", answer))
+        }
+
+        fun clarification(command: JSONObject) = ClarificationTool.clarification(JSONObject()
+            .put("question", command.opt("question")).put("issue", command.opt("issue")))
+
         suspend fun dispatch(incoming: JSONObject): AgentStep<List<JSONObject>> {
             val command = incoming
 
@@ -115,7 +135,7 @@ internal class IntakeAgent(
             }
             val result = when (command.getString("tool")) {
                 "read_session" -> SessionHistory.read(history, command.getInt("event"), command.optInt("offset", 0), command.optInt("limit", 4000))
-                "skill" -> IntakeSkills.registry().load(command.getString("name"))
+                "skill" -> skills.load(command.getString("name"))
                 "complete" -> {
                     val completed = checkNotNull(executed) { "尚无执行结果，不能宣称完成；请先调用工具或澄清" }
                     complete?.invoke(completed)
@@ -123,29 +143,17 @@ internal class IntakeAgent(
                 }
                 "cancel", "acknowledge" -> {
                     val tool = command.getString("tool")
-                    return AgentStep(JSONObject().put("status", tool), listOf(JSONObject().put("text", source).put(if (tool == "cancel") "cancelIntake" else "acknowledge", true)))
+                    return AgentStep(JSONObject().put("status", tool), responseDraft(tool))
                 }
                 "show_cards" -> {
-                    val ids = command.getJSONArray("ids")
-                    require(ids.length() in 0..5) { "最多展示5张卡片" }
-                    require(memories.isNotEmpty() || searches > 0) { "查询必须先检索或读取卡片" }
-                    val selected = (0 until ids.length()).map { ids.getString(it) }
-                    require(selected.distinct().size == selected.size)
-                    val references = selected.map { id ->
-                        val memory = requireNotNull(memories[id]) { "只能展示本轮检索到的卡片" }
-                        JSONObject().put("id", id).put("revision", memory.revision)
-                    }
-                    val answer = command.optString("answer").trim()
-                    require(answer.length <= 2000)
-                    val queryDrafts = listOf(JSONObject().put("text", source).put("queryCards", JSONArray(references)).put("answer", answer))
+                    val queryDrafts = queryDrafts(command)
                     if (execute == null) return AgentStep(JSONObject().put("status", "completed"), queryDrafts)
                     val outcome = execute.invoke(queryDrafts)
                     executed = queryDrafts
                     outcome.output
                 }
                 "clarify" -> {
-                    val verdict = ClarificationTool.clarification(JSONObject().put("question", command.opt("question"))
-                        .put("issue", command.opt("issue")))
+                    val verdict = clarification(command)
                     return AgentStep(JSONObject().put("status", "awaiting_user").put("question", verdict.question), IntakeReview.unresolved(source, drafts, verdict))
                 }
                 "read" -> {
@@ -171,23 +179,33 @@ internal class IntakeAgent(
             return AgentStep(result)
         }
         val tools = com.locusable.admh.tools.ToolsService<AgentStep<List<JSONObject>>>()
-        val schemas = IntakeProtocol.schemas()
-        schemas.forEach { (name, schema) ->
-            tools.register(name, com.locusable.admh.tools.ToolDefinition(schema) { args ->
-                dispatch(JSONObject(args.toString()).put("tool", name))
-            })
+        IntakeProtocol.tools().forEach { spec ->
+            tools.register(spec) { call ->
+                dispatch(JSONObject(call.arguments.toString()).put("tool", call.name))
+            }
         }
-        IntakeSkills.registry().publish(history)
+        skills.publish(history)
         return runToolSession(history, next = { next(SessionHistory.project(it, "committed=$committed, staged=${drafts.size}")) }, checkpoint = { events ->
             if (events.length() > 0) events.getJSONObject(events.length() - 1).put("intake_state", snapshot())
             checkpoint(events)
-        }, onToolError = { drafts.clear() }, onText = {
+        }, turnStart = lastUser + 1, completion = SessionCompletion(
+            snapshot = { JSONObject().put("drafts", JSONArray(it)) },
+            restore = { state ->
+                val saved = state.getJSONArray("drafts")
+                List(saved.length()) { saved.getJSONObject(it) }
+            },
+            restoreLegacy = { call ->
+                when (call.name) {
+                    "submit" -> executed ?: drafts.toList()
+                    "complete" -> executed
+                    "cancel", "acknowledge" -> responseDraft(call.name)
+                    "show_cards" -> queryDrafts(call.arguments)
+                    "clarify" -> IntakeReview.unresolved(source, drafts, clarification(call.arguments))
+                    else -> null
+                }
+            },
+        ), onToolError = { drafts.clear() }, onText = {
             executed?.also { complete?.invoke(it) }
-        }) { command ->
-            val args = JSONObject(command.toString()).apply {
-                remove("tool"); remove("_callId"); remove("_responseItems")
-            }
-            tools.execute(ToolCall(command.optString("_callId"), command.getString("tool"), args))
-        }
+        }, execute = tools::execute)
     }
 }

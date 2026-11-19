@@ -1,12 +1,6 @@
 package com.locusable.admh.agent
 
-import com.locusable.admh.tools.ToolCall
-
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
-import org.json.JSONObject
 
 internal class AgentTurnLimitException : Exception("已达到 50 轮上限，任务已结束")
 
@@ -14,11 +8,11 @@ internal class AgentPausedException : Exception("任务已暂停，将从保存�
 
 internal enum class RunState { RUNNING, WAITING_USER, PAUSED, COMPLETED, CANCELLED, FAILED }
 
-internal interface SessionJournal {
+internal interface SessionJournal<Turn, Pending : Any> {
     suspend fun context(): JSONArray
-    suspend fun pending(): ToolCall?
-    suspend fun accept(command: JSONObject): ToolCall
-    suspend fun execute(call: ToolCall): RunState
+    suspend fun pending(): Pending?
+    suspend fun accept(turn: Turn): Pending
+    suspend fun execute(call: Pending): RunState
     suspend fun pause(reason: String)
 }
 

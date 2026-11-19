@@ -2,6 +2,7 @@ package com.locusable.admh.ui.assistant
 
 import com.locusable.admh.domain.conversation.ConversationMessage
 import com.locusable.admh.domain.conversation.AssistantContentState
+import com.locusable.admh.domain.conversation.ClarificationAnswer
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.combinedClickable
@@ -49,6 +50,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         com.locusable.admh.capture.canToggleMemoryCapture(context)
     }
     var input by rememberSaveable { mutableStateOf("") }
+    var inputQuestionId by rememberSaveable { mutableStateOf<String?>(null) }
     var inputId by rememberSaveable { mutableStateOf("${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}") }
     var voiceInputOpen by remember { mutableStateOf(false) }
     var voiceFinishRequested by remember { mutableStateOf(false) }
@@ -110,15 +112,26 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             catch (_: Exception) { }
         }
     }
-    fun send() {
-        if (!content.loaded || sending || running || cancelling || voiceInputOpen || input.isBlank()) return
-        val text = input.trim()
+    fun send(option: String? = null) {
+        if (!content.loaded || sending || running || cancelling || voiceInputOpen) return
+        val text = option ?: input.trim()
+        if (text.isBlank()) return
+        val questionId = if (option != null) content.clarification?.id ?: return
+            else inputQuestionId ?: content.clarification?.id
+        val answer = questionId?.let { ClarificationAnswer(it, selected = option != null) }
+        val turnId = if (option == null) inputId else "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
         sending = true
         sendFailed = false
         scope.launch {
             try {
-                if (voice.sendText(text, inputId)) { followSentConversation = true; input = ""; inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}" }
-                else sendFailed = true
+                if (voice.sendText(text, turnId, answer)) {
+                    followSentConversation = true
+                    if (option == null) {
+                        input = ""
+                        inputQuestionId = null
+                        inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
+                    }
+                } else sendFailed = true
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { sendFailed = true }
             finally { sending = false }
@@ -214,6 +227,16 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                                 ConversationMessageText(message.text, message.fromUser,
                                     style = MaterialTheme.typography.bodyMedium)
                             }
+                            val options = content.clarification?.options.orEmpty()
+                            if (current?.aiState == "needs_confirmation" && message.key == "status:${current.id}" &&
+                                options.isNotEmpty()) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    options.forEach { option ->
+                                        SuggestionChip(onClick = { send(option) }, label = { Text(option) },
+                                            enabled = !sending && !cancelling && !voiceInputOpen)
+                                    }
+                                }
+                            }
                             if (timestamp != null) Text(timestamp.format(timeFormat),
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -248,6 +271,8 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                     value = input,
                     onValueChange = {
                         if (!sending && it.length <= 12_000) {
+                            if (it.isBlank()) inputQuestionId = null
+                            else if (input.isBlank()) inputQuestionId = content.clarification?.id
                             input = it
                             inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
                         }
@@ -275,6 +300,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                                 if (!voiceInputOpen) {
                                     voiceError = null
                                     voiceFinishRequested = false
+                                    if (input.isBlank()) inputQuestionId = content.clarification?.id
                                     voiceInputOpen = true
                                 }
                             }),

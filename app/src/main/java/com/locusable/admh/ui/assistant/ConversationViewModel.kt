@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import com.locusable.admh.application.conversation.ConversationController
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.domain.card.CardRecord
+import com.locusable.admh.domain.conversation.ClarificationAnswer
 import com.locusable.admh.speech.SpeechModelStore
 import kotlinx.coroutines.flow.map
 
@@ -19,6 +20,7 @@ class ConversationViewModel internal constructor(application: Application, conte
     internal val homeAssistantContent = controller.homeAssistantContent
     internal suspend fun loadOlderMessages(session: String, before: Long) = controller.loadOlderMessages(session, before)
     internal suspend fun cancelTask(record: CardRecord) = controller.cancelTask(record)
-    internal suspend fun sendText(text: String, turnId: String = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}") =
-        controller.sendText(text, turnId)
+    internal suspend fun sendText(text: String, turnId: String = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}",
+        answer: ClarificationAnswer? = null,
+    ) = controller.sendText(text, turnId, answer)
 }

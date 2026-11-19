@@ -55,7 +55,11 @@ internal object AgentTranscript {
                 put(JSONObject().put("type", "function_call_output").put("call_id", id)
                     .put("output", event.getString("content")))
             } else {
-                put(JSONObject().put("role", event.getString("role")).put("content", event.getString("content")))
+                val role = event.getString("role")
+                val answer = event.optJSONObject("clarificationAnswer")?.takeIf { role == "user" }
+                val content = if (answer == null) event.getString("content")
+                    else JSONObject().put("clarificationAnswer", answer).toString()
+                put(JSONObject().put("role", role).put("content", content))
             }
         }
     }

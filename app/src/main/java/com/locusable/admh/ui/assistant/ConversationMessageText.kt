@@ -75,6 +75,16 @@ internal fun ConversationMessageText(
                 inlineCode = style.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
             ),
             padding = markdownPadding(block = 6.dp, listItemTop = 2.dp, listItemBottom = 2.dp),
+            success = { state, components, layoutModifier ->
+                val blocks = remember(state.node) {
+                    state.node.children.filter { it.type != MarkdownTokenTypes.EOL }
+                }
+                Column(layoutModifier) {
+                    blocks.forEachIndexed { index, node ->
+                        MarkdownElement(node, components, state.content, includeSpacer = index > 0)
+                    }
+                }
+            },
             components = markdownComponents(
                 horizontalRule = { Spacer(Modifier.height(8.dp)) },
                 image = {},

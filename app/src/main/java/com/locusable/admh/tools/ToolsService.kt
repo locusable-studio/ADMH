@@ -12,25 +12,37 @@ internal data class ToolDefinition<T : Any>(
     val execute: suspend (JSONObject) -> T,
 )
 
+internal data class ToolSpec(
+    val name: String,
+    val schema: JSONObject,
+    val description: String,
+    val modelVisible: Boolean = true,
+) {
+    fun responsesSchema(): JSONObject = JSONObject().put("type", "function").put("name", name)
+        .put("description", description).put("parameters", JSONObject(schema.toString())).put("strict", false)
+}
+
 internal class ToolsService<T : Any> {
-    private val definitions = linkedMapOf<String, ToolDefinition<T>>()
+    private val definitions = linkedMapOf<String, Pair<ToolSpec, suspend (ToolCall) -> T>>()
 
     fun register(name: String, definition: ToolDefinition<T>) {
-        require(name.matches(Regex("[a-z][a-z0-9_]*"))) { "Invalid tool name: $name" }
-        check(name !in definitions) { "Tool already registered: $name" }
-        definitions[name] = definition.copy(schema = JSONObject(definition.schema.toString()))
+        register(ToolSpec(name, definition.schema, definition.description)) { definition.execute(it.arguments) }
     }
 
-    fun schemas(): JSONArray = JSONArray(definitions.map { (name, tool) ->
-        JSONObject().put("type", "function").put("name", name).put("description", tool.description)
-            .put("parameters", JSONObject(tool.schema.toString())).put("strict", false)
-    })
+    fun register(spec: ToolSpec, execute: suspend (ToolCall) -> T) {
+        require(spec.name.matches(Regex("[a-z][a-z0-9_]*"))) { "Invalid tool name: ${spec.name}" }
+        check(spec.name !in definitions) { "Tool already registered: ${spec.name}" }
+        definitions[spec.name] = spec.copy(schema = JSONObject(spec.schema.toString())) to execute
+    }
+
+    fun schemas(): JSONArray = JSONArray(definitions.values.map { it.first }
+        .filter(ToolSpec::modelVisible).map(ToolSpec::responsesSchema))
 
     suspend fun execute(call: ToolCall): T {
         currentCoroutineContext().ensureActive()
         require(!call.arguments.has("_argumentError")) { call.arguments.getString("_argumentError") }
-        val tool = requireNotNull(definitions[call.name]) { "Unknown or unavailable tool: ${call.name}" }
-        JsonSchema.validate(call.name, tool.schema, call.arguments, "arguments")
-        return tool.execute(call.arguments)
+        val (spec, execute) = requireNotNull(definitions[call.name]) { "Unknown or unavailable tool: ${call.name}" }
+        JsonSchema.validate(call.name, spec.schema, call.arguments, "arguments")
+        return execute(call)
     }
 }

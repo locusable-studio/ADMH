@@ -17,6 +17,8 @@ import com.locusable.admh.data.session.ConversationHistory
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.authorization.ConfirmationSession
 import com.locusable.admh.domain.card.CardRecord
+import com.locusable.admh.domain.conversation.ClarificationAnswer
+import com.locusable.admh.domain.conversation.ClarificationPrompt
 import com.locusable.admh.domain.conversation.ConversationLimit
 import com.locusable.admh.domain.text.hasTranscriptContent
 import kotlinx.coroutines.Dispatchers
@@ -216,8 +218,30 @@ internal object ConversationCoordinator {
         }
     }
 
+    internal suspend fun clarification(context: Context, record: CardRecord): ClarificationPrompt? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val root = metadata(context, record.id) ?: return@withLock null
+            if (root.optInt("revision") != record.revision) return@withLock null
+            clarification(root, record)
+        }
+    }
+
+    private fun clarification(root: JSONObject, record: CardRecord): ClarificationPrompt? {
+        if (record.agentSessionId.isBlank() || record.archived || record.aiState != "needs_confirmation") return null
+        val review = root.optJSONObject("intakeReview") ?: return null
+        val storedOptions = review.optJSONArray("options")
+        val id = review.optString("questionId").ifBlank {
+            if (storedOptions == null) return null
+            "legacy:${record.id}:${record.revision}"
+        }
+        val options = storedOptions?.let { values ->
+            List(values.length()) { values.getString(it) }.filter(::hasTranscriptContent)
+        }.orEmpty()
+        return ClarificationPrompt(id, options)
+    }
+
     internal suspend fun appendConversation(context: Context, id: String, expectedRevision: Int, turnId: String,
-        samples: FloatArray, text: String): String? = withContext(Dispatchers.IO) {
+        samples: FloatArray, text: String, answer: ClarificationAnswer? = null): String? = withContext(Dispatchers.IO) {
         if (!hasTranscriptContent(text)) return@withContext null
         require(validId(id) && validId(turnId) && samples.isNotEmpty())
         mutex.withLock {
@@ -229,8 +253,18 @@ internal object ConversationCoordinator {
                 val turns = root.optJSONArray("conversationTurns") ?: org.json.JSONArray()
                     .put(JSONObject().put("text", current.text).put("at", current.createdAt))
                 if ((0 until turns.length()).any { turns.getJSONObject(it).optString("id") == turnId }) return@withLock id
+                if (answer != null) {
+                    val question = clarification(root, current)
+                    if (question?.id != answer.questionId || (answer.selected && text !in question.options))
+                        return@withLock null
+                }
+                val questionText = root.optJSONObject("intakeReview")?.optString("question").orEmpty()
                 turns.put(JSONObject().put("id", turnId).put("text", text.trim()).put("at", turnId.substringBefore('-').toLong())
-                    .put("replyTo", root.optJSONObject("intakeReview")?.optString("question").orEmpty()))
+                    .put("replyTo", questionText).apply {
+                        if (answer != null) put("clarificationAnswer", JSONObject()
+                            .put("questionId", answer.questionId).put("question", questionText)
+                            .put(if (answer.selected) "selected" else "custom", text.trim()))
+                    })
                 root.put("conversationTurns", turns).put("text", turns.joinUserText(0)).put("aiState", "pending")
                     .put("aiError", "").put("category", "pending").put("revision", current.revision + 1)
                     .put("durationMillis", current.durationMillis + samples.size / 16)
@@ -240,6 +274,7 @@ internal object ConversationCoordinator {
                 markChanged(context, id)
                 return@withLock id
             }
+            if (answer != null) return@withLock null
             val authorization = root.optJSONObject("operationConfirmation")
             if (authorization != null && (authorization.optString("session") != confirmationSession ||
                     authorization.optLong("expiresAt") <= System.currentTimeMillis())) {
