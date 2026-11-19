@@ -33,9 +33,10 @@ internal data class SpeakerMatch(
 }
 
 internal object SpeakerStore {
+    const val SELF_ID = "my-voiceprint"
     val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
     private data class Stored(val id: String, val name: String, val encoded: String, val self: Boolean, val createdAt: Long)
-    private data class Cached(val path: String, val revision: Long, val profiles: List<SpeakerProfile>)
+    private data class Cached(val path: String, val revision: Long, val profile: SpeakerProfile?)
     @Volatile private var cached: Cached? = null
     private fun stored(db: SQLiteDatabase): List<Stored> = db.rawQuery(
         "SELECT id,name,embedding,is_self,created_at FROM speaker_profile WHERE model_version=? ORDER BY created_at,id",
@@ -43,40 +44,58 @@ internal object SpeakerStore {
         while (c.moveToNext()) add(Stored(c.getString(0), c.getString(1), c.getString(2), c.getInt(3) == 1, c.getLong(4)))
     } }
     suspend fun list(context: Context): List<SpeakerProfile> {
-        val revision = changes.value
-        val path = context.filesDir.absolutePath
-        cached?.takeIf { it.path == path && it.revision == revision }?.let { return it.profiles }
         val records = SessionStore.locked(context) { stored(it) }
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             records.map { SpeakerProfile(it.id, it.name, SpeakerCipher.decrypt(it.id, it.encoded), it.self, it.createdAt) }
+        }
+    }
+
+    suspend fun currentSelf(context: Context): SpeakerProfile? {
+        val revision = changes.value
+        val path = context.filesDir.absolutePath
+        cached?.takeIf { it.path == path && it.revision == revision }?.let { return it.profile }
+        val record = SessionStore.locked(context) { db ->
+            db.rawQuery(
+                "SELECT name,embedding,created_at FROM speaker_profile WHERE id=? AND model_version=?",
+                arrayOf(SELF_ID, SpeakerModelStore.VERSION),
+            ).use { c ->
+                if (c.moveToFirst()) Triple(c.getString(0), c.getString(1), c.getLong(2)) else null
+            }
+        }
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            record?.let { (name, encoded, createdAt) ->
+                SpeakerProfile(SELF_ID, name, SpeakerCipher.decrypt(SELF_ID, encoded), true, createdAt)
+            }
         }.also { cached = Cached(path, revision, it) }
     }
-    suspend fun currentSelf(context: Context): SpeakerProfile? = list(context).lastOrNull { it.isSelf }
 
-    suspend fun saveSelf(context: Context, name: String, embedding: FloatArray): String =
-        save(context, null, name, embedding, self = true, replaceSelf = true)
+    suspend fun saveSelf(context: Context, name: String, embedding: FloatArray): String {
+        require(SpeakerMath.normalize(embedding) != null)
+        SessionStore.locked(context) { db ->
+            db.execSQL(
+                """INSERT INTO speaker_profile(id,name,embedding,model_version,is_self,created_at) VALUES(?,?,?,?,1,?)
+                   ON CONFLICT(id) DO UPDATE SET name=excluded.name,embedding=excluded.embedding,
+                   model_version=excluded.model_version,is_self=1,created_at=excluded.created_at""",
+                arrayOf(SELF_ID, name, SpeakerCipher.encrypt(SELF_ID, embedding), SpeakerModelStore.VERSION, System.currentTimeMillis()),
+            )
+        }
+        changes.value++
+        MemoryStore.changes.value++
+        return SELF_ID
+    }
 
-    suspend fun save(context: Context, id: String?, name: String, embedding: FloatArray?, self: Boolean): String =
-        save(context, id, name, embedding, self, replaceSelf = false)
-
-    private suspend fun save(
-        context: Context, id: String?, name: String, embedding: FloatArray?, self: Boolean, replaceSelf: Boolean,
-    ): String {
+    suspend fun save(context: Context, id: String?, name: String, embedding: FloatArray?, self: Boolean): String {
         require(name.trim().isNotEmpty() && name.trim().length <= 40)
         embedding?.let { require(SpeakerMath.normalize(it) != null) }
         val result = SessionStore.locked(context) { db -> db.inTransaction {
-            val existingId = if (replaceSelf) rawQuery(
-                "SELECT id FROM speaker_profile WHERE model_version=? AND is_self=1 ORDER BY created_at DESC,id DESC LIMIT 1",
-                arrayOf(SpeakerModelStore.VERSION),
-            ).use { if (it.moveToFirst()) it.getString(0) else null } else id
-            val key = existingId ?: UUID.randomUUID().toString()
-            if (existingId == null) {
+            val key = id ?: UUID.randomUUID().toString()
+            if (id == null) {
                 require(embedding != null)
                 execSQL("INSERT INTO speaker_profile(id,name,embedding,model_version,is_self,created_at) VALUES(?,?,?,?,?,?)", arrayOf(key,name.trim(),SpeakerCipher.encrypt(key,embedding),SpeakerModelStore.VERSION,if(self) 1 else 0,System.currentTimeMillis()))
             } else {
-                check(rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(existingId)).use { it.moveToFirst() })
-                execSQL("UPDATE speaker_profile SET name=?,is_self=? WHERE id=?", arrayOf(name.trim(),if(self) 1 else 0,existingId))
-                if (embedding != null) execSQL("UPDATE speaker_profile SET embedding=?,model_version=?,created_at=? WHERE id=?", arrayOf(SpeakerCipher.encrypt(existingId,embedding),SpeakerModelStore.VERSION,System.currentTimeMillis(),existingId))
+                check(rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(id)).use { it.moveToFirst() })
+                execSQL("UPDATE speaker_profile SET name=?,is_self=? WHERE id=?", arrayOf(name.trim(),if(self) 1 else 0,id))
+                if (embedding != null) execSQL("UPDATE speaker_profile SET embedding=?,model_version=?,created_at=? WHERE id=?", arrayOf(SpeakerCipher.encrypt(id,embedding),SpeakerModelStore.VERSION,System.currentTimeMillis(),id))
             }
             key
         } }
@@ -84,14 +103,7 @@ internal object SpeakerStore {
         MemoryStore.changes.value++
         return result
     }
-    suspend fun deleteSelf(context: Context) {
-        SessionStore.locked(context) { db -> db.inTransaction {
-            execSQL("UPDATE ambient_memory SET speaker_id=NULL,speaker_status='unidentified',speaker_score=0 WHERE speaker_id IN (SELECT id FROM speaker_profile WHERE is_self=1)")
-            execSQL("DELETE FROM speaker_profile WHERE is_self=1")
-        } }
-        changes.value++
-        MemoryStore.changes.value++
-    }
+    suspend fun deleteSelf(context: Context) = delete(context, SELF_ID)
     suspend fun delete(context: Context, id: String) {
         SessionStore.locked(context) { db -> db.inTransaction {
             execSQL("UPDATE ambient_memory SET speaker_id=NULL,speaker_status='unidentified',speaker_score=0 WHERE speaker_id=?", arrayOf(id))

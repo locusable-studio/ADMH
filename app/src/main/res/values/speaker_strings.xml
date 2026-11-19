@@ -4,12 +4,14 @@
     <string name="speaker_manage">Identify your voice in recorded conversations</string>
     <string name="speaker_rerecord">Record again</string>
     <string name="speaker_delete">Delete voiceprint</string>
-    <string name="speaker_delete_hint">Delete your enrolled voiceprints? Past matches will show as unknown.</string>
-    <string name="speaker_read_hint">Read the current story in your usual voice for at least 12 seconds, then tap “Finish recording”. The same person should read all three stories.</string>
+    <string name="speaker_delete_hint">Delete your voiceprint? Its past matches will show as unknown.</string>
     <string name="speaker_recording_progress">Recording %1$d of %2$d</string>
     <string name="speaker_record">Start recording</string>
     <string name="speaker_checking">Checking voiceprint…</string>
-    <string name="speaker_ready">Voiceprint checked. Save to use it for future memories.</string>
+    <string name="speaker_ready">Save to identify your voice in future recordings.</string>
+    <string name="speaker_checked">Voiceprint check passed</string>
+    <string name="speaker_enrolled">Voiceprint enrolled</string>
+    <string name="speaker_recorded_at">Enrolled on %1$s</string>
     <string name="speaker_unknown">Unknown</string>
     <string name="speaker_overlap">Overlapping speech</string>
     <string name="speaker_too_short">Not enough clear speech. Please read again in a quiet place.</string>

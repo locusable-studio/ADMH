@@ -3,17 +3,24 @@ package com.locusable.admh.ui.settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.locusable.admh.R
+import com.locusable.admh.AppLanguage
 import com.locusable.admh.appText
 import com.locusable.admh.speaker.*
 import com.locusable.admh.ui.components.*
 import kotlinx.coroutines.*
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 @Composable
 internal fun SpeakersScreen(padding: PaddingValues) {
@@ -91,12 +98,25 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer); abort() }
     }
-    if (profile != null && !recordingMode) OutlinedButton(onClick = { recordingMode = true }, modifier = Modifier.fillMaxWidth()) {
-        Text(appText(R.string.speaker_rerecord))
+    if (profile != null && !recordingMode && vector == null) {
+        val locale = AppLanguage.locale()
+        val recordedAt = remember(profile.createdAt, locale) {
+            DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+                .withLocale(locale)
+                .withZone(ZoneId.systemDefault())
+                .format(Instant.ofEpochMilli(profile.createdAt))
+        }
+        VoiceprintStatusCard(
+            title = appText(R.string.speaker_enrolled),
+            description = appText(R.string.speaker_manage),
+            detail = appText(R.string.speaker_recorded_at, recordedAt),
+        )
+        OutlinedButton(onClick = { recordingMode = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(appText(R.string.speaker_rerecord))
+        }
     }
     if (recordingMode && vector == null) {
         AppDescription(appText(R.string.speaker_recording_progress, recordings.size + 1, passages.size))
-        AppDescription(appText(R.string.speaker_read_hint))
         Surface(shape = AppShapes.container, color = settingsContainerColor()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(appText(passages[recordings.size]))
@@ -165,7 +185,10 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
             }
         }
     }
-    if (vector != null) AppDescription(appText(R.string.speaker_ready))
+    if (vector != null) VoiceprintStatusCard(
+        title = appText(R.string.speaker_checked),
+        description = appText(R.string.speaker_ready),
+    )
     error?.let { AppDescription(it) }
     if (vector != null || recordedAudio != null) OutlinedButton(onClick = {
         if (vector != null) recordings = emptyList()
@@ -190,6 +213,35 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
     if (onDelete != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextButton(enabled = !busy && session == null, onClick = onDelete) {
             Text(appText(R.string.speaker_delete), color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+@Composable
+private fun VoiceprintStatusCard(title: String, description: String, detail: String? = null) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = AppShapes.container,
+        color = settingsContainerColor(),
+    ) {
+        Row(
+            Modifier.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
+                Icon(
+                    painterResource(R.drawable.ic_check),
+                    contentDescription = null,
+                    modifier = Modifier.padding(12.dp).size(24.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                AppSupportingText(description)
+                if (detail != null) AppSupportingText(detail)
+            }
         }
     }
 }
