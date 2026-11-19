@@ -254,15 +254,43 @@ internal class AmbientChunk private constructor(private val folder: File, val id
 
 class AmbientTranscriptionWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (!com.locusable.admh.data.AppStorage.available()) return Result.retry()
-        val id = inputData.getString("chunk") ?: return Result.failure()
+        if (!com.locusable.admh.data.AppStorage.available()) return retryTranscription()
+        val id = inputData.getString("chunk")
+        val recovering = inputData.getBoolean("recover", false)
+        if (id == null && !recovering) return Result.failure()
         return try {
             val model = SpeechModelStore.get(applicationContext)
-            if (model.state.value != ModelState.Ready) return Result.retry()
-            val done = withContext(Dispatchers.IO) { AmbientChunk.processAligned(applicationContext, id) }
-            if (done) Result.success() else Result.retry()
+            if (model.state.value != ModelState.Ready) return retryTranscription()
+            val done = withContext(Dispatchers.IO) {
+                val pending = if (recovering) AmbientChunk.pending(applicationContext) else listOf(checkNotNull(id))
+                pending.all { chunk ->
+                    try {
+                        AmbientChunk.processAligned(applicationContext, chunk)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        android.util.Log.w("AmbientTranscription", "Failed to transcribe $chunk", error)
+                        throw error
+                    }
+                }
+            }
+            if (done) Result.success() else retryTranscription()
         } catch (error: CancellationException) { throw error }
-        catch (_: Exception) { Result.retry() }
-        catch (_: LinkageError) { Result.retry() }
+        catch (_: Exception) { retryTranscription() }
+        catch (e: LinkageError) { android.util.Log.w("AmbientTranscription", "chunk=$id retry", e); retryTranscription() }
+    }
+    private suspend fun retryTranscription(): Result {
+        if (runAttemptCount < 3 && !inputData.getBoolean("cappedRetry", false)) return Result.retry()
+
+        val chunk = inputData.getString("chunk")
+        val name = if (chunk == null) "ambient-transcription-recovery" else "ambient-$chunk"
+        val next = OneTimeWorkRequestBuilder<AmbientTranscriptionWorker>()
+            .setInputData(Data.Builder().putAll(inputData).putBoolean("cappedRetry", true).build())
+            .setInitialDelay(4, java.util.concurrent.TimeUnit.MINUTES)
+            .build()
+        WorkManager.getInstance(applicationContext)
+            .enqueueUniqueWork(name, ExistingWorkPolicy.APPEND_OR_REPLACE, next)
+            .await()
+        return Result.success()
     }
 }

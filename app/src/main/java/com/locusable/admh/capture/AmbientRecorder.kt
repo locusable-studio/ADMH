@@ -43,7 +43,11 @@ internal object AmbientRecorder {
                 persist(context, false, appText(R.string.capture_interrupted))
             } else if (!state.value.recording) mutableState.value = CaptureState(error = prefs(context).getString("error", "").orEmpty())
             if (!state.value.recording) AmbientChunk.finishInterruptedSessions(context)
-            AmbientChunk.pending(context).forEach { AmbientChunk.enqueue(context, it) }
+            if (AmbientChunk.pending(context).isNotEmpty()) {
+                com.locusable.admh.work.WorkQueue.enqueue<AmbientTranscriptionWorker>(
+                    context, "ambient-transcription-recovery", data = androidx.work.workDataOf("recover" to true)
+                )
+            }
         } finally { recoveryCompleted.complete(Unit) }
     }
     fun start(context: Context) {
