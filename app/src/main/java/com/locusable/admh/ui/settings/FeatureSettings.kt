@@ -33,14 +33,15 @@ internal fun FeatureSettings(onVocabulary: () -> Unit) {
         }
         OptionSwitch(appText(R.string.delete_original_audio), appText(R.string.delete_original_audio_hint),
             deleteOriginalAudio, enabled = !updatingAudioRetention) { enabled ->
+            deleteOriginalAudio = enabled
             updatingAudioRetention = true
             scope.launch {
                 try {
                     AmbientChunk.setDeleteAfterTranscription(context, enabled)
-                    deleteOriginalAudio = enabled
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
+                    deleteOriginalAudio = AmbientAudioPreferences.deleteAfterTranscription(context)
                     android.widget.Toast.makeText(context, appText(R.string.audio_retention_update_failed), android.widget.Toast.LENGTH_SHORT).show()
                 } finally {
                     updatingAudioRetention = false

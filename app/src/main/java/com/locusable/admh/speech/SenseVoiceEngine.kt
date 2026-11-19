@@ -62,7 +62,8 @@ object SenseVoiceEngine {
                     engine.decode(stream)
                     ensureActive()
                     val result = engine.getResult(stream)
-                    val transcript = timedTranscript(result.text.trim(), result.tokens, result.timestamps, samples.size)
+                    val transcript = timedTranscript(result.text.trim(), result.tokens, result.timestamps, samples.size).copy(
+                        audioTags = com.locusable.admh.domain.memory.AudioTags.fromModel(result.emotion, result.event))
                     try { com.locusable.admh.data.settings.CustomVocabulary.correct(models.applicationContext, transcript) }
                     catch (error: CancellationException) { throw error }
                     catch (_: Exception) { transcript }

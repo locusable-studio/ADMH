@@ -45,12 +45,13 @@ internal object MemoryVectors {
             val terms = CardMemoryRepository.terms(query)
             val lexical = mutableListOf<Pair<MemorySegment, Int>>()
             val semantic = mutableListOf<Pair<MemorySegment, Double>>()
-            db.rawQuery("SELECT m.id,m.session_id,m.started_at,m.ended_at,m.text,v.embedding,m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id=m.speaker_id LEFT JOIN memory_vector v ON v.memory_id=m.id AND v.version=? WHERE m.started_at>=? AND m.started_at<? AND (?='' OR m.speaker_id IN (SELECT id FROM speaker_profile WHERE id=? OR name=? OR (?='self' AND is_self=1))) ORDER BY m.started_at DESC,m.id DESC",
+            db.rawQuery("SELECT m.id,m.session_id,m.started_at,m.ended_at,m.text,v.embedding,m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self,m.audio_tags FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id=m.speaker_id LEFT JOIN memory_vector v ON v.memory_id=m.id AND v.version=? WHERE m.started_at>=? AND m.started_at<? AND (?='' OR m.speaker_id IN (SELECT id FROM speaker_profile WHERE id=? OR name=? OR (?='self' AND is_self=1))) ORDER BY m.started_at DESC,m.id DESC",
                 arrayOf(VERSION, after.toString(), before.toString(), speaker, speaker, speaker, speaker)).use { cursor ->
                 while (cursor.moveToNext()) {
                     val status = cursor.getString(7).let { if(it == "matched" && cursor.isNull(9)) "unidentified" else it }
                     val row = MemorySegment(cursor.getString(0), cursor.getString(1), cursor.getLong(2), cursor.getLong(3), cursor.getString(4),
-                        com.locusable.admh.speaker.SpeakerMatch(cursor.getString(6),status,cursor.getFloat(8)),cursor.getString(9),cursor.getInt(10)==1)
+                        com.locusable.admh.speaker.SpeakerMatch(cursor.getString(6),status,cursor.getFloat(8)),cursor.getString(9),cursor.getInt(10)==1,
+                        audioTags = cursor.getString(11)?.let { com.locusable.admh.domain.memory.AudioTags.fromJson(org.json.JSONObject(it)) })
                     val hits = terms.count { row.text.contains(it, ignoreCase = true) }
                     if (row.text.contains(query.trim(), ignoreCase = true) || hits > 0)
                         lexical.add(row to (hits + if (row.text.contains(query.trim(), ignoreCase = true)) 1000 else 0))

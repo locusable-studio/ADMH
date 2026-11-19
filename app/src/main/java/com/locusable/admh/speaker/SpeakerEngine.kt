@@ -12,7 +12,6 @@ internal data class SpeakerSpan(val start: Int, val end: Int, val match: Speaker
 internal class SpeakerProfilesUnavailable : IllegalStateException("Speaker registration required")
 
 internal object SpeakerEngine {
-    private const val WINDOW_SAMPLES = 10 * 16_000
     private val lock = Mutex()
     private val enrollmentRunner = SpeakerCheckRunner()
     private var extractor: SpeakerEmbeddingExtractor? = null
@@ -87,40 +86,16 @@ internal object SpeakerEngine {
             minDurationOn = 0.2f, minDurationOff = 0.3f)).also { diarizer = it }
     private fun turns(context: Context, samples: FloatArray): Array<OfflineSpeakerDiarizationSegment> =
         loadDiarizer(context).process(samples).sortedBy { it.start }.toTypedArray()
-    suspend fun splitForTranscription(context: Context, samples: FloatArray): List<SpeakerInterval> = withContext(Dispatchers.IO) {
-        lock.withLock {
-            releaseJob?.cancel()
-            try {
-                val ready = SpeakerModelStore.get(context).state.value == SpeakerModelState.Ready
-                buildList {
-                    for (start in samples.indices step WINDOW_SAMPLES) {
-                        currentCoroutineContext().ensureActive()
-                        val end = minOf(start + WINDOW_SAMPLES, samples.size)
-                        val turns = if (ready) turns(context, samples.copyOfRange(start, end))
-                            .map { SpeakerTurn(it.start, it.end, it.speaker) } else emptyList()
-                        val intervals = transcriptionIntervals(speakerIntervals(turns, end - start), turns)
-                        addAll(intervals.map { it.copy(start = it.start + start, end = it.end + start) })
-                    }
-                }
-            } finally { scheduleRelease() }
-        }
-    }
+    suspend fun identify(context: Context, samples: FloatArray): List<SpeakerSpan> =
+        analyze(context, samples, requireProfiles = true)
 
-    suspend fun identify(context: Context, samples: FloatArray): List<SpeakerSpan> {
+    suspend fun analyzeForTranscription(context: Context, samples: FloatArray): List<SpeakerSpan> =
+        analyze(context, samples, requireProfiles = false)
+
+    private suspend fun analyze(context: Context, samples: FloatArray, requireProfiles: Boolean): List<SpeakerSpan> {
         val profiles = SpeakerStore.list(context).filter { SpeakerMath.normalize(it.embedding) != null }
-        if (profiles.isEmpty()) throw SpeakerProfilesUnavailable()
+        if (requireProfiles && profiles.isEmpty()) throw SpeakerProfilesUnavailable()
         check(SpeakerModelStore.get(context).state.value == SpeakerModelState.Ready) { "Speaker models are not ready" }
-        if (samples.size > WINDOW_SAMPLES) {
-            val result = mutableListOf<SpeakerSpan>()
-            var offset = 0
-            while (offset < samples.size) {
-                currentCoroutineContext().ensureActive()
-                val end = minOf(samples.size, offset + WINDOW_SAMPLES)
-                result += identify(context, samples.copyOfRange(offset, end)).map { it.copy(start = it.start + offset, end = it.end + offset) }
-                offset = end
-            }
-            return result
-        }
         return withContext(Dispatchers.IO) { lock.withLock {
             releaseJob?.cancel()
             try {
@@ -128,10 +103,9 @@ internal object SpeakerEngine {
                 val raw = turns(context, samples)
                 val separated = android.os.SystemClock.elapsedRealtime()
 
-                if (raw.isEmpty()) return@withLock listOf(SpeakerSpan(0, samples.size, SpeakerMatch(status = "unidentified")))
                 val turns = raw.map { SpeakerTurn(it.start,it.end,it.speaker) }
                 val merged = speakerIntervals(turns, samples.size)
-                val matches = speakerSamples(samples, merged).mapValues { (speaker, audio) ->
+                val matches = if (profiles.isEmpty()) emptyMap() else speakerSamples(samples, merged).mapValues { (speaker, audio) ->
                     val vector = meanSpeakerEmbedding(recognitionWindows(audio).mapNotNull {
                         currentCoroutineContext().ensureActive()
                         extract(context, it)
@@ -147,11 +121,14 @@ internal object SpeakerEngine {
 
                 android.util.Log.i("SpeakerIdentify",
                     "audioMs=${samples.size / 16} separationMs=${separated - started} matchingMs=${android.os.SystemClock.elapsedRealtime() - separated} speakers=${matches.size} matched=${matches.values.count { it.status == "matched" }}")
-                transcriptionIntervals(merged, turns).map { (start, end, speaker) ->
-
-                    val match = if (speaker == null) SpeakerMatch(status = "unidentified")
-                        else matches.getValue(speaker)
-                    SpeakerSpan(start, end, match)
+                transcriptionIntervals(merged, turns).map { interval ->
+                    val match = when {
+                        interval.overlap -> SpeakerMatch(status = "overlap")
+                        profiles.isEmpty() -> SpeakerMatch()
+                        interval.speaker == null -> SpeakerMatch(status = "unidentified")
+                        else -> matches.getValue(interval.speaker)
+                    }
+                    SpeakerSpan(interval.start, interval.end, match)
                 }
             } catch (e: CancellationException) { throw e }
             catch (error: Exception) {

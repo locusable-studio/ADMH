@@ -1,4 +1,21 @@
 <resources>
+    <string name="audio_emotion_tag">情绪：%1$s</string>
+    <string name="audio_event_tag">声音：%1$s</string>
+    <string name="audio_emotion_happy">开心</string>
+    <string name="audio_emotion_sad">悲伤</string>
+    <string name="audio_emotion_angry">生气</string>
+    <string name="audio_emotion_neutral">中性</string>
+    <string name="audio_emotion_fearful">害怕</string>
+    <string name="audio_emotion_disgusted">厌恶</string>
+    <string name="audio_emotion_surprised">惊讶</string>
+    <string name="audio_event_speech">人声</string>
+    <string name="audio_event_music">背景音乐</string>
+    <string name="audio_event_applause">掌声</string>
+    <string name="audio_event_laughter">笑声</string>
+    <string name="audio_event_cry">哭声</string>
+    <string name="audio_event_sneeze">喷嚏</string>
+    <string name="audio_event_breath">呼吸声</string>
+    <string name="audio_event_cough">咳嗽</string>
     <string name="update_local_model">更新模型</string>
     <string name="local_model_updates_available">本地模型有更新</string>
     <string name="dismiss_model_update_notice">关闭提示</string>

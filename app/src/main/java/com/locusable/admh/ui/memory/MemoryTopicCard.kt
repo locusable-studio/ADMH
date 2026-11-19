@@ -65,9 +65,13 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
             parts.forEachIndexed { index, part ->
                 Surface(modifier = Modifier.fillMaxWidth(), shape = AppShapes.groupedItem(index + groupOffset, groupSize),
                     color = MaterialTheme.colorScheme.surfaceContainer) {
-                    SelectionContainer {
-                        Text(com.locusable.admh.ui.components.searchHighlight(part.text), Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                            style = MaterialTheme.typography.bodyMedium)
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        part.audioTags?.label()?.takeIf { it.isNotBlank() }?.let { labels ->
+                            Text(labels, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        SelectionContainer {
+                            Text(com.locusable.admh.ui.components.searchHighlight(part.text), style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
             }

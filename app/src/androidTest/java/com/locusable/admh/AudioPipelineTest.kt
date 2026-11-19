@@ -8,11 +8,16 @@ import com.locusable.admh.data.AppStorage
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.settings.AmbientAudioPreferences
+import com.locusable.admh.domain.memory.AudioTags
 import com.locusable.admh.speech.*
-import com.locusable.admh.speaker.SpeakerInterval
+import com.locusable.admh.speaker.SpeakerMatch
+import com.locusable.admh.speaker.SpeakerSpan
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -35,7 +40,11 @@ class AudioPipelineTest {
             var calls=0
             try {
                 AmbientChunk.processAligned(context,chunk.id,
-                    recognize={ calls++; TimedTranscript("完整文字。",listOf(TimedText("完整文字。",0,16000)),true) },
+                    recognize={
+                        calls++
+                        TimedTranscript("完整文字。", listOf(TimedText("完整文字。", 0, 16000)), true,
+                            audioTags = AudioTags.fromModel("<|HAPPY|>", "<|Laughter|>"))
+                    },
                     segment={ SpeechSegment(0,it.size) },
                     enqueueSpeakers={ _,_,_,_,_,rows ->
                         assertEquals("完整文字。",MemoryStore.list(context).single().text)
@@ -49,6 +58,9 @@ class AudioPipelineTest {
                 enqueueSpeakers={ _,_,_,_,_,_ -> }))
             assertEquals(1,calls)
             assertEquals(1,MemoryStore.list(context).size)
+            assertEquals(AudioTags("happy", "laughter"), MemoryStore.list(context).single().audioTags)
+            assertEquals(AudioTags("happy", "laughter"),
+                com.locusable.admh.data.memory.MemoryVectors.search(context, "完整文字", embed = { null }).single().audioTags)
             assertFalse(chunk.pcm.exists())
         }
     }
@@ -73,9 +85,49 @@ class AudioPipelineTest {
             assertEquals("完整文字。", MemoryStore.list(context).single().text)
         }
     }
-    @Test fun speakerChangesSplitTranscriptionAndOverlapStaysUnassigned() = runBlocking {
+    @Test fun enablingDeletionDoesNotWaitForAnInFlightTranscription() = runBlocking {
+        isolated { context ->
+            AmbientChunk.setDeleteAfterTranscription(context, false)
+            val chunk = AmbientChunk.create(context, "retention", 1000)
+            chunk.append(ShortArray(16000) { 4000 }, 16000)
+            chunk.close()
+            val archive = AppStorage.directory(context, "recordings/retained")
+            val retained = File(archive, "previous.pcm").apply { writeBytes(byteArrayOf(1, 2)) }
+            val started = CompletableDeferred<Unit>()
+            val resume = CompletableDeferred<Unit>()
+            val transcription = async {
+                AmbientChunk.processAligned(context, chunk.id,
+                    recognize = { clip ->
+                        started.complete(Unit)
+                        resume.await()
+                        TimedTranscript("完整文字。", listOf(TimedText("完整文字。", 0, clip.size)), true)
+                    },
+                    segment = { SpeechSegment(0, it.size) },
+                    enqueueSpeakers = { _, _, _, _, _, _ -> })
+            }
+            val enableDeletion = async {
+                started.await()
+                AmbientChunk.setDeleteAfterTranscription(context, true)
+            }
+            try {
+                withTimeout(5_000) {
+                    enableDeletion.await()
+                    assertFalse(retained.exists())
+                    assertFalse(transcription.isCompleted)
+                }
+            } finally {
+                resume.complete(Unit)
+            }
+            assertTrue(transcription.await())
+            assertFalse(chunk.pcm.exists())
+            assertTrue(archive.listFiles().orEmpty().isEmpty())
+        }
+    }
+
+    @Test fun transcriptInheritsSpeakerAndScoreFromTheSameTimeline() = runBlocking {
         isolated { context ->
             com.locusable.admh.data.settings.SpeakerRecognitionPreferences.setEnabled(context, true)
+            val profile = com.locusable.admh.speaker.SpeakerStore.save(context, null, "录入档案", floatArrayOf(1f, 0f), true)
             val start = System.currentTimeMillis()
             val chunk = AmbientChunk.create(context, "split", start)
             chunk.append(ShortArray(48000) { 4000 }, 48000)
@@ -89,17 +141,21 @@ class AudioPipelineTest {
                     TimedTranscript(text, listOf(TimedText(text, 0, clip.size)), true)
                 },
                 segment = { SpeechSegment(0, it.size) },
-                enqueueSpeakers = { _, _, _, _, _, rows -> assertEquals(listOf(phrases[0], phrases[2]), rows.map { it.text }) },
-                splitSpeakers = { listOf(
-                    SpeakerInterval(0, 16000, 1),
-                    SpeakerInterval(16000, 32000, null, overlap = true),
-                    SpeakerInterval(32000, 48000, 2),
+                enqueueSpeakers = { _, _, _, _, _, rows -> assertTrue(rows.isEmpty()) },
+                analyzeSpeakers = { listOf(
+                    SpeakerSpan(0, 16000, SpeakerMatch(profile, "matched", .552f)),
+                    SpeakerSpan(16000, 32000, SpeakerMatch(status = "overlap")),
+                    SpeakerSpan(32000, 48000, SpeakerMatch(status = "other", score = .331f)),
                 ) },
             ))
             val rows = MemoryStore.list(context).sortedBy { it.startedAt }
             assertEquals(phrases, rows.map { it.text })
             assertEquals(listOf(start, start + 1000, start + 2000), rows.map { it.startedAt })
-            assertEquals(listOf("disabled", "overlap", "disabled"), rows.map { it.speaker.status })
+            assertEquals(listOf("matched", "overlap", "other"), rows.map { it.speaker.status })
+            assertEquals(profile, rows[0].speaker.id)
+            assertEquals(.552f, rows[0].speaker.score, 0f)
+            assertNull(rows[1].speaker.id)
+            assertEquals(.331f, rows[2].speaker.score, 0f)
         }
     }
 

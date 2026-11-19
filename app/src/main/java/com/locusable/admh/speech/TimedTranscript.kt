@@ -1,11 +1,12 @@
 package com.locusable.admh.speech
 
 import com.locusable.admh.domain.memory.MemoryTextSegments
+import com.locusable.admh.domain.memory.AudioTags
 import com.locusable.admh.domain.text.hasTranscriptContent
 
 internal data class TimedText(val text: String, val start: Int, val end: Int)
 internal data class TimedTranscript(val text: String, val parts: List<TimedText>, val aligned: Boolean,
-    val words: List<TimedText> = parts)
+    val words: List<TimedText> = parts, val audioTags: AudioTags? = null)
 
 internal fun timedSentences(words: List<TimedText>): List<TimedText> {
     if (words.isEmpty()) return emptyList()

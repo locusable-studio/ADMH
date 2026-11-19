@@ -16,7 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal fun SQLiteDatabase.createMemoryTables() {
-    execSQL("CREATE TABLE ambient_memory (id TEXT PRIMARY KEY NOT NULL, session_id TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, text TEXT NOT NULL, summary_id TEXT)")
+    execSQL("CREATE TABLE ambient_memory (id TEXT PRIMARY KEY NOT NULL, session_id TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, text TEXT NOT NULL, summary_id TEXT, audio_tags TEXT)")
     execSQL("CREATE INDEX ambient_memory_time ON ambient_memory(started_at, id)")
     execSQL("CREATE INDEX ambient_memory_pending ON ambient_memory(ended_at, id) WHERE summary_id IS NULL")
     execSQL("CREATE TABLE memory_summary (id TEXT PRIMARY KEY NOT NULL, memory_ids TEXT NOT NULL, input TEXT NOT NULL, created_at INTEGER NOT NULL, completed_at INTEGER, error TEXT NOT NULL DEFAULT '')")
@@ -45,18 +45,19 @@ internal object MemoryStore {
         val before = android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null)
         content.forEach { segment ->
         require(segment.text.isNotBlank() && segment.endedAt >= segment.startedAt)
-        db.execSQL("INSERT OR IGNORE INTO ambient_memory(id, session_id, started_at, ended_at, text, speaker_id, speaker_status, speaker_score) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            arrayOf(segment.id, segment.sessionId, segment.startedAt, segment.endedAt, segment.text, segment.speaker.id?.takeIf { id -> db.rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(id)).use { it.moveToFirst() } }, segment.speaker.status, segment.speaker.score))
+        db.execSQL("INSERT OR IGNORE INTO ambient_memory(id, session_id, started_at, ended_at, text, speaker_id, speaker_status, speaker_score, audio_tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            arrayOf(segment.id, segment.sessionId, segment.startedAt, segment.endedAt, segment.text, segment.speaker.id?.takeIf { id -> db.rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(id)).use { it.moveToFirst() } }, segment.speaker.status, segment.speaker.score, segment.audioTags?.json()?.toString()))
         }
         android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null) > before
     } }
         if (changed) changes.value++
     }
     fun withSpeaker(db: SQLiteDatabase, row: MemorySegment): MemorySegment = db.rawQuery(
-        "SELECT m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id=m.speaker_id WHERE m.id=?", arrayOf(row.id)).use { c ->
+        "SELECT m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self,m.audio_tags FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id=m.speaker_id WHERE m.id=?", arrayOf(row.id)).use { c ->
         if (!c.moveToFirst()) row else {
             val status = c.getString(1).let { if (it == "matched" && c.isNull(3)) "unidentified" else it }
-            row.copy(speaker = com.locusable.admh.speaker.SpeakerMatch(c.getString(0),status,c.getFloat(2)), speakerName=c.getString(3), speakerIsSelf=c.getInt(4)==1)
+            row.copy(speaker = com.locusable.admh.speaker.SpeakerMatch(c.getString(0),status,c.getFloat(2)), speakerName=c.getString(3), speakerIsSelf=c.getInt(4)==1,
+                audioTags = c.getString(5)?.let { com.locusable.admh.domain.memory.AudioTags.fromJson(JSONObject(it)) })
         }
     }
     fun read(db: SQLiteDatabase, id: String): MemorySegment? = db.rawQuery(

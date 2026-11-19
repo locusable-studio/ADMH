@@ -3,6 +3,7 @@ package com.locusable.admh.capture
 import com.locusable.admh.domain.memory.MemoryTextSegments
 import com.locusable.admh.domain.memory.MemoryTranscriptQuality
 import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.AudioTags
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.AppStorage
 import com.locusable.admh.data.settings.AmbientAudioPreferences
@@ -73,10 +74,12 @@ internal class AmbientChunk private constructor(private val folder: File, val id
     companion object {
         const val MAX_DURATION_MILLIS = 60_000L
         const val MAX_SAMPLES = 16_000 * 60
+        private const val MAX_SPEAKER_TRANSCRIPT_SAMPLES = 10 * 16_000
         private val active = ConcurrentHashMap.newKeySet<String>()
         private val processing = Mutex()
-        suspend fun setDeleteAfterTranscription(context: Context, enabled: Boolean) = withContext(Dispatchers.IO) {
-            processing.withLock {
+        private val retention = Mutex()
+        suspend fun setDeleteAfterTranscription(context: Context, enabled: Boolean) = withContext(Dispatchers.IO + NonCancellable) {
+            retention.withLock {
                 if (enabled) {
                     val archive = AppStorage.directory(context, "recordings/retained")
                     checkNotNull(archive.listFiles()).forEach { file ->
@@ -138,7 +141,7 @@ internal class AmbientChunk private constructor(private val folder: File, val id
             enqueueSpeakers: suspend (String,FloatArray,Long,String,Long,List<MemorySegment>) -> Unit = { key,audio,start,session,enabled,rows ->
                 MemorySpeakerJobs.enqueue(context,key,audio,start,session,enabled,rows)
             },
-            splitSpeakers: suspend (FloatArray) -> List<SpeakerInterval> = { SpeakerEngine.splitForTranscription(context, it) },
+            analyzeSpeakers: suspend (FloatArray) -> List<SpeakerSpan> = { SpeakerEngine.analyzeForTranscription(context, it) },
         ): Boolean {
             require(id.matches(Regex("[0-9]+-[a-fA-F0-9-]{36}")))
             val chunk=AmbientChunk(directory(context),id)
@@ -176,8 +179,9 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                         audio=samples.copyOfRange(voice.start,voice.end)
                         audioStart=started+voice.start/16
                         val skip=(tail.optInt("skip_samples")-voice.start).coerceAtLeast(0)
-                        val intervals = if (enabledSince >= 0 && audioStart >= enabledSince) try {
-                            splitSpeakers(audio)
+                        val shouldAnalyze = enabledSince >= 0 && audioStart >= enabledSince
+                        val speakers = if (shouldAnalyze) try {
+                            analyzeSpeakers(audio)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -188,7 +192,13 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                             emptyList()
                         } else emptyList()
                         var retainedFrom: Int? = null
-                        for (interval in intervals.ifEmpty { listOf(SpeakerInterval(0, audio.size, null)) }) {
+                        val intervals = speakers.ifEmpty { listOf(SpeakerSpan(0, audio.size, SpeakerMatch())) }
+                        val clips = if (!shouldAnalyze) intervals else intervals.flatMap { span ->
+                            (span.start until span.end step MAX_SPEAKER_TRANSCRIPT_SAMPLES).map { start ->
+                                span.copy(start = start, end = minOf(start + MAX_SPEAKER_TRANSCRIPT_SAMPLES, span.end))
+                            }
+                        }
+                        for (interval in clips) {
                             if (interval.end <= skip || !MemoryTranscriptQuality.audible(audio, interval.start, interval.end)) continue
                             val clip = audio.copyOfRange(interval.start, interval.end)
                             val result = recognize(clip)
@@ -196,12 +206,12 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                                 interval.end == audio.size && meta.optBoolean("continuation"),
                                 (skip - interval.start).coerceAtLeast(0))
                             android.util.Log.i("AudioPipeline","audioMs=${clip.size/16} aligned=${result.aligned} parts=${result.parts.size} retained=${window.retainedFrom!=null}")
-                            val speaker = if (interval.overlap) SpeakerMatch(status = "overlap") else SpeakerMatch()
                             timedSentences(window.committed).forEach { part ->
                                 val index = rows.length()
                                 rows.put(MemorySegment(if (index == 0) id else "$id:$index", session,
                                     audioStart + (interval.start + part.start) / 16,
-                                    audioStart + (interval.start + part.end) / 16, part.text, speaker).json())
+                                    audioStart + (interval.start + part.end) / 16, part.text, interval.match,
+                                    audioTags = result.audioTags).json())
                             }
                             retainedFrom = window.retainedFrom?.plus(interval.start)
                         }
@@ -224,21 +234,25 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                     catch(error: Throwable) { chunk.metadata.failWrite(out); throw error }
                 }
                 val rowJson=prepared.getJSONArray("rows")
+                val preparedEnabledSince = prepared.getLong("enabled_since")
+                val recognitionStillEnabled = preparedEnabledSince >= 0 && preparedEnabledSince ==
+                    com.locusable.admh.data.settings.SpeakerRecognitionPreferences.enabledSince(context)
                 val rows=(0 until rowJson.length()).map { index ->
                     val row=rowJson.getJSONObject(index)
                     MemorySegment(row.getString("id"),session,row.getLong("started_at"),row.getLong("ended_at"),row.getString("text"),
-                        SpeakerMatch.from(row.optJSONObject("speaker")))
+                        if (recognitionStillEnabled) SpeakerMatch.from(row.optJSONObject("speaker")) else SpeakerMatch(),
+                        audioTags = AudioTags.fromJson(row.optJSONObject("audio_tags")))
                 }.filter { hasTranscriptContent(it.text) }
                 MemoryStore.saveSegments(context,rows)
                 val speakerBytes=android.util.Base64.decode(prepared.getString("speaker_pcm"),android.util.Base64.NO_WRAP)
                 val buffer=ByteBuffer.wrap(speakerBytes).order(ByteOrder.LITTLE_ENDIAN)
                 enqueueSpeakers(id,FloatArray(speakerBytes.size/2) { buffer.short/32768f },
-                    prepared.getLong("audio_start"),session,prepared.getLong("enabled_since"),rows.filter { it.speaker.status == "disabled" })
+                    prepared.getLong("audio_start"),session,preparedEnabledSince,rows.filter { it.speaker.status == "disabled" })
                 val next=prepared.getJSONObject("tail")
                 val out=tailFile.startWrite()
                 try { out.write(next.toString().toByteArray()); tailFile.finishWrite(out) }
                 catch(error: Throwable) { tailFile.failWrite(out); throw error }
-                chunk.finish(context)
+                retention.withLock { chunk.finish(context) }
                 if(!next.has("pcm")) tailFile.delete()
                 true
             }

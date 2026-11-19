@@ -1,4 +1,21 @@
 <resources>
+    <string name="audio_emotion_tag">Emotion: %1$s</string>
+    <string name="audio_event_tag">Audio: %1$s</string>
+    <string name="audio_emotion_happy">Happy</string>
+    <string name="audio_emotion_sad">Sad</string>
+    <string name="audio_emotion_angry">Angry</string>
+    <string name="audio_emotion_neutral">Neutral</string>
+    <string name="audio_emotion_fearful">Fearful</string>
+    <string name="audio_emotion_disgusted">Disgusted</string>
+    <string name="audio_emotion_surprised">Surprised</string>
+    <string name="audio_event_speech">Speech</string>
+    <string name="audio_event_music">Background music</string>
+    <string name="audio_event_applause">Applause</string>
+    <string name="audio_event_laughter">Laughter</string>
+    <string name="audio_event_cry">Crying</string>
+    <string name="audio_event_sneeze">Sneeze</string>
+    <string name="audio_event_breath">Breathing</string>
+    <string name="audio_event_cough">Cough</string>
     <string name="update_local_model">Update model</string>
     <string name="local_model_updates_available">Model updates available</string>
     <string name="dismiss_model_update_notice">Dismiss</string>
