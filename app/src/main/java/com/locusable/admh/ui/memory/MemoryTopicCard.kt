@@ -41,6 +41,7 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
     showAudioTags: Boolean = com.locusable.admh.data.settings.rememberShowAudioTags(),
     precedingTags: AudioTags? = null,
     showDate: Boolean = false,
+    headerAbove: Boolean = false,
 ) {
     val fromUser = memory.isOwnSpeech()
     val speakerLabel = if (!speakerRecognition) "" else when (memory.speaker.status) {
@@ -50,11 +51,19 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
         "overlap" -> appText(R.string.speaker_overlap)
         else -> ""
     }
+    val header: @Composable () -> Unit = {
+        val timestamp = if (flowZone == null) memoryTime(memory.startedAt)
+            else Instant.ofEpochMilli(memory.startedAt).atZone(flowZone)
+                .format(DateTimeFormatter.ofPattern(if (showDate) "MM-dd HH:mm" else "HH:mm"))
+        val metadata = if (speakerLabel.isBlank()) timestamp else "$timestamp · $speakerLabel"
+        Text(metadata, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = if (fromUser) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (showTime && headerAbove) header()
         com.locusable.admh.ui.components.ConversationBubble(fromUser) {
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -69,13 +78,7 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
                 }
             }
         }
-        if (showTime) {
-            val timestamp = if (flowZone == null) memoryTime(memory.startedAt)
-                else Instant.ofEpochMilli(memory.startedAt).atZone(flowZone)
-                    .format(DateTimeFormatter.ofPattern(if (showDate) "MM-dd HH:mm" else "HH:mm"))
-            val metadata = if (speakerLabel.isBlank()) timestamp else "$timestamp · $speakerLabel"
-            Text(metadata, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        if (showTime && !headerAbove) header()
     }
 }
 
@@ -83,27 +86,30 @@ private fun MemorySegment.isOwnSpeech(): Boolean = speakerIsSelf && speaker.stat
 
 @Composable
 internal fun MemoryTranscriptRow(parts: List<MemorySegment>, previous: MemorySegment?,
-    speakerRecognition: Boolean, showAudioTags: Boolean, zone: ZoneId, showDate: Boolean = false) {
+    speakerRecognition: Boolean, showAudioTags: Boolean, zone: ZoneId, showDate: Boolean = false,
+    headerAtGroupEnd: Boolean = false, next: MemorySegment? = null) {
     val current = parts.first()
     val sameSession = previous?.sessionId == current.sessionId
     val gap = previous?.let {
         if (it.startedAt > current.startedAt) it.startedAt - current.endedAt else current.startedAt - it.endedAt
     } ?: 0L
     val sectionBreak = previous != null && (!sameSession || gap >= 5 * 60_000L)
-    val sameHeader = previous != null && sameSession && previous.isOwnSpeech() == current.isOwnSpeech() &&
-        previous.startedAt / 60_000 == current.startedAt / 60_000 &&
-        (!speakerRecognition || previous.speakerHeader() == current.speakerHeader())
+    val sameHeader = if (headerAtGroupEnd) current.sharesTranscriptHeader(previous)
+        else previous != null && sameSession && previous.isOwnSpeech() == current.isOwnSpeech() &&
+            previous.startedAt / 60_000 == current.startedAt / 60_000 &&
+            (!speakerRecognition || previous.speakerHeader() == current.speakerHeader())
+    val showHeader = if (headerAtGroupEnd) !current.sharesTranscriptHeader(next) else !sameHeader
     Column(Modifier.fillMaxWidth()) {
-        if (sectionBreak) {
+        if (sectionBreak && (!headerAtGroupEnd || !sameHeader)) {
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
             )
         }
         Column(Modifier.padding(top = if (!sectionBreak && previous != null && !sameHeader) 12.dp else 0.dp)) {
-            MemoryTranscriptContent(current, showTime = !sameHeader, parts = parts, speakerRecognition = speakerRecognition,
+            MemoryTranscriptContent(current, showTime = showHeader, parts = parts, speakerRecognition = speakerRecognition,
                 flowZone = zone, showAudioTags = showAudioTags, precedingTags = previous?.audioTags.takeIf { sameHeader },
-                showDate = showDate)
+                showDate = showDate, headerAbove = headerAtGroupEnd)
         }
     }
 }

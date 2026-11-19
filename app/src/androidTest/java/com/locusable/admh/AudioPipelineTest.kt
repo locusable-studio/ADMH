@@ -136,9 +136,11 @@ class AudioPipelineTest {
             var calls = 0
             assertTrue(AmbientChunk.processAligned(context, chunk.id,
                 recognize = { clip ->
-                    assertEquals(16000, clip.size)
-                    val text = phrases[calls++]
-                    TimedTranscript(text, listOf(TimedText(text, 0, clip.size)), true)
+                    assertEquals(48000, clip.size)
+                    calls++
+                    TimedTranscript(phrases.joinToString(""), phrases.mapIndexed { index, text ->
+                        TimedText(text, index * 16000, (index + 1) * 16000)
+                    }, true)
                 },
                 segment = { SpeechSegment(0, it.size) },
                 enqueueSpeakers = { _, _, _, _, _, rows -> assertTrue(rows.isEmpty()) },
@@ -148,6 +150,7 @@ class AudioPipelineTest {
                     SpeakerSpan(32000, 48000, SpeakerMatch(status = "other", score = .331f)),
                 ) },
             ))
+            assertEquals(1, calls)
             val rows = MemoryStore.list(context).sortedBy { it.startedAt }
             assertEquals(phrases, rows.map { it.text })
             assertEquals(listOf(start, start + 1000, start + 2000), rows.map { it.startedAt })

@@ -271,15 +271,21 @@ internal class CardWorkspace(private val context: Context) {
         val request = canonicalJson(JSONObject(args.toString()).put("operation", call.name))
         applied(db, run, key, request)?.let { return it }
         val title = if (call.name == "rename_topic") args.getString("title") else null
-        val snapshot = TopicChanges.plan(db, args.getString("id"), args.getInt("revision"), title)
+        val targets = args.optJSONArray("topics")?.let { rows ->
+            require(call.name == "dissolve_topic" && !args.has("id") && !args.has("revision"))
+            require(rows.length() in 1..20)
+            List(rows.length(), rows::getJSONObject)
+        } ?: listOf(args)
+        require(targets.distinctBy { it.getString("id") }.size == targets.size) { "主题不能重复" }
+        val snapshots = targets.map { TopicChanges.plan(db, it.getString("id"), it.getInt("revision"), title) }
         return apply(db, run, call, JSONObject().put("key", key).put("request", request)
-            .put("note_ids", JSONArray()).put("snapshots", JSONArray().put(snapshot)))
+            .put("note_ids", JSONArray()).put("snapshots", JSONArray(snapshots)))
     }
 
     fun apply(db: SQLiteDatabase, run: AgentRun, call: ToolCall, plan: JSONObject, approved: Boolean = false): ToolResult {
         applied(db, run, plan.getString("key"), plan.getString("request"))?.let { return it }
         val snapshots = plan.getJSONArray("snapshots")
-        val topicChange = snapshots.optJSONObject(0)?.takeIf { it.optString("kind") == "topic" }
+        val topicChanges = (0 until snapshots.length()).map(snapshots::getJSONObject).filter { it.optString("kind") == "topic" }
         val deletedIds = plan.optJSONArray("deleted_ids") ?: JSONArray()
         for (index in 0 until snapshots.length()) {
             val after = snapshots.getJSONObject(index).getJSONObject("after")
@@ -288,19 +294,22 @@ internal class CardWorkspace(private val context: Context) {
                 repeat(cards.length()) { require(!cards.getJSONObject(it).optBoolean("archived")) { "归档功能已移除" } }
             }
         }
-        if (topicChange != null) TopicChanges.verify(db, topicChange) else verifySnapshots(snapshots)
-        if (!approved && (topicChange != null || deletedIds.length() > 0 ||
+        if (topicChanges.isNotEmpty()) {
+            check(topicChanges.size == snapshots.length())
+            topicChanges.forEach { TopicChanges.verify(db, it) }
+        } else verifySnapshots(snapshots)
+        if (!approved && (topicChanges.isNotEmpty() || deletedIds.length() > 0 ||
                 requiresConfirmation(snapshots, plan.getJSONArray("note_ids").length()))) {
             return propose(db, run, call, plan)
         }
         val records = linkedMapOf<String, JSONObject>()
-        val topicResult = if (topicChange != null) TopicChanges.apply(db, topicChange) else {
+        val topicResults = if (topicChanges.isNotEmpty()) topicChanges.map { TopicChanges.apply(db, it) } else {
             for (index in 0 until snapshots.length()) {
                 val snapshot = snapshots.getJSONObject(index)
                 records[snapshot.getString("id")] = snapshot.getJSONObject("after")
             }
             RecordStorage.database(context).saveAll(records)
-            null
+            emptyList()
         }
         val id = UUID.randomUUID().toString()
         db.execSQL("INSERT INTO harness_change(id, run_id, call_id, snapshots, operation_key, request, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -310,7 +319,7 @@ internal class CardWorkspace(private val context: Context) {
         db.execSQL("UPDATE harness_run SET proposal = NULL WHERE id = ?", arrayOf(run.id))
         val source = checkNotNull(RecordStorage.metadata(context, run.sourceId))
         source.remove("operationConfirmation")
-        source.put("aiError", if (topicResult != null) "已保存主题变更，正在继续处理。"
+        source.put("aiError", if (topicResults.isNotEmpty()) "已保存主题变更，正在继续处理。"
             else "已保存${plan.getJSONArray("note_ids").length()}项笔记变更，正在继续处理。")
         RecordStorage.persist(context, run.sourceId, source)
         RecordStorage.markChanged(context, run.sourceId)
@@ -323,7 +332,10 @@ internal class CardWorkspace(private val context: Context) {
             revisions.put(JSONObject().put("id", deletedIds.getString(index)).put("deleted", true))
         }
         return ToolResult(JSONObject().put("status", "committed").put("change_id", id).put("notes", revisions)
-            .apply { if (topicResult != null) put("topic", topicResult) }
+            .apply {
+                if (topicResults.size == 1) put("topic", topicResults.single())
+                if (topicResults.isNotEmpty()) put("topics", JSONArray(topicResults))
+            }
             .put("message", "变更已持久化；同一key重试不会重复写入，可通过change_id撤销。"))
     }
 
@@ -404,8 +416,9 @@ internal class CardWorkspace(private val context: Context) {
             val snapshot = snapshots.getJSONObject(it)
             snapshot.getString("id") to snapshot
         }
-        val topicChange = snapshots.optJSONObject(0)?.takeIf { it.optString("kind") == "topic" }
-        val changes = topicChange?.let { listOf(TopicChanges.description(it)) } ?: (0 until notes.length()).map { index ->
+        val changes = if (snapshots.optJSONObject(0)?.optString("kind") == "topic") {
+            (0 until snapshots.length()).map { TopicChanges.description(snapshots.getJSONObject(it)) }
+        } else (0 until notes.length()).map { index ->
             val id = notes.getString(index)
             val snapshot = roots.getValue(RecordStorage.sourceId(id))
             val before = RecordStorage.entry(snapshot.optJSONObject("before"), id)

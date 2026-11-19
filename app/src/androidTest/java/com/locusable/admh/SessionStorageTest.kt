@@ -424,9 +424,14 @@ class SessionStorageTest {
         isolated { context, source, initialRun, workspace ->
             val first = MemorySegment("first-memory", "ambient", 1_000, 2_000, "原始内容".repeat(160))
             val second = MemorySegment("second-memory", "ambient", 2_000, 3_000, "第二条内容")
-            MemoryStore.saveSegments(context, listOf(first, second))
+            val third = MemorySegment("third-memory", "ambient", 4_000, 5_000, "第三条内容")
+            MemoryStore.saveSegments(context, listOf(first, second, third))
             val topicId = "sample-topic"
+            val anotherTopic = "another-topic"
             SessionStore.locked(context) { db ->
+                db.execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed) VALUES(?,'另一个主题','',4000,5000,1,1)",
+                    arrayOf(anotherTopic))
+                db.execSQL("INSERT INTO memory_topic_source(memory_id,topic_id) VALUES(?,?)", arrayOf(third.id, anotherTopic))
                 db.execSQL(
                     "INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed) VALUES(?,'旧标题','摘要',1000,3000,1,1)",
                     arrayOf(topicId),
@@ -472,10 +477,14 @@ class SessionStorageTest {
             approve(propose("undo_changes", JSONObject().put("change_id", renamed.getString("change_id"))))
             assertEquals("旧标题", title())
 
-            val dissolve = propose("dissolve_topic", JSONObject().put("key", "dissolve").put("id", topicId).put("revision", 3))
+            val dissolve = propose("dissolve_topic", JSONObject().put("key", "dissolve").put("topics", JSONArray()
+                .put(JSONObject().put("id", topicId).put("revision", 3))
+                .put(JSONObject().put("id", anotherTopic).put("revision", 1))))
+            assertEquals(2, dissolve.output.getJSONArray("changes").length())
             assertEquals(appText(R.string.approval_dissolve_topic, "旧标题", 2), dissolve.output.getJSONArray("changes").getString(0))
             assertEquals("旧标题", title())
             val dissolved = approve(dissolve)
+            assertEquals(2, dissolved.getJSONArray("topics").length())
             assertNull(title())
             SessionStore.locked(context) { db ->
                 assertEquals(emptyList<String>(), MemoryTopics.sourceIds(db, topicId))
@@ -483,13 +492,14 @@ class SessionStorageTest {
                 assertEquals(second.text, MemoryStore.read(db, second.id)?.text)
                 db.rawQuery("SELECT count(*) FROM memory_topic_standalone", null).use {
                     assertTrue(it.moveToFirst())
-                    assertEquals(2, it.getInt(0))
+                    assertEquals(3, it.getInt(0))
                 }
             }
             approve(propose("undo_changes", JSONObject().put("change_id", dissolved.getString("change_id"))))
             SessionStore.locked(context) { db ->
                 assertEquals("旧标题", MemoryTopics.topic(db, topicId)?.title)
                 assertEquals(listOf(first.id, second.id), MemoryTopics.sourceIds(db, topicId))
+                assertEquals(listOf(third.id), MemoryTopics.sourceIds(db, anotherTopic))
                 assertEquals(first.text, MemoryStore.read(db, first.id)?.text)
                 db.rawQuery("SELECT count(*) FROM memory_topic_standalone", null).use {
                     assertTrue(it.moveToFirst())
@@ -561,13 +571,18 @@ class SessionStorageTest {
                 floatArrayOf(0f), confirm, ClarificationAnswer("stale", selected = true, approve = true)))
             assertEquals(source.id, ConversationCoordinator.appendConversation(context, source.id, current.revision, turnId,
                 floatArrayOf(0f), confirm, ClarificationAnswer(prompt.id, selected = true, approve = true)))
-            val resumed = SessionStore.attach(context, checkNotNull(CardRepository.get(context, source.id)))
+            val pending = checkNotNull(CardRepository.get(context, source.id))
+            val pendingText = ConversationCoordinator.sessionPage(context, pending, null, null).messages.last().text
+            assertTrue(pendingText.contains(prompt.changes.single()))
+            assertTrue(pendingText.endsWith(confirm))
+            val resumed = SessionStore.attach(context, pending)
             val plan = checkNotNull(resumed.proposal).getJSONObject("plan")
             val approval = call(context, resumed, "authorized_changes", JSONObject())
             val committed = SessionStore.execute(context, resumed, approval) { db, active ->
                 workspace.apply(db, active, approval, plan, approved = true)
             }
             assertEquals("committed", committed.output.getString("status"))
+            assertEquals(pendingText, ConversationCoordinator.sessionPage(context, null, null, null).messages.last { it.fromUser }.text)
             assertTrue(committed.output.getJSONArray("notes").getJSONObject(0).getBoolean("deleted"))
             assertNull(CardRepository.get(context, id))
             assertFalse(CardRepository.list(context).any { it.id == id })

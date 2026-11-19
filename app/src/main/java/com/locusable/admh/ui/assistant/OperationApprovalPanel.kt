@@ -4,10 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
@@ -18,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
@@ -37,11 +35,11 @@ internal fun OperationApprovalPanel(approval: OperationApproval, enabled: Boolea
     OutlinedCard(Modifier.fillMaxWidth().testTag("operation-approval")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(appText(R.string.approval_title), style = MaterialTheme.typography.titleSmall)
-            Column(
-                Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                approval.changes.forEach { change -> Text(change, style = MaterialTheme.typography.bodyMedium) }
+            approval.changes.take(5).forEach { change ->
+                Text(change, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (approval.changes.size > 5) {
+                Text(appText(R.string.approval_batch_total, approval.changes.size), style = MaterialTheme.typography.labelMedium)
             }
             if (expired) Text(appText(R.string.approval_expired), style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.End)) {

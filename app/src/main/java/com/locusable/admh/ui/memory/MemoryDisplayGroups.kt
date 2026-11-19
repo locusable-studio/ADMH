@@ -5,6 +5,13 @@ import com.locusable.admh.domain.memory.MemoryTimelineEntry
 
 import com.locusable.admh.capture.*
 
+internal fun MemorySegment.sharesTranscriptHeader(other: MemorySegment?): Boolean {
+    if (other == null || startedAt / 60_000 != other.startedAt / 60_000) return false
+    if (speaker.status != "matched" || other.speaker.status != "matched") return false
+    if (speakerIsSelf || other.speakerIsSelf) return speakerIsSelf && other.speakerIsSelf
+    return speaker.id != null && speaker.id == other.speaker.id
+}
+
 private data class MemoryDisplayKey(
     val session: String, val chunk: String, val start: Long, val end: Long,
     val speaker: String?, val status: String,

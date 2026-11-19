@@ -165,7 +165,9 @@ if (selectedDaily != null) {
                     CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
                         val previous = visibleMemories.getOrNull(index - 1)
                         val previousPart = previous?.transcriptParts?.lastOrNull() ?: previous?.memory
-                        MemoryTranscriptRow(entry.transcriptParts, previousPart, speakerRecognition, showAudioTags, day.zone)
+                        val next = visibleMemories.getOrNull(index + 1)?.memory
+                        MemoryTranscriptRow(entry.transcriptParts, previousPart, speakerRecognition, showAudioTags, day.zone,
+                            headerAtGroupEnd = !topicsOnly, next = next)
                     }
                 }
             }

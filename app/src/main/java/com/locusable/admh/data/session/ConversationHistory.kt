@@ -39,9 +39,8 @@ internal object ConversationHistory {
 
     fun userText(db: SQLiteDatabase, event: JSONObject, fallback: String): String {
         val answer = event.optJSONObject("clarificationAnswer") ?: return fallback
-        if (answer.has("approval")) return fallback
-        val replies = answer.optJSONArray("answers") ?: return fallback
         val questionId = answer.optString("questionId")
+        if (answer.has("approval")) return approvalText(db, questionId, fallback)
         val runId = questionId.substringBefore(':')
         val callId = questionId.substringAfter(':', "")
         val arguments = if (runId.isNotBlank() && callId.isNotBlank()) {
@@ -50,6 +49,12 @@ internal object ConversationHistory {
                 if (cursor.moveToFirst()) JSONObject(cursor.getString(0)) else null
             }
         } else null
+        val replies = answer.optJSONArray("answers")
+        if (replies == null) {
+            val title = arguments?.optString("question").orEmpty().ifBlank { answer.optString("question") }
+            if (title.isBlank()) return fallback
+            return questionText(title, arguments?.optString("detail").orEmpty(), arguments?.optJSONArray("options"), fallback)
+        }
         val questions = arguments?.optJSONArray("questions")
         return (0 until replies.length()).joinToString("\n\n") { index ->
             val reply = replies.getJSONObject(index)
@@ -62,14 +67,34 @@ internal object ConversationHistory {
                 if (selected != null) for (i in 0 until selected.length()) add(selected.getString(i))
                 reply.optString("custom").takeIf { it.isNotBlank() }?.let(::add)
             }.joinToString("\n")
-            buildList {
-                add(title)
-                if (detail.isNotBlank()) add(detail)
-                if (options != null) for (i in 0 until options.length()) add("• ${options.getString(i)}")
-                add("")
-                add(appText(R.string.question_history_answer))
-                add(response)
-            }.joinToString("\n")
+            questionText(title, detail, options, response)
         }.ifBlank { fallback }
     }
+
+    private fun approvalText(db: SQLiteDatabase, questionId: String, fallback: String): String {
+        val sourceId = questionId.substringBefore(':')
+        val callId = questionId.substringAfter(':', "")
+        if (sourceId.isBlank() || callId.isBlank()) return fallback
+        val changes = db.rawQuery("""
+            SELECT c.result FROM harness_run r JOIN harness_call c ON c.run_id=r.id
+            WHERE r.source_id=? AND c.call_id=? AND c.result IS NOT NULL
+        """.trimIndent(), arrayOf(sourceId, callId)).use { cursor ->
+            if (!cursor.moveToFirst()) return fallback
+            val result = JSONObject(cursor.getString(0))
+            if (result.optString("status") != "awaiting_user") return fallback
+            result.optJSONArray("changes")
+        }
+        if (changes == null || changes.length() == 0) return fallback
+        return questionText(appText(R.string.approval_title), "", changes, fallback)
+    }
+
+    private fun questionText(title: String, detail: String, options: org.json.JSONArray?, response: String): String =
+        buildList {
+            add(title)
+            if (detail.isNotBlank()) add(detail)
+            if (options != null) for (i in 0 until options.length()) add("• ${options.getString(i)}")
+            add("")
+            add(appText(R.string.question_history_answer))
+            add(response)
+        }.joinToString("\n")
 }

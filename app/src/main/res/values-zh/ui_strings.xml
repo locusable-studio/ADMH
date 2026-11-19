@@ -388,6 +388,7 @@
     <string name="calendar_content_marker">有记录</string>
     <string name="approval_title">待确认的变更</string>
     <string name="approval_execute">执行</string>
+    <string name="approval_batch_total">等共 %1$d 项操作</string>
     <string name="approval_expired">确认已过期</string>
     <string name="approval_delete_card">删除「%1$s」</string>
     <string name="approval_delete_vocabulary">从%1$s删除「%2$s」</string>

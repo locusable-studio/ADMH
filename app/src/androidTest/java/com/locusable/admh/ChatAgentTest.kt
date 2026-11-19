@@ -60,6 +60,10 @@ class ChatAgentTest {
 
     @Test fun assistantManagesVocabularyAndWaitsForDeleteApproval() = runBlocking {
         isolated { context, source ->
+            val toDelete = List(99) { "词条${it + 1}" } + "项目甲"
+            val retained = "保留词条"
+            val vocabulary = com.locusable.admh.data.settings.CustomVocabulary
+            assertTrue(vocabulary.save(context, (toDelete.dropLast(1) + retained).joinToString("\n")))
             fun change(list: String, operation: String, term: String, newTerm: String? = null, color: String? = null) =
                 response("change_vocabulary", JSONObject().put("vocabulary", list).put("operation", operation)
                     .put("term", term).put("new_term", newTerm).put("color", color))
@@ -74,25 +78,28 @@ class ChatAgentTest {
                         val match = lastOutput(request).getJSONArray("terms").getJSONObject(0)
                         assertEquals("项目乙", match.getString("term"))
                         assertEquals("GREEN", match.getString("color"))
-                        change("custom", "delete", "项目甲")
+                        response("change_vocabulary", JSONObject().put("vocabulary", "custom")
+                            .put("operation", "delete").put("terms", JSONArray(toDelete)))
                     }
                     else -> error("Deleting a term should wait for approval")
                 }
             }.run()
             assertEquals(RunState.WAITING_USER, state)
-            assertEquals("项目甲", com.locusable.admh.data.settings.CustomVocabulary.load(context))
+            assertEquals((toDelete + retained).toSet(), vocabulary.words(vocabulary.load(context)).toSet())
             val waiting = checkNotNull(CardRepository.get(context, source.id))
             val approval = checkNotNull(ConversationCoordinator.operationApproval(context, waiting))
-            assertTrue(approval.changes.single().contains("项目甲"))
+            assertEquals(100, approval.changes.size)
+            assertTrue(approval.changes.last().contains("项目甲"))
             assertEquals(source.id, ConversationCoordinator.appendConversation(context, source.id, waiting.revision,
                 "${System.currentTimeMillis()}-${UUID.randomUUID()}", floatArrayOf(0f), "执行",
                 ClarificationAnswer(approval.id, selected = true, approve = true)))
             val pending = checkNotNull(CardRepository.get(context, source.id))
             assertEquals(RunState.COMPLETED, runner(context, pending) { _, _, request ->
                 assertEquals("deleted", lastOutput(request).getString("status"))
+                assertEquals(100, lastOutput(request).getInt("count"))
                 response("finish", JSONObject().put("message", "已删除词汇"))
             }.run())
-            assertEquals("", com.locusable.admh.data.settings.CustomVocabulary.load(context))
+            assertEquals(retained, vocabulary.load(context))
             assertEquals(mapOf("项目乙" to "GREEN"), com.locusable.admh.data.settings.HighlightVocabulary.load(context))
         }
     }

@@ -387,6 +387,7 @@
     <string name="calendar_content_marker">Has records</string>
     <string name="approval_title">Review changes</string>
     <string name="approval_execute">Apply</string>
+    <string name="approval_batch_total">… %1$d actions in total</string>
     <string name="approval_expired">This approval has expired</string>
     <string name="approval_delete_card">Delete “%1$s”</string>
     <string name="approval_delete_vocabulary">Remove “%2$s” from %1$s</string>

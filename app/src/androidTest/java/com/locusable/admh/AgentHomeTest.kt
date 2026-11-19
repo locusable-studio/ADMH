@@ -96,11 +96,14 @@ class AgentHomeTest {
     }
 
     @Test fun approvalPanelShowsEachChangeAndOnlyAllowsActiveProposals() {
-        val approval = mutableStateOf(OperationApproval("call", listOf("修改甲", "删除乙"), Long.MAX_VALUE))
+        val approval = mutableStateOf(OperationApproval("call", listOf("修改甲", "删除乙", "操作三", "操作四", "操作五", "操作六"), Long.MAX_VALUE))
         val decisions = mutableListOf<Boolean>()
         compose.setContent { AdmhTheme { OperationApprovalPanel(approval.value, enabled = true, decisions::add) } }
         compose.onNodeWithText("修改甲").assertIsDisplayed()
         compose.onNodeWithText("删除乙").assertIsDisplayed()
+        compose.onNodeWithText("操作五").assertIsDisplayed()
+        compose.onNodeWithText("操作六").assertDoesNotExist()
+        compose.onNodeWithText(appText(R.string.approval_batch_total, 6)).assertIsDisplayed()
         compose.onNodeWithText(appText(R.string.approval_execute)).performClick()
         compose.runOnIdle { approval.value = approval.value.copy(expiresAt = 0L) }
         compose.onNodeWithText(appText(R.string.approval_execute)).assertIsNotEnabled()

@@ -74,7 +74,6 @@ internal class AmbientChunk private constructor(private val folder: File, val id
     companion object {
         const val MAX_DURATION_MILLIS = 60_000L
         const val MAX_SAMPLES = 16_000 * 60
-        private const val MAX_SPEAKER_TRANSCRIPT_SAMPLES = 10 * 16_000
         private val active = ConcurrentHashMap.newKeySet<String>()
         private val processing = Mutex()
         private val retention = Mutex()
@@ -191,30 +190,21 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                             android.util.Log.w("AudioPipeline", "Speaker split unavailable", error)
                             emptyList()
                         } else emptyList()
-                        var retainedFrom: Int? = null
-                        val intervals = speakers.ifEmpty { listOf(SpeakerSpan(0, audio.size, SpeakerMatch())) }
-                        val clips = if (!shouldAnalyze) intervals else intervals.flatMap { span ->
-                            (span.start until span.end step MAX_SPEAKER_TRANSCRIPT_SAMPLES).map { start ->
-                                span.copy(start = start, end = minOf(start + MAX_SPEAKER_TRANSCRIPT_SAMPLES, span.end))
-                            }
-                        }
-                        for (interval in clips) {
-                            if (interval.end <= skip || !MemoryTranscriptQuality.audible(audio, interval.start, interval.end)) continue
-                            val clip = audio.copyOfRange(interval.start, interval.end)
-                            val result = recognize(clip)
-                            val window = transcriptWindow(result, clip.size,
-                                interval.end == audio.size && meta.optBoolean("continuation"),
-                                (skip - interval.start).coerceAtLeast(0))
-                            android.util.Log.i("AudioPipeline","audioMs=${clip.size/16} aligned=${result.aligned} parts=${result.parts.size} retained=${window.retainedFrom!=null}")
+                        val retainedFrom = if (skip < audio.size) {
+                            val result = recognize(audio)
+                            val window = transcriptWindow(result, audio.size, meta.optBoolean("continuation"), skip)
+                            android.util.Log.i("AudioPipeline","audioMs=${audio.size/16} aligned=${result.aligned} parts=${result.parts.size} retained=${window.retainedFrom!=null}")
                             timedSentences(window.committed).forEach { part ->
                                 val index = rows.length()
+                                val speaker = if (speakers.isEmpty()) SpeakerMatch()
+                                    else if (result.aligned) matchForRange(part.start, part.end, speakers)
+                                    else SpeakerMatch(status = "unidentified")
                                 rows.put(MemorySegment(if (index == 0) id else "$id:$index", session,
-                                    audioStart + (interval.start + part.start) / 16,
-                                    audioStart + (interval.start + part.end) / 16, part.text, interval.match,
+                                    audioStart + part.start / 16, audioStart + part.end / 16, part.text, speaker,
                                     audioTags = result.audioTags).json())
                             }
-                            retainedFrom = window.retainedFrom?.plus(interval.start)
-                        }
+                            window.retainedFrom
+                        } else null
                         retainedFrom?.let { from ->
                             val retainFrom = (voice.start + from - 1600).coerceAtLeast(0)
                             val buffer = ByteBuffer.allocate((samples.size - retainFrom) * 2).order(ByteOrder.LITTLE_ENDIAN)

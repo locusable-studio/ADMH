@@ -13,5 +13,7 @@ internal fun matchForRange(start: Int, end: Int, spans: List<SpeakerSpan>): Spea
     if (best!=null && best.value.sumOf { it.second } >= (end-start)*0.8) return best.value.minBy { it.first.score }.first
     val others = overlaps.filter { it.first.status == "other" }
     if (others.sumOf { it.second } >= (end-start)*0.8) return SpeakerMatch(status="other", score=others.minOf { it.first.score })
+    if (overlaps.filter { it.first.status == "overlap" }.sumOf { it.second } >= (end-start)*0.8)
+        return SpeakerMatch(status = "overlap")
     return SpeakerMatch(status = "unidentified", score = overlaps.maxOf { (match, _) -> match.score })
 }

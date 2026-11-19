@@ -87,6 +87,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     val running = current?.aiState == "pending"
     val approval = content.approval
     val questionnaire = content.clarification?.takeIf { it.questions.isNotEmpty() }
+    val showVoiceStatus = voiceInputOpen && approval == null && questionnaire == null
     LaunchedEffect(approval?.id, questionnaire?.id) {
         if (approval != null || questionnaire != null) closeVoiceInput()
     }
@@ -280,25 +281,31 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                 }
                 if (showScrollToBottom) {
                     FilledTonalIconButton(onClick = { scroll.requestScrollToItem(0) },
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(48.dp)) {
+                        modifier = Modifier.align(if (showVoiceStatus) Alignment.BottomStart else Alignment.BottomCenter)
+                            .padding(bottom = 4.dp).size(48.dp)) {
                         AppIcon(R.drawable.ic_expand, appText(R.string.chat_scroll_to_bottom))
                     }
                 }
-            }
-            if (voiceInputOpen && approval == null && questionnaire == null) {
-                ChatVoiceInput(
-                    finishRequested = voiceFinishRequested,
-                    onDismiss = closeVoiceInput,
-                    onResult = { transcript ->
-                        val draft = if (input.isBlank()) transcript else input.trimEnd() + "\n" + transcript
-                        if (draft.length <= 12_000) {
-                            input = draft
-                            inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
-                        } else voiceError = appText(R.string.chat_voice_too_long)
-                    },
-                    onComplete = closeVoiceInput,
-                    onError = { voiceError = it; voiceInputOpen = false },
-                )
+                if (showVoiceStatus) {
+                    Box(
+                        Modifier.align(Alignment.BottomEnd)
+                            .padding(start = if (showScrollToBottom) 56.dp else 0.dp, bottom = 4.dp),
+                    ) {
+                        ChatVoiceInput(
+                            finishRequested = voiceFinishRequested,
+                            onDismiss = closeVoiceInput,
+                            onResult = { transcript ->
+                                val draft = if (input.isBlank()) transcript else input.trimEnd() + "\n" + transcript
+                                if (draft.length <= 12_000) {
+                                    input = draft
+                                    inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
+                                } else voiceError = appText(R.string.chat_voice_too_long)
+                            },
+                            onComplete = closeVoiceInput,
+                            onError = { voiceError = it; voiceInputOpen = false },
+                        )
+                    }
+                }
             }
             voiceError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
             if (sendFailed) Text(appText(R.string.chat_send_failed), color = MaterialTheme.colorScheme.error)

@@ -35,9 +35,11 @@ internal class VocabularyTools(private val context: Context) {
         val list = vocabulary(args)
         return synchronized(store(list)) {
             val terms = load(list)
+            val operation = args.getString("operation")
+            if (operation == "delete") return@synchronized proposeDeletion(db, run, call, list, terms)
+            require(!args.has("terms")) { "只有删除词汇时可提供批量词条" }
             val requested = checkedTerm(args.getString("term"))
             val existing = terms.keys.firstOrNull { it.equals(requested, ignoreCase = list == "highlight") }
-            val operation = args.getString("operation")
             val color = args.optString("color").takeIf { args.has("color") }
             require(color == null || list == "highlight" && HighlightColor.entries.any { it.name == color }) { "高亮颜色无效" }
             require(operation == "edit" || !args.has("new_term")) { "只有修改词汇时可提供新名称" }
@@ -63,30 +65,52 @@ internal class VocabularyTools(private val context: Context) {
                     save(list, terms.entries.associate { if (it.key == previous) next to value else it.toPair() })
                     result("saved", list) { put("term", term(list, next, value)) }
                 }
-                "delete" -> {
-                    require(color == null) { "删除词汇时无需提供颜色" }
-                    val target = requireNotNull(existing) { "词汇不存在，请先查询词表" }
-                    val plan = term(list, target, terms.getValue(target)).put("vocabulary", list)
-                    val label = appText(if (list == "highlight") R.string.highlight_vocabulary else R.string.custom_vocabulary)
-                    SessionStore.proposeLocked(context, db, run, call, plan,
-                        listOf(appText(R.string.approval_delete_vocabulary, label, target)))
-                }
                 else -> error("未知词汇操作")
             }
         }
     }
 
+    private fun proposeDeletion(db: SQLiteDatabase, run: AgentRun, call: ToolCall, list: String, terms: Map<String, String>): ToolResult {
+        val args = call.arguments
+        require(!args.has("color") && !args.has("new_term")) { "删除只需指定词表和目标词汇" }
+        require(args.has("term") != args.has("terms")) { "请提供单个词条或一组词条" }
+        val requested = if (args.has("terms")) {
+            val values = args.getJSONArray("terms")
+            require(values.length() in 1..500) { "一次可删除 1 到 500 个词条" }
+            List(values.length(), values::getString)
+        } else listOf(args.getString("term"))
+        val targets = requested.map { word ->
+            val checked = checkedTerm(word)
+            requireNotNull(terms.keys.firstOrNull { it.equals(checked, ignoreCase = list == "highlight") }) {
+                "词汇不存在，请重新查询词表：$checked"
+            }
+        }.distinct()
+        val plan = JSONObject().put("vocabulary", list)
+            .put("terms", JSONArray(targets.map { term(list, it, terms.getValue(it)) }))
+        val label = appText(if (list == "highlight") R.string.highlight_vocabulary else R.string.custom_vocabulary)
+        return SessionStore.proposeLocked(context, db, run, call, plan,
+            targets.map { appText(R.string.approval_delete_vocabulary, label, it) })
+    }
+
     fun deleteApproved(plan: JSONObject): ToolResult {
         val list = vocabulary(plan)
-        val target = plan.getString("term")
+        val targets = plan.optJSONArray("terms")?.let { values -> List(values.length(), values::getJSONObject) }
+            ?: listOf(plan)
         return synchronized(store(list)) {
             val terms = load(list)
-            val current = terms[target]
-            if (current != null) {
-                require(current == plan.optString("color")) { "词汇已变更，请重新查询并确认删除" }
-                save(list, terms - target)
+            val names = targets.map { it.getString("term") }
+            val alreadyRemoved = names.none(terms::containsKey)
+            if (!alreadyRemoved) {
+                require(targets.all { terms[it.getString("term")] == it.optString("color") }) {
+                    "词汇已变更，请重新查询并确认删除"
+                }
+                save(list, terms - names.toSet())
             }
-            result(if (current == null) "unchanged" else "deleted", list) { put("term", target) }
+            result(if (alreadyRemoved) "unchanged" else "deleted", list) {
+                put("terms", JSONArray(names))
+                put("count", names.size)
+                if (names.size == 1) put("term", names.single())
+            }
         }
     }
 
