@@ -1,12 +1,14 @@
 package com.locusable.admh.ui.cards
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import java.time.Instant
@@ -33,14 +35,34 @@ internal fun ReminderDatePicker(initial: LocalDate, onDismiss: () -> Unit, onSel
 internal fun ReminderTimePicker(initial: LocalTime, onDismiss: () -> Unit, onSelect: (LocalTime) -> Unit) {
     val state = rememberTimePickerState(initialHour = initial.hour, initialMinute = initial.minute,
         is24Hour = android.text.format.DateFormat.is24HourFormat(LocalContext.current))
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text(appText(R.string.todo_time)) },
-        text = { Row(Modifier.horizontalScroll(rememberScrollState())) { TimeInput(state = state) } },
+    var useKeyboard by rememberSaveable { mutableStateOf(false) }
+    val canShowDial = LocalConfiguration.current.screenHeightDp.dp > TimePickerDialogDefaults.MinHeightForTimePicker
+    val displayMode = if (useKeyboard || !canShowDial) TimePickerDisplayMode.Input else TimePickerDisplayMode.Picker
+    TimePickerDialog(
+        onDismissRequest = onDismiss,
+        title = { TimePickerDialogDefaults.Title(displayMode = displayMode) },
+        modeToggleButton = {
+            if (canShowDial) {
+                TimePickerDialogDefaults.DisplayModeToggle(
+                    onDisplayModeChange = { useKeyboard = !useKeyboard },
+                    displayMode = displayMode,
+                )
+            }
+        },
         confirmButton = {
-            TextButton(onClick = { onSelect(LocalTime.of(state.hour, state.minute)) }) {
+            TextButton(
+                enabled = state.isInputValid,
+                onClick = { onSelect(LocalTime.of(state.hour, state.minute)) },
+            ) {
                 Text(appText(R.string.confirm_selection))
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(appText(R.string.cancel)) } },
-    )
+    ) {
+        if (displayMode == TimePickerDisplayMode.Picker) {
+            TimePicker(state = state)
+        } else {
+            TimeInput(state = state)
+        }
+    }
 }

@@ -3,7 +3,7 @@ package com.locusable.admh.speaker
 import kotlin.math.sqrt
 
 internal object SpeakerMath {
-    const val MATCH = 0.60f
+    const val MATCH = 0.50f
     const val MARGIN = 0.10f
     fun normalize(vector: FloatArray): FloatArray? {
         if (vector.isEmpty() || vector.any { !it.isFinite() }) return null
@@ -19,12 +19,15 @@ internal object SpeakerMath {
     }
     fun match(vector: FloatArray?, profiles: List<SpeakerProfile>): SpeakerMatch {
         if (vector == null || normalize(vector) == null) return SpeakerMatch(status = "unidentified")
-        val ranking = profiles.map { it.id to cosine(vector, it.embedding) }.sortedByDescending { it.second }
+        val ranking = profiles.map { it to cosine(vector, it.embedding) }.sortedByDescending { it.second }
         val best = ranking.firstOrNull() ?: return SpeakerMatch(status = "other")
+        val competitor = ranking.drop(1).firstOrNull { (profile, _) ->
+            !best.first.isSelf || !profile.isSelf
+        }
         return when {
             best.second < MATCH -> SpeakerMatch(status = "other", score = best.second.coerceAtLeast(0f))
-            ranking.size > 1 && best.second - ranking[1].second < MARGIN -> SpeakerMatch(status = "unidentified", score = best.second)
-            else -> SpeakerMatch(best.first, "matched", best.second)
+            competitor != null && best.second - competitor.second < MARGIN -> SpeakerMatch(status = "unidentified", score = best.second)
+            else -> SpeakerMatch(best.first.id, "matched", best.second, isSelf = best.first.isSelf)
         }
     }
     fun canJoin(a: SpeakerMatch, b: SpeakerMatch) =

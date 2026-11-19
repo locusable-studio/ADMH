@@ -4,6 +4,8 @@ import com.locusable.admh.domain.memory.MemoryTextSegments
 import com.locusable.admh.domain.memory.MemoryTranscriptQuality
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.AppStorage
+import com.locusable.admh.data.settings.AmbientAudioPreferences
 
 import android.content.Context
 import com.locusable.admh.speaker.*
@@ -57,8 +59,15 @@ internal class AmbientChunk private constructor(private val folder: File, val id
         catch (error: Throwable) { marker.failWrite(output); throw error }
         android.util.Log.w("AmbientTranscription", "Invalid chunk isolated; original files retained")
     }
-    private fun delete() {
-        check(!pcm.exists() || pcm.delete())
+    private fun finish(context: Context) {
+        if (pcm.exists()) {
+            if (AmbientAudioPreferences.deleteAfterTranscription(context)) {
+                check(pcm.delete())
+            } else {
+                val archive = AppStorage.directory(context, "recordings/retained")
+                check(pcm.renameTo(File(archive, pcm.name)))
+            }
+        }
         metadata.delete()
     }
     companion object {
@@ -66,6 +75,17 @@ internal class AmbientChunk private constructor(private val folder: File, val id
         const val MAX_SAMPLES = 16_000 * 60
         private val active = ConcurrentHashMap.newKeySet<String>()
         private val processing = Mutex()
+        suspend fun setDeleteAfterTranscription(context: Context, enabled: Boolean) = withContext(Dispatchers.IO) {
+            processing.withLock {
+                if (enabled) {
+                    val archive = AppStorage.directory(context, "recordings/retained")
+                    checkNotNull(archive.listFiles()).forEach { file ->
+                        if (file.isFile && file.extension == "pcm") check(file.delete() || !file.exists())
+                    }
+                }
+                AmbientAudioPreferences.setDeleteAfterTranscription(context, enabled)
+            }
+        }
         private fun directory(context: Context) = com.locusable.admh.data.AppStorage.directory(context, "recordings/ambient").apply { mkdirs() }
         fun pending(context: Context): List<String> = directory(context).listFiles().orEmpty()
             .filter { it.extension == "json" && it.nameWithoutExtension !in active && !File(it.parentFile, "${it.nameWithoutExtension}.failed").exists() }.map { it.nameWithoutExtension }.sorted()
@@ -118,6 +138,7 @@ internal class AmbientChunk private constructor(private val folder: File, val id
             enqueueSpeakers: suspend (String,FloatArray,Long,String,Long,List<MemorySegment>) -> Unit = { key,audio,start,session,enabled,rows ->
                 MemorySpeakerJobs.enqueue(context,key,audio,start,session,enabled,rows)
             },
+            splitSpeakers: suspend (FloatArray) -> List<SpeakerInterval> = { SpeakerEngine.splitForTranscription(context, it) },
         ): Boolean {
             require(id.matches(Regex("[0-9]+-[a-fA-F0-9-]{36}")))
             val chunk=AmbientChunk(directory(context),id)
@@ -154,22 +175,43 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                     if(voice!=null && MemoryTranscriptQuality.audible(samples,voice.start,voice.end)) {
                         audio=samples.copyOfRange(voice.start,voice.end)
                         audioStart=started+voice.start/16
-                        val result=recognize(audio)
                         val skip=(tail.optInt("skip_samples")-voice.start).coerceAtLeast(0)
-                        val window=transcriptWindow(result,audio.size,meta.optBoolean("continuation"),skip)
-                        android.util.Log.i("AudioPipeline","audioMs=${audio.size/16} aligned=${result.aligned} parts=${result.parts.size} retained=${window.retainedFrom!=null}")
-                        timedSentences(window.committed).forEach { part ->
-                            val index=rows.length()
-                            rows.put(MemorySegment(if(index==0) id else "$id:$index",session,
-                                audioStart+part.start/16,audioStart+part.end/16,part.text,SpeakerMatch()).json())
+                        val intervals = if (enabledSince >= 0 && audioStart >= enabledSince) try {
+                            splitSpeakers(audio)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            android.util.Log.w("AudioPipeline", "Speaker split unavailable", error)
+                            emptyList()
+                        } catch (error: LinkageError) {
+                            android.util.Log.w("AudioPipeline", "Speaker split unavailable", error)
+                            emptyList()
+                        } else emptyList()
+                        var retainedFrom: Int? = null
+                        for (interval in intervals.ifEmpty { listOf(SpeakerInterval(0, audio.size, null)) }) {
+                            if (interval.end <= skip || !MemoryTranscriptQuality.audible(audio, interval.start, interval.end)) continue
+                            val clip = audio.copyOfRange(interval.start, interval.end)
+                            val result = recognize(clip)
+                            val window = transcriptWindow(result, clip.size,
+                                interval.end == audio.size && meta.optBoolean("continuation"),
+                                (skip - interval.start).coerceAtLeast(0))
+                            android.util.Log.i("AudioPipeline","audioMs=${clip.size/16} aligned=${result.aligned} parts=${result.parts.size} retained=${window.retainedFrom!=null}")
+                            val speaker = if (interval.overlap) SpeakerMatch(status = "overlap") else SpeakerMatch()
+                            timedSentences(window.committed).forEach { part ->
+                                val index = rows.length()
+                                rows.put(MemorySegment(if (index == 0) id else "$id:$index", session,
+                                    audioStart + (interval.start + part.start) / 16,
+                                    audioStart + (interval.start + part.end) / 16, part.text, speaker).json())
+                            }
+                            retainedFrom = window.retainedFrom?.plus(interval.start)
                         }
-                        window.retainedFrom?.let { from ->
-                            val retainFrom=(voice.start+from-1600).coerceAtLeast(0)
-                            val buffer=ByteBuffer.allocate((samples.size-retainFrom)*2).order(ByteOrder.LITTLE_ENDIAN)
-                            for(i in retainFrom until samples.size) buffer.putShort((samples[i]*32768f).toInt().coerceIn(-32768,32767).toShort())
-                            nextTail=nextTail.put("started_at",started+retainFrom/16)
-                                .put("skip_samples",voice.start+from-retainFrom)
-                                .put("pcm",android.util.Base64.encodeToString(buffer.array(),android.util.Base64.NO_WRAP))
+                        retainedFrom?.let { from ->
+                            val retainFrom = (voice.start + from - 1600).coerceAtLeast(0)
+                            val buffer = ByteBuffer.allocate((samples.size - retainFrom) * 2).order(ByteOrder.LITTLE_ENDIAN)
+                            for (i in retainFrom until samples.size) buffer.putShort((samples[i] * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                            nextTail = nextTail.put("started_at", started + retainFrom / 16)
+                                .put("skip_samples", voice.start + from - retainFrom)
+                                .put("pcm", android.util.Base64.encodeToString(buffer.array(), android.util.Base64.NO_WRAP))
                         }
                     }
                     val speakerBytes=ByteBuffer.allocate(audio.size*2).order(ByteOrder.LITTLE_ENDIAN)
@@ -184,18 +226,19 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                 val rowJson=prepared.getJSONArray("rows")
                 val rows=(0 until rowJson.length()).map { index ->
                     val row=rowJson.getJSONObject(index)
-                    MemorySegment(row.getString("id"),session,row.getLong("started_at"),row.getLong("ended_at"),row.getString("text"))
+                    MemorySegment(row.getString("id"),session,row.getLong("started_at"),row.getLong("ended_at"),row.getString("text"),
+                        SpeakerMatch.from(row.optJSONObject("speaker")))
                 }.filter { hasTranscriptContent(it.text) }
                 MemoryStore.saveSegments(context,rows)
                 val speakerBytes=android.util.Base64.decode(prepared.getString("speaker_pcm"),android.util.Base64.NO_WRAP)
                 val buffer=ByteBuffer.wrap(speakerBytes).order(ByteOrder.LITTLE_ENDIAN)
                 enqueueSpeakers(id,FloatArray(speakerBytes.size/2) { buffer.short/32768f },
-                    prepared.getLong("audio_start"),session,prepared.getLong("enabled_since"),rows)
+                    prepared.getLong("audio_start"),session,prepared.getLong("enabled_since"),rows.filter { it.speaker.status == "disabled" })
                 val next=prepared.getJSONObject("tail")
                 val out=tailFile.startWrite()
                 try { out.write(next.toString().toByteArray()); tailFile.finishWrite(out) }
                 catch(error: Throwable) { tailFile.failWrite(out); throw error }
-                chunk.delete()
+                chunk.finish(context)
                 if(!next.has("pcm")) tailFile.delete()
                 true
             }

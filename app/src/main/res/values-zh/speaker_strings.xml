@@ -4,8 +4,8 @@
     <string name="speaker_manage">让记忆中的对话关联到具体的人</string>
     <string name="speaker_add">添加声纹</string>
     <string name="speaker_name">名字</string>
-    <string name="speaker_self">这是我</string>
-    <string name="speaker_self_hint">对话中提到“我”时使用这个声纹</string>
+    <string name="speaker_self">本人声纹</string>
+    <string name="speaker_self_hint">可标记多份本人声纹，识别到任一份时将发言归为你本人。</string>
     <string name="speaker_rerecord">重新录入</string>
     <string name="speaker_edit">编辑声纹</string>
     <string name="speaker_delete">删除声纹</string>
@@ -15,6 +15,7 @@
     <string name="speaker_checking">正在检查声纹…</string>
     <string name="speaker_ready">声纹检查通过，保存后用于后续记忆识别。</string>
     <string name="speaker_unknown">未知</string>
+    <string name="speaker_overlap">多人同时说话</string>
     <string name="speaker_too_short">清晰人声不足，请在安静的环境中重新朗读。</string>
     <string name="speaker_inconsistent">录音中的声音不够一致，请由同一个人在安静环境中保持自然音量重新录入。</string>
     <string name="speaker_interrupted">录音已中断，请重新录入。</string>
@@ -24,7 +25,7 @@
     <string name="speaker_model_required">请先在“设置 → 模型 → 声纹模型”中下载模型，再录入声纹。</string>
     <string name="speaker_permission">请允许麦克风权限后录入声纹</string>
     <string name="speaker_empty">还没有声纹</string>
-    <string name="speaker_passage">小红帽提着篮子去看外婆。经过树林时，阳光从树叶间洒下来，路旁开满了野花。她挑了几朵放进篮子，继续沿着小路往前走。到了外婆家，她轻轻敲了敲门，说：“外婆，我来看你了。我带了蛋糕，还给你摘了几朵花。”</string>
+    <string name="speaker_passage">小红帽提着篮子去看外婆。经过树林时，阳光从树叶间洒下来，路旁开满了野花。她挑了几朵放进篮子，继续沿着小路往前走。到了外婆家，她轻轻敲了敲门，说：“外婆，我来看你了。我带了蛋糕，还给你摘了几朵花。”\n\n外婆请她进屋，倒了两杯热茶。小红帽把花插进窗边的玻璃瓶，又帮外婆把蛋糕切好。她们坐在桌边，聊起路上遇见的小鸟和松鼠。吃完蛋糕，小红帽收好篮子，答应下个周末再来看外婆。</string>
     <string name="speaker_save">保存</string>
     <string name="speaker_model_ready">已下载 · 34 MB</string>
     <string name="speaker_finish_recording">完成录音</string>

@@ -4,8 +4,8 @@
     <string name="speaker_manage">Link conversations in your memories to people</string>
     <string name="speaker_add">Add voiceprint</string>
     <string name="speaker_name">Name</string>
-    <string name="speaker_self">This is me</string>
-    <string name="speaker_self_hint">Use this voiceprint when you ask about yourself</string>
+    <string name="speaker_self">My voiceprint</string>
+    <string name="speaker_self_hint">You can mark multiple voiceprints as yours. Speech matching any of them is attributed to you.</string>
     <string name="speaker_rerecord">Record again</string>
     <string name="speaker_edit">Edit voiceprint</string>
     <string name="speaker_delete">Delete voiceprint</string>
@@ -15,6 +15,7 @@
     <string name="speaker_checking">Checking voiceprint…</string>
     <string name="speaker_ready">Voiceprint checked. Save to use it for future memories.</string>
     <string name="speaker_unknown">Unknown</string>
+    <string name="speaker_overlap">Overlapping speech</string>
     <string name="speaker_too_short">Not enough clear speech. Please read again in a quiet place.</string>
     <string name="speaker_inconsistent">The voice is not consistent throughout the recording. Please have one person record again in a quiet place at a natural volume.</string>
     <string name="speaker_interrupted">Recording interrupted. Please try again.</string>
@@ -24,7 +25,7 @@
     <string name="speaker_model_required">Download the model in Settings → Models → Speaker model before enrolling a voiceprint.</string>
     <string name="speaker_permission">Allow microphone access to record a voiceprint</string>
     <string name="speaker_empty">No voiceprints yet</string>
-    <string name="speaker_passage">Little Red Riding Hood took a basket to visit her grandmother. Sunlight fell through the trees, and wildflowers grew beside the path. She picked a few flowers and laid them beside the cake. When she reached the cottage, she knocked gently and called, “Grandma, it’s me. I brought you some cake and a few flowers from the woods.”</string>
+    <string name="speaker_passage">Little Red Riding Hood took a basket to visit her grandmother. Sunlight fell through the trees, and wildflowers grew beside the path. She picked a few flowers and laid them beside the cake. When she reached the cottage, she knocked gently and called, “Grandma, it’s me. I brought you some cake and a few flowers from the woods.”\n\nHer grandmother invited her inside and poured two cups of tea. Little Red Riding Hood put the flowers in a glass vase and helped slice the cake. They sat by the window and talked about the birds and squirrels she had seen. Before leaving, she promised to come back the following weekend.</string>
     <string name="speaker_save">Save</string>
     <string name="speaker_model_ready">Downloaded · 34 MB</string>
     <string name="speaker_finish_recording">Finish recording</string>

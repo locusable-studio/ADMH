@@ -1,4 +1,7 @@
 <resources>
+    <string name="delete_original_audio">转写后删除原始录音</string>
+    <string name="delete_original_audio_hint">关闭后，环境录音保存在 ADMH/recordings/retained。重新开启会清除已保留的录音。</string>
+    <string name="audio_retention_update_failed">无法更新原始录音保留设置，请重试。</string>
     <string name="speech_remove_recording">请先停止全天录音，再移除语音识别模型。</string>
     <string name="chat_ai_setup_required">请先在「设置 → 模型」中配置大语言模型，再发送问题。全天录音转文字仍可正常使用。</string>
     <string name="chat_request_failed">%1$s。本次处理已结束，已保存的内容不会丢失。处理好后可重新发送问题。</string>

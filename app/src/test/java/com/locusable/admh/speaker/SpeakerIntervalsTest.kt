@@ -10,7 +10,7 @@ class SpeakerIntervalsTest {
             speakerIntervals(listOf(SpeakerTurn(0f,boundary,0),SpeakerTurn(boundary,3f,1)),48000))
     }
     @Test fun overlapIsUnidentifiedWithoutDiscardingEitherSide() {
-        assertEquals(listOf(SpeakerInterval(0,16000,0),SpeakerInterval(16000,32000,null),SpeakerInterval(32000,48000,1)),
+        assertEquals(listOf(SpeakerInterval(0,16000,0),SpeakerInterval(16000,32000,null,overlap = true),SpeakerInterval(32000,48000,1)),
             speakerIntervals(listOf(SpeakerTurn(0f,2f,0),SpeakerTurn(1f,3f,1)),48000))
     }
     @Test fun invalidAndEmptySegmentsDoNotCreateVoices() {

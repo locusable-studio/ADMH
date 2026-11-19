@@ -1,4 +1,7 @@
 <resources>
+    <string name="delete_original_audio">Delete original audio after transcription</string>
+    <string name="delete_original_audio_hint">Turn off to keep recordings in ADMH/recordings/retained. Turning it back on deletes saved recordings.</string>
+    <string name="audio_retention_update_failed">Could not update recording retention. Try again.</string>
     <string name="speech_remove_recording">Stop all-day recording before removing the speech recognition model.</string>
     <string name="chat_ai_setup_required">Set up a large language model in Settings → Models, then send your question again. Local recording and transcription still work.</string>
     <string name="chat_request_failed">%1$s. This request has ended. Saved content is kept. You can send your question again after resolving the issue.</string>

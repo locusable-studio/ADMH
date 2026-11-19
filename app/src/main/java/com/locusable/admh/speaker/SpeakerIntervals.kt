@@ -1,7 +1,7 @@
 package com.locusable.admh.speaker
 
 internal data class SpeakerTurn(val start: Float, val end: Float, val speaker: Int)
-internal data class SpeakerInterval(val start: Int, val end: Int, val speaker: Int?)
+internal data class SpeakerInterval(val start: Int, val end: Int, val speaker: Int?, val overlap: Boolean = false)
 
 internal fun speakerIntervals(turns: List<SpeakerTurn>, sampleCount: Int): List<SpeakerInterval> {
     require(sampleCount >= 0)
@@ -13,10 +13,13 @@ internal fun speakerIntervals(turns: List<SpeakerTurn>, sampleCount: Int): List<
     val boundaries = (listOf(0, sampleCount) + ranges.flatMap { listOf(it.start, it.end) }).distinct().sorted()
     val result = mutableListOf<SpeakerInterval>()
     boundaries.zipWithNext().forEach { (start, end) ->
-        val speaker = ranges.filter { it.start < end && it.end > start }.map { it.speaker }.distinct().singleOrNull()
+        val speakers = ranges.filter { it.start < end && it.end > start }.map { it.speaker }.distinct()
+        val speaker = speakers.singleOrNull()
+        val overlap = speakers.size > 1
         val last = result.lastOrNull()
-        if (last != null && last.speaker == speaker && last.end == start) result[result.lastIndex] = last.copy(end = end)
-        else result.add(SpeakerInterval(start, end, speaker))
+        if (last != null && last.speaker == speaker && last.overlap == overlap && last.end == start)
+            result[result.lastIndex] = last.copy(end = end)
+        else result.add(SpeakerInterval(start, end, speaker, overlap))
     }
     return result
 }
@@ -35,7 +38,7 @@ internal fun transcriptionIntervals(
         val speaker = if (silent && interval.end - interval.start <= maxPauseSamples &&
             previous?.speaker != null && previous.speaker == next?.speaker &&
             previous.end == interval.start && next.start == interval.end) previous.speaker else interval.speaker
-        if (previous != null && previous.speaker == speaker && previous.end == interval.start)
+        if (previous != null && previous.speaker == speaker && previous.overlap == interval.overlap && previous.end == interval.start)
             result[result.lastIndex] = previous.copy(end = interval.end)
         else result.add(interval.copy(speaker = speaker))
     }

@@ -12,6 +12,7 @@ internal data class SpeakerSpan(val start: Int, val end: Int, val match: Speaker
 internal class SpeakerProfilesUnavailable : IllegalStateException("Speaker registration required")
 
 internal object SpeakerEngine {
+    private const val WINDOW_SAMPLES = 10 * 16_000
     private val lock = Mutex()
     private val enrollmentRunner = SpeakerCheckRunner()
     private var extractor: SpeakerEmbeddingExtractor? = null
@@ -86,16 +87,35 @@ internal object SpeakerEngine {
             minDurationOn = 0.2f, minDurationOff = 0.3f)).also { diarizer = it }
     private fun turns(context: Context, samples: FloatArray): Array<OfflineSpeakerDiarizationSegment> =
         loadDiarizer(context).process(samples).sortedBy { it.start }.toTypedArray()
+    suspend fun splitForTranscription(context: Context, samples: FloatArray): List<SpeakerInterval> = withContext(Dispatchers.IO) {
+        lock.withLock {
+            releaseJob?.cancel()
+            try {
+                val ready = SpeakerModelStore.get(context).state.value == SpeakerModelState.Ready
+                buildList {
+                    for (start in samples.indices step WINDOW_SAMPLES) {
+                        currentCoroutineContext().ensureActive()
+                        val end = minOf(start + WINDOW_SAMPLES, samples.size)
+                        val turns = if (ready) turns(context, samples.copyOfRange(start, end))
+                            .map { SpeakerTurn(it.start, it.end, it.speaker) } else emptyList()
+                        val intervals = transcriptionIntervals(speakerIntervals(turns, end - start), turns)
+                        addAll(intervals.map { it.copy(start = it.start + start, end = it.end + start) })
+                    }
+                }
+            } finally { scheduleRelease() }
+        }
+    }
+
     suspend fun identify(context: Context, samples: FloatArray): List<SpeakerSpan> {
         val profiles = SpeakerStore.list(context).filter { SpeakerMath.normalize(it.embedding) != null }
         if (profiles.isEmpty()) throw SpeakerProfilesUnavailable()
         check(SpeakerModelStore.get(context).state.value == SpeakerModelState.Ready) { "Speaker models are not ready" }
-        if (samples.size > 10 * 16000) {
+        if (samples.size > WINDOW_SAMPLES) {
             val result = mutableListOf<SpeakerSpan>()
             var offset = 0
             while (offset < samples.size) {
                 currentCoroutineContext().ensureActive()
-                val end = minOf(samples.size, offset + 10 * 16000)
+                val end = minOf(samples.size, offset + WINDOW_SAMPLES)
                 result += identify(context, samples.copyOfRange(offset, end)).map { it.copy(start = it.start + offset, end = it.end + offset) }
                 offset = end
             }

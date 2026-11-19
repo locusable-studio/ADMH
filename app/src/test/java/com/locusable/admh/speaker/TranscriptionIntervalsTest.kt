@@ -18,7 +18,7 @@ class TranscriptionIntervalsTest {
     }
 
     @Test fun preservesOverlappingSpeechEvenBetweenSameSpeaker() {
-        assertEquals(listOf(SpeakerInterval(0,16000,0), SpeakerInterval(16000,19200,null),
+        assertEquals(listOf(SpeakerInterval(0,16000,0), SpeakerInterval(16000,19200,null,overlap = true),
             SpeakerInterval(19200,48000,0)), intervals(SpeakerTurn(0f,3f,0), SpeakerTurn(1f,1.2f,1)))
     }
 

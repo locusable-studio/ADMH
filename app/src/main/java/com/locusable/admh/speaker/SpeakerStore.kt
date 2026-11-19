@@ -11,7 +11,6 @@ import org.json.JSONObject
 internal fun SQLiteDatabase.createSpeakerTables() {
     execSQL("CREATE TABLE speaker_profile(id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, embedding TEXT NOT NULL, model_version TEXT NOT NULL, is_self INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)")
     execSQL("CREATE INDEX speaker_name ON speaker_profile(name)")
-    execSQL("CREATE UNIQUE INDEX speaker_self ON speaker_profile(is_self) WHERE is_self=1")
     execSQL("ALTER TABLE ambient_memory ADD COLUMN speaker_id TEXT REFERENCES speaker_profile(id) ON DELETE SET NULL")
     execSQL("ALTER TABLE ambient_memory ADD COLUMN speaker_status TEXT NOT NULL DEFAULT 'disabled'")
     execSQL("ALTER TABLE ambient_memory ADD COLUMN speaker_score REAL NOT NULL DEFAULT 0")
@@ -20,7 +19,12 @@ internal fun SQLiteDatabase.createSpeakerTables() {
 }
 
 internal data class SpeakerProfile(val id: String, val name: String, val embedding: FloatArray, val isSelf: Boolean, val createdAt: Long)
-internal data class SpeakerMatch(val id: String? = null, val status: String = "disabled", val score: Float = 0f) {
+internal data class SpeakerMatch(
+    val id: String? = null,
+    val status: String = "disabled",
+    val score: Float = 0f,
+    val isSelf: Boolean = false,
+) {
     fun json() = JSONObject().put("id", id ?: JSONObject.NULL).put("status", status).put("score", score)
     companion object {
         fun from(json: JSONObject?) = if (json == null) SpeakerMatch() else SpeakerMatch(
@@ -52,7 +56,6 @@ internal object SpeakerStore {
         embedding?.let { require(SpeakerMath.normalize(it) != null) }
         val result = SessionStore.locked(context) { db -> db.inTransaction {
             val key = id ?: UUID.randomUUID().toString()
-            if (self) execSQL("UPDATE speaker_profile SET is_self=0 WHERE is_self=1")
             if (id == null) {
                 require(embedding != null)
                 execSQL("INSERT INTO speaker_profile(id,name,embedding,model_version,is_self,created_at) VALUES(?,?,?,?,?,?)", arrayOf(key,name.trim(),SpeakerCipher.encrypt(key,embedding),SpeakerModelStore.VERSION,if(self) 1 else 0,System.currentTimeMillis()))

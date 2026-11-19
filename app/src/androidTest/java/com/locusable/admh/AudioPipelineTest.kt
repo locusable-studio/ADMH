@@ -4,9 +4,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
 import com.locusable.admh.capture.AmbientChunk
+import com.locusable.admh.data.AppStorage
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.data.settings.AmbientAudioPreferences
 import com.locusable.admh.speech.*
+import com.locusable.admh.speaker.SpeakerInterval
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
@@ -49,6 +52,57 @@ class AudioPipelineTest {
             assertFalse(chunk.pcm.exists())
         }
     }
+    @Test fun disabledDeletionRetainsOriginalBytesOutsideTranscriptionQueue() = runBlocking {
+        isolated { context ->
+            AmbientChunk.setDeleteAfterTranscription(context, false)
+            val chunk = AmbientChunk.create(context, "test", 1000)
+            chunk.append(ShortArray(16000) { 4000 }, 16000)
+            chunk.close()
+            val original = chunk.pcm.readBytes()
+            assertTrue(AmbientChunk.processAligned(context, chunk.id,
+                recognize = { TimedTranscript("完整文字。", listOf(TimedText("完整文字。", 0, it.size)), true) },
+                segment = { SpeechSegment(0, it.size) },
+                enqueueSpeakers = { _, _, _, _, _, _ -> }))
+            val retained = File(AppStorage.directory(context, "recordings/retained"), chunk.pcm.name)
+            assertArrayEquals(original, retained.readBytes())
+            assertTrue(AmbientChunk.pending(context).isEmpty())
+            assertEquals("完整文字。", MemoryStore.list(context).single().text)
+            AmbientChunk.setDeleteAfterTranscription(context, true)
+            assertFalse(retained.exists())
+            assertTrue(AmbientAudioPreferences.deleteAfterTranscription(context))
+            assertEquals("完整文字。", MemoryStore.list(context).single().text)
+        }
+    }
+    @Test fun speakerChangesSplitTranscriptionAndOverlapStaysUnassigned() = runBlocking {
+        isolated { context ->
+            com.locusable.admh.data.settings.SpeakerRecognitionPreferences.setEnabled(context, true)
+            val start = System.currentTimeMillis()
+            val chunk = AmbientChunk.create(context, "split", start)
+            chunk.append(ShortArray(48000) { 4000 }, 48000)
+            chunk.close()
+            val phrases = listOf("第一位说话。", "重叠发言。", "第二位说话。")
+            var calls = 0
+            assertTrue(AmbientChunk.processAligned(context, chunk.id,
+                recognize = { clip ->
+                    assertEquals(16000, clip.size)
+                    val text = phrases[calls++]
+                    TimedTranscript(text, listOf(TimedText(text, 0, clip.size)), true)
+                },
+                segment = { SpeechSegment(0, it.size) },
+                enqueueSpeakers = { _, _, _, _, _, rows -> assertEquals(listOf(phrases[0], phrases[2]), rows.map { it.text }) },
+                splitSpeakers = { listOf(
+                    SpeakerInterval(0, 16000, 1),
+                    SpeakerInterval(16000, 32000, null, overlap = true),
+                    SpeakerInterval(32000, 48000, 2),
+                ) },
+            ))
+            val rows = MemoryStore.list(context).sortedBy { it.startedAt }
+            assertEquals(phrases, rows.map { it.text })
+            assertEquals(listOf(start, start + 1000, start + 2000), rows.map { it.startedAt })
+            assertEquals(listOf("disabled", "overlap", "disabled"), rows.map { it.speaker.status })
+        }
+    }
+
     @Test fun forcedBoundaryCarriesActualAudioAndEndMarkerFlushesIt() = runBlocking {
         isolated { context ->
             val chunk=AmbientChunk.create(context,"test",1000)

@@ -53,7 +53,7 @@ class LiveSpeakerTest {
                 return FloatArray(20*16000){voice[it%voice.size]}
             }
             val enrolled=SpeakerEngine.enroll(context,repeatVoice(start,middle) + repeatVoice(middle,end))
-            assertTrue(SpeakerMath.cosine(vector,enrolled)>=SpeakerMath.MATCH)
+            assertTrue(SpeakerMath.cosine(vector,enrolled)>=ENROLLMENT_MIN_SIMILARITY)
             var rejected=false
             try { SpeakerEngine.enroll(context,repeatVoice(start,middle) + repeatVoice((other.start*16000).toInt(),(other.end*16000).toInt().coerceAtMost(samples.size))) }
             catch(_:IllegalStateException){rejected=true}

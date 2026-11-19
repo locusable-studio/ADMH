@@ -44,6 +44,7 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
         val speakerLabel = if (!speakerRecognition) "" else when(memory.speaker.status) {
             "matched" -> memory.speakerName?.takeIf { it.isNotBlank() } ?: appText(R.string.speaker_unknown)
             "other", "unidentified" -> appText(R.string.speaker_unknown)
+            "overlap" -> appText(R.string.speaker_overlap)
             else -> ""
         }
         if (showTime || speakerLabel.isNotBlank()) Text(

@@ -21,7 +21,7 @@ import org.json.JSONObject
 
 /** The recording store serializes access. Only one database handle is needed per app process. */
 internal class RecordingDatabase private constructor(context: Context, path: String) :
-    SQLiteOpenHelper(context, path, null, 18) {
+    SQLiteOpenHelper(context, path, null, 19) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -98,6 +98,10 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion == 18 && newVersion == 19) {
+            db.execSQL("DROP INDEX IF EXISTS speaker_self")
+            return
+        }
         error("数据库版本不匹配：$oldVersion，当前版本：$newVersion")
     }
 
