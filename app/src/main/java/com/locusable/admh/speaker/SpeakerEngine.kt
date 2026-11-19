@@ -93,7 +93,7 @@ internal object SpeakerEngine {
         analyze(context, samples, requireProfiles = false)
 
     private suspend fun analyze(context: Context, samples: FloatArray, requireProfiles: Boolean): List<SpeakerSpan> {
-        val profiles = SpeakerStore.list(context).filter { SpeakerMath.normalize(it.embedding) != null }
+        val profiles = listOfNotNull(SpeakerStore.currentSelf(context)?.takeIf { SpeakerMath.normalize(it.embedding) != null })
         if (requireProfiles && profiles.isEmpty()) throw SpeakerProfilesUnavailable()
         check(SpeakerModelStore.get(context).state.value == SpeakerModelState.Ready) { "Speaker models are not ready" }
         return withContext(Dispatchers.IO) { lock.withLock {
@@ -171,30 +171,26 @@ internal object SpeakerEngine {
                     vad.flush()
                     while (!vad.empty()) { parts.add(vad.front().samples); vad.pop() }
                 } finally { vad.release() }
-                val speech = FloatArray(parts.sumOf { it.size })
+                val sampleCount = parts.sumOf { it.size }
+                check(hasEnoughEnrollmentSpeech(sampleCount)) { com.locusable.admh.appText(com.locusable.admh.R.string.speaker_too_short) }
+                val speech = FloatArray(sampleCount)
                 var offset = 0
                 parts.forEach { it.copyInto(speech, offset); offset += it.size }
-                val windows = enrollmentWindows(speech)
-                check(windows.isNotEmpty()) { com.locusable.admh.appText(com.locusable.admh.R.string.speaker_too_short) }
                 currentCoroutineContext().ensureActive()
                 stage = "loading"
                 val engine = SpeakerEmbeddingExtractor(config = embeddingConfig(context).copy(numThreads = 2))
-                val vectors = try {
-                    windows.mapIndexed { index, audio ->
-                        currentCoroutineContext().ensureActive()
-                        stage = "embedding_${index + 1}"
-                        val stream = engine.createStream()
-                        try {
-                            stream.acceptWaveform(audio, 16000)
-                            stream.inputFinished()
-                            check(engine.isReady(stream)) { com.locusable.admh.appText(com.locusable.admh.R.string.speaker_too_short) }
-                            engine.compute(stream)
-                        } finally { stream.release() }
-                    }
+                val vector = try {
+                    stage = "embedding"
+                    val stream = engine.createStream()
+                    try {
+                        stream.acceptWaveform(speech, 16_000)
+                        stream.inputFinished()
+                        check(engine.isReady(stream)) { com.locusable.admh.appText(com.locusable.admh.R.string.speaker_too_short) }
+                        checkNotNull(SpeakerMath.normalize(engine.compute(stream)))
+                    } finally { stream.release() }
                 } finally { engine.release() }
                 currentCoroutineContext().ensureActive()
-                stage = "matching"
-                checkNotNull(consistentEnrollment(vectors)) { com.locusable.admh.appText(com.locusable.admh.R.string.speaker_inconsistent) }
+                vector
             } catch (error: Exception) {
                 android.util.Log.w("SpeakerEnrollment", "Check failed at $stage: ${error.javaClass.simpleName}")
                 throw error

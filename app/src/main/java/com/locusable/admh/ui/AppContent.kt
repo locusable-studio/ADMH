@@ -39,7 +39,6 @@ internal fun AppContent(
     var settings by rememberSaveable { mutableStateOf(initialSettings) }
 
     var profile by rememberSaveable { mutableStateOf<AiProfile?>(null) }
-    var speakerEdit by rememberSaveable { mutableStateOf<String?>(null) }
     var settingsPage by rememberSaveable { mutableStateOf<String?>(null) }
     val permissions = com.locusable.admh.ui.settings.rememberCapturePermissions()
     val settingsAttention = rememberSettingsAttention(permissions.ready,
@@ -51,7 +50,6 @@ val navigateBack: () -> Unit = {
     focusManager.clearFocus()
     when {
         profile != null -> profile = null
-        settingsPage == "声纹" && speakerEdit != null -> speakerEdit = null
         !settings && libraryRequested -> {
             libraryRequested = false
             requestedNoteId = null
@@ -109,7 +107,6 @@ when {
 displayProfile != null || displayPage != null || displaySettings ->
     com.locusable.admh.ui.settings.SettingsContent(
         displayProfile, displayPage, displaySettings, padding,
-        speakerEdit, { speakerEdit = it },
         settingsAttention, settingsScroll, { settingsPage = it }, { profile = it })
                 else -> com.locusable.admh.ui.library.NoteLibraryScreen(recordings, false,
                     padding, onArchive, navigateBack,

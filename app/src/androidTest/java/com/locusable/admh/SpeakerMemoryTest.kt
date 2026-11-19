@@ -30,6 +30,19 @@ try { block(context) } finally {
     root.deleteRecursively()
 }
     }
+    @Test fun selfEnrollmentReusesOneProfileAndIgnoresOtherPeople() = runBlocking {
+        isolated { context ->
+            val other = SpeakerStore.save(context, null, "Other", floatArrayOf(0f, 1f), false)
+            assertNull(SpeakerStore.currentSelf(context))
+            val first = SpeakerStore.saveSelf(context, "Me", floatArrayOf(1f, 0f))
+            assertEquals(first, SpeakerStore.saveSelf(context, "Me", floatArrayOf(1f, 1f)))
+            assertEquals(first, SpeakerStore.currentSelf(context)?.id)
+            assertEquals(1, SpeakerStore.list(context).count { it.isSelf })
+            SpeakerStore.deleteSelf(context)
+            assertNull(SpeakerStore.currentSelf(context))
+            assertEquals(listOf(other), SpeakerStore.list(context).map { it.id })
+        }
+    }
     @Test fun renameSelfFilterAndDeletePreserveText()=runBlocking {
         isolated { context ->
             val a=SpeakerStore.save(context,null,"Alice",floatArrayOf(1f,0f),true)

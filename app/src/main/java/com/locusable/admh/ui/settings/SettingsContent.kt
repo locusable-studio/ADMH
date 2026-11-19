@@ -20,7 +20,6 @@ import com.locusable.admh.ui.theme.ThemePreference
 internal fun SettingsContent(
     displayProfile: AiProfile?, displayPage: String?, displaySettings: Boolean,
     padding: PaddingValues,
-    speakerEdit: String?, onSpeakerEdit: (String?) -> Unit,
     settingsAttention: SettingsAttention, settingsScroll: ScrollState,
     onPage: (String) -> Unit, onProfile: (AiProfile) -> Unit,
 ) {
@@ -30,7 +29,7 @@ internal fun SettingsContent(
         displayProfile != null -> SettingsPage(settingLabel(displayProfile.title), padding) {
             AiSettingsCard(displayProfile)
         }
-        displayPage == "声纹" -> SpeakersScreen(padding, speakerEdit, onSpeakerEdit)
+        displayPage == "声纹" -> SpeakersScreen(padding)
         displayPage == "自定义词汇" -> CustomVocabularyPage(padding)
         displayPage == "高亮词汇" -> CustomVocabularyPage(padding, highlight = true)
         displayPage == "关于" -> AboutSettingsPage(padding)

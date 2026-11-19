@@ -1,31 +1,29 @@
 <resources>
-    <string name="speakers">Voiceprints (Beta)</string>
+    <string name="speakers">My voiceprint</string>
     <string name="speaker_model">Speaker model</string>
-    <string name="speaker_manage">Link conversations in your memories to people</string>
-    <string name="speaker_add">Add voiceprint</string>
-    <string name="speaker_name">Name</string>
-    <string name="speaker_self">My voiceprint</string>
-    <string name="speaker_self_hint">You can mark multiple voiceprints as yours. Speech matching any of them is attributed to you.</string>
+    <string name="speaker_manage">Identify your voice in recorded conversations</string>
     <string name="speaker_rerecord">Record again</string>
-    <string name="speaker_edit">Edit voiceprint</string>
     <string name="speaker_delete">Delete voiceprint</string>
-    <string name="speaker_delete_hint">Past entries will show this speaker as Unknown.</string>
-    <string name="speaker_read_hint">Read in your usual voice, then tap “Finish recording”.</string>
+    <string name="speaker_delete_hint">Delete your enrolled voiceprints? Past matches will show as unknown.</string>
+    <string name="speaker_read_hint">Read the current story in your usual voice for at least 12 seconds, then tap “Finish recording”. The same person should read all three stories.</string>
+    <string name="speaker_recording_progress">Recording %1$d of %2$d</string>
     <string name="speaker_record">Start recording</string>
     <string name="speaker_checking">Checking voiceprint…</string>
     <string name="speaker_ready">Voiceprint checked. Save to use it for future memories.</string>
     <string name="speaker_unknown">Unknown</string>
     <string name="speaker_overlap">Overlapping speech</string>
     <string name="speaker_too_short">Not enough clear speech. Please read again in a quiet place.</string>
-    <string name="speaker_inconsistent">The voice is not consistent throughout the recording. Please have one person record again in a quiet place at a natural volume.</string>
+    <string name="speaker_inconsistent">The voice differs across the three recordings. Have the same person read all three stories again in a quiet place.</string>
     <string name="speaker_interrupted">Recording interrupted. Please try again.</string>
     <string name="speaker_busy">Voiceprint recording is in progress</string>
-    <string name="speaker_save_failed">Could not save. Check that the name is unique and try again.</string>
+    <string name="speaker_save_failed">Could not save your voiceprint. Please try again.</string>
     <string name="speaker_download_failed">Download failed. Check your connection and free storage, then retry.</string>
     <string name="speaker_model_required">Download the model in Settings → Models → Speaker model before enrolling a voiceprint.</string>
     <string name="speaker_permission">Allow microphone access to record a voiceprint</string>
     <string name="speaker_passage">Little Red Riding Hood took a basket to visit her grandmother. Sunlight fell through the trees, and wildflowers grew beside the path. She picked a few flowers and laid them beside the cake. When she reached the cottage, she knocked gently and called, “Grandma, it’s me. I brought you some cake and a few flowers from the woods.”\n\nHer grandmother invited her inside and poured two cups of tea. Little Red Riding Hood put the flowers in a glass vase and helped slice the cake. They sat by the window and talked about the birds and squirrels she had seen. Before leaving, she promised to come back the following weekend.</string>
     <string name="speaker_save">Save</string>
+    <string name="speaker_passage_three_pigs">Three little pigs set out to build their houses. The first built a straw house beside a meadow. The second made a wooden house near the forest. The third laid bricks one by one and fitted a strong door and sturdy windows. At dusk, the wolf came down the path. He blew down the straw house and then the wooden house. Two pigs ran to the brick house, and the third shut the door tightly. The wolf huffed until he was tired, but the house stood firm. When his footsteps faded, the pigs opened a window and sat down to supper.</string>
+    <string name="speaker_passage_ugly_duckling">A little gray duckling lived beside a pond. It looked different from the other ducklings, so it swam past the reeds to the far side of the lake. In autumn, a flock of white swans flew overhead, and the duckling watched for a long time. After winter, the lake grew clear again. The duckling went to the shore for a drink and saw a pair of white wings reflected in the water. It had grown into a swan. A few other swans came over, and together they swam through the morning mist.</string>
     <string name="speaker_model_ready">Downloaded · 34 MB</string>
     <string name="speaker_finish_recording">Finish recording</string>
     <string name="speaker_recording_limit">Recording reached the 5-minute limit. Please record again and tap Finish recording when you finish reading.</string>
@@ -38,4 +36,5 @@
     <string name="speaker_recognition_hint">Match speakers in new recordings against enrolled voiceprints and show their names in transcripts.</string>
     <string name="warm_speaker_model">Preload speaker model</string>
     <string name="warm_speaker_description">Reduce initial processing delay, using more memory</string>
+    <string name="speaker_me">Me</string>
 </resources>

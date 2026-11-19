@@ -2,12 +2,7 @@ package com.locusable.admh.speaker
 
 internal const val ENROLLMENT_MIN_SIMILARITY = 0.60f
 
-internal fun enrollmentWindows(samples: FloatArray): List<FloatArray> {
-    if (samples.size < 12 * 16_000) return emptyList()
-    return (0 until 3).map { index ->
-        samples.copyOfRange(samples.size * index / 3, samples.size * (index + 1) / 3)
-    }
-}
+internal fun hasEnoughEnrollmentSpeech(sampleCount: Int) = sampleCount >= 12 * 16_000
 
 internal fun consistentEnrollment(vectors: List<FloatArray>): FloatArray? {
     if (vectors.size < 2) return null

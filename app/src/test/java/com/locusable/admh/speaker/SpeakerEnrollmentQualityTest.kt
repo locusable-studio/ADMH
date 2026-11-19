@@ -4,14 +4,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SpeakerEnrollmentQualityTest {
-    @Test fun insufficientSpeechDoesNotProduceWindows() {
-        assertTrue(enrollmentWindows(FloatArray(12 * 16000 - 1)).isEmpty())
-    }
-    @Test fun windowsCoverWholeRecordingWithoutOverlapOrLoss() {
-        val samples = FloatArray(12 * 16000 + 2) { it.toFloat() }
-        val windows = enrollmentWindows(samples)
-        assertEquals(3, windows.size)
-        assertArrayEquals(samples, windows.fold(FloatArray(0)) { a, b -> a + b }, 0f)
+    @Test fun eachRecordingRequiresTwelveSecondsOfSpeech() {
+        assertFalse(hasEnoughEnrollmentSpeech(12 * 16_000 - 1))
+        assertTrue(hasEnoughEnrollmentSpeech(12 * 16_000))
     }
     @Test fun consistentVoiceProducesNormalizedProfile() {
         val vector = consistentEnrollment(listOf(floatArrayOf(1f, 0f), floatArrayOf(.9f, .1f), floatArrayOf(1f, .1f)))
