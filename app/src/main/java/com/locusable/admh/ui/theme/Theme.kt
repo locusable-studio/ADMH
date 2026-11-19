@@ -65,7 +65,7 @@ internal val AdmhDarkColors = darkColorScheme(
     background = Color(0xFF161719), onBackground = Color(0xFFE5E5E8),
     surface = Color(0xFF161719), onSurface = Color(0xFFE5E5E8),
     surfaceVariant = Color(0xFF494A4F), onSurfaceVariant = Color(0xFFCACACF),
-    surfaceContainerLowest = Color(0xFF101113), surfaceContainerLow = Color(0xFF1D1E20),
+    surfaceContainerLowest = Color(0xFF101113), surfaceContainerLow = Color(0xFF212224),
     surfaceContainer = Color(0xFF222325), surfaceContainerHigh = Color(0xFF2C2D31),
     surfaceContainerHighest = Color(0xFF36373B), surfaceDim = Color(0xFF161719),
     surfaceBright = Color(0xFF3B3C40), outline = Color(0xFF93949B), outlineVariant = Color(0xFF494A4F),
