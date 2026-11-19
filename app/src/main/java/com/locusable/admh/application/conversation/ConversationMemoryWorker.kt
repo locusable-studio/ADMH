@@ -5,6 +5,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.locusable.admh.agent.AgentPausedException
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.ai.AiSettings
@@ -22,6 +23,8 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 
+private class RejectedMemoryBatch(cause: Exception) : Exception(cause)
+
 class ConversationMemoryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val context = applicationContext
@@ -35,9 +38,11 @@ class ConversationMemoryWorker(context: Context, params: WorkerParameters) : Cor
             Result.success()
         } catch (error: CancellationException) {
             throw error
+        } catch (_: RejectedMemoryBatch) {
+            Result.retry()
         } catch (error: Exception) {
             android.util.Log.w("ConversationMemory", "Extraction failed: ${error.javaClass.simpleName}")
-            if (runAttemptCount < 2) Result.retry() else Result.success()
+            if (runAttemptCount < 2) Result.retry() else Result.failure()
         }
     }
 
@@ -51,22 +56,37 @@ class ConversationMemoryWorker(context: Context, params: WorkerParameters) : Cor
                 val base = ConversationMemory.read(context)
                 if (base.through >= through) return
                 val batch = ConversationMemory.batch(context, base.through, through) ?: return
-                val input = JSONObject()
-                    .put("existingMemory", base.text).put("transcript", batch.transcript)
-                    .put("externalContext", batch.externalContext)
-                val entries = if (batch.transcript.isBlank()) emptyList() else runTaskAgent(
-                    config, modelInput(input), resultTool(batch.externalContext), fixedInput = true, request = request,
-                    execution = TaskExecution(maxSteps = 1, maxOutputTokens = 2048, commit = { _, _ -> }),
-                )
-                if (!isCurrent()) return
-                if (ConversationMemory.read(context).revision != base.revision) continue
-                val text = if (entries.isEmpty() && ConversationMemory.fits(base.text)) base.text
-                    else runTaskAgent(config, modelInput(JSONObject().put("existingMemory", base.text)
-                        .put("newMemories", JSONArray(entries)).put("today", java.time.LocalDate.now().toString())),
-                        consolidationTool(), fixedInput = true, request = request,
-                        execution = TaskExecution(maxSteps = 1, maxOutputTokens = 2048, commit = { _, _ -> }))
+                val text = try {
+                    consolidate(base, batch, config, request)
+                } catch (error: Exception) {
+                    val rejected = error is AgentPausedException || error is org.json.JSONException ||
+                        error is IllegalArgumentException
+                    if (!rejected) throw error
+                    if (!isCurrent()) return
+                    val attempts = ConversationMemory.recordRejection(context, base.revision, batch.through) ?: continue
+                    if (attempts < 3) throw RejectedMemoryBatch(error)
+                    android.util.Log.w("ConversationMemory", "Skipping rejected batch at ${batch.through}")
+                    null
+                }
                 if (isCurrent()) ConversationMemory.replace(context, base.revision, text, batch.through)
             }
+        }
+
+        private suspend fun consolidate(
+            base: ConversationMemory.Snapshot, batch: ConversationMemory.Batch, config: AiConfig,
+            request: suspend (AiConfig, AiProfile, JSONObject) -> String,
+        ): String? {
+            val input = JSONObject().put("existingMemory", base.text).put("transcript", batch.transcript)
+                .put("externalContext", batch.externalContext)
+            val entries = if (batch.transcript.isBlank()) emptyList() else runTaskAgent(
+                config, modelInput(input), resultTool(batch.externalContext), fixedInput = true, request = request,
+                execution = TaskExecution(maxSteps = 1, maxOutputTokens = 2048, commit = { _, _ -> }),
+            )
+            if (entries.isEmpty()) return null
+            return runTaskAgent(config, modelInput(JSONObject().put("existingMemory", base.text)
+                .put("newMemories", JSONArray(entries)).put("today", java.time.LocalDate.now().toString())),
+                consolidationTool(), fixedInput = true, request = request,
+                execution = TaskExecution(maxSteps = 1, maxOutputTokens = 2048, commit = { _, _ -> }))
         }
 
         private fun modelInput(data: JSONObject) =

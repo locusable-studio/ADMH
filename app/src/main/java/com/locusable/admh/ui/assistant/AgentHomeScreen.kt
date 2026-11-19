@@ -18,6 +18,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -44,6 +46,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     val capture by AmbientRecorder.state.collectAsState()
     val typing = WindowInsets.isImeVisible
     val context = androidx.compose.ui.platform.LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val speechState by voice.models.state.collectAsState()
     val enrolling by com.locusable.admh.speaker.SpeakerEnrollment.active.collectAsState()
     val requiredPermissions = com.locusable.admh.ui.settings.rememberCapturePermissions()
@@ -72,6 +75,13 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     var voiceError by remember { mutableStateOf<String?>(null) }
     var sendFailed by remember { mutableStateOf(false) }
     var cancelling by remember { mutableStateOf(false) }
+    var sentTurnAt by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(sentTurnAt, content.completedReplyTo) {
+        if (sentTurnAt != null && sentTurnAt == content.completedReplyTo) {
+            sentTurnAt = null
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        }
+    }
     val scope = rememberCoroutineScope()
     val current = content.conversation
     val running = current?.aiState == "pending"
@@ -129,6 +139,8 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         scope.launch {
             try {
                 if (voice.sendText(text, turnId, answer)) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    sentTurnAt = turnId.substringBefore('-').toLongOrNull()
                     followSentConversation = true
                     if (option == null) {
                         input = ""

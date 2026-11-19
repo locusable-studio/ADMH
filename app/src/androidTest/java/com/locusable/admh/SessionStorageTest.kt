@@ -565,7 +565,7 @@ class SessionStorageTest {
             assertEquals("none", saved.reminderState)
         }
     }
-    @Test fun version20MigrationLeavesOriginalAndStandaloneRowsIntact() {
+    @Test fun version21WithManuallyAddedColumnOpensWithoutChangingRows() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = File(base.cacheDir, "topic-migration-${UUID.randomUUID()}").apply { mkdirs() }
         val context = object : ContextWrapper(base) { override fun getFilesDir() = root }
@@ -576,13 +576,20 @@ class SessionStorageTest {
                 db.execSQL("CREATE TABLE ambient_memory(id TEXT PRIMARY KEY, text TEXT, audio_tags TEXT)")
                 db.execSQL("CREATE TABLE memory_topic(id TEXT PRIMARY KEY)")
                 db.execSQL("CREATE TABLE memory_topic_source(memory_id TEXT PRIMARY KEY,topic_id TEXT NOT NULL)")
-                db.execSQL("CREATE TABLE memory_topic_standalone(memory_id TEXT PRIMARY KEY)")
+                db.execSQL("CREATE TABLE memory_topic_standalone(memory_id TEXT PRIMARY KEY, dissolve_token TEXT)")
+                db.execSQL("CREATE TABLE conversation_turn(source_id TEXT, text TEXT, clarification_answer TEXT)")
+                db.execSQL("INSERT INTO conversation_turn VALUES('source','旧回答','确认')")
                 db.execSQL("INSERT INTO ambient_memory VALUES('source','原文','[]')")
-                db.execSQL("INSERT INTO memory_topic_standalone VALUES('source')")
-                db.version = 20
+                db.execSQL("INSERT INTO memory_topic_standalone VALUES('source',NULL)")
+                db.version = 21
             }
             val db = helper.writableDatabase
-            assertEquals(21, db.version)
+            assertEquals(22, db.version)
+            db.rawQuery("SELECT text,clarification_answer FROM conversation_turn", null).use {
+                assertTrue(it.moveToFirst())
+                assertEquals("旧回答", it.getString(0))
+                assertEquals("确认", it.getString(1))
+            }
             db.rawQuery("SELECT m.text,m.audio_tags,u.dissolve_token FROM ambient_memory m JOIN memory_topic_standalone u ON m.id=u.memory_id",
                 null).use {
                 assertTrue(it.moveToFirst())

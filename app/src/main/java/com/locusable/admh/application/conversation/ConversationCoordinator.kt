@@ -39,7 +39,8 @@ internal object ConversationCoordinator {
         }
         messages
     }
-    internal data class MessagePage(val session: String?, val messages: List<Message>, val oldest: Long?, val hasOlder: Boolean)
+    internal data class MessagePage(val session: String?, val messages: List<Message>, val oldest: Long?, val hasOlder: Boolean,
+        val completedReplyTo: Long? = null)
 
     internal suspend fun sessionPage(context: Context, current: CardRecord?, windowSession: String?, oldest: Long?): MessagePage = SessionStore.locked(context) { db ->
         val session = SessionStore.currentSessionLocked(context) ?: return@locked MessagePage(null, emptyList(), null, false)
@@ -54,7 +55,10 @@ internal object ConversationCoordinator {
                 for (index in consumed until turns.length()) messages.add(Message(turns.getJSONObject(index).getString("text"), true, key = "pending:${current.id}:$index", at = turns.getJSONObject(index).optLong("at", root.optLong("createdAt"))))
             }
         }
-        MessagePage(session, messages, page.messages.firstOrNull()?.position, page.hasOlder)
+        val completedReplyTo = if (messages.size == page.messages.size && page.messages.lastOrNull()?.responseCompleted == true) {
+            page.messages.lastOrNull { it.fromUser }?.at
+        } else null
+        MessagePage(session, messages, page.messages.firstOrNull()?.position, page.hasOlder, completedReplyTo)
     }
 
     internal data class OperationNotice(val directory: String, val message: String, val at: Long = System.currentTimeMillis())
@@ -184,16 +188,9 @@ internal object ConversationCoordinator {
     internal suspend fun visibleConversation(context: Context, records: List<CardRecord>): CardRecord? =
         withContext(Dispatchers.IO) {
             val closedAt = closedConversationAt(context)
-            val now = System.currentTimeMillis()
-            mutex.withLock {
-                records.firstOrNull { record ->
-                    if (record.archived || record.intakeComplete || record.createdAt <= closedAt) return@firstOrNull false
-                    if (record.agentSessionId.isNotBlank() || record.aiState != "needs_confirmation") return@firstOrNull true
-                    val pending = metadata(context, record.id)?.optJSONObject("operationConfirmation")
-                    pending == null || (pending.optString("session") == confirmationSession && pending.optLong("expiresAt") > now)
-                }
-            }
+            records.firstOrNull { it.agentSessionId.isNotBlank() && !it.archived && !it.intakeComplete && it.createdAt > closedAt }
         }
+
 
     internal suspend fun conversation(context: Context): CardRecord? = visibleConversation(context, list(context))
 
@@ -240,10 +237,7 @@ internal object ConversationCoordinator {
             )
         }
         val storedOptions = review.optJSONArray("options")
-        val id = review.optString("questionId").ifBlank {
-            if (storedOptions == null) return null
-            "legacy:${record.id}:${record.revision}"
-        }
+        val id = review.optString("questionId").ifBlank { return null }
         val options = storedOptions?.let { values ->
             List(values.length()) { values.getString(it) }.filter(::hasTranscriptContent)
         }.orEmpty()

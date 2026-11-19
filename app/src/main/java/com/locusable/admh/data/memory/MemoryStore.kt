@@ -11,6 +11,8 @@ import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.SummaryBatch
 import com.locusable.admh.domain.memory.SummaryStatus
 import com.locusable.admh.domain.text.hasTranscriptContent
+import com.locusable.admh.speaker.SpeakerModelStore
+import com.locusable.admh.speaker.SpeakerStore
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
@@ -58,7 +60,7 @@ internal object MemoryStore {
     ): List<MemorySegment> = db.rawQuery("""
         SELECT m.id, m.session_id, m.started_at, m.ended_at, m.text,
                m.speaker_id, m.speaker_status, m.speaker_score, p.name, p.is_self, m.audio_tags
-        FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id = m.speaker_id
+        FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id = m.speaker_id AND p.id = '${SpeakerStore.SELF_ID}' AND p.model_version = '${SpeakerModelStore.VERSION}'
         WHERE m.started_at >= ? AND m.started_at < ?
           AND (m.started_at, m.id) < (CAST(? AS INTEGER), ?)
           AND (? = '' OR instr(lower(m.text), lower(?)) > 0)
@@ -84,7 +86,7 @@ internal object MemoryStore {
     }
 
     fun withSpeaker(db: SQLiteDatabase, row: MemorySegment): MemorySegment = db.rawQuery(
-        "SELECT m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self,m.audio_tags FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id=m.speaker_id WHERE m.id=?", arrayOf(row.id)).use { c ->
+        "SELECT m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self,m.audio_tags FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id=m.speaker_id AND p.id='${SpeakerStore.SELF_ID}' AND p.model_version='${SpeakerModelStore.VERSION}' WHERE m.id=?", arrayOf(row.id)).use { c ->
         if (c.moveToFirst()) row.withSpeakerColumns(c, 0) else row
     }
     fun read(db: SQLiteDatabase, id: String): MemorySegment? = db.rawQuery(
@@ -99,7 +101,7 @@ internal object MemoryStore {
     }
     fun search(db: SQLiteDatabase, query: String, after: Long, before: Long, offset: Int, limit: Int, speaker: String = ""): List<MemorySegment> {
         require(query.length <= 300 && after >= 0 && before >= after && offset in 0..100_000 && limit in 1..51)
-        return db.rawQuery("SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE started_at >= ? AND started_at < ? AND instr(lower(text), lower(?)) > 0 AND (?='' OR speaker_id IN (SELECT id FROM speaker_profile WHERE id=? OR name=? OR (?='self' AND is_self=1))) ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?",
+        return db.rawQuery("SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE started_at >= ? AND started_at < ? AND instr(lower(text), lower(?)) > 0 AND (?='' OR speaker_id IN (SELECT id FROM speaker_profile WHERE id='${SpeakerStore.SELF_ID}' AND model_version='${SpeakerModelStore.VERSION}' AND (?='self' OR id=? OR name=?))) ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?",
             arrayOf(after.toString(), before.toString(), query, speaker, speaker, speaker, speaker, limit.toString(), offset.toString())).use { cursor ->
             buildList { while (cursor.moveToNext()) add(withSpeaker(db, MemorySegment(cursor.getString(0), cursor.getString(1), cursor.getLong(2), cursor.getLong(3), cursor.getString(4)))) }
         }

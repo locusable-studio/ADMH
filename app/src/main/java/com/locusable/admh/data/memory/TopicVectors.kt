@@ -16,8 +16,8 @@ internal object TopicVectors {
 
     data class Source(val id: String, val text: String)
 
-    fun open(db: SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE IF NOT EXISTS topic_vector (
+    fun createTable(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE topic_vector (
             topic_id TEXT PRIMARY KEY NOT NULL REFERENCES memory_topic(id) ON DELETE CASCADE,
             version TEXT NOT NULL, source TEXT NOT NULL, embedding BLOB NOT NULL)""")
     }

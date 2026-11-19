@@ -102,17 +102,4 @@ class SessionRecoveryTest {
         assertEquals(1, requests)
         assertTrue(nextTurn.single().getBoolean("cancelIntake"))
     }
-
-    @Test fun intakeRestoresLegacyTerminalResultBeforeClearingPendingCall() = runBlocking {
-        val command = """{"tool":"clarify","_callId":"legacy","question":"哪一天？","issue":"other"}"""
-        val history = JSONArray().put(JSONObject().put("role", "user").put("content", "安排会议"))
-            .put(JSONObject().put("role", "assistant").put("content", command)
-                .put("pending_command", command).put("pending_id", "legacy"))
-            .put(AgentTranscript.toolResult("legacy", "clarify",
-                JSONObject().put("status", "awaiting_user").put("question", "哪一天？")).put("terminal", true))
-        val expected = IntakeAgent(next = { command }, search = { emptyList() }).run("安排会议")
-        val resumed = IntakeAgent(next = { error("Completed legacy turn must not request the model") },
-            search = { error("Must not search") }).run("安排会议", history)
-        assertEquals(expected.single().toString(), resumed.single().toString())
-    }
 }

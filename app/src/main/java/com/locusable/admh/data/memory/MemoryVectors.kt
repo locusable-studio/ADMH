@@ -7,6 +7,8 @@ import com.locusable.admh.data.index.ContentVectors
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.symbols.*
+import com.locusable.admh.speaker.SpeakerModelStore
+import com.locusable.admh.speaker.SpeakerStore
 import java.nio.ByteBuffer
 import kotlinx.coroutines.*
 
@@ -45,7 +47,7 @@ internal object MemoryVectors {
             val terms = CardMemoryRepository.terms(query)
             val lexical = mutableListOf<Pair<MemorySegment, Int>>()
             val semantic = mutableListOf<Pair<MemorySegment, Double>>()
-            db.rawQuery("SELECT m.id,m.session_id,m.started_at,m.ended_at,m.text,v.embedding,m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self,m.audio_tags FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id=m.speaker_id LEFT JOIN memory_vector v ON v.memory_id=m.id AND v.version=? WHERE m.started_at>=? AND m.started_at<? AND (?='' OR m.speaker_id IN (SELECT id FROM speaker_profile WHERE id=? OR name=? OR (?='self' AND is_self=1))) ORDER BY m.started_at DESC,m.id DESC",
+            db.rawQuery("SELECT m.id,m.session_id,m.started_at,m.ended_at,m.text,v.embedding,m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self,m.audio_tags FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id=m.speaker_id AND p.id='${SpeakerStore.SELF_ID}' AND p.model_version='${SpeakerModelStore.VERSION}' LEFT JOIN memory_vector v ON v.memory_id=m.id AND v.version=? WHERE m.started_at>=? AND m.started_at<? AND (?='' OR (p.id IS NOT NULL AND (?='self' OR p.id=? OR p.name=?))) ORDER BY m.started_at DESC,m.id DESC",
                 arrayOf(VERSION, after.toString(), before.toString(), speaker, speaker, speaker, speaker)).use { cursor ->
                 while (cursor.moveToNext()) {
                     val status = cursor.getString(7).let { if(it == "matched" && cursor.isNull(9)) "unidentified" else it }

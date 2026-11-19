@@ -21,4 +21,5 @@ internal data class AssistantContentState(
     val oldestMessage: Long? = null,
     val hasOlderMessages: Boolean = false,
     val clarification: ClarificationPrompt? = null,
+    val completedReplyTo: Long? = null,
 )

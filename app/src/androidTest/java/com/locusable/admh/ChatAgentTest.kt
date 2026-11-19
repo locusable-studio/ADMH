@@ -57,6 +57,43 @@ class ChatAgentTest {
     private fun runner(context: Context, source: CardRecord, request: suspend (AiConfig, AiProfile, JSONObject) -> String) =
         ChatAgent(context, source, config, request = request, ready = { true })
 
+    @Test fun rejectedLongTermMemoryBatchDoesNotBlockLaterSessions() = runBlocking {
+        isolated { context, source ->
+            suspend fun close(record: CardRecord) {
+                assertEquals(RunState.COMPLETED, runner(context, record) { _, _, _ ->
+                    response("finish", JSONObject().put("message", "已处理"))
+                }.run())
+                ConversationCoordinator.closeConversation(context)
+            }
+            close(source)
+            val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "后续会话", harness = true))
+            close(checkNotNull(CardRepository.get(context, id)))
+            val through = SessionStore.locked(context, ConversationMemory::latestPosition)
+            val base = ConversationMemory.read(context)
+            repeat(2) {
+                assertTrue(runCatching {
+                    ConversationMemoryWorker.extract(context, through, config) { _, _, _ ->
+                        """{"status":"incomplete","output":[]}"""
+                    }
+                }.isFailure)
+            }
+            assertEquals(base, ConversationMemory.read(context))
+
+            var requests = 0
+            ConversationMemoryWorker.extract(context, through, config) { _, _, request ->
+                requests++
+                val data = JSONObject(request.getJSONArray("input").getJSONObject(0).getString("content"))
+                if (data.getString("transcript").contains(source.text)) """{"status":"incomplete","output":[]}"""
+                else {
+                    assertTrue(data.getString("transcript").contains("后续会话"))
+                    response("extract_conversation_memory", JSONObject().put("entries", JSONArray()))
+                }
+            }
+            assertEquals(2, requests)
+            assertEquals(through, ConversationMemory.read(context).through)
+        }
+    }
+
     @Test fun explicitPreferenceSavesToLongTermMemoryWithoutCreatingARecollection() = runBlocking {
         isolated { context, source ->
             val memory = "整理项目笔记时保留原始资料"

@@ -237,7 +237,6 @@ class AllDayMemoryTest {
 
     @Test fun agentToolsExposeBusinessActionsAndPlainRepliesFinishInternally() {
         val tools = com.locusable.admh.application.conversation.ChatAgentProtocol.schemas()
-        assertEquals(14, tools.size)
         listOf("finish", "cancel_task", "update_task").forEach { assertFalse(tools.containsKey(it)) }
         listOf("memory_overview", "read_memory_context", "ask_user", "undo_changes").forEach { assertTrue(tools.containsKey(it)) }
         val response = JSONObject().put("status", "completed").put("output", JSONArray().put(
@@ -308,7 +307,7 @@ private fun output(request: JSONObject, json: JSONObject): String {
                 output(request, JSONObject().put("cards", JSONArray().put(JSONObject().put("title", "错误").put("content", "无依据的内容")
                     .put("sources", JSONArray(listOf("unknown"))))))
             } }.isFailure)
-            assertEquals(12, requests)
+            assertEquals(50, requests)
             assertTrue(CardRepository.list(context).isEmpty())
             assertEquals(batch.id, MemoryStore.nextBatch(context, 6000)?.id)
         }

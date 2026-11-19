@@ -11,7 +11,6 @@ internal data class AgentStep<T : Any>(val output: JSONObject, val completed: T?
 internal class SessionCompletion<T : Any>(
     val snapshot: (T) -> JSONObject,
     val restore: (JSONObject) -> T,
-    val restoreLegacy: (ToolCall) -> T? = { null },
 )
 
 private data class PendingResponse(val eventIndex: Int, val calls: List<ToolCall>) {
@@ -126,10 +125,7 @@ internal suspend fun <T : Any> runToolSession(
             for ((index, toolCall) in calls.withIndex()) {
                 val prior = answered[toolCall.id]
                 if (prior != null) {
-                    if (prior.optBoolean("terminal")) {
-                        completed = completion?.restoreLegacy?.invoke(toolCall)
-                        terminated = true
-                    }
+                    if (prior.optBoolean("terminal")) terminated = true
                     continue
                 }
                 if (terminated) {

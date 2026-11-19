@@ -70,7 +70,7 @@ object ResponsesClient {
                 connection.doOutput = true
                 connection.setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
                 connection.setRequestProperty("Content-Type", "application/json")
-                connection.setRequestProperty("Accept", if (onText == null) "application/json" else "text/event-stream, application/json")
+                connection.setRequestProperty("Accept", if (onText == null) "application/json" else "text/event-stream")
                 val body = requestBody(request)
                 if (onText != null) body.put("stream", true)
                 val bytes = body.toString().toByteArray(Charsets.UTF_8)
@@ -88,8 +88,9 @@ object ResponsesClient {
                     }
                 )
                 val result = connection.inputStream.use { input ->
-                    if (onText != null && connection.contentType?.substringBefore(';')?.trim()
-                            .equals("text/event-stream", ignoreCase = true)) {
+                    if (onText != null) {
+                        check(connection.contentType?.substringBefore(';')?.trim()
+                            .equals("text/event-stream", ignoreCase = true)) { "服务未返回流式响应" }
                         return@use ResponsesStream.read(input, { continuation.context.ensureActive() }, onText)
                     }
                     val output = java.io.ByteArrayOutputStream()

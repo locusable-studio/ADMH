@@ -149,7 +149,6 @@ internal suspend fun <T : Any> runTaskAgent(
         completion = if (commit != null) null else SessionCompletion(
             snapshot = { JSONObject() },
             restore = { checkNotNull(staged) { "已结束的任务缺少已校验的提案" } },
-            restoreLegacy = { call -> staged.takeIf { call.name == "finish" } },
         ),
     ) { call ->
         val step = tools.execute(call)

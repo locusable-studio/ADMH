@@ -35,32 +35,23 @@ internal class ConversationController(private val recordsContext: Context) {
                 historyWindow.value = page.session to page.oldest
             val sessionMessages = (page?.messages ?: ConversationCoordinator.sessionMessages(recordsContext, conversation))
                 .map { ConversationMessage(it.text, it.fromUser, it.references, it.key, it.at) }
-            val harness = conversation?.agentSessionId?.isNotBlank() == true || sessionMessages.isNotEmpty()
             AssistantContentState(
                 conversation,
                 conversation?.let { ConversationCoordinator.conversationIssue(recordsContext, it.id) }.orEmpty(),
                 confirmationDetails = conversation?.let { ConversationCoordinator.confirmationDetails(recordsContext, it.id) }.orEmpty(),
                 loaded = true,
-                harness = harness,
+                harness = conversation != null || sessionMessages.isNotEmpty(),
                 historySession = page?.session,
                 oldestMessage = page?.oldest,
                 hasOlderMessages = page?.hasOlder == true,
+                completedReplyTo = page?.completedReplyTo,
                 clarification = conversation?.let { ConversationCoordinator.clarification(recordsContext, it) },
-                completedMessages = if (harness) {
-                    if (conversation == null) sessionMessages else emptyList()
-                } else ConversationCoordinator.messages(recordsContext).map { ConversationMessage(it.text, it.fromUser) },
-                conversationMessages = if (harness && conversation == null) emptyList() else if (harness) {
-                    val question = conversation?.let { ConversationCoordinator.conversationIssue(recordsContext, it.id) }
+                completedMessages = if (conversation == null) sessionMessages else emptyList(),
+                conversationMessages = if (conversation == null) emptyList() else {
+                    val question = ConversationCoordinator.conversationIssue(recordsContext, conversation.id)
                     if (sessionMessages.lastOrNull()?.let { !it.fromUser && it.text == question } == true) sessionMessages.dropLast(1)
                     else sessionMessages
-                } else conversation?.let { record ->
-                    buildList {
-                        ConversationCoordinator.turns(recordsContext, record).forEach { turn ->
-                            if (turn.replyTo.isNotBlank()) add(ConversationMessage(turn.replyTo, false))
-                            add(ConversationMessage(turn.text, true))
-                        }
-                    }
-                }.orEmpty(),
+                },
             )
         } catch (error: CancellationException) {
             throw error

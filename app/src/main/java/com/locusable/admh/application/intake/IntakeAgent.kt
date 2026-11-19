@@ -194,16 +194,6 @@ internal class IntakeAgent(
                 val saved = state.getJSONArray("drafts")
                 List(saved.length()) { saved.getJSONObject(it) }
             },
-            restoreLegacy = { call ->
-                when (call.name) {
-                    "submit" -> executed ?: drafts.toList()
-                    "complete" -> executed
-                    "cancel", "acknowledge" -> responseDraft(call.name)
-                    "show_cards" -> queryDrafts(call.arguments)
-                    "clarify" -> IntakeReview.unresolved(source, drafts, clarification(call.arguments))
-                    else -> null
-                }
-            },
         ), onToolError = { drafts.clear() }, onText = {
             executed?.also { complete?.invoke(it) }
         }, execute = tools::execute)

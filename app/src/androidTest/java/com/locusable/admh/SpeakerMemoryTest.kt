@@ -45,26 +45,23 @@ try { block(context) } finally {
             assertEquals(setOf(other, legacySelf), SpeakerStore.list(context).map { it.id }.toSet())
         }
     }
-    @Test fun renameSelfFilterAndDeletePreserveText()=runBlocking {
+    @Test fun onlyCurrentSelfIsSearchableAndDeletingItPreservesText() = runBlocking {
         isolated { context ->
-            val a=SpeakerStore.save(context,null,"Alice",floatArrayOf(1f,0f),true)
-            val b=SpeakerStore.save(context,null,"Bob",floatArrayOf(0f,1f),false)
-            MemoryStore.save(context,MemorySegment("a","s",1,2,"project budget",SpeakerMatch(a,"matched",.9f)))
-            MemoryStore.save(context,MemorySegment("b","s",3,4,"project budget",SpeakerMatch(b,"matched",.9f)))
-            assertEquals(listOf("a"),MemoryVectors.search(context,"budget",speaker="self",embed={null}).map{it.id})
-            assertEquals(listOf("b"),MemoryVectors.search(context,"",speaker="Bob",embed={null}).map{it.id})
-            SpeakerStore.save(context,b,"Bob",null,true)
-            assertEquals(setOf("a", "b"), MemoryVectors.search(context,"budget",speaker="self",embed={null}).map{it.id}.toSet())
-            SpeakerStore.save(context,a,"Alice renamed",null,false)
-            assertEquals("Alice renamed",MemoryStore.list(context).first{it.id=="a"}.speakerName)
-            assertEquals(listOf("b"),MemoryVectors.search(context,"budget",speaker="self",embed={null}).map{it.id})
-            SpeakerStore.delete(context,a)
-            val row=MemoryStore.list(context).first{it.id=="a"}
-            assertEquals("project budget",row.text)
-            assertEquals("unidentified",row.speaker.status)
+            val current = SpeakerStore.saveSelf(context, "Me", floatArrayOf(1f, 0f))
+            val old = SpeakerStore.save(context, null, "Old self", floatArrayOf(0f, 1f), true)
+            MemoryStore.save(context, MemorySegment("a", "s", 1, 2, "project budget", SpeakerMatch(current, "matched", .9f)))
+            MemoryStore.save(context, MemorySegment("b", "s", 3, 4, "project budget", SpeakerMatch(old, "matched", .9f)))
+            assertEquals(listOf("a"), MemoryVectors.search(context, "budget", speaker = "self", embed = { null }).map { it.id })
+            assertEquals(listOf("a"), MemoryVectors.search(context, "", speaker = "self").map { it.id })
+            assertTrue(MemoryVectors.search(context, "", speaker = "Old self").isEmpty())
+            val oldRow = MemoryStore.list(context).first { it.id == "b" }
+            assertFalse(oldRow.speakerIsSelf)
+            assertEquals("unidentified", oldRow.speaker.status)
+            SpeakerStore.deleteSelf(context)
+            val row = MemoryStore.list(context).first { it.id == "a" }
+            assertEquals("project budget", row.text)
+            assertEquals("unidentified", row.speaker.status)
             assertNull(row.speaker.id)
-            val batch=checkNotNull(MemoryStore.nextBatch(context,100))
-            assertTrue(batch.input.contains("Bob"))
         }
     }
     @Test fun alignedChunksRetainTextAndReceiveSpeakerResultsIndependently() = runBlocking {

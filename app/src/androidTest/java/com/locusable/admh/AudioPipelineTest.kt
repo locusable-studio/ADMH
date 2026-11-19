@@ -127,7 +127,7 @@ class AudioPipelineTest {
     @Test fun transcriptInheritsSpeakerAndScoreFromTheSameTimeline() = runBlocking {
         isolated { context ->
             com.locusable.admh.data.settings.SpeakerRecognitionPreferences.setEnabled(context, true)
-            val profile = com.locusable.admh.speaker.SpeakerStore.save(context, null, "录入档案", floatArrayOf(1f, 0f), true)
+            val profile = com.locusable.admh.speaker.SpeakerStore.saveSelf(context, "录入档案", floatArrayOf(1f, 0f))
             val start = System.currentTimeMillis()
             val chunk = AmbientChunk.create(context, "split", start)
             chunk.append(ShortArray(48000) { 4000 }, 48000)
@@ -180,7 +180,7 @@ class AudioPipelineTest {
     }    @Test fun nearbyShortAudioIsBatchedAndSpeakerResultsArePersisted() = runBlocking {
         isolated { context ->
             com.locusable.admh.data.settings.SpeakerRecognitionPreferences.preferences(context).edit().putLong("enabled-since",0L).commit()
-            val profile=com.locusable.admh.speaker.SpeakerStore.save(context,null,"测试",floatArrayOf(1f,0f),false)
+            val profile=com.locusable.admh.speaker.SpeakerStore.saveSelf(context, "测试", floatArrayOf(1f, 0f))
             val first=com.locusable.admh.domain.memory.MemorySegment("job-a","same",1000,1500,"第一句。")
             val second=com.locusable.admh.domain.memory.MemorySegment("job-b","same",1700,2200,"第二句。")
             MemoryStore.saveSegments(context,listOf(first,second))
@@ -202,7 +202,7 @@ class AudioPipelineTest {
     @Test fun failedSpeakerInferenceRetainsAudioAndLaterJobsResumeAfterRetry() = runBlocking {
         isolated { context ->
             com.locusable.admh.data.settings.SpeakerRecognitionPreferences.preferences(context).edit().putLong("enabled-since",0L).commit()
-            val profile = com.locusable.admh.speaker.SpeakerStore.save(context,null,"测试",floatArrayOf(1f,0f),false)
+            val profile = com.locusable.admh.speaker.SpeakerStore.saveSelf(context, "测试", floatArrayOf(1f, 0f))
             val rows = listOf(1000L, 10000L, 20000L).mapIndexed { index, start ->
                 com.locusable.admh.domain.memory.MemorySegment("retry-$index","same",start,start + 500,"第${index}句。")
             }

@@ -214,7 +214,7 @@ internal object SessionStore {
             root.put("aiState", "pending")
             RecordStorage.persist(context, source.id, root)
             val run = attachLocked(context, db, checkNotNull(RecordStorage.read(context, source.id)))
-            settleLocked(context, db, run, RunState.COMPLETED, message)
+            settleLocked(context, db, run, RunState.COMPLETED, message, responseCompleted = false)
         }
     }
 
@@ -233,6 +233,7 @@ internal object SessionStore {
     fun settleLocked(context: Context, db: SQLiteDatabase, run: AgentRun, state: RunState, message: String,
         clarificationOptions: List<String> = emptyList(),
         questionId: String? = null,
+        responseCompleted: Boolean = state == RunState.COMPLETED || state == RunState.WAITING_USER,
     ) {
         val root = checkNotNull(RecordStorage.metadata(context, run.sourceId))
         val waiting = state in setOf(RunState.WAITING_USER, RunState.PAUSED)
@@ -250,7 +251,8 @@ internal object SessionStore {
         RecordStorage.persist(context, run.sourceId, root)
         db.execSQL("UPDATE harness_run SET state = ?, source_revision = ?, updated_at = ? WHERE id = ?",
             arrayOf(state.name, root.getInt("revision"), System.currentTimeMillis(), run.id))
-        if (message.isNotBlank()) appendLocked(db, run.sessionId, run.id, JSONObject().put("role", "assistant").put("content", message))
+        if (message.isNotBlank()) appendLocked(db, run.sessionId, run.id, JSONObject()
+            .put("role", "assistant").put("content", message).put("responseCompleted", responseCompleted))
         RecordStorage.markChanged(context, run.sourceId)
     }
 

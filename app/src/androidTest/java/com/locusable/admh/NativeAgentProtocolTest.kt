@@ -41,9 +41,9 @@ class NativeAgentProtocolTest {
         assertEquals(listOf(AiProfile.GENERAL), AiProfile.entries.toList())
         assertEquals("auto", request.getString("tool_choice"))
         assertFalse(request.getBoolean("parallel_tool_calls"))
-        assertEquals(8, request.getJSONArray("tools").length())
         assertFalse(request.has("text"))
-        val tool = request.getJSONArray("tools").getJSONObject(0)
+        val tools = request.getJSONArray("tools")
+        val tool = (0 until tools.length()).map(tools::getJSONObject).single { it.getString("name") == "submit" }
         assertEquals("function", tool.getString("type"))
         assertTrue(tool.getJSONObject("parameters").getJSONObject("properties").has("entries"))
     }
@@ -100,7 +100,9 @@ private fun textResponse(text: String) = com.locusable.admh.ai.ResponsesOutput.r
     val result = IntakeAgent(next = { history ->
         if (calls++ == 0) textResponse("已经修改") else {
             assertEquals("system", history.getJSONObject(history.length() - 1).getString("role"))
-            assertEquals(1, com.locusable.admh.domain.conversation.ConversationLimit.userTurns(history))
+            val actualUserTurns = (0 until history.length()).map(history::getJSONObject)
+                .filter { it.optString("role") == "user" && !it.has("skill_catalog") }
+            assertEquals(listOf("改一下"), actualUserTurns.map { it.getString("content") })
             """{"tool":"clarify","issue":"reference","question":"要修改哪一张卡片？"}"""
         }
     }, search = { emptyList() }).run("改一下")

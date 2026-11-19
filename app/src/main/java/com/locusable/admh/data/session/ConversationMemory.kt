@@ -33,17 +33,28 @@ internal object ConversationMemory {
 
     fun fits(text: String): Boolean = text.codePointCount(0, text.length) <= MAX_LENGTH
 
-    fun replace(context: Context, revision: Long, text: String, through: Long? = null): Boolean {
-        require(fits(text))
+    fun replace(context: Context, revision: Long, text: String?, through: Long? = null): Boolean {
         val preferences = preferences(context)
         return synchronized(preferences) {
             val current = snapshot(preferences)
             if (current.revision != revision) return@synchronized false
+            if (text != null) require(fits(text))
             val cursor = maxOf(current.through, through ?: current.through)
-            if (current.text == text && current.through == cursor) return@synchronized true
-            preferences.edit().putString("text", text).putLong("through", cursor)
-                .putLong("revision", current.revision + 1).apply()
+            if ((text == null || current.text == text) && current.through == cursor) return@synchronized true
+            preferences.edit().putString("text", text ?: current.text).putLong("through", cursor)
+                .putLong("revision", current.revision + 1).remove("rejectedBatch").remove("rejectionCount").apply()
             true
+        }
+    }
+
+    fun recordRejection(context: Context, revision: Long, batch: Long): Int? {
+        val preferences = preferences(context)
+        return synchronized(preferences) {
+            if (snapshot(preferences).revision != revision) return@synchronized null
+            val count = if (preferences.getLong("rejectedBatch", -1) == batch)
+                preferences.getInt("rejectionCount", 0) + 1 else 1
+            preferences.edit().putLong("rejectedBatch", batch).putInt("rejectionCount", count).apply()
+            count
         }
     }
 

@@ -11,7 +11,6 @@ import com.locusable.admh.data.memory.createMemoryTables
 import com.locusable.admh.data.memory.createMemoryTopics
 import com.locusable.admh.data.memory.createMemoryVectors
 import com.locusable.admh.data.memory.createStandaloneMemories
-import com.locusable.admh.data.memory.createStandaloneRegroupProtection
 import com.locusable.admh.data.session.createConversationVectors
 import com.locusable.admh.data.session.createSessionTables
 import com.locusable.admh.data.session.createTaskSessions
@@ -22,14 +21,9 @@ import org.json.JSONObject
 
 /** The recording store serializes access. Only one database handle is needed per app process. */
 internal class RecordingDatabase private constructor(context: Context, path: String) :
-    SQLiteOpenHelper(context, path, null, 21) {
+    SQLiteOpenHelper(context, path, null, 22) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
-    }
-
-    override fun onOpen(db: SQLiteDatabase) {
-        super.onOpen(db)
-        com.locusable.admh.data.memory.TopicVectors.open(db)
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -62,6 +56,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
                 text TEXT NOT NULL,
                 at INTEGER NOT NULL,
                 replyTo TEXT NOT NULL DEFAULT '',
+                clarification_answer TEXT,
                 PRIMARY KEY(source_id, position)
             )
         """.trimIndent())
@@ -91,6 +86,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         db.createConversationVectors()
         db.createMemoryTables()
         db.createMemoryTopics()
+        com.locusable.admh.data.memory.TopicVectors.createTable(db)
         db.createStandaloneMemories()
         db.createMemoryProcessingQueue()
         db.createDailyMemorySummaries()
@@ -99,11 +95,8 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion in 18..20 && newVersion == 21) { "数据库版本不匹配：$oldVersion，当前版本：$newVersion" }
-        if (oldVersion == 18) db.execSQL("DROP INDEX IF EXISTS speaker_self")
-        if (oldVersion < 20) db.execSQL("ALTER TABLE ambient_memory ADD COLUMN audio_tags TEXT")
-        db.execSQL("ALTER TABLE memory_topic_standalone ADD COLUMN dissolve_token TEXT")
-        db.createStandaloneRegroupProtection()
+        require(oldVersion == 21 && newVersion == 22) { "数据库版本不匹配：$oldVersion，当前版本：$newVersion" }
+        check(db.rawQuery("SELECT clarification_answer FROM conversation_turn LIMIT 0", null).use { it.columnCount == 1 })
     }
 
     fun sourceIds(): List<String> = readableDatabase.rawQuery(
@@ -122,11 +115,12 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         }
         if (cards.length() > 0) root.put("cards", cards)
         val turns = JSONArray()
-        db.query("conversation_turn", arrayOf("id", "text", "at", "replyTo"), "source_id = ?", arrayOf(id),
+        db.query("conversation_turn", arrayOf("id", "text", "at", "replyTo", "clarification_answer"), "source_id = ?", arrayOf(id),
             null, null, "position").use {
             while (it.moveToNext()) {
                 val turn = JSONObject().put("text", it.getString(1)).put("at", it.getLong(2)).put("replyTo", it.getString(3))
                 if (!it.isNull(0)) turn.put("id", it.getString(0))
+                if (!it.isNull(4)) turn.put("clarificationAnswer", JSONObject(it.getString(4)))
                 turns.put(turn)
             }
         }
@@ -176,6 +170,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
                     put("text", turn.getString("text"))
                     put("at", turn.getLong("at"))
                     put("replyTo", turn.optString("replyTo"))
+                    turn.optJSONObject("clarificationAnswer")?.let { put("clarification_answer", it.toString()) }
                 })
             }
         }
