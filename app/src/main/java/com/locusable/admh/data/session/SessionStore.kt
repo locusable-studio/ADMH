@@ -359,7 +359,37 @@ internal object SessionStore {
         "SELECT 1 FROM harness_session WHERE id = ? AND closed_at IS NULL AND created_at > ?", arrayOf(id, closedAt(context).toString())
     ).use { it.moveToFirst() }
 
-    suspend fun <T> locked(context: Context, block: (SQLiteDatabase) -> T): T = withContext(Dispatchers.IO) {
-        RecordStorage.mutex.withLock { block(RecordStorage.database(context).writableDatabase) }
+    suspend fun <T> locked(context: Context, block: (SQLiteDatabase) -> T): T = locked(context, "session", block)
+
+    suspend fun <T> locked(context: Context, operation: String, block: (SQLiteDatabase) -> T): T = withContext(Dispatchers.IO) {
+        val queuedAt = android.os.SystemClock.elapsedRealtime()
+        RecordStorage.mutex.withLock {
+            val startedAt = android.os.SystemClock.elapsedRealtime()
+            try {
+                block(RecordStorage.database(context).writableDatabase)
+            } finally {
+                val waitMs = startedAt - queuedAt
+                val holdMs = android.os.SystemClock.elapsedRealtime() - startedAt
+                if (waitMs >= 500 || holdMs >= 500) {
+                    android.util.Log.w("AdmhDatabase", "$operation wait_ms=$waitMs hold_ms=$holdMs")
+                }
+            }
+        }
+    }
+
+    suspend fun <T> read(context: Context, block: (SQLiteDatabase) -> T): T = withContext(Dispatchers.IO) {
+        block(RecordStorage.database(context).readableDatabase)
+    }
+
+    suspend fun <T> readSnapshot(context: Context, block: (SQLiteDatabase) -> T): T {
+        if (android.os.Build.VERSION.SDK_INT < 35) return locked(context, "read-snapshot", block)
+        return read(context) { db ->
+            db.beginTransactionReadOnly()
+            try {
+                block(db).also { db.setTransactionSuccessful() }
+            } finally {
+                db.endTransaction()
+            }
+        }
     }
 }

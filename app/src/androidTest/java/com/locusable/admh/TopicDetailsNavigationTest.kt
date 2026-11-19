@@ -78,7 +78,9 @@ class TopicDetailsNavigationTest {
                     MaterialTheme {
                         androidx.compose.foundation.layout.Column {
                             com.locusable.admh.ui.memory.MemoryTranscriptContent(memory, speakerRecognition = false)
-                            com.locusable.admh.ui.settings.FeatureSettings(onVocabulary = {})
+                            com.locusable.admh.ui.settings.FeatureSettings(
+                                onVocabulary = {}, onHighlightVocabulary = {}, onVoiceprint = {},
+                            )
                         }
                     }
                 }

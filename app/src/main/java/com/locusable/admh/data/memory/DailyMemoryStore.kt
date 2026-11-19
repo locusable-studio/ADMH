@@ -27,7 +27,7 @@ internal fun SQLiteDatabase.createDailyMemorySummaries() {
 
 internal object DailyMemoryStore {
     val changes = MutableStateFlow(0L)
-    suspend fun read(context: Context, day: MemoryDay): DailyMemorySummary? = SessionStore.locked(context) { db ->
+    suspend fun read(context: Context, day: MemoryDay): DailyMemorySummary? = SessionStore.read(context) { db ->
         db.rawQuery("SELECT cutoff,state,result,error FROM memory_day_summary WHERE day=? AND zone=?",arrayOf(day.date.toString(),day.zone.id)).use {
             if (it.moveToFirst()) DailyMemorySummary(day,it.getLong(0),it.getString(1)=="pending",
                 if(it.isNull(2)) null else JSONObject(it.getString(2)),it.getString(3)) else null
@@ -121,8 +121,7 @@ internal object DailyMemoryStore {
             state=?,error='' WHERE day=? AND zone=? AND revision=?""",
             arrayOf(last.startedAt,last.id,result.toString(),batch.last,result.toString(),if(batch.last) "ready" else "pending",batch.day.date.toString(),batch.day.zone.id,batch.revision))
         onCommitted()
-        changes.value++
-    } }
+    }.also { changes.value++ } }
 
     suspend fun failed(context: Context, batch: DailyMemoryBatch, message: String) = SessionStore.locked(context) { db ->
         db.execSQL("UPDATE memory_day_summary SET error=? WHERE day=? AND zone=? AND revision=? AND state='pending'",

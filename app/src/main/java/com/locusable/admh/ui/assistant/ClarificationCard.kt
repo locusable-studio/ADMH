@@ -1,8 +1,12 @@
 package com.locusable.admh.ui.assistant
 
 import android.os.Bundle
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -11,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
@@ -34,7 +39,12 @@ private val replySaver = listSaver<List<QuestionReply>, Bundle>(
 )
 
 @Composable
-internal fun ClarificationCard(prompt: ClarificationPrompt, enabled: Boolean, onSubmit: (List<QuestionReply>) -> Unit) {
+internal fun ClarificationCard(
+    prompt: ClarificationPrompt,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onSubmit: (List<QuestionReply>) -> Unit,
+) {
     var page by rememberSaveable(prompt.id) { mutableIntStateOf(0) }
     var answers by rememberSaveable(prompt.id, stateSaver = replySaver) {
         mutableStateOf(List(prompt.questions.size) { QuestionReply() })
@@ -51,23 +61,24 @@ internal fun ClarificationCard(prompt: ClarificationPrompt, enabled: Boolean, on
         val pending = replies.indexOfFirst { !it.skipped && it.selected.isEmpty() && it.custom.isBlank() }
         if (pending >= 0) page = pending else onSubmit(replies)
     }
-    OutlinedCard(Modifier.fillMaxWidth().testTag("clarification-card")) {
+    OutlinedCard(modifier.fillMaxWidth().testTag("clarification-card")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (prompt.questions.size > 1) {
                 Text(appText(R.string.question_position, page + 1, prompt.questions.size), style = MaterialTheme.typography.labelMedium)
             }
             key(page) {
-                Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(question.question, style = MaterialTheme.typography.titleSmall)
                     if (question.detail.isNotBlank()) {
                         ConversationMessageText(question.detail, fromUser = false, style = MaterialTheme.typography.bodyMedium)
                     }
-                    question.options.forEach { option ->
-                        FilterChip(
-                            selected = option in answer.selected,
-                            enabled = enabled,
-                            onClick = {
+                    Column(
+                        modifier = if (question.multiple) Modifier else Modifier.selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        question.options.forEach { option ->
+                            ClarificationOption(option, option in answer.selected, question.multiple, enabled) {
                                 if (question.multiple) {
                                     val selected = if (option in answer.selected) answer.selected - option else answer.selected + option
                                     update(answer.copy(selected = selected, skipped = false))
@@ -75,10 +86,8 @@ internal fun ClarificationCard(prompt: ClarificationPrompt, enabled: Boolean, on
                                     val next = update(QuestionReply(selected = listOf(option)))
                                     if (last) submit(next) else page++
                                 }
-                            },
-                            label = { Text(option) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                            }
+                        }
                     }
                     AppTextField(
                         value = answer.custom,
@@ -104,6 +113,37 @@ internal fun ClarificationCard(prompt: ClarificationPrompt, enabled: Boolean, on
                     Text(appText(if (last) R.string.question_submit else R.string.question_next))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ClarificationOption(text: String, selected: Boolean, multiple: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = if (multiple) {
+        Modifier.toggleable(selected, enabled, Role.Checkbox) { onClick() }
+    } else {
+        Modifier.selectable(selected, enabled, Role.RadioButton, onClick = onClick)
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = if (selected) colors.secondaryContainer else colors.surface,
+        contentColor = if (selected) colors.onSecondaryContainer else colors.onSurface,
+        border = BorderStroke(1.dp, if (selected) colors.primary else colors.outlineVariant),
+    ) {
+        Row(
+            modifier = interaction.heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (multiple) Checkbox(selected, onCheckedChange = null, enabled = enabled)
+            else RadioButton(selected, onClick = null, enabled = enabled)
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalContentColor.current.copy(alpha = if (enabled) 1f else 0.38f),
+            )
         }
     }
 }

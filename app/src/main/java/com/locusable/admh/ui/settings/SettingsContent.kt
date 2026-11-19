@@ -40,6 +40,7 @@ internal fun SettingsContent(
                 "功能设置" -> FeatureSettings(
                     onVocabulary = { onPage("自定义词汇") },
                     onHighlightVocabulary = { onPage("高亮词汇") },
+                    onVoiceprint = { onPage("声纹") },
                 )
                 "外观" -> SettingsGroup {
                     ThemeModeCard()
@@ -62,12 +63,12 @@ internal fun SettingsContent(
                     }
                 }
                 "模型设置" -> SettingsGroup {
-                    SettingsRow(settingLabel("语音模型"), icon = R.drawable.ic_mic) { onPage("语音模型") }
-                    SettingsRow(settingLabel("向量模型"), icon = R.drawable.ic_ai) { onPage("向量模型") }
-                    SettingsRow(settingLabel("声纹模型"), icon = R.drawable.ic_mic) { onPage("声纹模型") }
                     AiProfile.entries.forEach { profile ->
                         AiConfigurationRow(profile) { onProfile(profile) }
                     }
+                    SettingsRow(settingLabel("语音模型"), icon = R.drawable.ic_mic) { onPage("语音模型") }
+                    SettingsRow(settingLabel("声纹模型"), icon = R.drawable.ic_mic) { onPage("声纹模型") }
+                    SettingsRow(settingLabel("向量模型"), icon = R.drawable.ic_ai) { onPage("向量模型") }
                 }
                 "语音模型" -> {
                     LocalModelSurface { ModelDownloadCard(models, standalone = true) }
@@ -88,14 +89,16 @@ internal fun SettingsContent(
             Text(appText(R.string.settings_preferences_section), style = MaterialTheme.typography.titleSmall)
             SettingsGroup {
                 SettingsRow(settingLabel("功能设置"), appText(R.string.features_summary), icon = R.drawable.ic_settings) { onPage("功能设置") }
-                SettingsRow(settingLabel("长期记忆"), icon = R.drawable.ic_ai) { onPage("长期记忆") }
                 SettingsRow(settingLabel("外观"), appText(R.string.appearance_summary), icon = R.drawable.ic_appearance) { onPage("外观") }
+            }
+            Text(appText(R.string.settings_assistant_models_section), style = MaterialTheme.typography.titleSmall)
+            SettingsGroup {
+                SettingsRow(settingLabel("长期记忆"), icon = R.drawable.ic_ai) { onPage("长期记忆") }
+                SettingsRow(settingLabel("模型设置"), appText(R.string.models_summary), icon = R.drawable.ic_ai) { onPage("模型设置") }
             }
             Text(appText(R.string.settings_maintenance_section), style = MaterialTheme.typography.titleSmall)
             SettingsGroup {
-                SettingsRow(settingLabel("模型设置"), appText(R.string.models_summary), icon = R.drawable.ic_ai) { onPage("模型设置") }
                 SettingsRow(settingLabel("权限"), appText(R.string.permissions_summary), icon = R.drawable.ic_nav_permission) { onPage("权限") }
-                SettingsRow(settingLabel("声纹"), appText(R.string.speaker_manage), icon = R.drawable.ic_mic) { onPage("声纹") }
                 SettingsRow(settingLabel("关于"), icon = R.drawable.ic_nav_profile) { onPage("关于") }
             }
         }

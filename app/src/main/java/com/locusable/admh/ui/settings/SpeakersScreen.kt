@@ -1,10 +1,13 @@
 package com.locusable.admh.ui.settings
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -119,6 +122,7 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
         AppDescription(appText(R.string.speaker_recording_progress, recordings.size + 1, passages.size))
         Surface(shape = AppShapes.container, color = settingsContainerColor()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                VoiceprintWaveform(session.takeIf { recording })
                 Text(appText(passages[recordings.size]))
             }
         }
@@ -213,6 +217,40 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
     if (onDelete != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextButton(enabled = !busy && session == null, onClick = onDelete) {
             Text(appText(R.string.speaker_delete), color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+@Composable
+private fun VoiceprintWaveform(session: SpeakerEnrollment.Session?) {
+    val levels = remember(session) { mutableStateOf(List(28) { 0f }) }
+    if (session != null) {
+        LaunchedEffect(session) {
+            while (isActive) {
+                levels.value = levels.value.drop(1) + session.audioLevel()
+                delay(50)
+            }
+        }
+    }
+    val color = if (session != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            appText(if (session != null) R.string.speaker_recording_now else R.string.speaker_waveform),
+            color = color,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+        )
+        Canvas(Modifier.fillMaxWidth().height(40.dp)) {
+            val history = levels.value
+            val spacing = size.width / history.size
+            val stroke = minOf(3.dp.toPx(), spacing * 0.55f)
+            history.forEachIndexed { index, level ->
+                val x = (index + 0.5f) * spacing
+                val amplitude = kotlin.math.sqrt((level * 6f).coerceIn(0f, 1f))
+                val halfHeight = (size.height - stroke) * 0.5f * (0.04f + 0.96f * amplitude)
+                drawLine(color, Offset(x, center.y - halfHeight), Offset(x, center.y + halfHeight),
+                    strokeWidth = stroke, cap = StrokeCap.Round)
+            }
         }
     }
 }

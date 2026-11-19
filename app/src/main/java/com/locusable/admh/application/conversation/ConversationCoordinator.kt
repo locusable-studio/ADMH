@@ -54,7 +54,11 @@ internal object ConversationCoordinator {
             if (root != null && !root.optBoolean("archived")) {
                 val turns = root.optJSONArray("conversationTurns") ?: org.json.JSONArray().put(JSONObject().put("text", root.getString("text")))
                 val consumed = SessionStore.findLocked(db, current.id)?.inputCount ?: 0
-                for (index in consumed until turns.length()) messages.add(Message(turns.getJSONObject(index).getString("text"), true, key = "pending:${current.id}:$index", at = turns.getJSONObject(index).optLong("at", root.optLong("createdAt"))))
+                for (index in consumed until turns.length()) {
+                    val turn = turns.getJSONObject(index)
+                    val text = ConversationHistory.userText(db, turn, turn.getString("text"))
+                    messages.add(Message(text, true, key = "pending:${current.id}:$index", at = turn.optLong("at", root.optLong("createdAt"))))
+                }
             }
         }
         val completedReplyTo = if (messages.size == page.messages.size && page.messages.lastOrNull()?.responseCompleted == true) {

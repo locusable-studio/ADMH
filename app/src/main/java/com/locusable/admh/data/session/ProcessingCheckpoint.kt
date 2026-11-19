@@ -51,12 +51,13 @@ internal class ProcessingCheckpoint(private val context: Context, key: String) {
         }
     }
 
-    private fun writeLocked(db: SQLiteDatabase, history: JSONArray) {
-        db.execSQL("INSERT INTO agent_task_session(id,history,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET history=excluded.history,updated_at=excluded.updated_at",
-            arrayOf(id, history.toString(), System.currentTimeMillis()))
+    suspend fun write(history: JSONArray) {
+        val encoded = history.toString()
+        SessionStore.locked(context, "ai-checkpoint") { db ->
+            db.execSQL("INSERT INTO agent_task_session(id,history,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET history=excluded.history,updated_at=excluded.updated_at",
+                arrayOf(id, encoded, System.currentTimeMillis()))
+        }
     }
-
-    suspend fun write(history: JSONArray) = SessionStore.locked(context) { db -> writeLocked(db, history) }
 
     fun committed(db: SQLiteDatabase, receipt: JSONObject) {
         check(db.inTransaction()) { "Task receipt must commit with its business changes" }

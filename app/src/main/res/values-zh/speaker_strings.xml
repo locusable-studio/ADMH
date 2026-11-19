@@ -6,6 +6,8 @@
     <string name="speaker_delete">删除声纹</string>
     <string name="speaker_delete_hint">删除当前声纹后，使用这份声纹匹配的发言将显示为未知。</string>
     <string name="speaker_recording_progress">第 %1$d 次录音，共 %2$d 次</string>
+    <string name="speaker_recording_now">录音中</string>
+    <string name="speaker_waveform">录音波形</string>
     <string name="speaker_record">开始录音</string>
     <string name="speaker_checking">正在检查声纹…</string>
     <string name="speaker_ready">保存后可在后续录音中识别你的声音。</string>

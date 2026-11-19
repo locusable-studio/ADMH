@@ -22,13 +22,51 @@ import com.locusable.admh.domain.memory.TopicDraft
 import com.locusable.admh.speech.SpeechSegment
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class AllDayMemoryTest {
+    @Test fun originalsRemainReadableDuringAnUncommittedWrite() = runBlocking {
+        isolated { context ->
+            val row = memory("之前已保存的原文")
+            MemoryStore.save(context, row)
+            val writing = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val writer = launch {
+                SessionStore.locked(context) { db ->
+                    db.beginTransaction()
+                    try {
+                        db.execSQL("UPDATE ambient_memory SET text=? WHERE id=?", arrayOf("尚未提交的修改", row.id))
+                        writing.complete(Unit)
+                        runBlocking { release.await() }
+                        db.setTransactionSuccessful()
+                    } finally {
+                        db.endTransaction()
+                    }
+                }
+            }
+            try {
+                withTimeout(5_000) {
+                    writing.await()
+                    assertEquals(row.text, MemoryTopics.timeline(context, topicsOnly = false).single().memory?.text)
+                    if (android.os.Build.VERSION.SDK_INT >= 35) {
+                        assertEquals(row.text, MemoryTopics.timeline(context).single().memory?.text)
+                    }
+                }
+            } finally {
+                release.complete(Unit)
+                writer.join()
+            }
+            assertEquals("尚未提交的修改", MemoryTopics.timeline(context, topicsOnly = false).single().memory?.text)
+        }
+    }
+
     @Test fun closedMixedTopicCanBeRegroupedWithoutLosingOriginalSources() = runBlocking {
         isolated { context ->
             val rows = listOf(

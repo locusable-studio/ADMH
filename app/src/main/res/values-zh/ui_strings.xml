@@ -52,7 +52,7 @@
     <string name="settings_models_need_action">配置大语言模型后可自动整理回忆和提问</string>
     <string name="speech_model">语音识别模型</string>
     <string name="embedding_model">向量模型</string>
-    <string name="general_model">大语言模型</string>
+    <string name="general_model">通用 AI 模型</string>
     <string name="light">浅色</string>
     <string name="dark">深色</string>
     <string name="tomorrow">明天</string>
@@ -320,7 +320,11 @@
     <string name="todo_cancel_reminder">取消提醒</string>
     <string name="todo_choose_date">选择日期</string>
     <string name="todo_choose_time">选择时间</string>
-    <string name="features_summary">选择记忆的识别与显示方式</string>
+    <string name="features_summary">语音识别、记忆显示、提醒与录音保留</string>
+    <string name="features_speech_section">语音与识别</string>
+    <string name="features_memory_display_section">记忆显示</string>
+    <string name="features_assistant_reminders_section">助手与提醒</string>
+    <string name="features_audio_retention_section">录音保留</string>
     <string name="permissions_summary">必需权限：全部文件访问、录音、电池使用</string>
     <string name="chat_scroll_to_bottom">滚动到底部</string>
     <string name="chat_voice_input">语音输入</string>
@@ -369,13 +373,14 @@
     <string name="capture_on_status">持续录音中</string>
     <string name="capture_off_status">录音已关闭</string>
     <string name="chat_voice_finish">结束语音输入</string>
-    <string name="settings_preferences_section">偏好</string>
-    <string name="long_term_memory">长期记忆</string>
+    <string name="settings_preferences_section">使用偏好</string>
+    <string name="settings_assistant_models_section">助手与模型</string>
+    <string name="long_term_memory">助手长期记忆</string>
     <string name="long_term_memory_description">助手会在后续聊天中参考这份内容，并根据新信息整理旧条目。你也可以在这里修改同一份文本。</string>
     <string name="long_term_memory_save_failed">保存长期记忆失败，请重试。</string>
     <string name="long_term_memory_limit">最多可保存 %1$d 个字符。</string>
     <string name="long_term_memory_conflict">编辑期间记忆已更新。再次保存会用当前草稿替换最新版本。</string>
-    <string name="settings_maintenance_section">系统与维护</string>
+    <string name="settings_maintenance_section">系统</string>
     <string name="open_search">打开搜索</string>
     <string name="close_search">关闭搜索</string>
     <string name="reminder_update_failed">更新提醒失败，请重试。</string>
@@ -398,4 +403,5 @@
     <string name="question_skip">跳过</string>
     <string name="question_submit">提交回答</string>
     <string name="question_skipped">已跳过</string>
+    <string name="question_history_answer">你的回答</string>
 </resources>

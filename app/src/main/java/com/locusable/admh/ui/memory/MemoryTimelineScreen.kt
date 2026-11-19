@@ -73,7 +73,8 @@ internal fun MemoryTimelineScreen(onBack: () -> Unit) {
     var requestGeneration by remember { mutableLongStateOf(0) }
     var loading by remember(query,day,topicsOnly) { mutableStateOf(true) }
     val listState = remember(day, query, topicsOnly) { androidx.compose.foundation.lazy.LazyListState() }
-    var initiallyPositioned by remember(day, query, topicsOnly) { mutableStateOf(false) }
+    var positionAtTop by remember(day, query, topicsOnly) { mutableStateOf(true) }
+    var visibleMemories by remember(query, day, topicsOnly) { mutableStateOf<List<MemoryTimelineEntry>>(emptyList()) }
     LaunchedEffect(query, day, topicsOnly, revision, topicRevision, resumeRevision, requestedPages, retry) {
         val request = ++requestGeneration
         loading = true
@@ -88,12 +89,12 @@ internal fun MemoryTimelineScreen(onBack: () -> Unit) {
                 })
             val newMemories = page.rows.distinctBy { it.id }
             val resumed = loadedRevision?.third != resumeRevision
-            val stayAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-            memories = newMemories
-            if (!initiallyPositioned || resumed || stayAtTop) {
+            if (resumed) positionAtTop = true
+            if (resumed && memories == newMemories && visibleMemories.isNotEmpty()) {
                 listState.requestScrollToItem(0)
-                initiallyPositioned = true
+                positionAtTop = false
             }
+            memories = newMemories
 
             loadedRevision = Triple(revision, topicRevision, resumeRevision)
             more = page.hasMore
@@ -104,15 +105,20 @@ internal fun MemoryTimelineScreen(onBack: () -> Unit) {
     }
     val displayInput = memories to hideShort
     var displayedInput by remember(query, day, topicsOnly) { mutableStateOf<Pair<List<MemoryTimelineEntry>, Boolean>?>(null) }
-    var visibleMemories by remember(query, day, topicsOnly) { mutableStateOf<List<MemoryTimelineEntry>>(emptyList()) }
     LaunchedEffect(query, day, topicsOnly, displayInput) {
-        visibleMemories = withContext(Dispatchers.Default) {
+        val rowsToShow = withContext(Dispatchers.Default) {
             val (rows, hideShortRows) = displayInput
             groupMemoryTimeline(rows.filter { entry ->
                 entry.hasContent && (entry.memory?.let { com.locusable.admh.domain.text.hasTranscriptContent(it.text) } ?: true) &&
                     (!hideShortRows || !entry.hiddenByShortFilter)
             })
         }
+        val stayAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        if (rowsToShow.isNotEmpty() && (positionAtTop || stayAtTop)) {
+            listState.requestScrollToItem(0)
+            positionAtTop = false
+        }
+        visibleMemories = rowsToShow
         displayedInput = displayInput
     }
     val preparingRows = displayedInput != displayInput

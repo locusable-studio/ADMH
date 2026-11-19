@@ -7,8 +7,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
@@ -55,12 +59,18 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabe
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
             modifier = Modifier.fillMaxWidth())
-        if (editor.failed) {
-            Text(appText(R.string.model_config_failed), color = MaterialTheme.colorScheme.error)
-        } else if (editor.verified) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                com.locusable.admh.ui.common.AppIcon(R.drawable.ic_granted)
-                Text(appText(R.string.verified), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        Box(Modifier.fillMaxWidth().heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) {
+            Text(
+                appText(R.string.model_config_failed),
+                modifier = if (editor.failed) Modifier else Modifier.alpha(0f).semantics { hideFromAccessibility() },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+            if (editor.verified && !editor.failed) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.locusable.admh.ui.common.AppIcon(R.drawable.ic_granted)
+                    Text(appText(R.string.verified), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
         if (showAction) AiSettingsAction(profile, continueLabel, onContinue)

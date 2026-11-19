@@ -7,6 +7,8 @@
     <string name="speaker_delete_hint">Delete your voiceprint? Its past matches will show as unknown.</string>
     <string name="speaker_recording_progress">Recording %1$d of %2$d</string>
     <string name="speaker_record">Start recording</string>
+    <string name="speaker_recording_now">Recording</string>
+    <string name="speaker_waveform">Audio waveform</string>
     <string name="speaker_checking">Checking voiceprint…</string>
     <string name="speaker_ready">Save to identify your voice in future recordings.</string>
     <string name="speaker_checked">Voiceprint check passed</string>

@@ -1,5 +1,7 @@
 package com.locusable.admh.ui.settings
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import com.locusable.admh.R
@@ -16,7 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun FeatureSettings(onVocabulary: () -> Unit, onHighlightVocabulary: (() -> Unit)? = null) {
+internal fun FeatureSettings(onVocabulary: () -> Unit, onHighlightVocabulary: () -> Unit, onVoiceprint: () -> Unit) {
     val context = LocalContext.current
     val hideShort = rememberHideShortMemories()
     val showAudioTags = rememberShowAudioTags()
@@ -28,24 +30,37 @@ internal fun FeatureSettings(onVocabulary: () -> Unit, onHighlightVocabulary: ((
     val scope = rememberCoroutineScope()
     var updatingAudioRetention by remember { mutableStateOf(false) }
     val automaticReminders = com.locusable.admh.data.settings.AutomaticReminderPreferences.rememberEnabled()
+    Text(appText(R.string.features_speech_section), style = MaterialTheme.typography.titleSmall)
     SettingsGroup {
         SettingsRow(appText(R.string.custom_vocabulary), appText(R.string.custom_vocabulary_hint), onClick = onVocabulary)
-        if (onHighlightVocabulary != null) {
-            SettingsRow(appText(R.string.highlight_vocabulary), appText(R.string.highlight_vocabulary_hint), onClick = onHighlightVocabulary)
+        OptionSwitch(appText(R.string.speaker_recognition), appText(R.string.speaker_recognition_hint), speakerRecognition) {
+            com.locusable.admh.data.settings.SpeakerRecognitionPreferences.setEnabled(context, it)
         }
+        SettingsRow(appText(R.string.speakers), appText(R.string.speaker_manage), onClick = onVoiceprint)
+    }
+    Text(appText(R.string.features_memory_display_section), style = MaterialTheme.typography.titleSmall)
+    SettingsGroup {
+        OptionSwitch(appText(R.string.show_audio_tags), appText(R.string.show_audio_tags_hint), showAudioTags) {
+            memoryDisplayPreferences(context).edit().putBoolean(SHOW_AUDIO_TAGS, it).apply()
+        }
+        OptionSwitch(appText(R.string.memory_short_filter), appText(R.string.memory_short_filter_hint), hideShort) {
+            memoryDisplayPreferences(context).edit().putBoolean(HIDE_SHORT_MEMORIES, it).apply()
+        }
+        SettingsRow(appText(R.string.highlight_vocabulary), appText(R.string.highlight_vocabulary_hint), onClick = onHighlightVocabulary)
+    }
+    Text(appText(R.string.features_assistant_reminders_section), style = MaterialTheme.typography.titleSmall)
+    SettingsGroup {
         OptionSwitch(appText(R.string.automatic_reminders), appText(R.string.automatic_reminders_hint), automaticReminders) {
             com.locusable.admh.data.settings.AutomaticReminderPreferences.setEnabled(context, it)
         }
+        if (automaticReminders) AutomaticReminderAccess()
         OptionSwitch(appText(R.string.chat_haptics), appText(R.string.chat_haptics_hint), chatHaptics) {
             ChatHapticsPreferences.setEnabled(context, it)
             chatHaptics = it
         }
-        OptionSwitch(appText(R.string.speaker_recognition), appText(R.string.speaker_recognition_hint), speakerRecognition) {
-            com.locusable.admh.data.settings.SpeakerRecognitionPreferences.setEnabled(context, it)
-        }
-        OptionSwitch(appText(R.string.show_audio_tags), appText(R.string.show_audio_tags_hint), showAudioTags) {
-            memoryDisplayPreferences(context).edit().putBoolean(SHOW_AUDIO_TAGS, it).apply()
-        }
+    }
+    Text(appText(R.string.features_audio_retention_section), style = MaterialTheme.typography.titleSmall)
+    SettingsGroup {
         OptionSwitch(appText(R.string.delete_original_audio), appText(R.string.delete_original_audio_hint),
             deleteOriginalAudio, enabled = !updatingAudioRetention) { enabled ->
             deleteOriginalAudio = enabled
@@ -63,11 +78,7 @@ internal fun FeatureSettings(onVocabulary: () -> Unit, onHighlightVocabulary: ((
                 }
             }
         }
-        OptionSwitch(appText(R.string.memory_short_filter), appText(R.string.memory_short_filter_hint), hideShort) {
-            memoryDisplayPreferences(context).edit().putBoolean(HIDE_SHORT_MEMORIES, it).apply()
-        }
     }
-    if (automaticReminders) AutomaticReminderAccess()
 }
 
 @Composable

@@ -57,7 +57,7 @@ val navigateBack: () -> Unit = {
         settingsPage == "语音模型" -> settingsPage = "模型设置"
         settingsPage == "声纹模型" -> settingsPage = "模型设置"
         settingsPage == "向量模型" -> settingsPage = "模型设置"
-        settingsPage == "自定义词汇" || settingsPage == "高亮词汇" -> settingsPage = "功能设置"
+        settingsPage in setOf("自定义词汇", "高亮词汇", "声纹") -> settingsPage = "功能设置"
         settingsPage != null -> settingsPage = null
         else -> settings = false
     }

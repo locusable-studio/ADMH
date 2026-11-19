@@ -52,7 +52,7 @@
     <string name="settings_models_need_action">Set up AI to organize recollections and ask questions</string>
     <string name="speech_model">Speech recognition model</string>
     <string name="embedding_model">Embedding model</string>
-    <string name="general_model">Large language model</string>
+    <string name="general_model">General AI model</string>
     <string name="light">Light</string>
     <string name="dark">Dark</string>
     <string name="tomorrow">Tomorrow</string>
@@ -319,7 +319,11 @@
     <string name="todo_cancel_reminder">Cancel reminder</string>
     <string name="todo_choose_date">Choose date</string>
     <string name="todo_choose_time">Choose time</string>
-    <string name="features_summary">Choose how memories are recognized and displayed</string>
+    <string name="features_summary">Speech, memory display, reminders, and recording retention</string>
+    <string name="features_speech_section">Speech and recognition</string>
+    <string name="features_memory_display_section">Memory display</string>
+    <string name="features_assistant_reminders_section">Assistant and reminders</string>
+    <string name="features_audio_retention_section">Recording retention</string>
     <string name="permissions_summary">Required: all files access, microphone access and unrestricted battery use</string>
     <string name="chat_scroll_to_bottom">Scroll to bottom</string>
     <string name="chat_voice_input">Voice input</string>
@@ -368,13 +372,14 @@
     <string name="capture_on_status">Continuous recording</string>
     <string name="capture_off_status">Recording is off</string>
     <string name="chat_voice_finish">Finish voice input</string>
-    <string name="settings_preferences_section">Preferences</string>
-    <string name="long_term_memory">Long-term memory</string>
+    <string name="settings_preferences_section">Usage preferences</string>
+    <string name="settings_assistant_models_section">Assistant and models</string>
+    <string name="long_term_memory">Assistant long-term memory</string>
     <string name="long_term_memory_description">The assistant uses this text in future chats and may update it as new information replaces old details. You can edit the same text here.</string>
     <string name="long_term_memory_save_failed">Could not save long-term memory. Try again.</string>
     <string name="long_term_memory_limit">Use at most %1$d characters.</string>
     <string name="long_term_memory_conflict">Memory changed while you were editing. Save again to replace the latest version with your draft.</string>
-    <string name="settings_maintenance_section">System and maintenance</string>
+    <string name="settings_maintenance_section">System</string>
     <string name="open_search">Open search</string>
     <string name="close_search">Close search</string>
     <string name="reminder_update_failed">Could not update the reminder. Try again.</string>
@@ -397,4 +402,5 @@
     <string name="question_skip">Skip</string>
     <string name="question_submit">Submit answers</string>
     <string name="question_skipped">Skipped</string>
+    <string name="question_history_answer">Your answer</string>
 </resources>

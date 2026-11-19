@@ -22,11 +22,11 @@ class SettingsRouteHeaderTest {
     @Test fun allSettingsRoutesExposeTheSharedHeading() {
         compose.setContent { AdmhTheme { AppContent(true, emptyList(), {}, {}, initialSettings = true) } }
         val routes = listOf(
-            listOf("外观"), listOf("语音输入"), listOf("语音输入", "语音模型"),
+            listOf("外观"), listOf("功能设置"), listOf("功能设置", "声纹"), listOf("长期记忆"),
             listOf("模型设置"), listOf("模型设置", "通用模型"),
-            listOf("模型设置", "向量模型"), listOf("记录"))
+            listOf("模型设置", "语音模型"), listOf("模型设置", "声纹模型"), listOf("模型设置", "向量模型"))
         for (route in routes) {
-            route.forEach { compose.onNodeWithText(settingLabel(it)).performClick() }
+            route.forEach { compose.onNodeWithText(settingLabel(it)).performScrollTo().performClick() }
             heading(settingLabel(route.last())).assertIsDisplayed()
             if (route.last() == "通用模型") capture("ai-input-reference.png")
             repeat(route.size) { compose.onNodeWithContentDescription(appText(R.string.back)).performClick() }

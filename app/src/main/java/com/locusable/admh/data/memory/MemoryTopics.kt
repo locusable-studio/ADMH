@@ -220,56 +220,60 @@ internal object MemoryTopics {
         if (db.closeThrough(ungroupedStart - TOPIC_SILENCE_MILLIS) > 0) changes.value++
     }
 
-    suspend fun timeline(context: Context, before: Long = Long.MAX_VALUE, beforeId: String = "\uffff", day: MemoryDay? = null, topicsOnly: Boolean? = null, query: String = ""): List<MemoryTimelineEntry> = SessionStore.locked(context) { db ->
+    suspend fun timeline(context: Context, before: Long = Long.MAX_VALUE, beforeId: String = "\uffff", day: MemoryDay? = null, topicsOnly: Boolean? = null, query: String = ""): List<MemoryTimelineEntry> {
         val after = day?.start ?: 0L
         val until = day?.end ?: Long.MAX_VALUE
         if (topicsOnly == false && (beforeId.startsWith("raw-") || before == Long.MAX_VALUE && beforeId == "\uffff")) {
-            return@locked MemoryStore.timelineOriginals(db, after, until, before, beforeId.removePrefix("raw-"), query).map { memory ->
-                MemoryTimelineEntry("raw-" + memory.id, memory.startedAt, memory = memory, hiddenByShortFilter = isSingleCharacterMemory(memory.text))
+            return SessionStore.read(context) { db ->
+                MemoryStore.timelineOriginals(db, after, until, before, beforeId.removePrefix("raw-"), query).map { memory ->
+                    MemoryTimelineEntry("raw-" + memory.id, memory.startedAt, memory = memory, hiddenByShortFilter = isSingleCharacterMemory(memory.text))
+                }
             }
         }
-        val mode = when (topicsOnly) { true -> 1; false -> 0; null -> -1 }
-        db.rawQuery("""
-            SELECT entry_id, started_at, source_id, kind FROM (
-                SELECT 'topic-' || t.id AS entry_id, MAX(t.started_at,CAST(? AS INTEGER)) AS started_at, t.id AS source_id, 1 AS kind FROM memory_topic t
-                WHERE ? != '0' AND t.ended_at>=? AND t.started_at<? AND EXISTS (SELECT 1 FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=t.id AND m.started_at>=? AND m.started_at<?)
-                AND (? = '' OR instr(lower(t.title || ' ' || t.provisional_title || ' ' || t.summary), lower(?)) > 0
-                    OR EXISTS (SELECT 1 FROM memory_topic_source q JOIN ambient_memory a ON a.id=q.memory_id WHERE q.topic_id=t.id AND a.started_at>=? AND a.started_at<? AND instr(lower(a.text),lower(?))>0))
-                UNION ALL
+        return SessionStore.readSnapshot(context) { db ->
+            val mode = when (topicsOnly) { true -> 1; false -> 0; null -> -1 }
+            db.rawQuery("""
+                SELECT entry_id, started_at, source_id, kind FROM (
+                    SELECT 'topic-' || t.id AS entry_id, MAX(t.started_at,CAST(? AS INTEGER)) AS started_at, t.id AS source_id, 1 AS kind FROM memory_topic t
+                    WHERE ? != '0' AND t.ended_at>=? AND t.started_at<? AND EXISTS (SELECT 1 FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=t.id AND m.started_at>=? AND m.started_at<?)
+                    AND (? = '' OR instr(lower(t.title || ' ' || t.provisional_title || ' ' || t.summary), lower(?)) > 0
+                        OR EXISTS (SELECT 1 FROM memory_topic_source q JOIN ambient_memory a ON a.id=q.memory_id WHERE q.topic_id=t.id AND a.started_at>=? AND a.started_at<? AND instr(lower(a.text),lower(?))>0))
+                    UNION ALL
 
-                SELECT 'raw-' || m.id AS entry_id, m.started_at, m.id AS source_id, 0 AS kind FROM ambient_memory m
-                WHERE ? != '1' AND m.started_at>=? AND m.started_at<? AND (? = '0' OR NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id)) AND (? = '' OR instr(lower(m.text),lower(?))>0)
-            ) WHERE started_at < CAST(? AS INTEGER) OR (started_at = CAST(? AS INTEGER) AND entry_id < ?)
-            ORDER BY started_at DESC, entry_id DESC LIMIT 50
-        """.trimIndent(), arrayOf(after.toString(),mode.toString(),after.toString(),until.toString(),after.toString(),until.toString(),query,query,after.toString(),until.toString(),query,mode.toString(),after.toString(),until.toString(),mode.toString(),query,query,before.toString(),before.toString(),beforeId)).use { c ->
-            buildList {
-                while(c.moveToNext()) {
-                    val id=c.getString(2)
-                    if(c.getInt(3)==0) {
-                        val memory=checkNotNull(MemoryStore.read(db,id))
-                        add(MemoryTimelineEntry(c.getString(0),memory.startedAt,memory=memory,hiddenByShortFilter=isSingleCharacterMemory(memory.text)))
-                    } else {
-                        val original=checkNotNull(topic(db,id))
-                        val clipped=original.startedAt < after || original.endedAt > until
-                        val topic=original.copy(startedAt=maxOf(original.startedAt,after),endedAt=minOf(original.endedAt,until),
-                            title=if(clipped) "" else original.title,provisionalTitle=if(clipped) "" else original.provisionalTitle,summary=if(clipped) "" else original.summary)
-                        val hidden=db.rawQuery("SELECT m.text FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=? AND m.started_at>=? AND m.started_at<?",arrayOf(id,after.toString(),until.toString())).use { rows ->
-                            var allShort=true
-                            var hasContent=false
-                            while(rows.moveToNext()) {
-                                val text=rows.getString(0)
-                                if(hasTranscriptContent(text)) hasContent=true
-                                if(!isSingleCharacterMemory(text)) allShort=false
+                    SELECT 'raw-' || m.id AS entry_id, m.started_at, m.id AS source_id, 0 AS kind FROM ambient_memory m
+                    WHERE ? != '1' AND m.started_at>=? AND m.started_at<? AND (? = '0' OR NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id)) AND (? = '' OR instr(lower(m.text),lower(?))>0)
+                ) WHERE started_at < CAST(? AS INTEGER) OR (started_at = CAST(? AS INTEGER) AND entry_id < ?)
+                ORDER BY started_at DESC, entry_id DESC LIMIT 50
+            """.trimIndent(), arrayOf(after.toString(),mode.toString(),after.toString(),until.toString(),after.toString(),until.toString(),query,query,after.toString(),until.toString(),query,mode.toString(),after.toString(),until.toString(),mode.toString(),query,query,before.toString(),before.toString(),beforeId)).use { c ->
+                buildList {
+                    while(c.moveToNext()) {
+                        val id=c.getString(2)
+                        if(c.getInt(3)==0) {
+                            val memory=checkNotNull(MemoryStore.read(db,id))
+                            add(MemoryTimelineEntry(c.getString(0),memory.startedAt,memory=memory,hiddenByShortFilter=isSingleCharacterMemory(memory.text)))
+                        } else {
+                            val original=checkNotNull(topic(db,id))
+                            val clipped=original.startedAt < after || original.endedAt > until
+                            val topic=original.copy(startedAt=maxOf(original.startedAt,after),endedAt=minOf(original.endedAt,until),
+                                title=if(clipped) "" else original.title,provisionalTitle=if(clipped) "" else original.provisionalTitle,summary=if(clipped) "" else original.summary)
+                            val hidden=db.rawQuery("SELECT m.text FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=? AND m.started_at>=? AND m.started_at<?",arrayOf(id,after.toString(),until.toString())).use { rows ->
+                                var allShort=true
+                                var hasContent=false
+                                while(rows.moveToNext()) {
+                                    val text=rows.getString(0)
+                                    if(hasTranscriptContent(text)) hasContent=true
+                                    if(!isSingleCharacterMemory(text)) allShort=false
+                                }
+                                allShort to hasContent
                             }
-                            allShort to hasContent
+                            add(MemoryTimelineEntry(c.getString(0),topic.startedAt,topic=topic,hiddenByShortFilter=hidden.first,hasContent=hidden.second))
                         }
-                        add(MemoryTimelineEntry(c.getString(0),topic.startedAt,topic=topic,hiddenByShortFilter=hidden.first,hasContent=hidden.second))
                     }
                 }
             }
         }
     }
-    suspend fun sources(context: Context, id: String, limit: Int, day: MemoryDay? = null, after: MemorySegment? = null, query: String = ""): List<MemorySegment> = SessionStore.locked(context) { db ->
+    suspend fun sources(context: Context, id: String, limit: Int, day: MemoryDay? = null, after: MemorySegment? = null, query: String = ""): List<MemorySegment> = SessionStore.readSnapshot(context) { db ->
         require(limit > 0)
         db.rawQuery("SELECT m.id FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=? AND instr(lower(m.text),lower(?))>0 AND m.started_at>=? AND m.started_at<? AND (m.started_at>? OR (m.started_at=? AND m.id>?)) ORDER BY m.started_at,m.id LIMIT ?", arrayOf(id,query,(day?.start ?: 0L).toString(),(day?.end ?: Long.MAX_VALUE).toString(),(after?.startedAt ?: -1L).toString(),(after?.startedAt ?: -1L).toString(),after?.id.orEmpty(),limit.toString())).use { c ->
             buildList { while(c.moveToNext()) add(checkNotNull(MemoryStore.read(db,c.getString(0)))) }

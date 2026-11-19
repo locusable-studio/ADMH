@@ -46,7 +46,7 @@ internal object RecordStorage {
         database(context).save(id, metadata)
     }
 
-    suspend fun list(context: Context): List<CardRecord> = withContext(Dispatchers.IO) {
+    suspend fun list(context: Context): List<CardRecord> = cachedList(context) ?: withContext(Dispatchers.IO) {
         mutex.withLock {
             cachedList(context) ?: run {
                 val path = directory(context).absolutePath

@@ -1,6 +1,8 @@
 package com.locusable.admh.data.session
 
 import android.database.sqlite.SQLiteDatabase
+import com.locusable.admh.R
+import com.locusable.admh.appText
 import org.json.JSONObject
 
 internal data class HistoryMessage(val position: Long, val text: String, val fromUser: Boolean, val at: Long = 0L,
@@ -21,7 +23,9 @@ internal object ConversationHistory {
             buildList {
                 while (cursor.moveToNext()) {
                     val event = JSONObject(cursor.getString(1))
-                    add(HistoryMessage(cursor.getLong(0), event.getString("content"), event.getString("role") == "user",
+                    val fromUser = event.getString("role") == "user"
+                    val text = event.getString("content")
+                    add(HistoryMessage(cursor.getLong(0), if (fromUser) userText(db, event, text) else text, fromUser,
                         event.optLong("at"), event.optBoolean("responseCompleted")))
                 }
             }
@@ -31,5 +35,41 @@ internal object ConversationHistory {
             "SELECT 1 FROM harness_event WHERE session_id=? AND position<? AND $visible LIMIT 1",
             arrayOf(session, oldest.toString())).use { it.moveToFirst() }
         return HistoryPage(selected.reversed(), hasOlder)
+    }
+
+    fun userText(db: SQLiteDatabase, event: JSONObject, fallback: String): String {
+        val answer = event.optJSONObject("clarificationAnswer") ?: return fallback
+        if (answer.has("approval")) return fallback
+        val replies = answer.optJSONArray("answers") ?: return fallback
+        val questionId = answer.optString("questionId")
+        val runId = questionId.substringBefore(':')
+        val callId = questionId.substringAfter(':', "")
+        val arguments = if (runId.isNotBlank() && callId.isNotBlank()) {
+            db.rawQuery("SELECT arguments FROM harness_call WHERE run_id=? AND call_id=? AND name='ask_user'",
+                arrayOf(runId, callId)).use { cursor ->
+                if (cursor.moveToFirst()) JSONObject(cursor.getString(0)) else null
+            }
+        } else null
+        val questions = arguments?.optJSONArray("questions")
+        return (0 until replies.length()).joinToString("\n\n") { index ->
+            val reply = replies.getJSONObject(index)
+            val question = questions?.optJSONObject(index) ?: arguments?.takeIf { questions == null && index == 0 }
+            val title = reply.optString("question")
+            val detail = question?.optString("detail").orEmpty()
+            val options = question?.optJSONArray("options")
+            val selected = reply.optJSONArray("selected")
+            val response = if (reply.optBoolean("skipped")) appText(R.string.question_skipped) else buildList {
+                if (selected != null) for (i in 0 until selected.length()) add(selected.getString(i))
+                reply.optString("custom").takeIf { it.isNotBlank() }?.let(::add)
+            }.joinToString("\n")
+            buildList {
+                add(title)
+                if (detail.isNotBlank()) add(detail)
+                if (options != null) for (i in 0 until options.length()) add("• ${options.getString(i)}")
+                add("")
+                add(appText(R.string.question_history_answer))
+                add(response)
+            }.joinToString("\n")
+        }.ifBlank { fallback }
     }
 }

@@ -3,6 +3,7 @@ package com.locusable.admh.ui.settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
@@ -20,30 +21,41 @@ internal fun LocalModelContent(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!compact) {
             Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            AppDescription(if (ready) appText(R.string.local_model_downloaded, megabytes) else "$megabytes MB")
+            AppDescription("$megabytes MB")
         }
-        when {
-            ready -> Unit
-            verifying -> {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                AppSupportingText(appText(R.string.checking_model))
-            }
-            progress != null -> {
-                LinearProgressIndicator(progress = { (progress.toFloat() / size).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text(appText(R.string.download_progress, progress / 1_000_000, megabytes), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-                    if (onCancel != null) TextButton(onClick = onCancel) { Text(appText(R.string.cancel)) }
+        Box(Modifier.fillMaxWidth().heightIn(min = 52.dp), contentAlignment = Alignment.CenterStart) {
+            when {
+                ready -> AppSupportingText(appText(R.string.local_model_downloaded))
+                verifying || progress != null -> Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (verifying) {
+                            AppSupportingText(appText(R.string.checking_model))
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        } else if (progress != null) {
+                            AppSupportingText(appText(R.string.download_progress, progress / 1_000_000, megabytes))
+                            LinearProgressIndicator(
+                                progress = { (progress.toFloat() / size).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    if (!verifying && onCancel != null) {
+                        TextButton(onClick = onCancel) { Text(appText(R.string.cancel)) }
+                    }
                 }
-            }
-            else -> {
-                if (error != null) Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                AppPrimaryButton(appText(when {
+                else -> AppPrimaryButton(appText(when {
                     updateAvailable -> R.string.update_local_model
                     error != null -> R.string.redownload
                     else -> R.string.download_model
                 }), onClick = onDownload)
             }
+        }
+        if (error != null && !ready && !verifying && progress == null) {
+            Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
     }
 }

@@ -10,7 +10,7 @@ import java.time.ZoneId
 
 internal object MemoryCalendarStore {
     suspend fun month(context: Context, month: YearMonth, zone: ZoneId, includeMemories: Boolean): Map<LocalDate, CalendarDayStatus> =
-        SessionStore.locked(context) { db ->
+        SessionStore.read(context) { db ->
             val days = mutableMapOf<LocalDate, CalendarDayStatus>()
             if (includeMemories) {
                 for (number in 1..month.lengthOfMonth()) {

@@ -56,6 +56,12 @@ internal object SpeakerEnrollment {
         }
         @Synchronized fun snapshotAvailable(from: Int): FloatArray = if (from <= count) snapshot(from) else FloatArray(0)
         @Synchronized fun sampleCount(): Int = count
+        @Synchronized fun audioLevel(): Float {
+            if (!recording) return 0f
+            val samples = parts.lastOrNull() ?: return 0f
+            if (samples.isEmpty()) return 0f
+            return kotlin.math.sqrt(samples.sumOf { (it * it).toDouble() } / samples.size).toFloat()
+        }
         @Synchronized fun stopPart(): FloatArray { recording=false; return snapshot().also { parts.clear();count=0 } }
         fun interrupt() { interrupted=true }
         override fun close() { release(this); synchronized(this) { closed=true; recording=false; parts.clear(); count=0 } }

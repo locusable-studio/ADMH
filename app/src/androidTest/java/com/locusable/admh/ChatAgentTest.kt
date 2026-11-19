@@ -195,7 +195,7 @@ class ChatAgentTest {
         isolated { context, source ->
             val batch = JSONArray()
                 .put(JSONObject().put("question", "包含哪些资料？").put("detail", "可多选")
-                    .put("options", JSONArray(listOf("方案", "预算"))).put("multiple", true))
+                    .put("options", JSONArray(listOf("方案", "预算", "会议纪要"))).put("multiple", true))
                 .put(JSONObject().put("question", "标题是什么？"))
             assertEquals(RunState.WAITING_USER, runner(context, source) { _, _, _ ->
                 response("ask_user", JSONObject().put("questions", batch))
@@ -209,6 +209,11 @@ class ChatAgentTest {
                 floatArrayOf(0f), "方案、预算、进度；跳过标题", ClarificationAnswer(prompt.id, selected = false, replies = replies))
             assertNull(answer(listOf(QuestionReply(listOf("无效选项")), QuestionReply(skipped = true))))
             assertEquals(source.id, answer(listOf(QuestionReply(listOf("方案", "预算"), "进度"), QuestionReply(skipped = true))))
+            val pending = checkNotNull(CardRepository.get(context, source.id))
+            val answerText = ConversationCoordinator.sessionPage(context, pending, null, null).messages.last().text
+            assertTrue(answerText.contains("包含哪些资料？\n可多选\n• 方案\n• 预算\n• 会议纪要"))
+            assertTrue(answerText.contains("方案\n预算\n进度"))
+            assertTrue(answerText.contains("标题是什么？"))
             assertEquals(RunState.COMPLETED, runner(context, checkNotNull(CardRepository.get(context, source.id))) { _, _, request ->
                 val input = request.getJSONArray("input")
                 val user = (0 until input.length()).map(input::getJSONObject).last { it.optString("role") == "user" }
@@ -220,6 +225,9 @@ class ChatAgentTest {
                 assertTrue(replies.getJSONObject(1).getBoolean("skipped"))
                 response("finish", JSONObject().put("message", "已继续"))
             }.run())
+            val history = ConversationCoordinator.sessionPage(context, null, null, null).messages
+            assertEquals(answerText, history.last { it.fromUser }.text)
+            assertEquals("已继续", history.last().text)
             assertEquals(waitingRun.id, SessionStore.locked(context) { db -> SessionStore.findLocked(db, source.id)?.id })
         }
     }

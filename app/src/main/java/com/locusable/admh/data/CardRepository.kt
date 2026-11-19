@@ -41,9 +41,11 @@ internal object CardRepository {
         }
     }
 
-    internal suspend fun pendingVectors(context: Context): List<Pair<String, String>> = withContext(Dispatchers.IO) {
-        mutex.withLock { refreshIndex(context); ContentIndex.pending(context) }
-    }
+    internal suspend fun pendingVectors(context: Context): List<Pair<String, String>> =
+        com.locusable.admh.data.session.SessionStore.locked(context, "card-index-pending") {
+            refreshIndex(context)
+            ContentIndex.pending(context)
+        }
 
     private fun refreshIndex(context: Context): IndexProgress {
         database(context)

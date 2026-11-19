@@ -182,6 +182,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         }
         val inputLines = if (maxHeight < 360.dp) 2 else 4
         val compactComposer = typing && maxHeight < 220.dp
+        val clarificationMaxHeight = maxHeight * 0.8f
         Column(Modifier.fillMaxSize().testTag("agent-home"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!compactComposer) SettingsPageTitle(appText(R.string.app_name), actions = {
                 IconButton(onClick = { closeVoiceInput(); onOpenSettings() }) {
@@ -305,7 +306,11 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                 OperationApprovalPanel(approval, enabled = !sending && !cancelling) { send(approve = it) }
             } else if (questionnaire != null) {
                 key(questionnaire.id) {
-                    ClarificationCard(questionnaire, enabled = !sending && !cancelling) { send(replies = it) }
+                    ClarificationCard(
+                        questionnaire,
+                        enabled = !sending && !cancelling,
+                        modifier = Modifier.heightIn(max = clarificationMaxHeight),
+                    ) { send(replies = it) }
                 }
             } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 com.locusable.admh.ui.components.AppTextField(
