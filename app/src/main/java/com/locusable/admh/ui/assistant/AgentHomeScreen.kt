@@ -18,8 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -46,7 +45,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     val capture by AmbientRecorder.state.collectAsState()
     val typing = WindowInsets.isImeVisible
     val context = androidx.compose.ui.platform.LocalContext.current
-    val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
     val speechState by voice.models.state.collectAsState()
     val enrolling by com.locusable.admh.speaker.SpeakerEnrollment.active.collectAsState()
     val requiredPermissions = com.locusable.admh.ui.settings.rememberCapturePermissions()
@@ -79,18 +78,20 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     LaunchedEffect(sentTurnAt, content.completedReplyTo) {
         if (sentTurnAt != null && sentTurnAt == content.completedReplyTo) {
             sentTurnAt = null
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            vibrateChatFeedback(view, durationMillis = 38)
         }
     }
     val scope = rememberCoroutineScope()
     val current = content.conversation
     val running = current?.aiState == "pending"
+    val approval = content.approval
+    LaunchedEffect(approval?.id) { if (approval != null) closeVoiceInput() }
     val preview = if (running) chatPreviews.firstOrNull {
         it.sourceId == current.id && it.revision == current.revision && it.text.isNotBlank()
     }?.text else null
     val status = when (current?.aiState) {
         "pending" -> preview ?: appText(R.string.conversation_processing)
-        "needs_confirmation" -> clarificationQuestion(content.issue)
+        "needs_confirmation" -> if (approval == null) clarificationQuestion(content.issue) else null
         "awaiting_model" -> appText(R.string.conversation_model_required)
         "error" -> current.aiError.takeIf { it.isNotBlank() }
         else -> null
@@ -126,23 +127,29 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             catch (_: Exception) { }
         }
     }
-    fun send(option: String? = null) {
-        if (!content.loaded || sending || running || cancelling || voiceInputOpen) return
-        val text = option ?: input.trim()
+    fun send(option: String? = null, approve: Boolean? = null) {
+        if (!content.loaded || sending || running || cancelling || (voiceInputOpen && approve == null)) return
+        if ((approval == null) != (approve == null)) return
+        val text = when (approve) {
+            true -> appText(R.string.approval_execute)
+            false -> appText(R.string.cancel)
+            null -> option ?: input.trim()
+        }
         if (text.isBlank()) return
-        val questionId = if (option != null) content.clarification?.id ?: return
+        val questionId = if (approve != null) approval?.id ?: return
+            else if (option != null) content.clarification?.id ?: return
             else inputQuestionId ?: content.clarification?.id
-        val answer = questionId?.let { ClarificationAnswer(it, selected = option != null) }
-        val turnId = if (option == null) inputId else "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
+        val answer = questionId?.let { ClarificationAnswer(it, selected = option != null || approve != null, approve = approve) }
+        val turnId = if (option == null && approve == null) inputId else "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
         sending = true
         sendFailed = false
         scope.launch {
             try {
                 if (voice.sendText(text, turnId, answer)) {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    vibrateChatFeedback(view, durationMillis = 24)
                     sentTurnAt = turnId.substringBefore('-').toLongOrNull()
                     followSentConversation = true
-                    if (option == null) {
+                    if (option == null && approve == null) {
                         input = ""
                         inputQuestionId = null
                         inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
@@ -266,7 +273,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                     }
                 }
             }
-            if (voiceInputOpen) {
+            if (voiceInputOpen && approval == null) {
                 ChatVoiceInput(
                     finishRequested = voiceFinishRequested,
                     onDismiss = closeVoiceInput,
@@ -283,7 +290,9 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             }
             voiceError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
             if (sendFailed) Text(appText(R.string.chat_send_failed), color = MaterialTheme.colorScheme.error)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (approval != null) {
+                OperationApprovalPanel(approval, enabled = !sending && !cancelling) { send(approve = it) }
+            } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 com.locusable.admh.ui.components.AppTextField(
                     value = input,
                     onValueChange = {

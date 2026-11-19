@@ -38,7 +38,7 @@ internal class ConversationController(private val recordsContext: Context) {
             AssistantContentState(
                 conversation,
                 conversation?.let { ConversationCoordinator.conversationIssue(recordsContext, it.id) }.orEmpty(),
-                confirmationDetails = conversation?.let { ConversationCoordinator.confirmationDetails(recordsContext, it.id) }.orEmpty(),
+                approval = conversation?.let { ConversationCoordinator.operationApproval(recordsContext, it) },
                 loaded = true,
                 harness = conversation != null || sessionMessages.isNotEmpty(),
                 historySession = page?.session,

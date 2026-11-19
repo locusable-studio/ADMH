@@ -7,6 +7,9 @@ import com.locusable.admh.agent.RunState
 import com.locusable.admh.tools.ToolCall
 import com.locusable.admh.application.card.CardWorkspace
 import com.locusable.admh.application.conversation.ConversationCoordinator
+import com.locusable.admh.application.conversation.ChatAgent
+import com.locusable.admh.ai.AiConfig
+import com.locusable.admh.domain.conversation.ClarificationAnswer
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.RecordStorage
 import com.locusable.admh.data.memory.MemoryStore
@@ -144,6 +147,45 @@ class SessionStorageTest {
             read(context, run, workspace, id, 12_000)
             SessionStore.execute(context, run, call) { db, active -> workspace.apply(db, active, call, workspace.plan(db, active, call, emptyMap())) }
             assertEquals("完整整理", CardRepository.get(context, id)?.text)
+        }
+    }
+
+    @Test fun approvalDecisionIsBoundToTheProposalAndBypassesModelClassification() = runBlocking {
+        for (approved in listOf(true, false)) isolated { context, source, run, workspace ->
+            val ids = listOf("甲", "乙").map { create(context, run, workspace, it).first }
+            val changes = JSONArray(ids.map { id ->
+                JSONObject().put("operation", "edit").put("id", id)
+                    .put("revision", read(context, run, workspace, id).getInt("revision")).put("content", "已更新")
+            })
+            val edit = call(context, run, "apply_changes", JSONObject().put("key", "approval-test").put("changes", changes))
+            val waiting = SessionStore.execute(context, run, edit) { db, active ->
+                workspace.apply(db, active, edit, workspace.plan(db, active, edit, emptyMap()))
+            }
+            assertEquals(RunState.WAITING_USER, waiting.state)
+            assertTrue(waiting.message.isBlank())
+            val record = checkNotNull(CardRepository.get(context, source.id))
+            val approval = checkNotNull(ConversationCoordinator.operationApproval(context, record))
+            assertEquals(2, approval.changes.size)
+            assertNull(ConversationCoordinator.clarification(context, record))
+            val turnId = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
+            assertNull(ConversationCoordinator.appendConversation(context, source.id, record.revision, turnId,
+                floatArrayOf(0f), "执行", ClarificationAnswer("unrelated", selected = true, approve = true)))
+            assertEquals(source.id, ConversationCoordinator.appendConversation(context, source.id, record.revision, turnId,
+                floatArrayOf(0f), if (approved) "执行" else "取消", ClarificationAnswer(approval.id, selected = true, approve = approved)))
+            val resumed = checkNotNull(CardRepository.get(context, source.id))
+            var requests = 0
+            val agent = ChatAgent(context, resumed, AiConfig("https://example.test/v1", "test", "scripted"),
+                request = { _, _, body ->
+                    requests++
+                    assertFalse(body.getJSONArray("tools").toString().contains("review_authorization"))
+                    assertEquals(listOf("已更新", "已更新"), ids.map { CardRepository.get(context, it)?.text })
+                    JSONObject().put("status", "completed").put("output", JSONArray().put(JSONObject()
+                        .put("type", "function_call").put("call_id", UUID.randomUUID().toString())
+                        .put("name", "finish").put("arguments", """{"message":"已完成"}"""))).toString()
+                }, ready = { true })
+            assertEquals(if (approved) RunState.COMPLETED else RunState.CANCELLED, agent.run())
+            assertEquals(if (approved) 1 else 0, requests)
+            assertEquals(if (approved) listOf("已更新", "已更新") else listOf("甲", "乙"), ids.map { CardRepository.get(context, it)?.text })
         }
     }
 
@@ -431,7 +473,7 @@ class SessionStorageTest {
             assertEquals("旧标题", title())
 
             val dissolve = propose("dissolve_topic", JSONObject().put("key", "dissolve").put("id", topicId).put("revision", 3))
-            assertTrue(dissolve.output.getString("message").contains("2 条原文"))
+            assertEquals(appText(R.string.approval_dissolve_topic, "旧标题", 2), dissolve.output.getJSONArray("changes").getString(0))
             assertEquals("旧标题", title())
             val dissolved = approve(dissolve)
             assertNull(title())
@@ -508,17 +550,17 @@ class SessionStorageTest {
                 workspace.apply(db, active, deletion, workspace.plan(db, active, deletion, emptyMap()))
             }
             assertEquals(RunState.WAITING_USER, waiting.state)
-            assertTrue(waiting.output.getString("message").contains("删除 待删除的回忆"))
+            assertEquals(appText(R.string.approval_delete_card, "待删除的回忆"), waiting.output.getJSONArray("changes").getString(0))
             assertNotNull(CardRepository.get(context, id))
             val current = checkNotNull(CardRepository.get(context, source.id))
-            val prompt = checkNotNull(ConversationCoordinator.clarification(context, current))
-            val confirm = appText(R.string.operation_confirm_action)
-            assertEquals(listOf(confirm, appText(R.string.cancel)), prompt.options)
+            val prompt = checkNotNull(ConversationCoordinator.operationApproval(context, current))
+            val confirm = appText(R.string.approval_execute)
+            assertEquals(listOf(appText(R.string.approval_delete_card, "待删除的回忆")), prompt.changes)
             val turnId = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
             assertNull(ConversationCoordinator.appendConversation(context, source.id, current.revision, turnId,
-                floatArrayOf(0f), confirm, com.locusable.admh.domain.conversation.ClarificationAnswer("stale", selected = true)))
+                floatArrayOf(0f), confirm, ClarificationAnswer("stale", selected = true, approve = true)))
             assertEquals(source.id, ConversationCoordinator.appendConversation(context, source.id, current.revision, turnId,
-                floatArrayOf(0f), confirm, com.locusable.admh.domain.conversation.ClarificationAnswer(prompt.id, selected = true)))
+                floatArrayOf(0f), confirm, ClarificationAnswer(prompt.id, selected = true, approve = true)))
             val resumed = SessionStore.attach(context, checkNotNull(CardRepository.get(context, source.id)))
             val plan = checkNotNull(resumed.proposal).getJSONObject("plan")
             val approval = call(context, resumed, "authorized_changes", JSONObject())

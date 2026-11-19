@@ -19,6 +19,7 @@ import com.locusable.admh.domain.authorization.ConfirmationSession
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.ClarificationAnswer
 import com.locusable.admh.domain.conversation.ClarificationPrompt
+import com.locusable.admh.domain.conversation.OperationApproval
 import com.locusable.admh.domain.conversation.ConversationLimit
 import com.locusable.admh.domain.text.hasTranscriptContent
 import kotlinx.coroutines.Dispatchers
@@ -209,11 +210,23 @@ internal object ConversationCoordinator {
         mutex.withLock { metadata(context, id)?.optJSONObject("intakeReview")?.let { it.optString("question").ifBlank { it.optString("issue", "other") } } ?: "other" }
     }
 
-    internal suspend fun confirmationDetails(context: Context, id: String): String = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            metadata(context, id)?.takeIf { it.has("operationConfirmation") }
-                ?.optJSONObject("intakeReview")?.optString("details").orEmpty()
+    internal suspend fun operationApproval(context: Context, record: CardRecord): OperationApproval? =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val root = metadata(context, record.id) ?: return@withLock null
+                if (root.optInt("revision") != record.revision) return@withLock null
+                operationApproval(root, record)
+            }
         }
+
+    private fun operationApproval(root: JSONObject, record: CardRecord): OperationApproval? {
+        if (record.archived || record.aiState != "needs_confirmation") return null
+        val approval = root.optJSONObject("operationConfirmation") ?: return null
+        val callId = approval.optString("callId").ifBlank { return null }
+        val changes = approval.optJSONArray("changes") ?: return null
+        val expiresAt = if (approval.optString("session") == ConfirmationSession.current)
+            approval.optLong("expiresAt") else 0L
+        return OperationApproval("${record.id}:$callId", List(changes.length(), changes::getString), expiresAt)
     }
 
     internal suspend fun clarification(context: Context, record: CardRecord): ClarificationPrompt? = withContext(Dispatchers.IO) {
@@ -229,6 +242,7 @@ internal object ConversationCoordinator {
         val review = root.optJSONObject("intakeReview") ?: return null
         val authorization = root.optJSONObject("operationConfirmation")
         if (authorization?.optBoolean("harness") == true) {
+            if (authorization.has("callId")) return null
             if (authorization.optString("session") != ConfirmationSession.current ||
                 authorization.optLong("expiresAt") <= System.currentTimeMillis()) return null
             return ClarificationPrompt(
@@ -257,7 +271,12 @@ internal object ConversationCoordinator {
                 val turns = root.optJSONArray("conversationTurns") ?: org.json.JSONArray()
                     .put(JSONObject().put("text", current.text).put("at", current.createdAt))
                 if ((0 until turns.length()).any { turns.getJSONObject(it).optString("id") == turnId }) return@withLock id
-                if (answer != null) {
+                val approval = operationApproval(root, current)
+                val decision = answer?.approve
+                if (decision != null) {
+                    if (approval?.id != answer.questionId || current.revision != expectedRevision ||
+                        (decision && approval.expiresAt <= System.currentTimeMillis())) return@withLock null
+                } else if (answer != null) {
                     val question = clarification(root, current)
                     if (question?.id != answer.questionId || (answer.selected && text !in question.options))
                         return@withLock null
@@ -267,7 +286,9 @@ internal object ConversationCoordinator {
                     .put("replyTo", questionText).apply {
                         if (answer != null) put("clarificationAnswer", JSONObject()
                             .put("questionId", answer.questionId).put("question", questionText)
-                            .put(if (answer.selected) "selected" else "custom", text.trim()))
+                            .put(if (answer.selected) "selected" else "custom", text.trim()).apply {
+                            if (decision != null) put("approval", decision)
+                        })
                     })
                 root.put("conversationTurns", turns).put("text", turns.joinUserText(0)).put("aiState", "pending")
                     .put("aiError", "").put("category", "pending").put("revision", current.revision + 1)

@@ -2,6 +2,8 @@ package com.locusable.admh.application.card
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import com.locusable.admh.R
+import com.locusable.admh.appText
 import com.locusable.admh.agent.RunState
 import com.locusable.admh.tools.ToolCall
 import com.locusable.admh.tools.canonicalJson
@@ -405,29 +407,28 @@ internal class CardWorkspace(private val context: Context) {
             snapshot.getString("id") to snapshot
         }
         val topicChange = snapshots.optJSONObject(0)?.takeIf { it.optString("kind") == "topic" }
-        val details = topicChange?.let(TopicChanges::description) ?: (0 until notes.length()).joinToString("\n\n") { index ->
+        val changes = topicChange?.let { listOf(TopicChanges.description(it)) } ?: (0 until notes.length()).map { index ->
             val id = notes.getString(index)
             val snapshot = roots.getValue(RecordStorage.sourceId(id))
             val before = RecordStorage.entry(snapshot.optJSONObject("before"), id)
             val after = RecordStorage.entry(snapshot.getJSONObject("after"), id)
             val action = when {
-                after == null -> "删除"
-                before == null -> "新建"
-                after.optString("reminderState") == "completed" -> "完成"
-                else -> "修改"
+                after == null -> R.string.approval_delete_card
+                before == null -> R.string.approval_create_card
+                after.optString("reminderState") == "completed" -> R.string.approval_complete_card
+                else -> R.string.approval_update_card
             }
             val note = checkNotNull(after ?: before)
-            "$action ${note.optString("title").ifBlank { note.optString("text") }.take(160)}"
+            appText(action, note.optString("title").ifBlank { note.optString("text") }.take(160))
         }
         val proposal = JSONObject().put("plan", plan).put("call_id", call.id).put("session", ConfirmationSession.current)
-            .put("expires_at", expires).put("input_count", run.inputCount)
+            .put("expires_at", expires).put("input_count", run.inputCount).put("explicit_approval", true)
         db.execSQL("UPDATE harness_run SET proposal = ? WHERE id = ?", arrayOf(proposal.toString(), run.id))
         val root = checkNotNull(RecordStorage.metadata(context, run.sourceId))
         root.put("operationConfirmation", JSONObject().put("session", ConfirmationSession.current).put("expiresAt", expires)
-            .put("harness", true).put("source", root.getString("text")).put("drafts", JSONArray()))
+            .put("harness", true).put("callId", call.id).put("changes", JSONArray(changes)))
         RecordStorage.persist(context, run.sourceId, root)
-        return ToolResult(JSONObject().put("status", "awaiting_user").put("message", details), RunState.WAITING_USER,
-            "以下变更尚未执行，需要确认：\n$details\n是否执行？")
+        return ToolResult(JSONObject().put("status", "awaiting_user").put("changes", JSONArray(changes)), RunState.WAITING_USER)
     }
 
     private fun requireOnlyOperation(change: JSONObject) {

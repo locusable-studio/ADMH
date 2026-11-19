@@ -14,6 +14,8 @@ import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.capture.CaptureState
 import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.ui.assistant.AgentHomeScreen
+import com.locusable.admh.ui.assistant.OperationApprovalPanel
+import com.locusable.admh.domain.conversation.OperationApproval
 import com.locusable.admh.ui.assistant.ConversationViewModel
 import com.locusable.admh.ui.assistant.ConversationMessageText
 import com.locusable.admh.ui.settings.ConversationMemorySettings
@@ -62,6 +64,19 @@ class AgentHomeTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("val second = 2", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("已完成").assertIsDisplayed()
         compose.onNodeWithText("val second = 2", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun approvalPanelShowsEachChangeAndOnlyAllowsActiveProposals() {
+        val approval = mutableStateOf(OperationApproval("call", listOf("修改甲", "删除乙"), Long.MAX_VALUE))
+        val decisions = mutableListOf<Boolean>()
+        compose.setContent { AdmhTheme { OperationApprovalPanel(approval.value, enabled = true, decisions::add) } }
+        compose.onNodeWithText("修改甲").assertIsDisplayed()
+        compose.onNodeWithText("删除乙").assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.approval_execute)).performClick()
+        compose.runOnIdle { approval.value = approval.value.copy(expiresAt = 0L) }
+        compose.onNodeWithText(appText(R.string.approval_execute)).assertIsNotEnabled()
+        compose.onNodeWithText(appText(R.string.cancel)).performClick()
+        compose.runOnIdle { assertEquals(listOf(true, false), decisions) }
     }
 
     @Test fun homeUsesTextAndSeparatesMemoriesFromCards() {

@@ -348,17 +348,35 @@ internal class ChatAgent(
             SessionStore.locked(context) { db ->
                 db.inTransaction {
                     SessionStore.requireActiveLocked(context, db, run)
-                    SessionStore.settleLocked(context, db, run, RunState.WAITING_USER, "提案尚未执行，请确认执行、修改要求或取消。")
+                    SessionStore.settleLocked(context, db, run, RunState.WAITING_USER, "")
                 }
             }
             return RunState.WAITING_USER
         }
         val stillValid = proposal.optString("session") == ConfirmationSession.current && proposal.optLong("expires_at") > System.currentTimeMillis()
         val pending = pending()?.takeIf { it.name == "authorized_changes" }
-        val decision = if (pending != null && stillValid) AuthorizationOutcome.valueOf(pending.arguments.getString("outcome")) else if (stillValid) {
-            checkSettings()
-            AuthorizationSkill.decide(config, proposal, context(), request ?: ResponsesClient::request)
-        } else AuthorizationOutcome.REVISE
+        val decision = when {
+            pending != null && stillValid -> AuthorizationOutcome.valueOf(pending.arguments.getString("outcome"))
+            else -> {
+                val answer = SessionStore.locked(context) { db ->
+                    SessionStore.requireActiveLocked(context, db, run)
+                    RecordStorage.metadata(context, run.sourceId)?.optJSONArray("conversationTurns")
+                        ?.optJSONObject(run.inputCount - 1)?.optJSONObject("clarificationAnswer")
+                        ?.takeIf { it.optString("questionId") == "${run.sourceId}:${proposal.getString("call_id")}" && it.has("approval") }
+                        ?.getBoolean("approval")
+                }
+                when {
+                    answer == false -> AuthorizationOutcome.CANCEL
+                    !stillValid -> AuthorizationOutcome.REVISE
+                    answer == true -> AuthorizationOutcome.APPROVE
+                    proposal.optBoolean("explicit_approval") -> AuthorizationOutcome.REVISE
+                    else -> {
+                        checkSettings()
+                        AuthorizationSkill.decide(config, proposal, context(), request ?: ResponsesClient::request)
+                    }
+                }
+            }
+        }
         checkSettings()
         val id = "authorization:${proposal.getString("call_id")}:${run.inputCount}"
         val call = pending ?: ToolCall(id, "authorized_changes", JSONObject().put("outcome", decision.name)).also { call ->

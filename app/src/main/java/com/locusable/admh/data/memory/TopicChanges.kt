@@ -1,6 +1,8 @@
 package com.locusable.admh.data.memory
 
 import android.database.sqlite.SQLiteDatabase
+import com.locusable.admh.R
+import com.locusable.admh.appText
 import com.locusable.admh.tools.canonicalJson
 import java.util.UUID
 import org.json.JSONArray
@@ -98,9 +100,9 @@ internal object TopicChanges {
         val before = change.getJSONObject("before")
         val after = change.getJSONObject("after")
         return when {
-            !after.getBoolean("present") -> "解散主题「${displayTitle(before)}」，${sources(before).size} 条原文将独立显示。"
-            !before.getBoolean("present") -> "恢复主题「${displayTitle(after)}」及其 ${sources(after).size} 条原文的分组关系。"
-            else -> "将主题「${displayTitle(before)}」重命名为「${displayTitle(after)}」。"
+            !after.getBoolean("present") -> appText(R.string.approval_dissolve_topic, displayTitle(before), sources(before).size)
+            !before.getBoolean("present") -> appText(R.string.approval_restore_topic, displayTitle(after), sources(after).size)
+            else -> appText(R.string.approval_rename_topic, displayTitle(before), displayTitle(after))
         }
     }
 
