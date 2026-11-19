@@ -1,4 +1,8 @@
 <resources>
+    <string name="memory_topic_regroup">重新拆分</string>
+    <string name="memory_topic_regroup_running">正在检查主题…</string>
+    <string name="memory_topic_regroup_no_split">未发现可以分开的独立事项。</string>
+    <string name="memory_topic_regroup_failed">未能重新归组，请重试。</string>
     <string name="delete_original_audio">转写后删除原始录音</string>
     <string name="delete_original_audio_hint">关闭后，环境录音保存在 ADMH/recordings/retained。重新开启会清除已保留的录音。</string>
     <string name="audio_retention_update_failed">无法更新原始录音保留设置，请重试。</string>

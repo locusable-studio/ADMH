@@ -29,6 +29,37 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AllDayMemoryTest {
+    @Test fun closedMixedTopicCanBeRegroupedWithoutLosingOriginalSources() = runBlocking {
+        isolated { context ->
+            val rows = listOf(
+                MemorySegment("workflow", "meeting", 1_000, 2_000, "排查工作流的失败原因。"),
+                MemorySegment("video", "meeting", 2_000, 3_000, "讨论视频交互里的按钮行为。"),
+                MemorySegment("aside", "meeting", 3_000, 4_000, "稍等。"),
+                MemorySegment("shifts", "meeting", 4_000, 5_000, "讨论周末的人员排班。"),
+            )
+            MemoryStore.saveSegments(context, rows)
+            val batch = checkNotNull(MemoryTopics.next(context, 6_000))
+            MemoryTopics.commit(context, batch.copy(endsAtSilence = true),
+                listOf(TopicDraft(rows.map { it.id }, false, "工作流和视频交互和排班")))
+            val original = SessionStore.locked(context) { db -> checkNotNull(MemoryTopics.topic(db, "workflow")) }
+            val sources = MemoryTopics.regroupSources(context, original)
+            MemoryTopics.commitRegroup(context, original, sources, listOf(
+                TopicDraft(listOf("workflow"), false, "工作流故障"),
+                TopicDraft(listOf("video"), false, "视频交互"),
+                TopicDraft(listOf("shifts"), false, "周末排班"),
+            ))
+            SessionStore.locked(context) { db ->
+                val topics = listOf("workflow", "video", "shifts").map { checkNotNull(MemoryTopics.topic(db, it)) }
+                assertEquals(listOf("工作流故障", "视频交互", "周末排班"), topics.map { it.displayTitle })
+                assertTrue(topics.all { it.closed && it.title.isBlank() })
+                assertEquals(listOf(2_000L, 3_000L, 5_000L), topics.map { it.endedAt })
+                assertEquals("稍等。", MemoryStore.read(db, "aside")?.text)
+                assertTrue(db.rawQuery("SELECT 1 FROM memory_topic_standalone WHERE memory_id=?", arrayOf("aside")).use { it.moveToFirst() })
+            }
+            assertEquals(rows.map { it.text }.toSet(), MemoryStore.list(context).map { it.text }.toSet())
+        }
+    }
+
     @Test fun pendingDailySummaryDoesNotReserveTheTopicPartitionQueue() = runBlocking {
         isolated { context ->
             val queue = com.locusable.admh.data.memory.MemoryProcessingQueue

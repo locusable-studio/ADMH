@@ -30,6 +30,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal fun memoryTime(at: Long, pattern: String = "MM-dd HH:mm:ss"): String =
@@ -128,6 +129,9 @@ internal fun TopicTranscriptScreen(topic: MemoryTopic, hideShort: Boolean, day: 
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val back: () -> Unit = { focus.clearFocus(); onDismiss() }
     val context = LocalContext.current
+    val regroupScope = rememberCoroutineScope()
+    var regrouping by remember(topic.id) { mutableStateOf(false) }
+    var regroupFeedback by remember(topic.id) { mutableStateOf<Int?>(null) }
     var pages by remember(topic.id, day, query) { mutableIntStateOf(1) }
     var rows by remember(topic.id, day, query) { mutableStateOf<List<MemorySegment>>(emptyList()) }
     var groups by remember(topic.id, day, query) { mutableStateOf<List<List<MemorySegment>>>(emptyList()) }
@@ -178,7 +182,25 @@ com.locusable.admh.ui.settings.SettingsScaffold(bottomBar = {
     com.locusable.admh.ui.settings.SettingsBottomBack(appText(R.string.all_day_memory), back)
 }) { padding ->
     com.locusable.admh.ui.components.AppCollectionList(listState, padding, header = {
-        com.locusable.admh.ui.settings.SettingsPageTitle(title)
+        com.locusable.admh.ui.settings.SettingsPageTitle(title, actions = {
+            if (topic.closed) TextButton(enabled = !regrouping, onClick = {
+                regrouping = true
+                regroupFeedback = null
+                regroupScope.launch {
+                    try {
+                        val count = com.locusable.admh.application.memory.TopicRegrouping.regroup(context, topic)
+                        if (count > 0) back() else regroupFeedback = R.string.memory_topic_regroup_no_split
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        regroupFeedback = R.string.memory_topic_regroup_failed
+                    } finally {
+                        regrouping = false
+                    }
+                }
+            }) { Text(appText(if (regrouping) R.string.memory_topic_regroup_running else R.string.memory_topic_regroup)) }
+        })
+        regroupFeedback?.let { Text(appText(it), style = MaterialTheme.typography.bodySmall) }
         com.locusable.admh.ui.components.AppSearchField(query, { query = it.take(300) }, appText(R.string.collection_search))
         Text(time, style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)

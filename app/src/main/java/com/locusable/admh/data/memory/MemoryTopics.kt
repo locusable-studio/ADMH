@@ -30,6 +30,51 @@ internal fun SQLiteDatabase.createMemoryTopics() {
 
 internal object MemoryTopics {
     val changes = MutableStateFlow(0L)
+
+    private fun sourceIds(db: SQLiteDatabase, id: String): List<String> = db.rawQuery("""
+        SELECT m.id FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id
+        WHERE s.topic_id=? ORDER BY m.started_at,m.rowid
+    """.trimIndent(), arrayOf(id)).use { cursor ->
+        buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+    }
+
+    suspend fun regroupSources(context: Context, original: MemoryTopic): List<MemorySegment> =
+        SessionStore.locked(context) { db ->
+            check(original.closed && topic(db, original.id) == original)
+            sourceIds(db, original.id).map { checkNotNull(MemoryStore.read(db, it)) }
+        }
+
+    suspend fun commitRegroup(context: Context, original: MemoryTopic, rows: List<MemorySegment>, drafts: List<TopicDraft>) {
+        require(drafts.size >= 2)
+        validateTopicDrafts(TopicBatch(rows, null, emptyList()), drafts)
+        SessionStore.locked(context) { db -> db.inTransaction {
+            check(original.closed && topic(this, original.id) == original)
+            check(sourceIds(this, original.id) == rows.map { it.id })
+            val byId = rows.associateBy { it.id }
+            execSQL("DELETE FROM memory_topic_source WHERE topic_id=?", arrayOf(original.id))
+            execSQL("DELETE FROM memory_topic_draft WHERE topic_id=?", arrayOf(original.id))
+            drafts.forEachIndexed { index, draft ->
+                val sources = draft.sources.map(byId::getValue)
+                val start = sources.first().startedAt
+                val end = sources.maxOf { it.endedAt }
+                val id = if (index == 0) original.id else sources.first().id
+                if (index == 0) {
+                    execSQL("UPDATE memory_topic SET title='',summary='',started_at=?,ended_at=?,revision=revision+1,provisional_title=? WHERE id=?",
+                        arrayOf(start, end, draft.provisionalTitle, id))
+                } else {
+                    execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed,provisional_title) VALUES (?,'','',?,?,1,1,?)",
+                        arrayOf(id, start, end, draft.provisionalTitle))
+                }
+                sources.forEach { execSQL("INSERT INTO memory_topic_source(memory_id,topic_id) VALUES (?,?)", arrayOf(it.id,id)) }
+            }
+            val included = drafts.flatMap { it.sources }.toSet()
+            rows.filterNot { it.id in included }.forEach {
+                execSQL("INSERT INTO memory_topic_standalone(memory_id) VALUES (?)", arrayOf(it.id))
+            }
+        } }
+        changes.value++
+    }
+
     internal fun topic(db: SQLiteDatabase, id: String): MemoryTopic? = db.rawQuery(
         "SELECT id,title,summary,started_at,ended_at,revision,closed,provisional_title FROM memory_topic WHERE id=?", arrayOf(id)).use {
         if (it.moveToFirst()) MemoryTopic(it.getString(0),it.getString(1),it.getString(2),it.getLong(3),it.getLong(4),it.getInt(5),it.getInt(6) == 1,it.getString(7)) else null

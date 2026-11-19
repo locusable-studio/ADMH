@@ -1,4 +1,8 @@
 <resources>
+    <string name="memory_topic_regroup">Split topic</string>
+    <string name="memory_topic_regroup_running">Reviewing topic…</string>
+    <string name="memory_topic_regroup_no_split">No separate topics were found.</string>
+    <string name="memory_topic_regroup_failed">Could not regroup the topic. Try again.</string>
     <string name="delete_original_audio">Delete original audio after transcription</string>
     <string name="delete_original_audio_hint">Turn off to keep recordings in ADMH/recordings/retained. Turning it back on deletes saved recordings.</string>
     <string name="audio_retention_update_failed">Could not update recording retention. Try again.</string>

@@ -39,7 +39,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                         TopicSummaryWorker.enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
                         true
                     } else {
-                        val journal = ProcessingCheckpoint(applicationContext, "partition:${batch.previous?.id}:${batch.previous?.revision}:${batch.endsAtSilence}:${batch.memories.map { it.id }}")
+                        val journal = ProcessingCheckpoint(applicationContext, "partition-v2:${batch.previous?.id}:${batch.previous?.revision}:${batch.endsAtSilence}:${batch.memories.map { it.id }}")
                         val topics = TopicPartitionSkill.partition(batch, config, execution = TaskExecution(
                             history = journal.read(), checkpoint = journal::write, commit = { value, receipt ->
                                 checkConfig()
