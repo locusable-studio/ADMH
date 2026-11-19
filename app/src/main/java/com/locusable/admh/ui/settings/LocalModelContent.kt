@@ -19,12 +19,15 @@ internal fun LocalModelContent(
     val megabytes = kotlin.math.round(size / 1_000_000.0).toLong()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!compact) {
-            Text(name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             AppDescription(if (ready) appText(R.string.local_model_downloaded, megabytes) else "$megabytes MB")
         }
         when {
             ready -> Unit
-            verifying -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            verifying -> {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                AppSupportingText(appText(R.string.checking_model))
+            }
             progress != null -> {
                 LinearProgressIndicator(progress = { (progress.toFloat() / size).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
@@ -34,6 +37,7 @@ internal fun LocalModelContent(
                 }
             }
             else -> {
+                if (error != null) Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 AppPrimaryButton(appText(when {
                     updateAvailable -> R.string.update_local_model
                     error != null -> R.string.redownload

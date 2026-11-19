@@ -24,7 +24,7 @@ import com.locusable.admh.ui.settings.SettingsPageTitle
 @Composable
 internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
     padding: PaddingValues, onArchive: (CardRecord) -> Unit, onBack: () -> Unit,
-    showBack: Boolean = false) {
+    showBack: Boolean = false, targetNoteId: String? = null) {
     var today by remember { mutableStateOf(java.time.LocalDate.now()) }
     var zone by remember { mutableStateOf(java.time.ZoneId.systemDefault()) }
     var selectedDate by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(today.toString()) }
@@ -50,6 +50,8 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     var query by rememberSaveable(archived) { mutableStateOf("") }
+    var searchOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var focusSearch by remember { mutableStateOf(false) }
     val notes = remember(records, archived) { records.filter {
         it.intakeComplete
     } }
@@ -67,10 +69,34 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
     }
     val filtered = matchingNotes
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(day, query) { listState.scrollToItem(0) }
+    var targetPositioned by rememberSaveable(targetNoteId) { mutableStateOf(false) }
+    val target = notes.firstOrNull { it.id == targetNoteId }
+    var lastDate by rememberSaveable { mutableStateOf(selectedDate) }
+    var lastQuery by rememberSaveable { mutableStateOf(query) }
+    LaunchedEffect(target?.id, day, query) {
+        val filtersChanged = lastDate != selectedDate || lastQuery != query
+        lastDate = selectedDate
+        lastQuery = query
+        if (target == null || targetPositioned) {
+            if (filtersChanged) listState.requestScrollToItem(0)
+            return@LaunchedEffect
+        }
+        val targetDate = java.time.Instant.ofEpochMilli(target.createdAt).atZone(zone).toLocalDate()
+        if (day.date != targetDate) {
+            selectedDate = targetDate.toString()
+        } else {
+            val index = filtered.indexOfFirst { it.id == target.id }
+            if (index >= 0) {
+                listState.requestScrollToItem(index)
+                targetPositioned = true
+            } else {
+                query = ""
+            }
+        }
+    }
     com.locusable.admh.ui.components.AppCollectionList(listState, padding, Modifier.testTag("note-library"), header = {
-        SettingsPageTitle(appText(R.string.note_library))
-        com.locusable.admh.ui.components.AppSearchField(query, { query = it }, appText(R.string.collection_search))
+        SettingsPageTitle(appText(R.string.note_library), actions = { com.locusable.admh.ui.components.CollectionSearchToggle(searchOpen) { searchOpen = !searchOpen; focusSearch = searchOpen; if (!searchOpen) query = "" } })
+        if (searchOpen) com.locusable.admh.ui.components.CollectionSearchField(query, { query = it }, focusSearch) { focusSearch = false }
         MemoryDaySelector(day.date, today, Triple(contentDays, summaryRevision, zone),
             loadMarkers = { month ->
                 contentDays.filter { java.time.YearMonth.from(it) == month }
@@ -82,7 +108,7 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
     }) {
         if (filtered.isEmpty()) item(key = "empty") {
             com.locusable.admh.ui.components.AppEmptyState(
-                appText(if (query.isNotBlank()) R.string.no_results else R.string.collection_empty))
+                appText(if (query.isNotBlank()) R.string.no_results else R.string.collection_empty), onClear = if (query.isNotBlank()) ({ query = "" }) else null)
         }
             items(filtered, key = { it.id }) { note ->
                 Surface(Modifier.fillMaxWidth().testTag("note-${note.id}"), shape = com.locusable.admh.ui.components.AppShapes.container,

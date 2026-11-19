@@ -22,7 +22,7 @@ internal fun LedgerCardContent(record: CardRecord) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(com.locusable.admh.ui.components.searchHighlight(settingLabel(entry.typeLabel)),
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(com.locusable.admh.ui.components.searchHighlight(entry.amountLabel),
                     style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Medium, color = foreground)

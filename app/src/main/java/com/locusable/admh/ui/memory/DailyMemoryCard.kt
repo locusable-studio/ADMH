@@ -55,15 +55,13 @@ internal fun DailyMemoryDetail(result: com.locusable.admh.domain.memory.DailySum
     val back: () -> Unit = { focus.clearFocus(); onBack() }
     androidx.activity.compose.BackHandler(onBack = back)
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
-    com.locusable.admh.ui.settings.SettingsScaffold(bottomBar = {
-        com.locusable.admh.ui.settings.SettingsBottomBack(appText(R.string.all_day_memory), back)
-    }) { padding ->
+    com.locusable.admh.ui.settings.SettingsScaffold(onBack = back) { padding ->
         com.locusable.admh.ui.components.AppCollectionList(state, padding, header = {
-            com.locusable.admh.ui.settings.SettingsPageTitle(result.title)
+            com.locusable.admh.ui.settings.SettingsPageTitle(result.title, highlightVocabulary = true)
         }) {
         item(key = "body") {
             com.locusable.admh.ui.assistant.ConversationMessageText(
-                content = result.body, fromUser = false, style = MaterialTheme.typography.bodyMedium)
+                content = result.body, fromUser = false, style = MaterialTheme.typography.bodyMedium, highlightVocabulary = true)
         }
         val highlights = result.highlights
         if (highlights.size > 0) {
@@ -80,7 +78,8 @@ internal fun DailyMemoryDetail(result: com.locusable.admh.domain.memory.DailySum
                             val start = time(highlight.startedAt)
                             val end = time(highlight.endedAt)
                             val range = if (start == end) start else "$start–$end"
-                            Text(appText(R.string.memory_daily_highlight_entry, range, highlight.text),
+                            Text(com.locusable.admh.ui.components.searchHighlight(
+                                appText(R.string.memory_daily_highlight_entry, range, highlight.text)),
                                 style = MaterialTheme.typography.bodyMedium)
                         }
                     }

@@ -1,15 +1,43 @@
 package com.locusable.admh.ui.memory
 
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
-import com.locusable.admh.ui.components.AppSingleChoice
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MemoryViewSwitch(topics: Boolean, onChange: (Boolean) -> Unit) {
-    AppSingleChoice(listOf(appText(R.string.memory_view_topics), appText(R.string.memory_view_original)),
-        selectedIndex = if (topics) 0 else 1, onSelect = { onChange(it == 0) }, modifier = Modifier.widthIn(max = 180.dp))
+    val selectedIndex = if (topics) 0 else 1
+    SecondaryTabRow(
+        selectedTabIndex = selectedIndex,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.primary,
+        indicator = {
+            TabRowDefaults.PrimaryIndicator(
+                modifier = Modifier.tabIndicatorOffset(selectedIndex, matchContentSize = true),
+                width = 32.dp,
+            )
+        },
+    ) {
+        Tab(
+            selected = topics,
+            onClick = { onChange(true) },
+            text = { Text(appText(R.string.memory_view_topics)) },
+            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Tab(
+            selected = !topics,
+            onClick = { onChange(false) },
+            text = { Text(appText(R.string.memory_view_original)) },
+            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }

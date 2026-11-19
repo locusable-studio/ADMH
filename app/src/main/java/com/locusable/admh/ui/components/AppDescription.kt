@@ -14,12 +14,15 @@ internal fun AppDescription(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun AppEmptyState(title: String, description: String? = null) {
+internal fun AppEmptyState(title: String, description: String? = null, onClear: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface)
         if (description != null) AppDescription(description)
+        if (onClear != null) androidx.compose.material3.TextButton(onClick = onClear) {
+            Text(com.locusable.admh.appText(com.locusable.admh.R.string.clear_search))
+        }
     }
 }
 

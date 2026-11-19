@@ -35,9 +35,7 @@ internal fun SpeakersScreen(padding: PaddingValues, editingId: String?, onEdit: 
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { loadFailed = true }
     }
-    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(padding),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SettingsPageTitle(appText(if (editingId == null) R.string.speakers else if (editingId.isEmpty()) R.string.speaker_add else R.string.speaker_edit))
+    SettingsPage(appText(if (editingId == null) R.string.speakers else if (editingId.isEmpty()) R.string.speaker_add else R.string.speaker_edit), padding) {
         if (loadFailed) AppRetryButton { retry++ }
         if (editingId != null && (editingId.isEmpty() || loaded)) {
             val selected = profiles.firstOrNull { it.id == editingId }

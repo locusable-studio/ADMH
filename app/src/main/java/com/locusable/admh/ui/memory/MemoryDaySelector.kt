@@ -2,7 +2,6 @@ package com.locusable.admh.ui.memory
 
 import com.locusable.admh.domain.memory.CalendarDayStatus
 import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.CancellationException
 
 import androidx.compose.foundation.layout.*
@@ -51,9 +50,11 @@ internal fun MemoryDaySelector(
             catch (_: Exception) { markers = emptyMap() }
         }
     }
+    val summaryMarker = appText(R.string.calendar_summary_marker)
+    val contentMarker = appText(R.string.calendar_content_marker)
     Box(Modifier.fillMaxWidth().onSizeChanged { anchorWidth = it.width }) {
-        Surface(shape=AppShapes.container,color=MaterialTheme.colorScheme.surface) {
-            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment=Alignment.CenterVertically) {
+        Surface(shape=AppShapes.container,color=MaterialTheme.colorScheme.surfaceContainerLow) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick={onSelect(selected.minusDays(1))}) {
                     Box(Modifier.rotate(180f)) { AppIcon(R.drawable.ic_chevron,appText(R.string.memory_previous_day)) }
                 }
@@ -106,7 +107,12 @@ internal fun MemoryDaySelector(
                                     TextButton(onClick={onSelect(date); expanded=false},enabled=date<=today,
                                         modifier=Modifier.fillMaxSize().semantics {
                                             this.selected=date==selected
-                                            contentDescription=date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
+                                            val label = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
+                                            contentDescription = when (markers[date]) {
+                                                CalendarDayStatus.SUMMARY -> "$label · $summaryMarker"
+                                                CalendarDayStatus.CONTENT -> "$label · $contentMarker"
+                                                else -> label
+                                            }
                                         },shape=CircleShape,contentPadding=PaddingValues(0.dp),
                                         colors=ButtonDefaults.textButtonColors(
                                             containerColor=if(date==selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent,
@@ -116,8 +122,8 @@ internal fun MemoryDaySelector(
                                             markers[date]?.let { status ->
                                                 Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
                                                     .size(5.dp).background(
-                                                        if (status == CalendarDayStatus.SUMMARY) Color(0xFFE5AD24)
-                                                        else Color(0xFF39A66B), CircleShape))
+                                                        if (status == CalendarDayStatus.SUMMARY) MaterialTheme.colorScheme.tertiary
+                                                        else MaterialTheme.colorScheme.primary, CircleShape))
                                             }
                                         }
                                     }

@@ -3,14 +3,18 @@ package com.locusable.admh.ui.components
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -36,21 +40,22 @@ internal fun AppTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    isError: Boolean = false,
 ) {
     val interactions = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused = interactions.collectIsFocusedAsState().value
     TextField(
-        value = value, onValueChange = onValueChange, modifier = modifier.border(1.dp, if (focused) MaterialTheme.colorScheme.primary else Color.Transparent, AppShapes.container),
+        value = value, onValueChange = onValueChange, modifier = modifier.border(1.dp, if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, AppShapes.control),
         interactionSource = interactions,
-        enabled = enabled, singleLine = singleLine, maxLines = maxLines,
+        enabled = enabled, singleLine = singleLine, maxLines = maxLines, isError = isError,
         label = label, placeholder = placeholder, leadingIcon = leadingIcon,
         trailingIcon = trailingIcon, suffix = suffix,
         visualTransformation = visualTransformation,
         keyboardOptions = keyboardOptions, keyboardActions = keyboardActions,
-        shape = com.locusable.admh.ui.components.AppShapes.container,
+        shape = AppShapes.control,
         colors = TextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             disabledContainerColor = MaterialTheme.colorScheme.surface,
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent,
@@ -60,10 +65,10 @@ internal fun AppTextField(
 }
 
 @Composable
-internal fun AppSearchField(value: String, onValueChange: (String) -> Unit, hint: String) {
+internal fun AppSearchField(value: String, onValueChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
     val focus = LocalFocusManager.current
     AppTextField(value, onValueChange,
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
+        modifier = modifier.fillMaxWidth().semantics { contentDescription = hint },
         singleLine = true,
         placeholder = { Text(hint) },
         leadingIcon = { AppIcon(R.drawable.ic_search) },
@@ -75,4 +80,29 @@ internal fun AppSearchField(value: String, onValueChange: (String) -> Unit, hint
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
     )
+}
+
+@Composable
+internal fun CollectionSearchToggle(expanded: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        AppIcon(
+            if (expanded) R.drawable.ic_close else R.drawable.ic_search,
+            appText(if (expanded) R.string.close_search else R.string.open_search),
+        )
+    }
+}
+
+@Composable
+internal fun CollectionSearchField(query: String, onQueryChange: (String) -> Unit,
+    requestFocus: Boolean, onFocusRequested: () -> Unit) {
+    val requester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    AppSearchField(query, onQueryChange, appText(R.string.collection_search_day), Modifier.focusRequester(requester))
+    LaunchedEffect(requestFocus) {
+        if (requestFocus) {
+            requester.requestFocus()
+            keyboard?.show()
+            onFocusRequested()
+        }
+    }
 }

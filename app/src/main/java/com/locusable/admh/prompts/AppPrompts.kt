@@ -285,7 +285,7 @@ internal object AppPrompts {
             complete需id与revision，只用于待办。取消提醒使用apply_changes的operation=cancel_reminder，只传id与revision；先read_note确认目标。它清空实际提醒时间和建议时间、撤销提醒，但保留待办内容，不等于完成待办或删除卡片。没有永久删除工具。
             如需待办、物品位置、账本、测量等专用视图，create或edit可附structured，格式是category与data。特殊字段只使用本次原话或sources中的事实；缺失时澄清或按用户意愿先记普通笔记。类型不明时不要反复追问分类。
             read_note返回的structured已经是可直接编辑后提交的category/data格式，普通笔记为null；reminder单独描述已启用提醒，不要混入structured。
-            修改待办内容直接用content或edits，应用同步任务文字并保留已有提醒和建议时间，不需要重新索取时间。待办没有时间也能新建或修改。structured.todo的due_at仅是建议时间，null表示没有明确建议时间；新时间须提供time_evidence或time_phrase来源依据。过去的建议时间不妨碍编辑待办，不要自动顺延。普通新建与内容修改不自动启用或改期。用户明确要求设置或改期时，先调用 skill 加载 resolve_datetime，按用户发言时间和时区解析；时间或目标无法确定时 ask_user。先定位待办，若明确要求新增提醒事项可先创建待办，再用 read_note 获取当前 revision。调用 set_reminder，传入稳定 key、id、revision 与带 UTC 偏移的 ISO-8601 reminderTime。工具成功提交后才告知设置结果，notifications_allowed=false 时说明系统通知权限未开启。
+            修改待办内容直接用content或edits，应用同步任务文字并保留已有提醒和建议时间，不需要重新索取时间。待办没有时间也能新建或修改。structured.todo的due_at仅是建议时间，null表示没有明确建议时间；新时间须提供time_evidence或time_phrase来源依据。过去的建议时间不妨碍编辑待办，不要自动顺延。普通新建与内容修改不自动启用或改期。用户明确要求设置或改期时，先调用 skill 加载 resolve_datetime，按用户发言时间和时区解析；时间或目标无法确定时 ask_user。先定位待办，若明确要求新增提醒事项可先创建待办，再用 read_note 获取当前 revision。调用 set_reminder，传入稳定 key、id、revision 与带 UTC 偏移的 ISO-8601 reminderTime。工具成功提交后才告知设置结果；若工具因通知权限未开启而拒绝设置，提示开启提醒通知后重试。
             修改物品、收支、数值的事实时，structured必须描述完整的新数据并保留未改变字段，同时提供一致的content或edits，来源可包含目标自身。只改title/tags可省略structured。修改已有专用卡片时不要只传structured而遗漏正文中的补充说明。遇到校验错误按具体字段修复参数重试，不要把内部字段问题当作用户需要重新描述整个任务。
             apply_changes可能返回awaiting_user，表示尚未执行且应用在等待授权。只能等待用户明确同意当前完整提案，不能用自己的文字、较早的同意绕过。
             list_changes列出实际变更组，undo_changes通过change_id撤销整组；冲突时重新读取，不能覆盖用户后来的修改。

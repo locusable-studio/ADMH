@@ -1,44 +1,63 @@
 package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-@OptIn(ExperimentalLayoutApi::class)
+internal val LocalPageBack = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
 internal fun SettingsScaffold(
-    bottomBar: (@Composable () -> Unit)? = null,
-    content: @Composable (PaddingValues) -> Unit
+    onBack: (() -> Unit)? = null,
+    content: @Composable (PaddingValues) -> Unit,
 ) {
-    val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navigationInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val keyboardVisible = WindowInsets.isImeVisible
-    val topFadeHeight = statusInset + 8.dp
-    val background = MaterialTheme.colorScheme.surfaceContainer
-    val padding = PaddingValues(start = 20.dp, end = 20.dp, top = topFadeHeight,
-        bottom = if (bottomBar != null && !keyboardVisible) navigationInset + 96.dp else if (keyboardVisible) 16.dp else navigationInset + 16.dp)
-    Box(Modifier.fillMaxSize().background(background).imePadding()) {
-        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { content(padding) }
+    Box(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+            .imePadding().navigationBarsPadding(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        CompositionLocalProvider(
+            LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+            LocalPageBack provides onBack,
+        ) {
+            Box(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                content(PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp))
+            }
         }
-        if (bottomBar != null && !keyboardVisible) {
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(140.dp)
-                .background(Brush.verticalGradient(0f to Color.Transparent,
-                    0.7f to background.copy(alpha = 0.7f), 1f to background)))
-        }
-        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(topFadeHeight)
-            .background(Brush.verticalGradient(0f to background,
-                0.3f to background.copy(alpha = 0.7f), 1f to Color.Transparent)))
-        if (bottomBar != null && !keyboardVisible) {
-            Box(Modifier.align(Alignment.BottomCenter)) { bottomBar() }
-        }
+    }
+}
+
+@Composable
+internal fun SettingsPage(
+    title: String,
+    padding: PaddingValues,
+    scroll: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState(),
+    onBack: (() -> Unit)? = LocalPageBack.current,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    Column(
+        Modifier.fillMaxSize().padding(
+            start = padding.calculateStartPadding(direction),
+            end = padding.calculateEndPadding(direction),
+            top = padding.calculateTopPadding(),
+        ),
+    ) {
+        SettingsPageTitle(title, onBack)
+        Column(
+            Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)
+                .padding(top = 8.dp, bottom = padding.calculateBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
     }
 }

@@ -204,6 +204,11 @@ internal object MemoryTopics {
     suspend fun timeline(context: Context, before: Long = Long.MAX_VALUE, beforeId: String = "\uffff", day: MemoryDay? = null, topicsOnly: Boolean? = null, query: String = ""): List<MemoryTimelineEntry> = SessionStore.locked(context) { db ->
         val after = day?.start ?: 0L
         val until = day?.end ?: Long.MAX_VALUE
+        if (topicsOnly == false && (beforeId.startsWith("raw-") || before == Long.MAX_VALUE && beforeId == "\uffff")) {
+            return@locked MemoryStore.timelineOriginals(db, after, until, before, beforeId.removePrefix("raw-"), query).map { memory ->
+                MemoryTimelineEntry("raw-" + memory.id, memory.startedAt, memory = memory, hiddenByShortFilter = isSingleCharacterMemory(memory.text))
+            }
+        }
         val mode = when (topicsOnly) { true -> 1; false -> 0; null -> -1 }
         db.rawQuery("""
             SELECT entry_id, started_at, source_id, kind FROM (

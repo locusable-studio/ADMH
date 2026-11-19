@@ -31,9 +31,11 @@ internal fun AppContent(
     onArchive: (CardRecord) -> Unit,
     onSetAssistant: () -> Unit,
     initialSettings: Boolean = false,
+    initialNoteId: String? = null,
     home: (@Composable (PaddingValues, () -> Unit, () -> Unit, (String) -> Unit) -> Unit)? = null,
 ) {
-    var libraryRequested by rememberSaveable { mutableStateOf(false) }
+    var libraryRequested by rememberSaveable { mutableStateOf(initialNoteId != null) }
+    var requestedNoteId by rememberSaveable { mutableStateOf(initialNoteId) }
     var settings by rememberSaveable { mutableStateOf(initialSettings) }
 
     var profile by rememberSaveable { mutableStateOf<AiProfile?>(null) }
@@ -52,11 +54,12 @@ val navigateBack: () -> Unit = {
         settingsPage == "声纹" && speakerEdit != null -> speakerEdit = null
         !settings && libraryRequested -> {
             libraryRequested = false
+            requestedNoteId = null
         }
         settingsPage == "语音模型" -> settingsPage = "模型设置"
         settingsPage == "声纹模型" -> settingsPage = "模型设置"
         settingsPage == "向量模型" -> settingsPage = "模型设置"
-        settingsPage == "自定义词汇" -> settingsPage = "功能设置"
+        settingsPage == "自定义词汇" || settingsPage == "高亮词汇" -> settingsPage = "功能设置"
         settingsPage != null -> settingsPage = null
         else -> settings = false
     }
@@ -88,20 +91,7 @@ MaterialTheme {
                 }
             }
         }
-    if (detailOpen || home == null) SettingsScaffold(bottomBar = if (detailOpen) ({
-        val title = when {
-            settingsPage == "声纹" && speakerEdit != null -> appText(R.string.speakers)
-            profile != null -> settingLabel("模型设置")
-            settings && settingsPage == "语音模型" -> settingLabel("模型设置")
-            settings && settingsPage == "声纹模型" -> settingLabel("模型设置")
-            settings && settingsPage == "向量模型" -> settingLabel("模型设置")
-            settings && settingsPage == "自定义词汇" -> settingLabel("功能设置")
-            settings && settingsPage != null -> appText(R.string.settings)
-            settings && libraryRequested -> appText(R.string.note_library)
-            else -> appText(R.string.home)
-        }
-        com.locusable.admh.ui.settings.SettingsBottomBack(title, navigateBack)
-    }) else null) { padding ->
+    if (detailOpen || home == null) SettingsScaffold(onBack = navigateBack.takeIf { detailOpen }) { padding ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
 key(settings, profile, settingsPage) {
 val displaySettings = settings
@@ -123,7 +113,7 @@ displayProfile != null || displayPage != null || displaySettings ->
         settingsAttention, settingsScroll, { settingsPage = it }, { profile = it })
                 else -> com.locusable.admh.ui.library.NoteLibraryScreen(recordings, false,
                     padding, onArchive, navigateBack,
-                    showBack = home != null)
+                    showBack = home != null, targetNoteId = requestedNoteId)
             }
             }
 }

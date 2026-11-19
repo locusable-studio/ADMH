@@ -18,7 +18,7 @@ object ResponsesClient {
         .put("tools", org.json.JSONArray().put(JSONObject().put("type", "function").put("name", "connection_test")
             .put("parameters", com.locusable.admh.tools.JsonSchema.obj("ok" to JSONObject().put("type", "boolean")))
             .put("strict", false)))
-        .put("tool_choice", "auto").put("parallel_tool_calls", false)
+        .put("tool_choice", "required").put("parallel_tool_calls", false)
         .put("max_output_tokens", 8192)
 
     internal fun validateResponse(body: String) {

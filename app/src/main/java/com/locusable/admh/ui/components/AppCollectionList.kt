@@ -13,17 +13,17 @@ internal val CollectionCardPadding = PaddingValues(horizontal = 20.dp, vertical 
 
 @Composable
 internal fun AppCollectionList(state: LazyListState, padding: PaddingValues,
-    modifier: Modifier = Modifier, header: @Composable ColumnScope.() -> Unit,
+    modifier: Modifier = Modifier, itemSpacing: androidx.compose.ui.unit.Dp = 12.dp, header: @Composable ColumnScope.() -> Unit,
     content: LazyListScope.() -> Unit) {
     val direction = LocalLayoutDirection.current
     val start = padding.calculateStartPadding(direction)
     val end = padding.calculateEndPadding(direction)
     Column(modifier.widthIn(max = 720.dp).fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(start = start, end = end,
-            top = padding.calculateTopPadding(), bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp), content = header)
+            top = padding.calculateTopPadding(), bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp), content = header)
         LazyColumn(state = state, modifier = Modifier.fillMaxWidth().weight(1f),
             contentPadding = PaddingValues(start = start, end = end, bottom = padding.calculateBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+            verticalArrangement = Arrangement.spacedBy(itemSpacing), content = content)
     }
 }

@@ -37,7 +37,7 @@ internal fun RecordContent(record: CardRecord) {
             Text(record.timeLabel, style = MaterialTheme.typography.labelMedium, color = accent)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (heading.isNotBlank()) Text(com.locusable.admh.ui.components.searchHighlight(heading), style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 24.sp), fontWeight = FontWeight.Medium, color = foreground)
+        if (heading.isNotBlank()) Text(com.locusable.admh.ui.components.searchHighlight(heading), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = foreground)
         when (record.category) {
             "ledger" -> LedgerCardContent(record)
             "measurement" -> record.measurementEntry?.let { entry ->
@@ -48,7 +48,7 @@ internal fun RecordContent(record: CardRecord) {
                 }
             }
             "todo" -> Text(com.locusable.admh.ui.components.searchHighlight(record.todoTitle.ifBlank { appText(R.string.task) }),
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 24.sp), fontWeight = FontWeight.Medium, color = foreground)
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = foreground)
             "item" -> {
                 val visibleItems = record.items.filter { record.archived || !it.archived }
                 visibleItems.forEach { item ->
@@ -57,7 +57,7 @@ internal fun RecordContent(record: CardRecord) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ItemSymbol(item.symbol, size = 24.dp, tint = foreground)
                             Text(com.locusable.admh.ui.components.searchHighlight(item.name), modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 24.sp),
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Medium, color = foreground)
                         }
                         Row(Modifier.fillMaxWidth().padding(start = 32.dp),

@@ -98,6 +98,12 @@ internal object IntakeCommitter {
                 }
                 IntakeReview.validate(expected.text, drafts, memories, if (manual) drafts.size else 12)
             }
+            val schedulesReminder = drafts.any { draft ->
+                draft.optString("reminderState") == "scheduled" || draft.optJSONObject("patch")?.has("reminderAt") == true
+            }
+            require(!schedulesReminder || ReminderManager.notificationsAllowed(context)) {
+                appText(R.string.todo_notification_required)
+            }
             val root = metadata(context, expected.id) ?: return@withLock false
             val priorObservations = root.optJSONArray("agentObservations") ?: JSONArray()
             val allObservations = ((0 until priorObservations.length()).map { priorObservations.getString(it) } + observations).distinct()

@@ -91,7 +91,9 @@ internal object CardMutationTool : ResultTool<MutationInput, JSONObject> {
             for (field in listOf("text", "reminderText")) if (patch.has(field)) require(patch.getString(field).isNotBlank())
             if (patch.has("reminderText")) require(target.category == "todo")
             if (patch.has("reminderAt")) {
-                require(target.category == "todo") { "只有待办卡片支持提醒时间" }
+                require(target.category == "todo" && target.reminderState !in setOf("done", "completed")) {
+                    "只有未完成的待办可以设置提醒时间"
+                }
                 require(patch.getLong("reminderAt") > System.currentTimeMillis()) { "提醒时间必须晚于当前时间，请核对日期、时区和时间单位；使用reminderTime传入ISO-8601时间" }
             }
             if (patch.has("reminderState")) require(patch.getString("reminderState") == "scheduled" && patch.has("reminderAt"))

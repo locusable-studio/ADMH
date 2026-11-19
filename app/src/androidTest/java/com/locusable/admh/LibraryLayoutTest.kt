@@ -40,7 +40,8 @@ class LibraryLayoutTest {
                 CardRecord("ledger", File("unused"), "午餐支出", 3, category = "ledger",
                     ledgerEntry = LedgerEntry("35", "expense", items = listOf("咖啡")))), {}, {})
         } }
-        val search = compose.onNodeWithContentDescription(appText(R.string.collection_search))
+        compose.onNodeWithContentDescription(appText(R.string.open_search)).performClick()
+        val search = compose.onNodeWithContentDescription(appText(R.string.collection_search_day))
         search.performTextInput("厨房")
         compose.onNodeWithText("正文").assertIsDisplayed()
         compose.onNodeWithText("午餐支出").assertDoesNotExist()
@@ -65,6 +66,26 @@ class LibraryLayoutTest {
         compose.onNodeWithContentDescription(appText(R.string.archive)).assertDoesNotExist()
         compose.onNodeWithContentDescription(appText(R.string.all_card_types)).performClick()
         compose.onNodeWithText("钥匙").assertIsDisplayed()
+    }
+
+    @Test fun reminderOpensTheTargetOnItsOriginalDateAfterRecordsLoad() {
+        val records = mutableStateOf(emptyList<CardRecord>())
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        restoration.setContent { AdmhTheme {
+            AppContent(true, records.value, {}, {}, initialNoteId = "reminder-target")
+        } }
+
+        compose.runOnIdle {
+            val precedingCards = (0 until 15).map { index ->
+                CardRecord("preceding-$index", File("unused"), "同一天的其他笔记 $index", index.toLong())
+            }
+            records.value = precedingCards + CardRecord(
+                "reminder-target", File("unused"), "提醒对应的原始笔记", 0,
+            )
+        }
+        compose.onNodeWithTag("note-reminder-target").assertIsDisplayed()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("note-reminder-target").assertIsDisplayed()
     }
 
     @Test fun dynamicColorRowIsLabeledAndTogglesFromItsTitle() {

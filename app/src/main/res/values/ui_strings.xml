@@ -22,10 +22,7 @@
     <string name="local_model_updates_available">Model updates available</string>
     <string name="dismiss_model_update_notice">Dismiss</string>
     <string name="model_update_name_separator">", "</string>
-    <string name="memory_topic_regroup">Split topic</string>
-    <string name="memory_topic_regroup_running">Reviewing topic…</string>
-    <string name="memory_topic_regroup_no_split">No separate topics were found.</string>
-    <string name="memory_topic_regroup_failed">Could not regroup the topic. Try again.</string>
+    <string name="memory_topic_summary">Summary</string>
     <string name="delete_original_audio">Delete original audio after transcription</string>
     <string name="delete_original_audio_hint">Turn off to keep recordings in ADMH/recordings/retained. Turning it back on deletes saved recordings.</string>
     <string name="audio_retention_update_failed">Could not update recording retention. Try again.</string>
@@ -105,6 +102,7 @@
     <string name="resume">Resume</string>
     <string name="play">Play recording</string>
     <string name="loading_config">Loading configuration</string>
+    <string name="model_config_failed">Could not save or verify the model configuration.</string>
     <string name="read_config_failed">Could not load configuration</string>
     <string name="about_tagline">ADMH stands for All-Day-Memory Harness.</string>
     <string name="version">Version</string>
@@ -331,9 +329,19 @@
     <string name="collection_search">Search content</string>
     <string name="collection_empty">No content yet</string>
     <string name="custom_vocabulary">Custom vocabulary (Beta)</string>
+    <string name="highlight_vocabulary">Highlight vocabulary</string>
+    <string name="highlight_vocabulary_hint">Color matching terms in transcripts, topics, and saved memories.</string>
+    <string name="highlight_red">Red</string>
+    <string name="highlight_orange">Orange</string>
+    <string name="highlight_yellow">Yellow</string>
+    <string name="highlight_green">Green</string>
+    <string name="highlight_blue">Blue</string>
+    <string name="highlight_indigo">Indigo</string>
+    <string name="highlight_purple">Purple</string>
     <string name="custom_vocabulary_hint">Add names, companies, or technical terms to improve future transcripts.</string>
     <string name="custom_vocabulary_placeholder">Names, companies, or technical terms</string>
     <string name="custom_vocabulary_invalid">Enter one term with 2–64 characters, including letters or Chinese characters.</string>
+    <string name="custom_vocabulary_limit">The vocabulary list is full. Shorten or remove an existing term.</string>
     <string name="custom_vocabulary_failed">Could not save. Try again.</string>
     <string name="memory_view_topics">Topics</string>
     <string name="memory_view_original">Original</string>
@@ -353,4 +361,15 @@
     <string name="storage_access_action">Open settings</string>
     <string name="memory_daily_highlight_entry">%1$s: %2$s</string>
     <string name="permission_optional">Optional</string>
+    <string name="collection_search_day">Search this day</string>
+    <string name="capture_on_status">Recording</string>
+    <string name="capture_off_status">Recording off</string>
+    <string name="chat_voice_finish">Finish voice input</string>
+    <string name="settings_preferences_section">Preferences</string>
+    <string name="settings_maintenance_section">System and maintenance</string>
+    <string name="open_search">Open search</string>
+    <string name="close_search">Close search</string>
+    <string name="reminder_update_failed">Could not update the reminder. Try again.</string>
+    <string name="calendar_summary_marker">Daily summary</string>
+    <string name="calendar_content_marker">Has records</string>
 </resources>

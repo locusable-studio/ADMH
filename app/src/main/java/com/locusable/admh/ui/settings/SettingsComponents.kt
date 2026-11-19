@@ -1,9 +1,7 @@
 package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -12,13 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.ExperimentalTextApi
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.locusable.admh.R
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.ai.AiSettings
@@ -54,7 +47,7 @@ internal fun SettingsNavigationRow(title: String, summary: String, onClick: () -
 }
 
 @Composable
-internal fun settingsContainerColor() = MaterialTheme.colorScheme.surface
+internal fun settingsContainerColor() = MaterialTheme.colorScheme.surfaceContainerLow
 
 @Composable
 internal fun MicrophonePermissionRow(allowed: Boolean, onPermissionChanged: (Boolean) -> Unit) {
@@ -88,40 +81,32 @@ internal fun MicrophonePermissionRow(allowed: Boolean, onPermissionChanged: (Boo
     )
 }
 
-@OptIn(ExperimentalTextApi::class)
-private val SettingsHeadingFont = FontFamily(
-    Font(R.font.roboto_flex, weight = FontWeight.Bold,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(700), FontVariation.width(125f), FontVariation.opticalSizing(96.sp)))
-)
-
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SettingsPageTitle(title: String, onBack: (() -> Unit)? = null, actions: (@Composable () -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) {
-                IconButton(onClick = onBack) { AppIcon(R.drawable.ic_back, appText(R.string.back)) }
-            }
-            Text(title, Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.headlineLarge.copy(fontFamily = SettingsHeadingFont),
-                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            actions?.invoke()
+internal fun SettingsPageTitle(title: String, onBack: (() -> Unit)? = LocalPageBack.current, highlightVocabulary: Boolean = false, actions: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) { AppIcon(R.drawable.ic_back, appText(R.string.back)) }
         }
+        Text(
+                if (highlightVocabulary) com.locusable.admh.ui.components.searchHighlight(title)
+                else androidx.compose.ui.text.AnnotatedString(title),
+                Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall, maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        actions?.invoke()
     }
 }
 
 @Composable
-internal fun AboutSettingsPage(contentPadding: PaddingValues, onBack: (() -> Unit)? = null) {
+internal fun AboutSettingsPage(contentPadding: PaddingValues, onBack: (() -> Unit)? = LocalPageBack.current) {
     val context = LocalContext.current
     val info = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0) }
-    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
-        .verticalScroll(rememberScrollState()).padding(contentPadding),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SettingsPageTitle(settingLabel("关于"), onBack)
+    SettingsPage(settingLabel("关于"), contentPadding, onBack = onBack) {
 
         Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
@@ -135,7 +120,7 @@ internal fun AboutSettingsPage(contentPadding: PaddingValues, onBack: (() -> Uni
         Spacer(Modifier.height(24.dp))
         SettingsGroup {
             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
                 Column(Modifier.padding(20.dp)) {
                     Text(appText(R.string.version), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(info.versionName ?: "—", style = MaterialTheme.typography.displaySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.primary)

@@ -17,13 +17,12 @@ import com.locusable.admh.data.settings.rememberHideShortMemories
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemoryTimelineEntry
 import com.locusable.admh.domain.memory.isSingleCharacterMemory
-import com.locusable.admh.ui.settings.SettingsBottomBack
 import com.locusable.admh.ui.settings.SettingsPageTitle
 import com.locusable.admh.ui.settings.SettingsScaffold
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), onBack: () -> Unit) {
+internal fun MemoryTimelineScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var today by remember { mutableStateOf(java.time.LocalDate.now()) }
     var zone by remember { mutableStateOf(java.time.ZoneId.systemDefault()) }
@@ -54,11 +53,14 @@ internal fun MemoryTimelineScreen(backTitle: String = appText(R.string.home), on
     var selectedTopicId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var selectedDaily by androidx.compose.runtime.saveable.rememberSaveable(day) { mutableStateOf<String?>(null) }
     val hideShort = rememberHideShortMemories()
+    val speakerRecognition = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled()
     val revision by MemoryStore.changes.collectAsState()
     val topicRevision by MemoryTopics.changes.collectAsState()
     val summaryRevision by com.locusable.admh.data.memory.DailyMemoryStore.changes.collectAsState()
     var topicsOnly by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var searchOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var focusSearch by remember { mutableStateOf(false) }
     var memories by remember(query,day,topicsOnly) { mutableStateOf<List<MemoryTimelineEntry>>(emptyList()) }
     var requestedPages by remember(query,day,topicsOnly) { mutableIntStateOf(1) }
     var retry by remember { mutableIntStateOf(0) }
@@ -122,17 +124,18 @@ if (selectedDaily != null) {
             selectedTopic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }, time) { selectedTopicId = null }
     }
 } else {
-    SettingsScaffold(bottomBar = { SettingsBottomBack(backTitle, onBack) }) { padding ->
-        com.locusable.admh.ui.components.AppCollectionList(listState, padding, header = {
-            SettingsPageTitle(appText(R.string.all_day_memory), actions = { MemoryViewSwitch(topicsOnly) { topicsOnly = it } })
-            com.locusable.admh.ui.components.AppSearchField(query, { query = it.take(300) }, appText(R.string.collection_search))
+    SettingsScaffold(onBack = onBack) { padding ->
+        com.locusable.admh.ui.components.AppCollectionList(listState, padding, itemSpacing = if (topicsOnly) 12.dp else 4.dp, header = {
+            SettingsPageTitle(appText(R.string.all_day_memory), actions = { com.locusable.admh.ui.components.CollectionSearchToggle(searchOpen) { searchOpen = !searchOpen; focusSearch = searchOpen; if (!searchOpen) query = "" } })
+            if (searchOpen) com.locusable.admh.ui.components.CollectionSearchField(query, { query = it.take(300) }, focusSearch) { focusSearch = false }
             MemoryDaySelector(day.date, today, Triple(revision, summaryRevision, zone),
                 loadMarkers = { month -> com.locusable.admh.data.memory.MemoryCalendarStore.month(context, month, zone, true) }
             ) { selectedDate = it.toString() }
+            MemoryViewSwitch(topicsOnly) { topicsOnly = it }
         }) {
             if (topicsOnly && query.isBlank() && visibleMemories.isEmpty()) item(key = "daily-summary") { DailyMemoryCard(day) { json -> selectedDaily = json } }
             if (error) item { com.locusable.admh.ui.components.AppRetryButton { retry++ } }
-            if (!loading && !error && !more && visibleMemories.isEmpty()) item { com.locusable.admh.ui.components.AppEmptyState(appText(if (query.isNotBlank() || memories.isNotEmpty()) R.string.no_results else if (topicsOnly) R.string.memory_topics_empty else R.string.collection_empty)) }
+            if (!loading && !error && !more && visibleMemories.isEmpty()) item { com.locusable.admh.ui.components.AppEmptyState(appText(if (query.isNotBlank() || memories.isNotEmpty()) R.string.no_results else if (topicsOnly) R.string.memory_topics_empty else R.string.collection_empty), onClear = if (query.isNotBlank()) ({ query = "" }) else null) }
             itemsIndexed(visibleMemories, key = { _, entry -> "$selectedDate-${entry.id}" }) { index, entry ->
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (topicsOnly && index == 0 && query.isBlank()) DailyMemoryCard(day) { json -> selectedDaily = json }
@@ -140,7 +143,24 @@ if (selectedDaily != null) {
                 if (topic != null) CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) { MemoryTopicCard(topic) { selectedTopicId = topic.id } }
                 else {
                     CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
-                        MemoryTranscriptCard(entry.transcriptParts)
+                        val older = entry.memory ?: return@CompositionLocalProvider
+                        val newer = visibleMemories.getOrNull(index - 1)?.memory
+                        val sameSession = newer != null && newer.sessionId == older.sessionId
+                        val gap = newer?.let { it.startedAt - older.endedAt } ?: 0L
+                        val sameSpeaker = speakerRecognition && sameSession && gap in 0L..30_000L &&
+                            older.speaker.status == "matched" && newer?.speaker?.status == "matched" &&
+                            older.speaker.id != null && older.speaker.id == newer.speaker.id
+                        val timeBreak = newer != null && (!sameSession || gap >= 5 * 60_000L)
+                        if (timeBreak) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                            )
+                        }
+                        Column(Modifier.padding(top = if (!timeBreak && newer != null && !sameSpeaker) 12.dp else 0.dp)) {
+                            MemoryTranscriptContent(older, showTime = !sameSpeaker, parts = entry.transcriptParts,
+                                speakerRecognition = speakerRecognition, flowZone = day.zone)
+                        }
                     }
                 }
             }

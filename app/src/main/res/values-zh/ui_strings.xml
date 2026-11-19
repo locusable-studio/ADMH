@@ -22,10 +22,7 @@
     <string name="local_model_updates_available">本地模型有更新</string>
     <string name="dismiss_model_update_notice">关闭提示</string>
     <string name="model_update_name_separator">、</string>
-    <string name="memory_topic_regroup">重新拆分</string>
-    <string name="memory_topic_regroup_running">正在检查主题…</string>
-    <string name="memory_topic_regroup_no_split">未发现可以分开的独立事项。</string>
-    <string name="memory_topic_regroup_failed">未能重新归组，请重试。</string>
+    <string name="memory_topic_summary">总结</string>
     <string name="delete_original_audio">转写后删除原始录音</string>
     <string name="delete_original_audio_hint">关闭后，环境录音保存在 ADMH/recordings/retained。重新开启会清除已保留的录音。</string>
     <string name="audio_retention_update_failed">无法更新原始录音保留设置，请重试。</string>
@@ -105,6 +102,7 @@
     <string name="resume">继续播放</string>
     <string name="play">播放语音</string>
     <string name="loading_config">正在读取配置</string>
+    <string name="model_config_failed">无法保存或验证模型配置。</string>
     <string name="read_config_failed">无法读取配置</string>
     <string name="about_tagline">ADMH 是 All-Day-Memory Harness 的缩写。</string>
     <string name="version">版本</string>
@@ -332,9 +330,19 @@
     <string name="collection_search">搜索内容</string>
     <string name="collection_empty">暂无内容</string>
     <string name="custom_vocabulary">自定义词汇（Beta）</string>
+    <string name="highlight_vocabulary">高亮词汇</string>
+    <string name="highlight_vocabulary_hint">为原文、主题和回忆中匹配的词汇设置文字颜色。</string>
+    <string name="highlight_red">红色</string>
+    <string name="highlight_orange">橙色</string>
+    <string name="highlight_yellow">黄色</string>
+    <string name="highlight_green">绿色</string>
+    <string name="highlight_blue">蓝色</string>
+    <string name="highlight_indigo">靛蓝色</string>
+    <string name="highlight_purple">紫色</string>
     <string name="custom_vocabulary_hint">添加容易识别错误的人名、公司名或专业术语，用于后续转写纠正。</string>
     <string name="custom_vocabulary_placeholder">人名、公司名或专业术语</string>
     <string name="custom_vocabulary_invalid">请输入一个 2–64 字符的词汇，包含中文或字母。</string>
+    <string name="custom_vocabulary_limit">词汇列表已达容量上限，请缩短或删除已有词汇。</string>
     <string name="custom_vocabulary_failed">保存失败，请重试。</string>
     <string name="memory_view_topics">主题</string>
     <string name="memory_view_original">原文</string>
@@ -354,4 +362,15 @@
     <string name="storage_access_action">前往授权</string>
     <string name="memory_daily_highlight_entry">%1$s：%2$s</string>
     <string name="permission_optional">可选</string>
+    <string name="collection_search_day">搜索当天内容</string>
+    <string name="capture_on_status">录音中</string>
+    <string name="capture_off_status">录音已关闭</string>
+    <string name="chat_voice_finish">结束语音输入</string>
+    <string name="settings_preferences_section">偏好</string>
+    <string name="settings_maintenance_section">系统与维护</string>
+    <string name="open_search">打开搜索</string>
+    <string name="close_search">关闭搜索</string>
+    <string name="reminder_update_failed">更新提醒失败，请重试。</string>
+    <string name="calendar_summary_marker">全天总结</string>
+    <string name="calendar_content_marker">有记录</string>
 </resources>

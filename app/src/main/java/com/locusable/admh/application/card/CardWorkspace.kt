@@ -231,6 +231,9 @@ internal class CardWorkspace(private val context: Context) {
                         error("reminderTime 必须包含日期、时刻和 UTC 偏移")
                     }
                     require(at > System.currentTimeMillis()) { "提醒时间必须晚于当前时间" }
+                    require(com.locusable.admh.reminders.ReminderManager.notificationsAllowed(context)) {
+                        com.locusable.admh.appText(com.locusable.admh.R.string.todo_notification_required)
+                    }
                     note.put("reminderAt", at).put("reminderState", "scheduled").put("reminderText", todo.todoTitle)
                 }
                 "cancel_reminder" -> {

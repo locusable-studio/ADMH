@@ -23,7 +23,7 @@ import com.locusable.admh.appText
 import com.locusable.admh.domain.memory.AudioTags
 
 @Composable
-internal fun AudioTaggedTranscript(text: AnnotatedString, tags: AudioTags?) {
+internal fun AudioTaggedTranscript(text: AnnotatedString, tags: AudioTags?, metadataAbove: Boolean = false) {
     val emotion = when (tags?.emotion) {
         "happy" -> R.string.audio_emotion_happy
         "sad" -> R.string.audio_emotion_sad
@@ -54,21 +54,21 @@ internal fun AudioTaggedTranscript(text: AnnotatedString, tags: AudioTags?) {
         emotion?.let { put("emotion", audioTag(it, appText(R.string.audio_emotion_tag, it))) }
         event?.let { put("event", audioTag(it, appText(R.string.audio_event_tag, it))) }
     }
-    Text(
-        text = buildAnnotatedString {
-            emotion?.let {
-                appendInlineContent("emotion", it)
-                append(' ')
-            }
-            event?.let {
-                appendInlineContent("event", it)
-                append(' ')
-            }
-            append(text)
-        },
-        inlineContent = inlineContent,
-        style = MaterialTheme.typography.bodyMedium,
-    )
+    val metadata = buildAnnotatedString {
+        emotion?.let {
+            appendInlineContent("emotion", it)
+            append(' ')
+        }
+        event?.let {
+            appendInlineContent("event", it)
+            append(' ')
+        }
+    }
+    if (metadataAbove) {
+        Text(metadata, inlineContent = inlineContent, style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+    } else Text(metadata + text, inlineContent = inlineContent, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable

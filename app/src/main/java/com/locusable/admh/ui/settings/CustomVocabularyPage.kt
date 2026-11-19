@@ -1,49 +1,77 @@
 package com.locusable.admh.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.settings.CustomVocabulary
+import com.locusable.admh.data.settings.HighlightVocabulary
 import com.locusable.admh.ui.components.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun CustomVocabularyPage(padding: PaddingValues) {
+internal fun CustomVocabularyPage(padding: PaddingValues, highlight: Boolean = false) {
     val context = LocalContext.current
-    var words by remember { mutableStateOf(CustomVocabulary.words(CustomVocabulary.load(context))) }
+    var terms by remember(context, highlight) {
+        mutableStateOf(if (highlight) HighlightVocabulary.load(context)
+            else CustomVocabulary.words(CustomVocabulary.load(context)).associateWith { "" })
+    }
+    val words = terms.keys
+    val darkTheme = highlightDarkTheme()
     var query by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var draft by rememberSaveable { mutableStateOf("") }
+    var draftColor by rememberSaveable { mutableStateOf(HighlightColor.RED.name) }
+    var saveFailed by remember { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    fun persist(next: List<String>) {
+    fun persist(next: Map<String, String>) {
         if (saving) return
         saving = true
+        saveFailed = false
         scope.launch {
             try {
-                val success = withContext(Dispatchers.IO) { CustomVocabulary.save(context, next.joinToString("\n")) }
-                if (success) { words = next; editing = null; deleting = false }
+                val success = withContext(Dispatchers.IO) {
+                    if (highlight) HighlightVocabulary.save(context, next)
+                    else CustomVocabulary.save(context, next.keys.joinToString("\n"))
+                }
+                if (success) { terms = next; editing = null; deleting = false }
+                else saveFailed = true
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { }
+            catch (_: Exception) { saveFailed = true }
             finally { saving = false }
         }
     }
-    val visible = remember(words, query) { words.filter { it.contains(query.trim(), ignoreCase = true) } }
+    val visible = remember(terms, query) { words.filter { it.contains(query.trim(), ignoreCase = true) } }
     AppCollectionList(rememberLazyListState(), padding, header = {
-        SettingsPageTitle(appText(R.string.custom_vocabulary), actions = {
+        SettingsPageTitle(appText(if (highlight) R.string.highlight_vocabulary else R.string.custom_vocabulary), actions = {
             Text("${words.size}/500", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         })
@@ -54,35 +82,87 @@ internal fun CustomVocabularyPage(padding: PaddingValues) {
         }
         items(visible, key = { it }) { word ->
             SettingsGroup {
-                SettingsRow(word, onClick = {
-                    if (!saving) { editing = word; draft = word; deleting = false }
-                })
+                SettingsRow(word, titleColor = HighlightColor.entries.firstOrNull { it.name == terms[word] }
+                    ?.color(darkTheme) ?: Color.Unspecified) {
+                    if (!saving) {
+                        editing = word
+                        draft = word
+                        draftColor = terms.getValue(word).ifEmpty { HighlightColor.RED.name }
+                        deleting = false
+                        saveFailed = false
+                    }
+                }
             }
         }
         item {
             AppPrimaryButton(appText(R.string.custom_vocabulary_add), enabled = words.size < 500 && !saving) {
                 editing = ""; draft = ""; deleting = false
+                draftColor = HighlightColor.RED.name; saveFailed = false
             }
         }
     }
     editing?.let { original ->
         val term = draft.trim()
-        val duplicate = term != original && term in words
-        val next = if (original.isEmpty()) words + term else words.map { if (it == original) term else it }
-        val valid = term.isNotEmpty() && '\n' !in term && '\r' !in term &&
-            !duplicate && CustomVocabulary.valid(next.joinToString("\n"))
-        fun save() { if (valid && term != original && !saving) persist(next) }
+        val duplicate = words.any { it != original && it.equals(term, ignoreCase = highlight) }
+        val value = if (highlight) draftColor else ""
+        val next = if (original.isEmpty()) terms + (term to value) else terms.entries.associate {
+            if (it.key == original) term to value else it.key to it.value
+        }
+        val error = when {
+            term.isEmpty() -> null
+            duplicate -> R.string.custom_vocabulary_duplicate
+            term.any(Char::isISOControl) || !CustomVocabulary.valid(term) -> R.string.custom_vocabulary_invalid
+            !CustomVocabulary.valid(next.keys.joinToString("\n")) -> R.string.custom_vocabulary_limit
+            else -> null
+        }
+        val valid = term.isNotEmpty() && error == null
+        val showColors = highlight && !deleting
+        val changed = term != original || terms[original] != value
+        fun save() { if (valid && changed && !saving) persist(next) }
         AlertDialog(
             onDismissRequest = { if (!saving) { editing = null; deleting = false } },
+            modifier = if (showColors) Modifier.padding(horizontal = 4.dp).widthIn(max = 408.dp).fillMaxWidth()
+                else Modifier,
+            properties = DialogProperties(usePlatformDefaultWidth = !showColors),
             title = { Text(appText(if (deleting) R.string.custom_vocabulary_delete else if (original.isEmpty())
                 R.string.custom_vocabulary_add else R.string.custom_vocabulary_edit)) },
             text = {
-                if (deleting) Text(original) else {
-                    AppTextField(draft, { draft = it }, Modifier.fillMaxWidth(),
-                        enabled = !saving, singleLine = true,
-                        placeholder = { Text(appText(R.string.custom_vocabulary_placeholder)) },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { save() }))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (deleting) Text(original) else {
+                        AppTextField(draft, { draft = it }, Modifier.fillMaxWidth(),
+                            enabled = !saving, singleLine = true, isError = error != null,
+                            placeholder = { Text(appText(R.string.custom_vocabulary_placeholder)) },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { save() }))
+                        error?.let {
+                            Text(appText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        if (showColors) {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+                                horizontalArrangement = Arrangement.Center) {
+                                HighlightColor.entries.forEach { option ->
+                                    val selected = draftColor == option.name
+                                    val label = appText(option.label)
+                                    val color = option.color(darkTheme)
+                                    Box(
+                                        Modifier.size(48.dp)
+                                            .selectable(selected = selected, enabled = !saving,
+                                                role = Role.RadioButton, onClick = { draftColor = option.name })
+                                            .semantics { contentDescription = label },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(Modifier.size(24.dp).background(color, CircleShape),
+                                            contentAlignment = Alignment.Center) {
+                                            if (selected) Icon(painterResource(R.drawable.ic_check), null,
+                                                Modifier.size(16.dp),
+                                                tint = if (color.luminance() > .179f) Color.Black else Color.White)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (saveFailed) Text(appText(R.string.custom_vocabulary_failed), color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
@@ -97,8 +177,8 @@ internal fun CustomVocabularyPage(padding: PaddingValues) {
                     TextButton(enabled = !saving, onClick = { if (deleting) deleting = false else editing = null }) {
                         Text(appText(R.string.cancel))
                     }
-                    TextButton(enabled = !saving && (deleting || (valid && term != original)), onClick = {
-                        if (deleting) persist(words.filterNot { it == original }) else save()
+                    TextButton(enabled = !saving && (deleting || (valid && changed)), onClick = {
+                        if (deleting) persist(terms - original) else save()
                     }) {
                         Text(appText(if (saving) R.string.saving else if (deleting) R.string.custom_vocabulary_delete else R.string.save))
                     }

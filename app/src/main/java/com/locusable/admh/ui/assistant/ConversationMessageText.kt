@@ -10,6 +10,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import com.locusable.admh.ui.components.LocalHighlightVocabulary
+import com.locusable.admh.ui.components.addVocabularyHighlights
+import com.locusable.admh.ui.components.highlightDarkTheme
+import com.locusable.admh.ui.components.searchHighlight
+import com.mikepenz.markdown.model.markdownAnnotator
+import com.mikepenz.markdown.utils.getUnescapedTextInNode
+import org.intellij.markdown.MarkdownTokenTypes
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -32,11 +40,26 @@ internal fun ConversationMessageText(
     fromUser: Boolean,
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.bodyLarge,
+    highlightVocabulary: Boolean = false,
 ) {
+    val terms = if (highlightVocabulary) LocalHighlightVocabulary.current else emptyMap()
+    val darkTheme = highlightDarkTheme()
+    val annotator = remember(terms, darkTheme) {
+        if (terms.isEmpty()) markdownAnnotator() else markdownAnnotator { source, node ->
+            if (node.type != MarkdownTokenTypes.TEXT) false else {
+                val text = node.getUnescapedTextInNode(source)
+                val offset = length
+                append(text)
+                addVocabularyHighlights(text, terms, darkTheme, offset)
+                true
+            }
+        }
+    }
     SelectionContainer(modifier) {
-        if (fromUser) Text(content, style = style)
+        if (fromUser) Text(if (highlightVocabulary) searchHighlight(content) else androidx.compose.ui.text.AnnotatedString(content), style = style)
         else Markdown(
             content = content,
+            annotator = annotator,
             modifier = Modifier.fillMaxWidth(),
             colors = markdownColor(text = MaterialTheme.colorScheme.onSurface, dividerColor = Color.Transparent),
             typography = markdownTypography(
@@ -71,8 +94,8 @@ internal fun ConversationMessageText(
                     }
                 },
             ),
-            loading = { Text(content, style = style) },
-            error = { Text(content, style = style) },
+            loading = { Text(if (highlightVocabulary) searchHighlight(content) else androidx.compose.ui.text.AnnotatedString(content), style = style) },
+            error = { Text(if (highlightVocabulary) searchHighlight(content) else androidx.compose.ui.text.AnnotatedString(content), style = style) },
         )
     }
 }

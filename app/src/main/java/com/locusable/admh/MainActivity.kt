@@ -21,6 +21,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.locusable.admh.capture.*
 import com.locusable.admh.domain.card.CardRecord
+import com.locusable.admh.data.settings.HighlightVocabulary
+import com.locusable.admh.ui.components.LocalHighlightVocabulary
 import com.locusable.admh.reminders.ReminderManager
 import com.locusable.admh.speech.*
 import com.locusable.admh.ui.AppContent
@@ -37,11 +39,14 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         internal const val ACTION_OPEN_NOTES = "com.locusable.admh.OPEN_NOTES"
         internal const val ACTION_OPEN_MEMORY = "com.locusable.admh.OPEN_MEMORY"
     }
+    private fun reminderRecordId(intent: Intent): String? =
+        intent.data?.takeIf { it.scheme == "admh" && it.host == "record" }
+            ?.pathSegments?.singleOrNull()
+
     private var awaitingStorage = false
     private val voice by lazy { ViewModelProvider(this)[ConversationViewModel::class.java] }
     private var generation by mutableIntStateOf(0)
     private var memoryOpen by mutableStateOf(false)
-    private var memoryBackTitle by mutableStateOf("")
     private var showSpeech by mutableStateOf(false)
     private var records by mutableStateOf<List<CardRecord>>(emptyList())
     override fun onResume() {
@@ -66,7 +71,6 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent); setIntent(intent)
         memoryOpen = intent.action == ACTION_OPEN_MEMORY
-        memoryBackTitle = ""
         showSpeech = false
         generation++
     }
@@ -98,9 +102,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                 val requiredPermissions = com.locusable.admh.ui.settings.rememberCapturePermissions()
                 var permissionPage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                 androidx.activity.compose.BackHandler(permissionPage) { permissionPage = false }
-                com.locusable.admh.ui.settings.SettingsScaffold(bottomBar = if (permissionPage) ({
-                    com.locusable.admh.ui.settings.SettingsBottomBack(appText(R.string.app_name)) { permissionPage = false }
-                }) else null) { padding ->
+                com.locusable.admh.ui.settings.SettingsScaffold(onBack = if (permissionPage) ({ permissionPage = false }) else null) { padding ->
                     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(padding),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         com.locusable.admh.ui.settings.SettingsPageTitle(appText(if (permissionPage) R.string.permissions else R.string.app_name))
@@ -117,6 +119,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         enableEdgeToEdge()
         lifecycleScope.launch { voice.recordings.collect { records = it } }
         setContent { AdmhTheme {
+            CompositionLocalProvider(LocalHighlightVocabulary provides HighlightVocabulary.rememberTerms()) {
             com.locusable.admh.ui.settings.AiSetupGate {
             Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().then(if (memoryOpen) Modifier.clearAndSetSemantics { } else Modifier)) {
@@ -124,14 +127,15 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                 AppContent(assistantEnabled = true, recordings = records,
                     onArchive = {}, onSetAssistant = {},
                     initialSettings = intent.action == ACTION_OPEN_SETTINGS,
+                    initialNoteId = reminderRecordId(intent),
                     home = { padding, settings, notes, prerequisites ->
-                        AgentHomeScreen(voice, padding, settings, notes, { memoryBackTitle = appText(R.string.home); memoryOpen = true }, ::toggleCapture, prerequisites)
+                        AgentHomeScreen(voice, padding, settings, notes, { memoryOpen = true }, ::toggleCapture, prerequisites)
                     })
             }
             }
             if (memoryOpen) {
                 androidx.activity.compose.BackHandler { memoryOpen = false }
-                MemoryTimelineScreen( memoryBackTitle.ifBlank { appText(R.string.home) }) { memoryOpen = false }
+                MemoryTimelineScreen { memoryOpen = false }
             }
             val speechState by SpeechModelStore.get(this@MainActivity).state.collectAsState()
             if (showSpeech) AlertDialog(onDismissRequest = { showSpeech = false },
@@ -141,6 +145,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                     showSpeech = false
                     if (speechState == ModelState.Ready) toggleCapture(true)
                 }) { Text(appText(if (speechState == ModelState.Ready) R.string.start_recording else R.string.cancel)) } })
+            }
             }
             }
         } }

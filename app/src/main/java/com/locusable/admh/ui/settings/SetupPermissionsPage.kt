@@ -25,6 +25,7 @@ import com.locusable.admh.reminders.ReminderManager
 @Composable
 internal fun SetupPermissionsPage() {
     val context = LocalContext.current
+    val activity = androidx.activity.compose.LocalActivity.current
     val required = rememberCapturePermissions()
     var notificationsAllowed by remember { mutableStateOf(ReminderManager.notificationsAllowed(context)) }
     var exactAllowed by remember { mutableStateOf(ReminderManager.exactAllowed(context)) }
@@ -32,16 +33,17 @@ internal fun SetupPermissionsPage() {
         notificationsAllowed = ReminderManager.notificationsAllowed(context)
         exactAllowed = ReminderManager.exactAllowed(context)
     }
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notificationsAllowed = ReminderManager.notificationsAllowed(context)
+        openNotificationSettingsAfterDenial(activity, granted)
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (required.ready) {
             Card(Modifier.fillMaxWidth(), shape = com.locusable.admh.ui.components.AppShapes.container,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Icon(painterResource(R.drawable.ic_granted), null, Modifier.size(28.dp))
+                    Icon(painterResource(R.drawable.ic_granted), null, Modifier.size(20.dp))
                     Column {
                         Text(appText(R.string.ready), style = MaterialTheme.typography.bodyMedium)
                         Text(appText(R.string.permissions_ready), style = MaterialTheme.typography.labelMedium)
@@ -60,9 +62,9 @@ internal fun SetupPermissionsPage() {
             BackgroundPermissionRows(required.battery)
             PermissionStatusCard(R.drawable.ic_reminder, appText(R.string.notification_permission),
                 appText(R.string.notification_description), notificationsAllowed) {
-                if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                else openPermissionSettings(context, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                openReminderNotificationAccess(context) {
+                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
             }
             if (Build.VERSION.SDK_INT >= 31) PermissionStatusCard(R.drawable.ic_reminder,
                 appText(R.string.exact_permission), appText(R.string.exact_description), exactAllowed) {

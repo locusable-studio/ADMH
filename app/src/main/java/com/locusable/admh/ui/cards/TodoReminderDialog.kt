@@ -1,7 +1,5 @@
 package com.locusable.admh.ui.cards
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -37,6 +35,7 @@ import kotlinx.coroutines.launch
 internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var updateFailed by remember { mutableStateOf(false) }
     val zone = remember { ZoneId.systemDefault() }
     val initial = remember(record.id) { record.todoTime?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime() } }
     var date by remember(record.id) { mutableStateOf(initial?.toLocalDate()) }
@@ -45,32 +44,29 @@ internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var needsNotifications by remember { mutableStateOf(false) }
 
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        if (needsNotifications && ReminderManager.notificationsAllowed(context)) needsNotifications = false
+    }
+
     val selectedTime = date?.let { day -> time?.let(day::atTime) }
     val canSave = selectedTime != null && zone.rules.getValidOffsets(selectedTime).isNotEmpty() &&
         selectedTime.atZone(zone).toInstant().toEpochMilli() > System.currentTimeMillis()
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
+        shape = AppShapes.container,
         title = { Text(appText(R.string.todo_set_reminder)) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(record.todoTitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                ReminderTimeRow(label = appText(R.string.todo_date), value = date?.format(DateTimeFormatter.ofPattern("yyyy-MM-dd", AppLanguage.locale())) ?: appText(R.string.todo_choose_date), index = 0, enabled = !busy, onClick = {
+                ReminderTimeRow(label = appText(R.string.todo_date), value = date?.format(DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(AppLanguage.locale())) ?: appText(R.string.todo_choose_date), index = 0, enabled = !busy, onClick = {
                     picker = "date"
                 })
                 ReminderTimeRow(label = appText(R.string.todo_time), value = time?.format(DateTimeFormatter.ofPattern("HH:mm", AppLanguage.locale())) ?: appText(R.string.todo_choose_time), index = 1, enabled = !busy, onClick = {
                     picker = "time"
                 })
                 }
-                if (needsNotifications) TextButton(onClick = {
-                    context.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, ReminderManager.CHANNEL))
-                }) { Text(appText(R.string.open_settings)) }
-            }
-        },
-        confirmButton = {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (record.todoTime != null || record.reminderState == "delivered") TextButton(enabled = !busy,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     onClick = {
@@ -80,14 +76,22 @@ internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
                                 val saved = CardRepository.update(context, record.id, record.revision) { note ->
                                     com.locusable.admh.domain.card.TodoReminderActions.clear(note)
                                 }
-                                if (saved) { date = null; time = null; onDismiss() }
+                                if (saved) { date = null; time = null; onDismiss() } else updateFailed = true
                             } catch (cancelled: CancellationException) { throw cancelled }
-                            catch (_: Exception) { }
+                            catch (_: Exception) { updateFailed = true }
                             finally { busy = false }
                         }
                     }) { Text(appText(R.string.todo_cancel_reminder)) }
-                Spacer(Modifier.weight(1f))
-                TextButton(enabled = !busy, onClick = onDismiss) { Text(appText(R.string.cancel)) }
+                if (updateFailed) Text(appText(R.string.reminder_update_failed), color = MaterialTheme.colorScheme.error)
+                if (needsNotifications) {
+                    Text(appText(R.string.todo_notification_required), color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = {
+                        com.locusable.admh.ui.settings.openReminderNotificationAccess(context)
+                    }) { Text(appText(R.string.open_settings)) }
+                }
+            }
+        },
+        confirmButton = {
                 TextButton(enabled = !busy && canSave, onClick = {
                     val selected = (date ?: return@TextButton).atTime(time ?: return@TextButton)
                     val at = selected.atZone(zone).toInstant().toEpochMilli()
@@ -104,18 +108,19 @@ internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
                         try {
                             val saved = CardRepository.update(context, record.id, record.revision) { note ->
                                 require(note.optString("category") == "todo" && !note.optBoolean("archived"))
+                                require(note.optString("reminderState") !in setOf("done", "completed"))
                                 require(at > System.currentTimeMillis())
                                 note.put("reminderAt", at).put("reminderState", "scheduled")
                                     .put("reminderText", record.todoTitle).put("zoneId", zone.id)
                             }
-                            if (saved) onDismiss()
+                            if (saved) onDismiss() else updateFailed = true
                         } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (_: Exception) { }
+                        catch (_: Exception) { updateFailed = true }
                         finally { busy = false }
                     }
                 }) { Text(appText(if (busy) R.string.saving else R.string.save)) }
-            }
         },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(appText(R.string.cancel)) } },
     )
     if (picker == "date") ReminderDatePicker(date ?: java.time.LocalDate.now(zone),
         onDismiss = { picker = null }, onSelect = { date = it; picker = null })

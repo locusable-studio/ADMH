@@ -52,7 +52,7 @@ class NativeAgentProtocolTest {
         for (url in listOf("https://api.deepseek.com/responses", "https://api.openai.com/v1/responses")) {
             val config = AiConfig(baseUrl = url)
             assertEquals("auto", IntakeModelRequest.request(config, JSONArray(), 0, "UTC").getString("tool_choice"))
-            assertEquals("auto", ResponsesClient.testRequest(config).getString("tool_choice"))
+            assertEquals("required", ResponsesClient.testRequest(config).getString("tool_choice"))
         }
     }
 

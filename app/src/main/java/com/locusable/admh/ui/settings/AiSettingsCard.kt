@@ -55,7 +55,9 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabe
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
             modifier = Modifier.fillMaxWidth())
-        if (!editor.failed && editor.verified) {
+        if (editor.failed) {
+            Text(appText(R.string.model_config_failed), color = MaterialTheme.colorScheme.error)
+        } else if (editor.verified) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 com.locusable.admh.ui.common.AppIcon(R.drawable.ic_granted)
                 Text(appText(R.string.verified), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)

@@ -45,13 +45,13 @@ internal val AdmhLightColors = lightColorScheme(
     secondaryContainer = Color(0xFFE8E0F2), onSecondaryContainer = Color(0xFF211B2D),
     tertiary = Color(0xFF79576B), onTertiary = Color.White,
     tertiaryContainer = Color(0xFFFFD8E9), onTertiaryContainer = Color(0xFF301322),
-    background = Color(0xFFFCF8FF), onBackground = Color(0xFF1D1B20),
-    surface = Color(0xFFFCF8FF), onSurface = Color(0xFF1D1B20),
-    surfaceVariant = Color(0xFFE8E1EC), onSurfaceVariant = Color(0xFF4A454F),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF6F1FA),
-    surfaceContainer = Color(0xFFF0EBF4), surfaceContainerHigh = Color(0xFFEAE5EE),
-    surfaceContainerHighest = Color(0xFFE4DFE8), surfaceDim = Color(0xFFDED8E2),
-    surfaceBright = Color(0xFFFCF8FF), outline = Color(0xFF7B7480), outlineVariant = Color(0xFFCCC4D1),
+    background = Color(0xFFF9F9FA), onBackground = Color(0xFF1B1C1E),
+    surface = Color(0xFFF9F9FA), onSurface = Color(0xFF1B1C1E),
+    surfaceVariant = Color(0xFFE5E5E8), onSurfaceVariant = Color(0xFF494A4F),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF1F1F3),
+    surfaceContainer = Color(0xFFEBEBEE), surfaceContainerHigh = Color(0xFFE5E5E9),
+    surfaceContainerHighest = Color(0xFFE0E0E4), surfaceDim = Color(0xFFDADADD),
+    surfaceBright = Color(0xFFF9F9FA), outline = Color(0xFF76777D), outlineVariant = Color(0xFFCACACF),
     inverseSurface = Color(0xFF322F36), inverseOnSurface = Color(0xFFF5EFF8), inversePrimary = Color(0xFFCFC0EF)
 )
 
@@ -62,14 +62,14 @@ internal val AdmhDarkColors = darkColorScheme(
     secondaryContainer = Color(0xFF4A4358), onSecondaryContainer = Color(0xFFE8E0F2),
     tertiary = Color(0xFFE9B9D0), onTertiary = Color(0xFF482639),
     tertiaryContainer = Color(0xFF603D51), onTertiaryContainer = Color(0xFFFFD8E9),
-    background = Color(0xFF151218), onBackground = Color(0xFFE8E0EB),
-    surface = Color(0xFF151218), onSurface = Color(0xFFE8E0EB),
-    surfaceVariant = Color(0xFF4A454F), onSurfaceVariant = Color(0xFFCCC4D1),
-    surfaceContainerLowest = Color(0xFF100D13), surfaceContainerLow = Color(0xFF1D1921),
-    surfaceContainer = Color(0xFF211D25), surfaceContainerHigh = Color(0xFF2C2730),
-    surfaceContainerHighest = Color(0xFF37323B), surfaceDim = Color(0xFF151218),
-    surfaceBright = Color(0xFF3B363F), outline = Color(0xFF958D9B), outlineVariant = Color(0xFF4A454F),
-    inverseSurface = Color(0xFFE8E0EB), inverseOnSurface = Color(0xFF322F36), inversePrimary = Color(0xFF675B8B)
+    background = Color(0xFF161719), onBackground = Color(0xFFE5E5E8),
+    surface = Color(0xFF161719), onSurface = Color(0xFFE5E5E8),
+    surfaceVariant = Color(0xFF494A4F), onSurfaceVariant = Color(0xFFCACACF),
+    surfaceContainerLowest = Color(0xFF101113), surfaceContainerLow = Color(0xFF1D1E20),
+    surfaceContainer = Color(0xFF222325), surfaceContainerHigh = Color(0xFF2C2D31),
+    surfaceContainerHighest = Color(0xFF36373B), surfaceDim = Color(0xFF161719),
+    surfaceBright = Color(0xFF3B3C40), outline = Color(0xFF93949B), outlineVariant = Color(0xFF494A4F),
+    inverseSurface = Color(0xFFE5E5E8), inverseOnSurface = Color(0xFF322F36), inversePrimary = Color(0xFF675B8B)
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -90,5 +90,16 @@ fun AdmhTheme(content: @Composable () -> Unit) {
     val colors = if (dynamic && Build.VERSION.SDK_INT >= 31) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else if (dark) AdmhDarkColors else AdmhLightColors
-    MaterialExpressiveTheme(colorScheme = colors, typography = Typography, shapes = androidx.compose.material3.Shapes(), content = content)
+    val surfaces = if (dark) AdmhDarkColors else AdmhLightColors
+    val palette = colors.copy(
+        background = surfaces.background, onBackground = surfaces.onBackground,
+        surface = surfaces.surface, onSurface = surfaces.onSurface,
+        surfaceVariant = surfaces.surfaceVariant, onSurfaceVariant = surfaces.onSurfaceVariant,
+        surfaceContainerLowest = surfaces.surfaceContainerLowest,
+        surfaceContainerLow = surfaces.surfaceContainerLow, surfaceContainer = surfaces.surfaceContainer,
+        surfaceContainerHigh = surfaces.surfaceContainerHigh, surfaceContainerHighest = surfaces.surfaceContainerHighest,
+        surfaceDim = surfaces.surfaceDim, surfaceBright = surfaces.surfaceBright,
+        outline = surfaces.outline, outlineVariant = surfaces.outlineVariant,
+    )
+    MaterialExpressiveTheme(colorScheme = palette, typography = Typography, shapes = androidx.compose.material3.Shapes(), content = content)
 }

@@ -7,6 +7,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
@@ -30,7 +32,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal fun memoryTime(at: Long, pattern: String = "MM-dd HH:mm:ss"): String =
@@ -39,23 +40,26 @@ internal fun memoryTime(at: Long, pattern: String = "MM-dd HH:mm:ss"): String =
 @Composable
 internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = true, parts: List<MemorySegment> = listOf(memory),
     speakerRecognition: Boolean = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled(),
-    groupOffset: Int = 0, groupSize: Int = parts.size,
+    flowZone: ZoneId? = null,
 ) {
     val showAudioTags = com.locusable.admh.data.settings.rememberShowAudioTags()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (flowZone != null) 4.dp else 8.dp)) {
         val speakerLabel = if (!speakerRecognition) "" else when(memory.speaker.status) {
             "matched" -> memory.speakerName?.takeIf { it.isNotBlank() } ?: appText(R.string.speaker_unknown)
             "other", "unidentified" -> appText(R.string.speaker_unknown)
             "overlap" -> appText(R.string.speaker_overlap)
             else -> ""
         }
-        if (showTime || speakerLabel.isNotBlank()) Text(
+        if (showTime || (flowZone == null && speakerLabel.isNotBlank())) Text(
             buildAnnotatedString {
-                if (showTime) append(memoryTime(memory.startedAt))
+                if (showTime) append(
+                    if (flowZone == null) memoryTime(memory.startedAt)
+                    else Instant.ofEpochMilli(memory.startedAt).atZone(flowZone).format(DateTimeFormatter.ofPattern("HH:mm"))
+                )
                 if (speakerLabel.isNotBlank()) {
                     if (showTime) append(" · ")
                     if (memory.speaker.status == "matched" && !memory.speakerName.isNullOrBlank()) {
-                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)) {
+                        withStyle(SpanStyle(color = if (flowZone == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)) {
                             append(speakerLabel)
                         }
                     } else append(speakerLabel)
@@ -63,14 +67,16 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
             },
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            parts.forEachIndexed { index, part ->
-                Surface(modifier = Modifier.fillMaxWidth(), shape = AppShapes.groupedItem(index + groupOffset, groupSize),
-                    color = MaterialTheme.colorScheme.surfaceContainer) {
-                    SelectionContainer(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                        AudioTaggedTranscript(
-                            text = com.locusable.admh.ui.components.searchHighlight(part.text),
-                            tags = part.audioTags.takeIf { showAudioTags },
-                        )
+            parts.forEach { part ->
+                Box(Modifier.fillMaxWidth()) {
+                    SelectionContainer(Modifier.padding(vertical = if (flowZone == null) 4.dp else 0.dp)) {
+                        Column {
+                            AudioTaggedTranscript(
+                                text = com.locusable.admh.ui.components.searchHighlight(part.text),
+                                tags = part.audioTags.takeIf { showAudioTags },
+                                metadataAbove = flowZone != null,
+                            )
+                        }
                     }
                 }
             }
@@ -81,11 +87,9 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
 @Composable
 internal fun MemoryTranscriptCard(parts: List<MemorySegment>,
     speakerRecognition: Boolean = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled()) {
-    Card(Modifier.fillMaxWidth(), shape = AppShapes.container,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Box(Modifier.padding(com.locusable.admh.ui.components.CollectionCardPadding)) {
-            MemoryTranscriptContent(parts.first(), parts = parts, speakerRecognition = speakerRecognition)
-        }
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        MemoryTranscriptContent(parts.first(), parts = parts, speakerRecognition = speakerRecognition)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
@@ -93,7 +97,7 @@ internal fun MemoryTranscriptCard(parts: List<MemorySegment>,
 internal fun MemorySummaryCard(title: String, summary: String, onOpen: () -> Unit,
     overline: String? = null,
     summaryMaxLines: Int = 3,
-    containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface,
+    containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainerLow,
     contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface) {
     Card(Modifier.fillMaxWidth().disclosureClick(appText(R.string.memory_topic_sources), onOpen),
         shape = AppShapes.container,
@@ -122,19 +126,17 @@ internal fun MemoryTopicCard(topic: MemoryTopic, onOpen: () -> Unit) {
     val title = topic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }
     val sameDay = memoryTime(topic.startedAt, "yyyy-MM-dd") == memoryTime(topic.endedAt, "yyyy-MM-dd")
     val time = memoryTime(topic.startedAt, "MM-dd HH:mm") + "–" + memoryTime(topic.endedAt, if (sameDay) "HH:mm" else "MM-dd HH:mm")
-    MemorySummaryCard(title, topic.summary, onOpen, overline = time, summaryMaxLines = Int.MAX_VALUE)
+    MemorySummaryCard(title, topic.summary, onOpen, overline = time, summaryMaxLines = 3)
 }
 
 @Composable
 internal fun TopicTranscriptScreen(topic: MemoryTopic, hideShort: Boolean, day: MemoryDay?,
     title: String, time: String, onDismiss: () -> Unit) {
-    var query by rememberSaveable(topic.id, day) { mutableStateOf("") }
+    val initialQuery = com.locusable.admh.ui.components.LocalSearchQuery.current
+    var query by rememberSaveable(topic.id, day) { mutableStateOf(initialQuery) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val back: () -> Unit = { focus.clearFocus(); onDismiss() }
     val context = LocalContext.current
-    val regroupScope = rememberCoroutineScope()
-    var regrouping by remember(topic.id) { mutableStateOf(false) }
-    var regroupFeedback by remember(topic.id) { mutableStateOf<Int?>(null) }
     var pages by remember(topic.id, day, query) { mutableIntStateOf(1) }
     var rows by remember(topic.id, day, query) { mutableStateOf<List<MemorySegment>>(emptyList()) }
     var groups by remember(topic.id, day, query) { mutableStateOf<List<List<MemorySegment>>>(emptyList()) }
@@ -181,45 +183,40 @@ internal fun TopicTranscriptScreen(topic: MemoryTopic, hideShort: Boolean, day: 
         pages = maxOf(pages, (rows.size + 24) / 25) + 1
     }
 androidx.activity.compose.BackHandler(onBack = back)
-com.locusable.admh.ui.settings.SettingsScaffold(bottomBar = {
-    com.locusable.admh.ui.settings.SettingsBottomBack(appText(R.string.all_day_memory), back)
-}) { padding ->
+CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
+com.locusable.admh.ui.settings.SettingsScaffold(onBack = back) { padding ->
     com.locusable.admh.ui.components.AppCollectionList(listState, padding, header = {
-        com.locusable.admh.ui.settings.SettingsPageTitle(title, actions = {
-            if (topic.closed) TextButton(enabled = !regrouping, onClick = {
-                regrouping = true
-                regroupFeedback = null
-                regroupScope.launch {
-                    try {
-                        val count = com.locusable.admh.application.memory.TopicRegrouping.regroup(context, topic)
-                        if (count > 0) back() else regroupFeedback = R.string.memory_topic_regroup_no_split
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        regroupFeedback = R.string.memory_topic_regroup_failed
-                    } finally {
-                        regrouping = false
-                    }
-                }
-            }) { Text(appText(if (regrouping) R.string.memory_topic_regroup_running else R.string.memory_topic_regroup)) }
-        })
-        regroupFeedback?.let { Text(appText(it), style = MaterialTheme.typography.bodySmall) }
+        com.locusable.admh.ui.settings.SettingsPageTitle(title, highlightVocabulary = true)
         com.locusable.admh.ui.components.AppSearchField(query, { query = it.take(300) }, appText(R.string.collection_search))
         Text(time, style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }) {
         if (topic.summary.isNotBlank()) {
             item(key = "topic-summary") {
-                SelectionContainer {
-                    Text(topic.summary, style = MaterialTheme.typography.bodyMedium)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = AppShapes.container,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    Column(Modifier.padding(com.locusable.admh.ui.components.CollectionCardPadding),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(appText(R.string.memory_topic_summary), Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.titleSmall)
+                        SelectionContainer {
+                            Text(com.locusable.admh.ui.components.searchHighlight(topic.summary), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                 }
             }
         }
+        if (groups.isNotEmpty()) item(key = "transcript-heading") {
+            Text(appText(R.string.memory_view_original), Modifier.padding(top = 4.dp).semantics { heading() },
+                style = MaterialTheme.typography.titleSmall)
+        }
         groups.forEach { parts ->
             item(key = parts.first().id, contentType = "transcript") {
-                CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
-                    MemoryTranscriptCard(parts, speakerRecognition)
-                }
+                MemoryTranscriptCard(parts, speakerRecognition)
             }
         }
         if (failed) item(key = "error") {
@@ -235,4 +232,5 @@ com.locusable.admh.ui.settings.SettingsScaffold(bottomBar = {
         }
     }
     }
+}
 }

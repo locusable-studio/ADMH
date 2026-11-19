@@ -15,7 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun FeatureSettings(onVocabulary: () -> Unit) {
+internal fun FeatureSettings(onVocabulary: () -> Unit, onHighlightVocabulary: (() -> Unit)? = null) {
     val context = LocalContext.current
     val hideShort = rememberHideShortMemories()
     val showAudioTags = rememberShowAudioTags()
@@ -28,6 +28,9 @@ internal fun FeatureSettings(onVocabulary: () -> Unit) {
     val automaticReminders = com.locusable.admh.data.settings.AutomaticReminderPreferences.rememberEnabled()
     SettingsGroup {
         SettingsRow(appText(R.string.custom_vocabulary), appText(R.string.custom_vocabulary_hint), onClick = onVocabulary)
+        if (onHighlightVocabulary != null) {
+            SettingsRow(appText(R.string.highlight_vocabulary), appText(R.string.highlight_vocabulary_hint), onClick = onHighlightVocabulary)
+        }
         OptionSwitch(appText(R.string.automatic_reminders), appText(R.string.automatic_reminders_hint), automaticReminders) {
             com.locusable.admh.data.settings.AutomaticReminderPreferences.setEnabled(context, it)
         }
@@ -64,6 +67,7 @@ internal fun FeatureSettings(onVocabulary: () -> Unit) {
 @Composable
 private fun AutomaticReminderAccess() {
     val context = LocalContext.current
+    val activity = androidx.activity.compose.LocalActivity.current
     var notifications by remember { mutableStateOf(com.locusable.admh.reminders.ReminderManager.notificationsAllowed(context)) }
     var exact by remember { mutableStateOf(com.locusable.admh.reminders.ReminderManager.exactAllowed(context)) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
@@ -72,11 +76,14 @@ private fun AutomaticReminderAccess() {
     }
     val requestNotifications = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { notifications = com.locusable.admh.reminders.ReminderManager.notificationsAllowed(context) }
+    ) { granted ->
+        notifications = com.locusable.admh.reminders.ReminderManager.notificationsAllowed(context)
+        openNotificationSettingsAfterDenial(activity, granted)
+    }
     com.locusable.admh.reminders.ReminderAccess(notifications, exact, onNotifications = {
-        if (android.os.Build.VERSION.SDK_INT >= 33) requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        else openPermissionSettings(context, android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+        openReminderNotificationAccess(context) {
+            requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
     }, onExact = {
         if (android.os.Build.VERSION.SDK_INT >= 31) openPermissionSettings(context,
             android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,

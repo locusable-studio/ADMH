@@ -26,6 +26,14 @@ class TodoReminderActionsTest {
         assertEquals("none", task.getString("reminderState"))
     }
 
+    @Test fun cancellingDoesNotReopenCompletedTasks() {
+        for (state in listOf("done", "completed")) {
+            val task = JSONObject().put("category", "todo").put("reminderState", state)
+            assertThrows(IllegalArgumentException::class.java) { TodoReminderActions.clear(task) }
+            assertEquals(state, task.getString("reminderState"))
+        }
+    }
+
     @Test fun cancellationIsExposedAsATypedCardOperation() {
         val args = JSONObject().put("key", "cancel-alarm").put("changes", JSONArray().put(JSONObject()
             .put("operation", "cancel_reminder").put("id", "task").put("revision", 1)))

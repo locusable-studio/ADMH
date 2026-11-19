@@ -1,6 +1,7 @@
 package com.locusable.admh.data.memory
 
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.data.RecordStorage
 import com.locusable.admh.data.inTransaction
@@ -52,13 +53,39 @@ internal object MemoryStore {
     } }
         if (changed) changes.value++
     }
+    internal fun timelineOriginals(
+        db: SQLiteDatabase, after: Long, until: Long, before: Long, beforeId: String, query: String,
+    ): List<MemorySegment> = db.rawQuery("""
+        SELECT m.id, m.session_id, m.started_at, m.ended_at, m.text,
+               m.speaker_id, m.speaker_status, m.speaker_score, p.name, p.is_self, m.audio_tags
+        FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id = m.speaker_id
+        WHERE m.started_at >= ? AND m.started_at < ?
+          AND (m.started_at, m.id) < (CAST(? AS INTEGER), ?)
+          AND (? = '' OR instr(lower(m.text), lower(?)) > 0)
+        ORDER BY m.started_at DESC, m.id DESC LIMIT 50
+    """.trimIndent(), arrayOf(after.toString(), until.toString(), before.toString(), beforeId, query, query)).use { rows ->
+        buildList {
+            while (rows.moveToNext()) {
+                val memory = MemorySegment(rows.getString(0), rows.getString(1), rows.getLong(2), rows.getLong(3), rows.getString(4))
+                add(memory.withSpeakerColumns(rows, 5))
+            }
+        }
+    }
+
+    private fun MemorySegment.withSpeakerColumns(cursor: Cursor, offset: Int): MemorySegment {
+        val name = cursor.getString(offset + 3)
+        val status = cursor.getString(offset + 1).let { if (it == "matched" && name == null) "unidentified" else it }
+        return copy(
+            speaker = com.locusable.admh.speaker.SpeakerMatch(cursor.getString(offset), status, cursor.getFloat(offset + 2)),
+            speakerName = name,
+            speakerIsSelf = cursor.getInt(offset + 4) == 1,
+            audioTags = cursor.getString(offset + 5)?.let { com.locusable.admh.domain.memory.AudioTags.fromJson(JSONObject(it)) },
+        )
+    }
+
     fun withSpeaker(db: SQLiteDatabase, row: MemorySegment): MemorySegment = db.rawQuery(
         "SELECT m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self,m.audio_tags FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id=m.speaker_id WHERE m.id=?", arrayOf(row.id)).use { c ->
-        if (!c.moveToFirst()) row else {
-            val status = c.getString(1).let { if (it == "matched" && c.isNull(3)) "unidentified" else it }
-            row.copy(speaker = com.locusable.admh.speaker.SpeakerMatch(c.getString(0),status,c.getFloat(2)), speakerName=c.getString(3), speakerIsSelf=c.getInt(4)==1,
-                audioTags = c.getString(5)?.let { com.locusable.admh.domain.memory.AudioTags.fromJson(JSONObject(it)) })
-        }
+        if (c.moveToFirst()) row.withSpeakerColumns(c, 0) else row
     }
     fun read(db: SQLiteDatabase, id: String): MemorySegment? = db.rawQuery(
         "SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE id = ?", arrayOf(id)
@@ -135,7 +162,8 @@ internal object MemoryStore {
                 .put("aiState", "ready").put("revision", 0).put("archived", false).put("vectorEligible", true)
                 .put("zoneId", java.time.ZoneId.systemDefault().id).put("summaryId", batch.id)
         }.toMap()
-        val automaticReminders = com.locusable.admh.data.settings.AutomaticReminderPreferences.enabled(context)
+        val automaticReminders = com.locusable.admh.data.settings.AutomaticReminderPreferences.enabled(context) &&
+            com.locusable.admh.reminders.ReminderManager.notificationsAllowed(context)
         val now = System.currentTimeMillis()
         records.filterKeys { id -> cards.none { it.optString("_target") == id } }.values.forEach { card ->
             com.locusable.admh.domain.memory.AutomaticMemoryReminder.apply(card, automaticReminders, now)

@@ -3,11 +3,9 @@ package com.locusable.admh.ui.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -56,14 +54,8 @@ internal fun AiSetupScreen(initialStep: Int = 0, onFinish: () -> Unit) {
     }
     BackHandler { if (step > 0) step-- }
     MaterialTheme {
-        SettingsScaffold(bottomBar = if (step > 0) ({
-            SettingsBottomBack(appText(titles[step - 1])) { step-- }
-        }) else null) { padding ->
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
-                    .verticalScroll(key(step) { rememberScrollState() }).padding(padding),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SettingsPageTitle(appText(titles[step]))
+        SettingsScaffold(onBack = if (step > 0) ({ step-- }) else null) { padding ->
+            SettingsPage(appText(titles[step]), padding, scroll = key(step) { rememberScrollState() }) {
                     Text(appText(R.string.setup_step, step + 1, titles.size),
                         Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -94,7 +86,6 @@ internal fun AiSetupScreen(initialStep: Int = 0, onFinish: () -> Unit) {
                             onClick = { if (step == 4) onFinish() else step++ })
                     }
 
-                }
             }
         }
     }
