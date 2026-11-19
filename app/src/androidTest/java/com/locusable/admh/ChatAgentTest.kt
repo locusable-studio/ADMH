@@ -84,6 +84,48 @@ class ChatAgentTest {
         }
     }
 
+    @Test fun reminderToolRequiresDateTimeSkillThenSchedulesTodo() = runBlocking {
+        isolated { context, source ->
+            val time = java.time.OffsetDateTime.now().plusHours(1).withNano(0)
+            var step = 0
+            lateinit var id: String
+            lateinit var reminder: JSONObject
+            val result = runner(context, source) { _, _, request -> when (step++) {
+                0 -> {
+                    val data = JSONObject().put("content", "提交报告").put("due_at", JSONObject.NULL)
+                        .put("time_complete", false).put("needs_confirmation", true)
+                    response("apply_changes", changes("create", JSONObject().put("operation", "create")
+                        .put("structured", JSONObject().put("category", "todo").put("data", data))))
+                }
+                1 -> {
+                    id = lastOutput(request).getJSONArray("notes").getJSONObject(0).getString("id")
+                    response("read_note", JSONObject().put("id", id))
+                }
+                2 -> {
+                    reminder = JSONObject().put("key", "schedule-report").put("id", id)
+                        .put("revision", lastOutput(request).getInt("revision")).put("reminderTime", time.toString())
+                    response("set_reminder", reminder)
+                }
+                3 -> {
+                    assertTrue(lastOutput(request).toString().contains("resolve_datetime"))
+                    response("skill", JSONObject().put("name", "resolve_datetime"))
+                }
+                4 -> {
+                    assertEquals("resolve_datetime", lastOutput(request).getString("name"))
+                    response("set_reminder", reminder)
+                }
+                else -> {
+                    assertEquals("committed", lastOutput(request).getString("status"))
+                    response("finish", JSONObject().put("message", "已设置提醒。"))
+                }
+            } }.run()
+            assertEquals(RunState.COMPLETED, result)
+            val saved = checkNotNull(CardRepository.get(context, id))
+            assertEquals("scheduled", saved.reminderState)
+            assertEquals(time.toInstant().toEpochMilli(), saved.reminderAt)
+        }
+    }
+
     @Test fun retryingAnEditReturnsItsReceiptBeforeCheckingTheOldRevision() = runBlocking {
         isolated { context, source ->
             var step = 0

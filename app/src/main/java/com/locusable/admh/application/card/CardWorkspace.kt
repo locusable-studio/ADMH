@@ -20,6 +20,28 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal class CardWorkspace(private val context: Context) {
+    fun setReminder(db: SQLiteDatabase, run: AgentRun, call: ToolCall): ToolResult {
+        val loaded = db.rawQuery(
+            "SELECT arguments FROM harness_call WHERE run_id = ? AND name = 'skill' AND result IS NOT NULL",
+            arrayOf(run.id),
+        ).use { cursor ->
+            generateSequence { if (cursor.moveToNext()) JSONObject(cursor.getString(0)) else null }
+                .any { it.optString("name") == com.locusable.admh.application.intake.DateTimeSkill.definition.name }
+        }
+        require(loaded) { "请先调用 skill 加载 resolve_datetime，再根据原话和发言时间解析提醒时间" }
+        val change = JSONObject(call.arguments.toString()).apply {
+            remove("key")
+            put("operation", "set_reminder")
+        }
+        val args = JSONObject().put("key", call.arguments.getString("key")).put("changes", JSONArray().put(change))
+        val result = apply(db, run, call, plan(db, run, call.copy(arguments = args), emptyMap()))
+        if (result.output.optString("status") == "committed") {
+            result.output.put("reminderTime", change.getString("reminderTime"))
+                .put("notifications_allowed", com.locusable.admh.reminders.ReminderManager.notificationsAllowed(context))
+        }
+        return result
+    }
+
     suspend fun prepare(call: ToolCall, run: AgentRun): Map<Int, JSONObject> {
         if (call.name != "apply_changes") return emptyMap()
         if (com.locusable.admh.data.session.SessionStore.locked(context) { db ->
@@ -94,7 +116,8 @@ internal class CardWorkspace(private val context: Context) {
         val noteIds = mutableListOf<String>()
         for (index in 0 until changes.length()) {
             val change = changes.getJSONObject(index)
-            require(change.keys().asSequence().all { it in setOf("operation", "id", "revision", "content", "title", "tags", "edits", "sources", "memory_sources", "structured") })
+            require(change.keys().asSequence().all { it in setOf("operation", "id", "revision", "content", "title", "tags", "edits", "sources", "memory_sources", "structured") ||
+                (call.name == "set_reminder" && it == "reminderTime") })
             val operation = change.getString("operation")
             val creating = operation == "create"
             val id = if (creating) "${System.currentTimeMillis()}-${UUID.randomUUID()}" else change.getString("id")
@@ -197,6 +220,18 @@ internal class CardWorkspace(private val context: Context) {
                     history.put(JSONObject().put("run_id", run.id).put("source_id", run.sourceId).put("call_id", call.id)
                         .put("sources", JSONArray(provenance)).put("at", System.currentTimeMillis()))
                     note.put("provenance", history).put("vectorEligible", true)
+                }
+                "set_reminder" -> {
+                    require(call.name == "set_reminder") { "请使用 set_reminder 设置提醒" }
+                    val todo = checkNotNull(record)
+                    require(todo.category == "todo" && !todo.archived && !todo.todoCompleted) { "请选择未完成的待办" }
+                    val at = try {
+                        java.time.OffsetDateTime.parse(change.getString("reminderTime")).toInstant().toEpochMilli()
+                    } catch (_: java.time.DateTimeException) {
+                        error("reminderTime 必须包含日期、时刻和 UTC 偏移")
+                    }
+                    require(at > System.currentTimeMillis()) { "提醒时间必须晚于当前时间" }
+                    note.put("reminderAt", at).put("reminderState", "scheduled").put("reminderText", todo.todoTitle)
                 }
                 "cancel_reminder" -> {
                     requireOnlyOperation(change)

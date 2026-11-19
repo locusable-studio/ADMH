@@ -41,6 +41,8 @@ internal object ChatAgentProtocol {
                 "offset" to integer(), "limit" to integer(), required = listOf("query")),
             "read_note" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to integer(), required = listOf("id")),
             "apply_changes" to JsonSchema.obj("key" to JsonSchema.string(), "changes" to JsonSchema.array(change)),
+            "set_reminder" to JsonSchema.obj("key" to JsonSchema.string(), "id" to JsonSchema.string(),
+                "revision" to integer(), "reminderTime" to JsonSchema.string()),
             "undo_changes" to JsonSchema.obj("change_id" to JsonSchema.string()),
             "list_changes" to JsonSchema.obj("offset" to integer(), required = emptyList()),
             "recall_conversation" to JsonSchema.obj("query" to JsonSchema.string(), "offset" to integer(),

@@ -194,6 +194,7 @@ internal class ChatAgent(
                         "search_notes" -> ToolResult(checkNotNull(search))
                         "read_note" -> workspace.read(db, active, call.arguments)
                         "apply_changes" -> workspace.apply(db, active, call, workspace.plan(db, active, call, prepared))
+                        "set_reminder" -> workspace.setReminder(db, active, call)
                         "undo_changes" -> workspace.apply(db, active, call, workspace.undoPlan(db, active, call.arguments.getString("change_id")))
                         "list_changes" -> {
                             val offset = call.arguments.optInt("offset", 0)
