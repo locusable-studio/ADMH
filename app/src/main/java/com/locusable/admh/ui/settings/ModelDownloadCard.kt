@@ -13,6 +13,7 @@ internal fun ModelDownloadCard(store: SpeechModelStore, standalone: Boolean = fa
         if (standalone) "SenseVoice Small" else appText(R.string.speech_model), SpeechModelStore.SIZE, state == ModelState.Ready,
         progress = (state as? ModelState.Downloading)?.bytes, verifying = state == ModelState.Verifying,
         error = (state as? ModelState.Failed)?.message, compact = compact,
+        updateAvailable = store.updateAvailable,
         onDownload = store::download, onCancel = store::cancel)
 }
 

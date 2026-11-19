@@ -132,8 +132,9 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                     appText(R.string.settings), Modifier.size(20.dp))
             }
         })
+        com.locusable.admh.ui.settings.ModelUpdateNotice(voice.models) { onOpenPrerequisite("模型设置") }
         com.locusable.admh.ui.settings.CapturePrerequisites(
-            speechMissing = speechState != com.locusable.admh.speech.ModelState.Ready,
+            speechMissing = speechState != com.locusable.admh.speech.ModelState.Ready && !voice.models.updateAvailable,
             permissions = requiredPermissions, onOpen = onOpenPrerequisite)
         Surface(Modifier.fillMaxWidth(), shape = com.locusable.admh.ui.components.AppShapes.container,
             color = MaterialTheme.colorScheme.primaryContainer,

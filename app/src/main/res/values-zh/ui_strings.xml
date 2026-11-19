@@ -1,4 +1,8 @@
 <resources>
+    <string name="update_local_model">更新模型</string>
+    <string name="local_model_updates_available">本地模型有更新</string>
+    <string name="dismiss_model_update_notice">关闭提示</string>
+    <string name="model_update_name_separator">、</string>
     <string name="memory_topic_regroup">重新拆分</string>
     <string name="memory_topic_regroup_running">正在检查主题…</string>
     <string name="memory_topic_regroup_no_split">未发现可以分开的独立事项。</string>

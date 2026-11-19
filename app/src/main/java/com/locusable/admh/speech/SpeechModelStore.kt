@@ -22,9 +22,14 @@ class SpeechModelStore private constructor(context: Context) {
     private val directory = com.locusable.admh.data.AppStorage.directory(context, "models/speech").apply { mkdirs() }
     val model = File(directory, "model.int8.onnx")
     val tokens = File(directory, "tokens.txt")
+    private val marker = File(directory, "version")
+    @Volatile private var installedVersion = if (marker.isFile) runCatching { marker.readText().trim() }.getOrNull()
+        else LEGACY_VERSION.takeIf { model.isFile && tokens.isFile }
+    val updateAvailable: Boolean get() = installedVersion != null && installedVersion != VERSION && state.value != ModelState.Ready
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutableState = MutableStateFlow<ModelState>(
-        if (FILES.all { File(directory, it.name).length() == it.size }) ModelState.Ready else ModelState.Missing
+        if (installedVersion == VERSION && FILES.all { File(directory, it.name).length() == it.size })
+            ModelState.Ready else ModelState.Missing
     )
     val state = mutableState.asStateFlow()
     private var job: Job? = null
@@ -38,7 +43,7 @@ class SpeechModelStore private constructor(context: Context) {
                 var completed = 0L
                 for (spec in FILES) {
                     val target = File(directory, spec.name)
-                    if (target.length() == spec.size) {
+                    if (!updateAvailable && target.length() == spec.size) {
                         completed += spec.size
                         continue
                     }
@@ -86,6 +91,8 @@ class SpeechModelStore private constructor(context: Context) {
                         partial.delete()
                     }
                 }
+                marker.writeText(VERSION)
+                installedVersion = VERSION
                 mutableState.value = ModelState.Ready
             } catch (error: CancellationException) {
                 mutableState.value = ModelState.Missing
@@ -111,6 +118,8 @@ fun remove() {
                     val file = File(directory, spec.name)
                     check(!file.exists() || file.delete()) { "无法移除语音模型，请重试" }
                 }
+                check(!marker.exists() || marker.delete())
+                installedVersion = null
             }
         } catch (error: CancellationException) { throw error }
         catch (_: Exception) { mutableState.value = ModelState.Failed("无法移除语音模型，请重试") }
@@ -118,6 +127,8 @@ fun remove() {
 }
 
     companion object {
+        const val VERSION = "sensevoice-2024-07-17"
+        private const val LEGACY_VERSION = "sensevoice-2024-07-17"
         const val SIZE = 239_549_735L
         private const val BASE_URL = "https://modelscope.cn/models/WEAAEW/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
         private data class ModelFile(val name: String, val size: Long, val sha256: String, val revision: String)

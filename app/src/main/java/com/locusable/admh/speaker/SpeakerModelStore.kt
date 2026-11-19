@@ -21,9 +21,11 @@ internal class SpeakerModelStore internal constructor(context: Context) {
     val model = File(directory, "model.onnx")
     val segmentation = File(directory, "segmentation.onnx")
     private val marker = File(directory, "verified-v1")
+    @Volatile private var installedVersion = if (marker.isFile) runCatching { marker.readText().trim() }.getOrNull() else null
+    val updateAvailable: Boolean get() = !installedVersion.isNullOrBlank() && installedVersion != VERSION && state.value != SpeakerModelState.Ready
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutableState = MutableStateFlow<SpeakerModelState>(
-        if (marker.isFile && FILES.all { File(directory, it.name).length() == it.size })
+        if (installedVersion == VERSION && FILES.all { File(directory, it.name).length() == it.size })
             SpeakerModelState.Ready else SpeakerModelState.Missing
     )
     val state = mutableState.asStateFlow()
@@ -35,7 +37,7 @@ internal class SpeakerModelStore internal constructor(context: Context) {
         job = scope.launch {
             try {
                 check(directory.mkdirs() || directory.isDirectory) { "无法创建模型目录" }
-                marker.delete()
+                if (!updateAvailable) marker.delete()
                 check(directory.usableSpace > SIZE + 16 * 1024 * 1024) { "请预留至少 52 MB 存储空间" }
                 var completed = 0L
                 for (spec in FILES) {
@@ -82,6 +84,7 @@ internal class SpeakerModelStore internal constructor(context: Context) {
                 }
                 ensureActive()
                 marker.writeText(VERSION)
+                installedVersion = VERSION
                 mutableState.value = SpeakerModelState.Ready
             } catch (error: CancellationException) {
                 clearIncompleteFiles()

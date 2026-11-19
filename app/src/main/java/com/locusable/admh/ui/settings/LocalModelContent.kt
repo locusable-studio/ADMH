@@ -13,6 +13,7 @@ import com.locusable.admh.ui.components.*
 internal fun LocalModelContent(
     name: String, size: Long, ready: Boolean, progress: Long? = null, verifying: Boolean = false,
     error: String? = null, compact: Boolean = false,
+    updateAvailable: Boolean = false,
     onDownload: () -> Unit, onCancel: (() -> Unit)? = null,
 ) {
     val megabytes = kotlin.math.round(size / 1_000_000.0).toLong()
@@ -33,7 +34,11 @@ internal fun LocalModelContent(
                 }
             }
             else -> {
-                AppPrimaryButton(appText(if (error != null) R.string.redownload else R.string.download_model), onClick = onDownload)
+                AppPrimaryButton(appText(when {
+                    updateAvailable -> R.string.update_local_model
+                    error != null -> R.string.redownload
+                    else -> R.string.download_model
+                }), onClick = onDownload)
             }
         }
     }
