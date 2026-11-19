@@ -57,16 +57,28 @@ internal fun CustomVocabularyPage(padding: PaddingValues, highlight: Boolean = f
     val scope = rememberCoroutineScope()
     fun persist(next: Map<String, String>) {
         if (saving) return
+        val original = terms
         saving = true
         saveFailed = false
         scope.launch {
             try {
-                val success = withContext(Dispatchers.IO) {
-                    if (highlight) HighlightVocabulary.save(context, next)
-                    else CustomVocabulary.save(context, next.keys.joinToString("\n"))
+                val (success, latest) = withContext(Dispatchers.IO) {
+                    if (highlight) synchronized(HighlightVocabulary) {
+                        val current = HighlightVocabulary.load(context)
+                        (current == original && HighlightVocabulary.save(context, next)) to current
+                    } else synchronized(CustomVocabulary) {
+                        val current = CustomVocabulary.words(CustomVocabulary.load(context)).associateWith { "" }
+                        (current == original && CustomVocabulary.save(context, next.keys.joinToString("\n"))) to current
+                    }
                 }
                 if (success) { terms = next; editing = null; deleting = false }
-                else saveFailed = true
+                else {
+                    if (latest != original) {
+                        terms = latest
+                        if (editing?.let { it.isNotEmpty() && it !in latest } == true) editing = null
+                    }
+                    saveFailed = true
+                }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { saveFailed = true }
             finally { saving = false }

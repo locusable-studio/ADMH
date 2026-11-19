@@ -202,7 +202,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                     },
                 )
             }
-            if (!compactComposer) Surface(
+            if (!typing) Surface(
                 Modifier.fillMaxWidth(),
                 shape = com.locusable.admh.ui.components.AppShapes.container,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,

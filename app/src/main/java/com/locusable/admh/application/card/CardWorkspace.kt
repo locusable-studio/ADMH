@@ -16,7 +16,6 @@ import com.locusable.admh.data.memory.TopicChanges
 import com.locusable.admh.data.session.AgentRun
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.session.ToolResult
-import com.locusable.admh.domain.authorization.ConfirmationSession
 import com.locusable.admh.domain.card.NoteText
 import java.util.UUID
 import org.json.JSONArray
@@ -399,7 +398,6 @@ internal class CardWorkspace(private val context: Context) {
     }
 
     private fun propose(db: SQLiteDatabase, run: AgentRun, call: ToolCall, plan: JSONObject): ToolResult {
-        val expires = System.currentTimeMillis() + 300_000
         val snapshots = plan.getJSONArray("snapshots")
         val notes = plan.getJSONArray("note_ids")
         val roots = (0 until snapshots.length()).associate {
@@ -421,14 +419,7 @@ internal class CardWorkspace(private val context: Context) {
             val note = checkNotNull(after ?: before)
             appText(action, note.optString("title").ifBlank { note.optString("text") }.take(160))
         }
-        val proposal = JSONObject().put("plan", plan).put("call_id", call.id).put("session", ConfirmationSession.current)
-            .put("expires_at", expires).put("input_count", run.inputCount).put("explicit_approval", true)
-        db.execSQL("UPDATE harness_run SET proposal = ? WHERE id = ?", arrayOf(proposal.toString(), run.id))
-        val root = checkNotNull(RecordStorage.metadata(context, run.sourceId))
-        root.put("operationConfirmation", JSONObject().put("session", ConfirmationSession.current).put("expiresAt", expires)
-            .put("harness", true).put("callId", call.id).put("changes", JSONArray(changes)))
-        RecordStorage.persist(context, run.sourceId, root)
-        return ToolResult(JSONObject().put("status", "awaiting_user").put("changes", JSONArray(changes)), RunState.WAITING_USER)
+        return SessionStore.proposeLocked(context, db, run, call, plan, changes)
     }
 
     private fun requireOnlyOperation(change: JSONObject) {

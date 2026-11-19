@@ -263,6 +263,21 @@ internal object SessionStore {
         ConversationVectors.changes.value++
     }
 
+    fun proposeLocked(context: Context, db: SQLiteDatabase, run: AgentRun, call: ToolCall,
+        plan: JSONObject, changes: List<String>): ToolResult {
+        val session = com.locusable.admh.domain.authorization.ConfirmationSession.current
+        val expires = System.currentTimeMillis() + 300_000
+        val summary = JSONArray(changes)
+        val proposal = JSONObject().put("plan", plan).put("call_id", call.id).put("session", session)
+            .put("expires_at", expires).put("input_count", run.inputCount).put("explicit_approval", true)
+        db.execSQL("UPDATE harness_run SET proposal = ? WHERE id = ?", arrayOf(proposal.toString(), run.id))
+        val root = checkNotNull(RecordStorage.metadata(context, run.sourceId))
+        root.put("operationConfirmation", JSONObject().put("session", session).put("expiresAt", expires)
+            .put("harness", true).put("callId", call.id).put("changes", summary))
+        RecordStorage.persist(context, run.sourceId, root)
+        return ToolResult(JSONObject().put("status", "awaiting_user").put("changes", summary), RunState.WAITING_USER)
+    }
+
     fun eventsLocked(db: SQLiteDatabase, session: String): JSONArray = db.rawQuery(
         "SELECT position, payload, run_id FROM harness_event WHERE session_id = ? ORDER BY position", arrayOf(session)
     ).use { cursor -> JSONArray().apply { while (cursor.moveToNext()) put(JSONObject(cursor.getString(1))

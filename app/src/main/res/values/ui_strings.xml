@@ -389,6 +389,7 @@
     <string name="approval_execute">Apply</string>
     <string name="approval_expired">This approval has expired</string>
     <string name="approval_delete_card">Delete “%1$s”</string>
+    <string name="approval_delete_vocabulary">Remove “%2$s” from %1$s</string>
     <string name="approval_create_card">Create “%1$s”</string>
     <string name="approval_complete_card">Complete “%1$s”</string>
     <string name="approval_update_card">Update “%1$s”</string>

@@ -16,6 +16,7 @@ internal object HighlightVocabulary {
 
     fun load(context: Context): Map<String, String> = load(memoryDisplayPreferences(context))
 
+    @Synchronized
     fun save(context: Context, terms: Map<String, String>): Boolean =
         memoryDisplayPreferences(context).edit().putString(KEY, JSONObject(terms).toString()).commit()
 

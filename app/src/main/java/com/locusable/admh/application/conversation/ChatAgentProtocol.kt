@@ -31,6 +31,8 @@ internal object ChatAgentProtocol {
         "search_notes" to "查找笔记或事项，返回可用于后续读取的卡片。",
         "read_note" to "按 ID 分页读取卡片及其当前版本。",
         "read_long_term_memory" to "读取设置中的完整长期记忆及其版本。",
+        "search_vocabulary" to "查询设置里的自定义词汇或高亮词汇。空 query 可分页列出词条，高亮词汇同时返回颜色。",
+        "change_vocabulary" to "添加、修改或删除设置中的一个词条。删除会等待用户确认。",
         "remember_preference" to "用合并、去重和压缩后的完整文本替换长期记忆。先读取最新版本，全文最多500字。",
         "apply_changes" to "提交卡片变更，删除卡片须确认。",
         "set_reminder" to "按卡片 ID 和版本提交提醒变更。",
@@ -70,6 +72,16 @@ internal object ChatAgentProtocol {
                 "offset" to integer(), "limit" to integer(), required = listOf("query")),
             "read_note" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to integer(), required = listOf("id")),
             "read_long_term_memory" to JsonSchema.obj(),
+            "search_vocabulary" to JsonSchema.obj(
+                "vocabulary" to JsonSchema.string("custom", "highlight"),
+                "query" to JsonSchema.string(), "offset" to integer(), "limit" to integer(),
+                required = listOf("vocabulary")),
+            "change_vocabulary" to JsonSchema.obj(
+                "vocabulary" to JsonSchema.string("custom", "highlight"),
+                "operation" to JsonSchema.string("create", "edit", "delete"),
+                "term" to JsonSchema.string(), "new_term" to JsonSchema.string(),
+                "color" to JsonSchema.string("RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "INDIGO", "PURPLE"),
+                required = listOf("vocabulary", "operation", "term")),
             "remember_preference" to JsonSchema.obj(
                 "revision" to integer(),
                 "text" to JsonSchema.string(),

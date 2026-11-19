@@ -164,6 +164,8 @@ internal class ChatAgent(
                             val memory = com.locusable.admh.data.session.ConversationMemory.read(context)
                             ToolResult(JSONObject().put("text", memory.text).put("revision", memory.revision))
                         }
+                        "search_vocabulary" -> VocabularyTools(context).search(call.arguments)
+                        "change_vocabulary" -> VocabularyTools(context).change(db, active, call)
                         "remember_preference" -> {
                             val revision = call.arguments.getLong("revision")
                             val memory = call.arguments.getString("text")
@@ -411,7 +413,9 @@ internal class ChatAgent(
                     if (decision == AuthorizationOutcome.APPROVE) {
                         require(current.optString("session") == ConfirmationSession.current && current.optLong("expires_at") > System.currentTimeMillis()) { "授权已过期，未执行变更" }
                         require(active.inputCount > current.getInt("input_count")) { "尚无新的用户授权" }
-                        workspace.apply(db, active, call, current.getJSONObject("plan"), approved = true)
+                        val plan = current.getJSONObject("plan")
+                        if (plan.has("vocabulary")) VocabularyTools(context).deleteApproved(plan)
+                        else workspace.apply(db, active, call, plan, approved = true)
                     } else ToolResult(JSONObject().put("status", "proposal_cancelled").put("reason", if (!stillValid) "授权已过期" else decision.name),
                         if (decision == AuthorizationOutcome.CANCEL) RunState.CANCELLED else RunState.RUNNING,
                         if (decision == AuthorizationOutcome.CANCEL) "已取消尚未执行的提案，之前完成的修改保留。" else "")

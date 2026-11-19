@@ -12,6 +12,7 @@ internal object CustomVocabulary {
     fun valid(text: String): Boolean = text.length <= 20_000 && words(text).let { list ->
         list.size <= 500 && list.all { it.length in 2..64 && it.any(Char::isLetter) && it.none(Char::isISOControl) }
     }
+    @Synchronized
     fun save(context: Context, text: String): Boolean {
         require(valid(text))
         return preferences(context).edit().putString("words", words(text).joinToString("\n")).commit()

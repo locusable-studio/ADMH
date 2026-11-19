@@ -390,6 +390,7 @@
     <string name="approval_execute">执行</string>
     <string name="approval_expired">确认已过期</string>
     <string name="approval_delete_card">删除「%1$s」</string>
+    <string name="approval_delete_vocabulary">从%1$s删除「%2$s」</string>
     <string name="approval_create_card">新建「%1$s」</string>
     <string name="approval_complete_card">完成「%1$s」</string>
     <string name="approval_update_card">修改「%1$s」</string>
