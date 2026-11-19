@@ -49,8 +49,8 @@ internal fun CustomVocabularyPage(padding: PaddingValues) {
         })
         if (words.isNotEmpty()) AppSearchField(query, { query = it }, appText(R.string.custom_vocabulary_search))
     }) {
-        if (visible.isEmpty()) item {
-            AppEmptyState(appText(if (words.isEmpty()) R.string.custom_vocabulary_empty else R.string.custom_vocabulary_no_results))
+        if (words.isNotEmpty() && visible.isEmpty()) item {
+            AppEmptyState(appText(R.string.custom_vocabulary_no_results))
         }
         items(visible, key = { it }) { word ->
             SettingsGroup {

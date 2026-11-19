@@ -48,7 +48,6 @@ internal fun SpeakersScreen(padding: PaddingValues, editingId: String?, onEdit: 
                     onDelete = selected?.let { { deleting = it } })
             }
         } else if (editingId == null) {
-            if (loaded && profiles.isEmpty()) AppEmptyState(appText(R.string.speaker_empty))
             if (profiles.isNotEmpty()) SettingsGroup {
                 profiles.forEach { profile ->
                     SettingsRow(profile.name, if (profile.isSelf) appText(R.string.speaker_self) else
