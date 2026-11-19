@@ -36,6 +36,7 @@
     <string name="speaker_check_busy">上一次声纹计算正在结束，请稍后重新检查。</string>
     <string name="speaker_check_failed">声纹模型运行失败，录音已保留，请重试。</string>
     <string name="speaker_recognition">声纹识别（Beta）</string>
+    <string name="speaker_recognition_hint">用已录入的声纹识别新录音中的说话人，并在转写中显示姓名。</string>
     <string name="warm_speaker_model">提前加载声纹模型</string>
     <string name="warm_speaker_description">减少首次处理等待，会增加内存占用</string>
 </resources>

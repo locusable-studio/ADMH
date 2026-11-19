@@ -348,7 +348,7 @@
     <string name="custom_vocabulary_edit">Edit term</string>
     <string name="custom_vocabulary_delete">Delete term</string>
     <string name="custom_vocabulary_search">Search terms</string>
-    <string name="custom_vocabulary_empty">No terms yet. Add a name that is often transcribed incorrectly.</string>
+    <string name="custom_vocabulary_empty">No terms yet.</string>
     <string name="custom_vocabulary_no_results">No matching terms</string>
     <string name="custom_vocabulary_duplicate">This term already exists</string>
     <string name="storage_access_title">All files access</string>

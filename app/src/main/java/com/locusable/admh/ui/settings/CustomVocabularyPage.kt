@@ -47,10 +47,6 @@ internal fun CustomVocabularyPage(padding: PaddingValues) {
             Text("${words.size}/500", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         })
-        AppSupportingText(appText(R.string.custom_vocabulary_hint))
-        AppPrimaryButton(appText(R.string.custom_vocabulary_add), enabled = words.size < 500 && !saving) {
-            editing = ""; draft = ""; deleting = false
-        }
         if (words.isNotEmpty()) AppSearchField(query, { query = it }, appText(R.string.custom_vocabulary_search))
     }) {
         if (visible.isEmpty()) item {
@@ -61,6 +57,11 @@ internal fun CustomVocabularyPage(padding: PaddingValues) {
                 SettingsRow(word, onClick = {
                     if (!saving) { editing = word; draft = word; deleting = false }
                 })
+            }
+        }
+        item {
+            AppPrimaryButton(appText(R.string.custom_vocabulary_add), enabled = words.size < 500 && !saving) {
+                editing = ""; draft = ""; deleting = false
             }
         }
     }

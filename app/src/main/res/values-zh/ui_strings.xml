@@ -349,7 +349,7 @@
     <string name="custom_vocabulary_edit">编辑词汇</string>
     <string name="custom_vocabulary_delete">删除词汇</string>
     <string name="custom_vocabulary_search">搜索词汇</string>
-    <string name="custom_vocabulary_empty">还没有词汇，添加一个经常被识别错的名字试试。</string>
+    <string name="custom_vocabulary_empty">暂无词汇</string>
     <string name="custom_vocabulary_no_results">没有匹配的词汇</string>
     <string name="custom_vocabulary_duplicate">这个词汇已存在</string>
     <string name="storage_access_title">全部文件访问</string>

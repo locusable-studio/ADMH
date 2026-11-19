@@ -27,11 +27,11 @@ internal fun FeatureSettings(onVocabulary: () -> Unit) {
     var updatingAudioRetention by remember { mutableStateOf(false) }
     val automaticReminders = com.locusable.admh.data.settings.AutomaticReminderPreferences.rememberEnabled()
     SettingsGroup {
-        SettingsRow(appText(R.string.custom_vocabulary), onClick = onVocabulary)
+        SettingsRow(appText(R.string.custom_vocabulary), appText(R.string.custom_vocabulary_hint), onClick = onVocabulary)
         OptionSwitch(appText(R.string.automatic_reminders), appText(R.string.automatic_reminders_hint), automaticReminders) {
             com.locusable.admh.data.settings.AutomaticReminderPreferences.setEnabled(context, it)
         }
-        OptionSwitch(appText(R.string.speaker_recognition), "", speakerRecognition) {
+        OptionSwitch(appText(R.string.speaker_recognition), appText(R.string.speaker_recognition_hint), speakerRecognition) {
             com.locusable.admh.data.settings.SpeakerRecognitionPreferences.setEnabled(context, it)
         }
         OptionSwitch(appText(R.string.show_audio_tags), appText(R.string.show_audio_tags_hint), showAudioTags) {

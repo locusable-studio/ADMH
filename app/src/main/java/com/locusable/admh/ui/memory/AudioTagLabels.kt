@@ -1,18 +1,14 @@
 package com.locusable.admh.ui.memory
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -21,7 +17,7 @@ import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.domain.memory.AudioTags
@@ -77,26 +73,23 @@ internal fun AudioTaggedTranscript(text: AnnotatedString, tags: AudioTags?) {
 
 @Composable
 private fun audioTag(label: String, description: String): InlineTextContent {
-    val style = MaterialTheme.typography.labelSmall
-    val size = rememberTextMeasurer().measure(label, style = style).size
+    val text = "#$label"
+    val style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 16.sp)
+    val size = rememberTextMeasurer().measure(text, style = style).size
     val placeholder = with(LocalDensity.current) {
         Placeholder(
-            width = (size.width.toDp() + 10.dp).toSp(),
-            height = (size.height.toDp() + 2.dp).toSp(),
+            width = size.width.toSp(),
+            height = size.height.toSp(),
             placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
         )
     }
     return InlineTextContent(placeholder) {
-        Surface(
+        Box(
             modifier = Modifier.fillMaxSize().clearAndSetSemantics { contentDescription = description },
-            shape = RoundedCornerShape(50),
-            color = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(label, style = style, maxLines = 1, softWrap = false)
-            }
+            Text(text, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, softWrap = false)
         }
     }
 }
