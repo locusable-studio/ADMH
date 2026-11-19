@@ -151,6 +151,7 @@ internal object ConversationCoordinator {
         }
         operationNotice.value = null
         RecordStorage.invalidate()
+        ConversationMemoryWorker.enqueue(context)
     }
 
     internal suspend fun prepareNextTurn(context: Context, current: CardRecord?, beforeTurnAt: Long? = null): CardRecord? {
@@ -229,6 +230,15 @@ internal object ConversationCoordinator {
     private fun clarification(root: JSONObject, record: CardRecord): ClarificationPrompt? {
         if (record.agentSessionId.isBlank() || record.archived || record.aiState != "needs_confirmation") return null
         val review = root.optJSONObject("intakeReview") ?: return null
+        val authorization = root.optJSONObject("operationConfirmation")
+        if (authorization?.optBoolean("harness") == true) {
+            if (authorization.optString("session") != ConfirmationSession.current ||
+                authorization.optLong("expiresAt") <= System.currentTimeMillis()) return null
+            return ClarificationPrompt(
+                "authorization:${record.id}:${record.revision}",
+                listOf(appText(R.string.operation_confirm_action), appText(R.string.cancel)),
+            )
+        }
         val storedOptions = review.optJSONArray("options")
         val id = review.optString("questionId").ifBlank {
             if (storedOptions == null) return null

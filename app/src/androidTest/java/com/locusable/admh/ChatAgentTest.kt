@@ -8,8 +8,10 @@ import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.application.conversation.ChatAgent
 import com.locusable.admh.application.conversation.ConversationCoordinator
+import com.locusable.admh.application.conversation.ConversationMemoryWorker
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.ClarificationAnswer
 import java.io.File
@@ -54,6 +56,52 @@ class ChatAgentTest {
     }
     private fun runner(context: Context, source: CardRecord, request: suspend (AiConfig, AiProfile, JSONObject) -> String) =
         ChatAgent(context, source, config, request = request, ready = { true })
+
+    @Test fun longTermMemoryIsExtractedAndManualEditsWinOverAnInFlightModelResult() = runBlocking {
+        isolated { context, source ->
+            fun extraction(request: JSONObject, quote: String, memory: String): String {
+                val input = request.getJSONArray("input")
+                val transcript = JSONObject(input.getJSONObject(0).getString("content")).getString("transcript")
+                assertTrue(transcript.contains(quote))
+                assertTrue(transcript.contains("ASSISTANT: 知道了"))
+                assertEquals(2048, request.getInt("max_output_tokens"))
+                return response("extract_conversation_memory", JSONObject().put("entries", JSONArray()
+                    .put(JSONObject().put("description", "边缘资料").put("body", "不应写入").put("importance", 3))
+                    .put(JSONObject().put("description", "寒暄").put("body", "你好呀,吃了吗").put("importance", 8))
+                    .put(JSONObject().put("description", memory).put("body", memory).put("type", "feedback").put("evidence", quote))))
+            }
+            assertEquals(RunState.COMPLETED, runner(context, source) { _, _, _ ->
+                response("finish", JSONObject().put("message", "知道了"))
+            }.run())
+            val through = SessionStore.locked(context, ConversationMemory::latestPosition)
+            ConversationMemoryWorker.extract(context, through, config) { _, _, _ ->
+                error("An open conversation must not be extracted")
+            }
+            ConversationCoordinator.closeConversation(context)
+            ConversationMemoryWorker.extract(context, through, config) { _, _, request ->
+                extraction(request, "不覆盖原始资料", "整理资料时保留原文")
+            }
+            assertEquals("- 整理资料时保留原文", ConversationMemory.read(context).text)
+
+            val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "今后先写结论", harness = true))
+            assertEquals(RunState.COMPLETED, runner(context, checkNotNull(CardRepository.get(context, id))) { _, _, request ->
+                val input = request.getJSONArray("input")
+                assertEquals("- 整理资料时保留原文",
+                    JSONObject(input.getJSONObject(0).getString("content")).getString("longTermMemory"))
+                response("finish", JSONObject().put("message", "知道了"))
+            }.run())
+            val next = SessionStore.locked(context, ConversationMemory::latestPosition)
+            ConversationCoordinator.closeConversation(context)
+            ConversationMemoryWorker.extract(context, next, config) { _, _, request ->
+                ConversationMemory.save(context, "手动偏好\n  保留我的格式")
+                extraction(request, "今后先写结论", "先写结论")
+            }
+            assertEquals("手动偏好\n  保留我的格式", ConversationMemory.read(context).text)
+            ConversationMemoryWorker.extract(context, next, config) { _, _, _ ->
+                error("Manual save must supersede this historical batch")
+            }
+        }
+    }
 
     @Test fun clarificationOptionResumesTheOriginalRunAndRejectsStaleSelection() = runBlocking {
         isolated { context, source ->

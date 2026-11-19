@@ -59,6 +59,7 @@
     <string name="income">收入</string>
     <string name="expense">支出</string>
     <string name="cancel">取消</string>
+    <string name="operation_confirm_action">确认</string>
     <string name="recording_no_speech">没有听清，点麦克风再说一次。</string>
     <string name="recording_cancelled">本次录音已取消。</string>
     <string name="save">保存</string>
@@ -367,6 +368,10 @@
     <string name="capture_off_status">录音已关闭</string>
     <string name="chat_voice_finish">结束语音输入</string>
     <string name="settings_preferences_section">偏好</string>
+    <string name="long_term_memory">长期记忆</string>
+    <string name="long_term_memory_description">助手会在以后的聊天中参考这份内容，也会从聊天中补充长期有用的信息。以你保存的内容为准。</string>
+    <string name="long_term_memory_save_failed">保存长期记忆失败，请重试。</string>
+    <string name="long_term_memory_limit">最多可保存 %1$d 个字符。</string>
     <string name="settings_maintenance_section">系统与维护</string>
     <string name="open_search">打开搜索</string>
     <string name="close_search">关闭搜索</string>

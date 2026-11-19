@@ -11,6 +11,7 @@ import com.locusable.admh.data.memory.createMemoryTables
 import com.locusable.admh.data.memory.createMemoryTopics
 import com.locusable.admh.data.memory.createMemoryVectors
 import com.locusable.admh.data.memory.createStandaloneMemories
+import com.locusable.admh.data.memory.createStandaloneRegroupProtection
 import com.locusable.admh.data.session.createConversationVectors
 import com.locusable.admh.data.session.createSessionTables
 import com.locusable.admh.data.session.createTaskSessions
@@ -21,7 +22,7 @@ import org.json.JSONObject
 
 /** The recording store serializes access. Only one database handle is needed per app process. */
 internal class RecordingDatabase private constructor(context: Context, path: String) :
-    SQLiteOpenHelper(context, path, null, 20) {
+    SQLiteOpenHelper(context, path, null, 21) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -98,9 +99,11 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion in 18..19 && newVersion == 20) { "数据库版本不匹配：$oldVersion，当前版本：$newVersion" }
+        require(oldVersion in 18..20 && newVersion == 21) { "数据库版本不匹配：$oldVersion，当前版本：$newVersion" }
         if (oldVersion == 18) db.execSQL("DROP INDEX IF EXISTS speaker_self")
-        db.execSQL("ALTER TABLE ambient_memory ADD COLUMN audio_tags TEXT")
+        if (oldVersion < 20) db.execSQL("ALTER TABLE ambient_memory ADD COLUMN audio_tags TEXT")
+        db.execSQL("ALTER TABLE memory_topic_standalone ADD COLUMN dissolve_token TEXT")
+        db.createStandaloneRegroupProtection()
     }
 
     fun sourceIds(): List<String> = readableDatabase.rawQuery(

@@ -2,6 +2,7 @@ package com.locusable.admh.data.memory
 
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.tools.canonicalJson
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -10,7 +11,7 @@ internal object TopicChanges {
         val before = requireNotNull(snapshot(db, id)) { "主题不存在" }
         require(before.getInt("revision") == revision) { "主题版本已变化，请重新读取" }
         val after = JSONObject(before.toString()).put("revision", revision + 1)
-        if (title == null) after.put("present", false)
+        if (title == null) after.put("present", false).put("dissolve_token", UUID.randomUUID().toString())
         else {
             val name = title.trim()
             require(name.isNotEmpty() && name.length <= 100) { "主题标题须为 1 至 100 个字符" }
@@ -25,6 +26,7 @@ internal object TopicChanges {
         val before = change.getJSONObject("after")
         val after = JSONObject(change.getJSONObject("before").toString())
             .put("revision", before.getInt("revision") + 1)
+        if (!after.getBoolean("present")) after.put("dissolve_token", UUID.randomUUID().toString())
         return change(change.getString("id"), before, after)
     }
 
@@ -35,13 +37,15 @@ internal object TopicChanges {
         if (expected.getBoolean("present")) {
             require(canonicalJson(current) == canonicalJson(expected)) { "主题已变化，请重新读取并提出变更" }
         } else {
+            val token = expected.optString("dissolve_token")
+            require(token.isNotBlank()) { "旧版解散未记录分组标记，无法安全撤销" }
             require(current == null && sources(expected).all { source ->
                 db.rawQuery("""
                     SELECT 1 FROM memory_topic_standalone u
-                    WHERE u.memory_id=? AND NOT EXISTS (
+                    WHERE u.memory_id=? AND u.dissolve_token=? AND NOT EXISTS (
                         SELECT 1 FROM memory_topic_source s WHERE s.memory_id=u.memory_id
                     )
-                """.trimIndent(), arrayOf(source)).use { it.moveToFirst() }
+                """.trimIndent(), arrayOf(source, token)).use { it.moveToFirst() }
             }) { "主题原文已重新分组，无法恢复旧分组" }
         }
     }
@@ -52,10 +56,12 @@ internal object TopicChanges {
         val after = change.getJSONObject("after")
         val present = after.getBoolean("present")
         if (!present) {
+            val token = after.optString("dissolve_token")
+            require(token.isNotBlank()) { "解散提案需要重新生成，请重新提出解散" }
             db.execSQL("""
-                INSERT INTO memory_topic_standalone(memory_id)
-                SELECT memory_id FROM memory_topic_source WHERE topic_id=?
-            """.trimIndent(), arrayOf(id))
+                INSERT INTO memory_topic_standalone(memory_id,dissolve_token)
+                SELECT memory_id,? FROM memory_topic_source WHERE topic_id=?
+            """.trimIndent(), arrayOf(token, id))
             db.execSQL("DELETE FROM memory_topic WHERE id=?", arrayOf(id))
         } else if (before.getBoolean("present")) {
             db.execSQL("UPDATE memory_topic SET title=?,revision=? WHERE id=?",

@@ -4,23 +4,52 @@ import android.app.Application
 import android.content.ContextWrapper
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.capture.CaptureState
+import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.ui.assistant.AgentHomeScreen
 import com.locusable.admh.ui.assistant.ConversationViewModel
 import com.locusable.admh.ui.assistant.ConversationMessageText
+import com.locusable.admh.ui.settings.ConversationMemorySettings
 import com.locusable.admh.ui.theme.AdmhTheme
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.*
 
 class AgentHomeTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun longTermMemorySettingsLoadsAndSavesEditableText() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val root = File(app.cacheDir, "memory-editor-${System.nanoTime()}").apply { mkdirs() }
+        val context = object : ContextWrapper(app) { override fun getFilesDir() = root }
+        try {
+            runBlocking { ConversationMemory.save(context, "原来的长期偏好") }
+            compose.setContent {
+                CompositionLocalProvider(LocalContext provides context) {
+                    AdmhTheme { ConversationMemorySettings() }
+                }
+            }
+            val editor = compose.onNode(hasSetTextAction())
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasSetTextAction() and hasText("原来的长期偏好")).fetchSemanticsNodes().isNotEmpty()
+            }
+            editor.performTextReplacement("我手动修改的偏好")
+            androidx.test.espresso.Espresso.closeSoftKeyboard()
+            compose.onNodeWithText(appText(R.string.save)).performClick()
+            compose.waitUntil(5_000) { ConversationMemory.read(context).text == "我手动修改的偏好" }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 
     @Test fun assistantRendersMarkdownBeforeTheStreamFinishes() {
         val reply = mutableStateOf("# 更新进度\n\n- **已完成**")

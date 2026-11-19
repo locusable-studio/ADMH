@@ -84,7 +84,8 @@ internal class ChatAgent(
                         JSONObject().put("default", QueryWindow.default(turnAt, queryZone).json())
                             .put("current", currentWindow?.json() ?: JSONObject.NULL)
                             .put("previous", previousWindow?.json() ?: JSONObject.NULL),
-                        advertisedTools = tools.schemas())
+                        advertisedTools = tools.schemas(),
+                        longTermMemory = com.locusable.admh.data.session.ConversationMemory.read(context).text)
                     val response = request?.invoke(config, AiProfile.GENERAL, body)
                         ?: requestWithPreview(body)
                     ChatAgentProtocol.decode(response)

@@ -94,12 +94,17 @@ internal object ChatAgentProtocol {
     fun request(config: AiConfig, history: JSONArray, now: Long, zone: String,
         queryContext: JSONObject = JSONObject(),
         advertisedTools: JSONArray = JSONArray(tools().filter(ToolSpec::modelVisible).map(ToolSpec::responsesSchema)),
+        longTermMemory: String = "",
     ): JSONObject = JSONObject()
         .put("model", config.model.trim()).put("store", false).put("max_output_tokens", 8192)
         .put("tools", advertisedTools)
         .put("tool_choice", "auto").put("parallel_tool_calls", false).put("include", JSONArray().put("reasoning.encrypted_content"))
         .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), queryContext.toString(), skills(now, zone, queryContext).catalog()))
-        .put("input", AgentTranscript.modelInput(history))
+        .put("input", AgentTranscript.modelInput(if (longTermMemory.isBlank()) history else JSONArray().apply {
+            put(JSONObject().put("role", "user").put("content",
+                JSONObject().put("longTermMemory", longTermMemory).toString()))
+            for (index in 0 until history.length()) put(history.getJSONObject(index))
+        }))
 
     fun skills(now: Long, zone: String, queryContext: JSONObject = JSONObject()) = com.locusable.admh.skill.SkillRegistry(listOf(
         com.locusable.admh.skill.SkillDefinition("memory-assistant", AppPrompts.Skills.description("memory-assistant"), AppPrompts.Skills.memoryAssistant(java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString(), queryContext.toString())), com.locusable.admh.application.intake.DateTimeSkill.definition))

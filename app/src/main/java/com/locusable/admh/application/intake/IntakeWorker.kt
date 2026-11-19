@@ -47,7 +47,7 @@ class IntakeWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             val settingsRevision = AiSettings.changes.value
             val general = AiSettings.load(applicationContext)
             if (record.agentSessionId.isNotBlank()) {
-                com.locusable.admh.application.conversation.ChatAgent(applicationContext, record, general).run()
+                ChatAgent(applicationContext, record, general).run()
                 return Result.success()
             }
             val conversation = ConversationCoordinator.conversationContext(applicationContext, id)

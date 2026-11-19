@@ -12,6 +12,7 @@ import com.locusable.admh.data.RecordStorage
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.memory.MemoryTopics
 import com.locusable.admh.data.memory.MemoryTopicTools
+import com.locusable.admh.data.memory.TopicChanges
 import com.locusable.admh.data.session.AgentRun
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.session.ToolResult
@@ -456,6 +457,46 @@ class SessionStorageTest {
         }
     }
 
+    @Test fun regroupingInvalidatesOldDissolveUndoEvenIfSourcesBecomeStandaloneAgain() = runBlocking {
+        isolated { context, _, _, _ ->
+            val original = MemorySegment("regroup-source", "ambient", 1_000, 2_000, "这条原文不能改动")
+            MemoryStore.save(context, original)
+            SessionStore.locked(context) { db ->
+                fun createTopic(id: String) {
+                    db.execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed) VALUES(?,?, '',1000,2000,1,1)",
+                        arrayOf(id, id))
+                    db.execSQL("INSERT INTO memory_topic_source(memory_id,topic_id) VALUES(?,?)", arrayOf(original.id, id))
+                }
+                val originalJson = MemoryStore.read(db, original.id)?.json().toString()
+                createTopic("old-topic")
+                val firstDissolve = TopicChanges.plan(db, "old-topic", 1, null)
+                TopicChanges.apply(db, firstDissolve)
+                val pendingUndo = TopicChanges.undo(db, firstDissolve)
+
+                createTopic("new-topic")
+                db.execSQL("DELETE FROM memory_topic WHERE id='new-topic'")
+                assertTrue(runCatching { TopicChanges.undo(db, firstDissolve) }.isFailure)
+                assertTrue(runCatching { TopicChanges.verify(db, pendingUndo) }.isFailure)
+
+                db.execSQL("DELETE FROM memory_topic_standalone WHERE memory_id=?", arrayOf(original.id))
+                createTopic("new-topic")
+                val secondDissolve = TopicChanges.plan(db, "new-topic", 1, null)
+                TopicChanges.apply(db, secondDissolve)
+                assertTrue(runCatching { TopicChanges.undo(db, firstDissolve) }.isFailure)
+                val newUndo = TopicChanges.undo(db, secondDissolve)
+                TopicChanges.apply(db, newUndo)
+                assertEquals(listOf(original.id), MemoryTopics.sourceIds(db, "new-topic"))
+                assertEquals(originalJson, MemoryStore.read(db, original.id)?.json().toString())
+
+                val dissolveAgain = TopicChanges.undo(db, newUndo)
+                TopicChanges.apply(db, dissolveAgain)
+                assertTrue(runCatching { TopicChanges.undo(db, secondDissolve) }.isFailure)
+                TopicChanges.undo(db, dissolveAgain)
+                assertEquals(originalJson, MemoryStore.read(db, original.id)?.json().toString())
+            }
+        }
+    }
+
     @Test fun dialogueDeletionRequiresConfirmationAndCanBeUndone() = runBlocking {
         isolated { context, source, run, workspace ->
             val (id, _) = create(context, run, workspace, "待删除的回忆")
@@ -470,8 +511,14 @@ class SessionStorageTest {
             assertTrue(waiting.output.getString("message").contains("删除 待删除的回忆"))
             assertNotNull(CardRepository.get(context, id))
             val current = checkNotNull(CardRepository.get(context, source.id))
+            val prompt = checkNotNull(ConversationCoordinator.clarification(context, current))
+            val confirm = appText(R.string.operation_confirm_action)
+            assertEquals(listOf(confirm, appText(R.string.cancel)), prompt.options)
             val turnId = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
-            ConversationCoordinator.appendConversation(context, source.id, current.revision, turnId, floatArrayOf(0f), "确认执行")
+            assertNull(ConversationCoordinator.appendConversation(context, source.id, current.revision, turnId,
+                floatArrayOf(0f), confirm, com.locusable.admh.domain.conversation.ClarificationAnswer("stale", selected = true)))
+            assertEquals(source.id, ConversationCoordinator.appendConversation(context, source.id, current.revision, turnId,
+                floatArrayOf(0f), confirm, com.locusable.admh.domain.conversation.ClarificationAnswer(prompt.id, selected = true)))
             val resumed = SessionStore.attach(context, checkNotNull(CardRepository.get(context, source.id)))
             val plan = checkNotNull(resumed.proposal).getJSONObject("plan")
             val approval = call(context, resumed, "authorized_changes", JSONObject())
@@ -518,6 +565,38 @@ class SessionStorageTest {
             assertEquals("none", saved.reminderState)
         }
     }
+    @Test fun version20MigrationLeavesOriginalAndStandaloneRowsIntact() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val root = File(base.cacheDir, "topic-migration-${UUID.randomUUID()}").apply { mkdirs() }
+        val context = object : ContextWrapper(base) { override fun getFilesDir() = root }
+        val path = File(com.locusable.admh.data.AppStorage.directory(context, "memory"), "admh.db")
+        val helper = com.locusable.admh.data.RecordingDatabase.get(context)
+        try {
+            android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(path, null).use { db ->
+                db.execSQL("CREATE TABLE ambient_memory(id TEXT PRIMARY KEY, text TEXT, audio_tags TEXT)")
+                db.execSQL("CREATE TABLE memory_topic(id TEXT PRIMARY KEY)")
+                db.execSQL("CREATE TABLE memory_topic_source(memory_id TEXT PRIMARY KEY,topic_id TEXT NOT NULL)")
+                db.execSQL("CREATE TABLE memory_topic_standalone(memory_id TEXT PRIMARY KEY)")
+                db.execSQL("INSERT INTO ambient_memory VALUES('source','原文','[]')")
+                db.execSQL("INSERT INTO memory_topic_standalone VALUES('source')")
+                db.version = 20
+            }
+            val db = helper.writableDatabase
+            assertEquals(21, db.version)
+            db.rawQuery("SELECT m.text,m.audio_tags,u.dissolve_token FROM ambient_memory m JOIN memory_topic_standalone u ON m.id=u.memory_id",
+                null).use {
+                assertTrue(it.moveToFirst())
+                assertEquals("原文", it.getString(0))
+                assertEquals("[]", it.getString(1))
+                assertTrue(it.isNull(2))
+                assertFalse(it.moveToNext())
+            }
+        } finally {
+            helper.close()
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun unsupportedDatabaseVersionIsRejectedWithoutDeletingContent() {
         val base = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val root = java.io.File(base.cacheDir, "schema-check-${java.util.UUID.randomUUID()}").apply { mkdirs() }

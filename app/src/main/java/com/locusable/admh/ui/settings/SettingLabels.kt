@@ -8,6 +8,7 @@ internal fun settingLabel(value: String): String = when (value) {
     "外观" -> appText(R.string.appearance)
     "语音输入" -> appText(R.string.voice_input)
     "功能设置" -> appText(R.string.feature_settings)
+    "长期记忆" -> appText(R.string.long_term_memory)
     "模型设置" -> appText(R.string.models)
     "待办提醒" -> appText(R.string.reminders)
     "记录" -> appText(R.string.records)

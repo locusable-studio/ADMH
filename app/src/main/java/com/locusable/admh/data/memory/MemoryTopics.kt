@@ -18,7 +18,26 @@ import com.locusable.admh.domain.text.hasTranscriptContent
 import kotlinx.coroutines.flow.MutableStateFlow
 
 internal fun SQLiteDatabase.createStandaloneMemories() {
-    execSQL("CREATE TABLE memory_topic_standalone (memory_id TEXT PRIMARY KEY NOT NULL REFERENCES ambient_memory(id) ON DELETE CASCADE)")
+    execSQL("CREATE TABLE memory_topic_standalone (memory_id TEXT PRIMARY KEY NOT NULL REFERENCES ambient_memory(id) ON DELETE CASCADE, dissolve_token TEXT)")
+    createStandaloneRegroupProtection()
+}
+
+internal fun SQLiteDatabase.createStandaloneRegroupProtection() {
+    execSQL("""
+        CREATE TRIGGER memory_topic_source_invalidate_dissolve_insert
+        AFTER INSERT ON memory_topic_source
+        BEGIN
+            UPDATE memory_topic_standalone SET dissolve_token=NULL WHERE memory_id=NEW.memory_id;
+        END
+    """.trimIndent())
+    execSQL("""
+        CREATE TRIGGER memory_topic_source_invalidate_dissolve_update
+        AFTER UPDATE OF memory_id, topic_id ON memory_topic_source
+        WHEN OLD.memory_id<>NEW.memory_id OR OLD.topic_id<>NEW.topic_id
+        BEGIN
+            UPDATE memory_topic_standalone SET dissolve_token=NULL WHERE memory_id=NEW.memory_id;
+        END
+    """.trimIndent())
 }
 
 internal fun SQLiteDatabase.createMemoryTopics() {

@@ -35,6 +35,7 @@ internal fun SettingsContent(
         displayPage == "关于" -> AboutSettingsPage(padding)
         displayPage != null -> SettingsPage(settingLabel(displayPage), padding) {
             when (displayPage) {
+                "长期记忆" -> ConversationMemorySettings()
                 "权限" -> SetupPermissionsPage()
                 "功能设置" -> FeatureSettings(
                     onVocabulary = { onPage("自定义词汇") },
@@ -87,6 +88,7 @@ internal fun SettingsContent(
             Text(appText(R.string.settings_preferences_section), style = MaterialTheme.typography.titleSmall)
             SettingsGroup {
                 SettingsRow(settingLabel("功能设置"), appText(R.string.features_summary), icon = R.drawable.ic_settings) { onPage("功能设置") }
+                SettingsRow(settingLabel("长期记忆"), icon = R.drawable.ic_ai) { onPage("长期记忆") }
                 SettingsRow(settingLabel("外观"), appText(R.string.appearance_summary), icon = R.drawable.ic_appearance) { onPage("外观") }
             }
             Text(appText(R.string.settings_maintenance_section), style = MaterialTheme.typography.titleSmall)

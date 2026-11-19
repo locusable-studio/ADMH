@@ -138,7 +138,7 @@ internal suspend fun <T : Any> runTaskAgent(
         }
         val body = JSONObject()
             .put("model", config.model).put("store", false)
-            .put("max_output_tokens", 8192).put("input", modelInput)
+            .put("max_output_tokens", execution.maxOutputTokens).put("input", modelInput)
             .put("instructions", AppPrompts.Agents.background(com.locusable.admh.AppLanguage.generationInstructions(), commit != null, skill.id, state, fixedInput, context.keys.joinToString(), execution.tools.keys.joinToString(), skillInstructions))
             .put("tools", tools.schemas()).put("parallel_tool_calls", false).put("tool_choice", "required")
             .put("include", JSONArray().put("reasoning.encrypted_content"))
