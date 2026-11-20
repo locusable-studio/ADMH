@@ -12,4 +12,5 @@ internal data class TaskExecution<T : Any>(
     val maxSteps: Int? = null,
     val maxOutputTokens: Int = com.locusable.admh.agent.ContextTokens.DEFAULT_TASK_OUTPUT_TOKENS,
     val longTermMemory: String = "",
+    val onToolFailure: (JSONObject) -> Unit = {},
 )

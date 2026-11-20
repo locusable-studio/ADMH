@@ -42,6 +42,7 @@ internal fun SettingsPage(
     padding: PaddingValues,
     scroll: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState(),
     onBack: (() -> Unit)? = LocalPageBack.current,
+    fixedHeader: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
@@ -53,6 +54,9 @@ internal fun SettingsPage(
         ),
     ) {
         SettingsPageTitle(title, onBack)
+        if (fixedHeader != null) {
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp), content = fixedHeader)
+        }
         Column(
             Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)
                 .padding(top = 8.dp, bottom = padding.calculateBottomPadding()),

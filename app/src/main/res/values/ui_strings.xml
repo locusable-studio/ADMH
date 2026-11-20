@@ -29,9 +29,9 @@
     <string name="full_access_confirm_title">Enable full access?</string>
     <string name="full_access_confirm_action">Enable full access</string>
     <string name="speech_remove_recording">Stop all-day recording before removing the speech recognition model.</string>
-    <string name="chat_ai_setup_required">Set up a large language model in Settings → Models, then send your question again. Local recording and transcription still work.</string>
-    <string name="chat_request_failed">%1$s. This request has ended. Saved content is kept. You can send your question again after resolving the issue.</string>
-    <string name="chat_request_timeout">This request timed out and has ended. Completed changes are saved. Send “continue” to carry on.</string>
+    <string name="chat_ai_setup_required">Set up a large language model in Settings → Models, then send your question again.</string>
+    <string name="chat_request_failed">%1$s. Resolve the issue, then send your question again.</string>
+    <string name="chat_request_timeout">The request timed out. Send “continue” to resume.</string>
     <string name="home">Home</string>
     <string name="assistant_conversation">Conversation</string>
     <string name="open_notes">Open recollections</string>
@@ -131,7 +131,7 @@
     <string name="stop_recording">Stop recording</string>
     <string name="start_recording">Start recording</string>
     <string name="remove_speech">Remove speech recognition model?</string>
-    <string name="remove_speech_description">Local speech recognition will be unavailable. Saved data will be kept.</string>
+    <string name="remove_speech_description">Local speech recognition requires this model.</string>
     <string name="speech_ready">Downloaded · 240 MB</string>
     <string name="speech_small_ready">SenseVoice Small · Downloaded</string>
     <string name="keep_open">Keep the app running while downloading. Closing this window does not cancel the download.</string>
@@ -158,7 +158,7 @@
     <string name="collapse_content">Collapse content</string>
     <string name="expand_content">Expand content</string>
     <string name="remove_embedding">Remove embedding model?</string>
-    <string name="remove_embedding_description">Keyword search remains available. Saved content is kept.</string>
+    <string name="remove_embedding_description">Semantic search requires this model. Keyword search remains available.</string>
     <string name="embedding_ready">Downloaded · 123 MB</string>
     <string name="people">People</string>
     <string name="related_items">Items</string>
@@ -192,7 +192,6 @@
     <string name="export_open_failed">Could not open destination</string>
     <string name="export_cancelled">Export cancelled</string>
     <string name="export_incomplete">. Delete the incomplete file at the destination.</string>
-    <string name="export_incomplete_possible">. An incomplete file may remain at the destination.</string>
     <string name="export_summary">ZIP · Includes archived records</string>
     <string name="export_writing">Writing to the selected location</string>
     <string name="export_contents">Includes text, archived records and any existing audio</string>
@@ -462,5 +461,4 @@
     <string name="token_usage_other">Other</string>
     <string name="token_usage_empty">No usage recorded for this period.</string>
     <string name="token_usage_error">Could not load token usage.</string>
-    <string name="token_usage_incomplete">Usage details were incomplete for %1$d requests. The total includes known tokens.</string>
 </resources>

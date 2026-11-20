@@ -29,9 +29,9 @@
     <string name="full_access_confirm_title">开启完全访问权限？</string>
     <string name="full_access_confirm_action">确认开启</string>
     <string name="speech_remove_recording">请先停止全天录音，再移除语音识别模型。</string>
-    <string name="chat_ai_setup_required">请先在「设置 → 模型」中配置大语言模型，再发送问题。全天录音转文字仍可正常使用。</string>
-    <string name="chat_request_failed">%1$s。本次处理已结束，已保存的内容不会丢失。处理好后可重新发送问题。</string>
-    <string name="chat_request_timeout">本次处理超时，已结束。已完成的修改已保存，你可以发送「继续」接着处理。</string>
+    <string name="chat_ai_setup_required">请先在「设置 → 模型」中配置大语言模型，再发送问题。</string>
+    <string name="chat_request_failed">%1$s。解决后请重新发送问题。</string>
+    <string name="chat_request_timeout">处理超时。发送「继续」可接着处理。</string>
     <string name="home">首页</string>
     <string name="assistant_conversation">会话</string>
     <string name="open_notes">打开回忆</string>
@@ -132,7 +132,7 @@
     <string name="stop_recording">结束录音</string>
     <string name="start_recording">开始录音</string>
     <string name="remove_speech">移除语音识别模型？</string>
-    <string name="remove_speech_description">移除后无法进行本地语音识别。已保存的数据不受影响。</string>
+    <string name="remove_speech_description">本地语音识别需要此模型。</string>
     <string name="speech_ready">已下载 · 240 MB</string>
     <string name="speech_small_ready">SenseVoice Small · 已下载</string>
     <string name="keep_open">下载期间请保持应用运行，关闭此窗口不会取消下载。</string>
@@ -159,7 +159,7 @@
     <string name="collapse_content">收起内容</string>
     <string name="expand_content">展开内容</string>
     <string name="remove_embedding">移除向量模型？</string>
-    <string name="remove_embedding_description">移除后仍可按关键词搜索回忆，已保存内容不会删除。</string>
+    <string name="remove_embedding_description">语义搜索需要此模型。移除后可按关键词搜索。</string>
     <string name="embedding_ready">已下载 · 123 MB</string>
     <string name="people">关联人</string>
     <string name="related_items">关联物品</string>
@@ -193,7 +193,6 @@
     <string name="export_open_failed">无法打开保存位置</string>
     <string name="export_cancelled">已取消导出</string>
     <string name="export_incomplete">，请删除保存位置中的不完整文件</string>
-    <string name="export_incomplete_possible">；保存位置可能留有不完整文件</string>
     <string name="export_summary">ZIP · 包含已归档记录</string>
     <string name="export_writing">正在写入所选位置</string>
     <string name="export_contents">包含文字、已归档记录及仍保留的旧录音</string>
@@ -463,5 +462,4 @@
     <string name="token_usage_other">其他</string>
     <string name="token_usage_empty">这段时间暂无用量记录。</string>
     <string name="token_usage_error">无法读取 Token 用量。</string>
-    <string name="token_usage_incomplete">有 %1$d 次请求的用量数据不完整，总量只计入已知用量。</string>
 </resources>

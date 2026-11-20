@@ -13,7 +13,7 @@ internal fun SQLiteDatabase.createTaskSessions() {
 }
 
 internal class ProcessingCheckpoint(private val context: Context, key: String) {
-    private val id = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8)).toString()
+    val id = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8)).toString()
 
     suspend fun read(): JSONArray? = SessionStore.locked(context) { db ->
         val encoded = readText(db, "history") ?: return@locked null

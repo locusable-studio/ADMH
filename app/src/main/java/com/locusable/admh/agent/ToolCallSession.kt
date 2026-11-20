@@ -56,7 +56,7 @@ internal suspend fun <T : Any> runToolSession(
     checkpoint: suspend (JSONArray) -> Unit = {},
     maxSteps: Int? = null,
     onText: suspend () -> T? = { null },
-    onToolError: suspend () -> Unit = {},
+    onToolError: suspend (JSONObject) -> Unit = {},
     completion: SessionCompletion<T>? = null,
     turnStart: Int = 0,
     execute: suspend (ToolCall) -> AgentStep<T>,
@@ -81,7 +81,7 @@ internal suspend fun <T : Any> runToolSession(
         catch (error: IllegalStateException) { AgentStep<T>(JSONObject().put("error", error.message)) }
         catch (error: org.json.JSONException) { AgentStep<T>(JSONObject().put("error", "命令必须为合法 JSON，参数类型必须正确")) }
         catch (error: Exception) { AgentStep<T>(JSONObject().put("error", error.message ?: "工具执行失败")) }
-        if (result.output.has("error")) onToolError()
+        if (result.output.has("error")) onToolError(result.output)
         history.put(AgentTranscript.toolResult(call.id, call.name, result.output)
             .put("terminal", result.completed != null))
         return result.completed

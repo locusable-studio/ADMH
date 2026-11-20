@@ -172,9 +172,9 @@ internal object MemoryTopics {
             if (batch.startsAfterSilence) closeThrough(batch.memories.first().startedAt)
             if(drafts.firstOrNull()?.continues == true) {
                 val previous = checkNotNull(batch.previous)
-                check(topic(this,previous.id)?.let { !it.closed && it.revision == previous.revision } == true)
+                check(topic(this,previous.id)?.let { !it.closed && it.revision == previous.revision } == true) { "Previous topic changed" }
                 rawQuery("SELECT id FROM memory_topic ORDER BY started_at DESC,id DESC LIMIT 1", null).use {
-                    check(it.moveToFirst() && it.getString(0) == previous.id)
+                    check(it.moveToFirst() && it.getString(0) == previous.id) { "Previous topic is no longer latest" }
                 }
             }
             val sources = batch.memories.associateBy { it.id }

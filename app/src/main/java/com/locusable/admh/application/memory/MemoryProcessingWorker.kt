@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import androidx.work.*
 import com.locusable.admh.application.agent.TaskExecution
+import com.locusable.admh.ai.ResponsesClient
+import org.json.JSONObject
 import com.locusable.admh.capture.AmbientChunk
 import com.locusable.admh.data.memory.MEMORY_PROCESSING_INTERVAL_MINUTES
 import com.locusable.admh.data.memory.MemoryProcessingQueue
@@ -40,12 +42,35 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                         true
                     } else {
                         val journal = ProcessingCheckpoint(applicationContext, "partition-v3:${batch.previous?.id}:${batch.previous?.revision}:${batch.endsAtSilence}:${batch.memories.map { it.id }}")
-                        val topics = TopicPartitionSkill.partition(batch, config, execution = TaskExecution(
+                        val diagnostics = TopicPartitionDiagnostics(applicationContext, journal.id, job.id, batch.memories.size)
+                        var validated = false
+                        val topics = TopicPartitionSkill.partition(batch, config, request = { ai, profile, request ->
+                            validated = false
+                            diagnostics.requestStarted()
+                            val response = try {
+                                ResponsesClient.request(ai, profile, request)
+                            } catch (error: Exception) {
+                                diagnostics.requestFinished(null, error)
+                                throw error
+                            }
+                            diagnostics.requestFinished(runCatching { JSONObject(response) }.getOrNull())
+                            response
+                        }, execution = TaskExecution(
                             longTermMemory = com.locusable.admh.data.session.ConversationMemory.read(applicationContext).text,
-                            history = journal.read(), checkpoint = journal::write, commit = { value, receipt ->
-                                checkConfig()
-                                receipt.put("groups", value.size)
-                                MemoryTopics.commit(applicationContext, batch, value) { journal.committed(this, receipt) }
+                            history = journal.read(), checkpoint = journal::write,
+                            onToolFailure = { error -> if (!validated) diagnostics.toolRejected(error) },
+                            commit = { value, receipt ->
+                                validated = true
+                                diagnostics.validated()
+                                try {
+                                    checkConfig()
+                                    receipt.put("groups", value.size)
+                                    MemoryTopics.commit(applicationContext, batch, value) { journal.committed(this, receipt) }
+                                } catch (error: Exception) {
+                                    diagnostics.writeFailed(error)
+                                    throw error
+                                }
+                                diagnostics.committed(value.size)
                             },
                         ))
                         journal.complete()

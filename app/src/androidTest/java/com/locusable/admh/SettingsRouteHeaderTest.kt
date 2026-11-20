@@ -15,7 +15,8 @@ import com.locusable.admh.ui.settings.settingLabel
 import com.locusable.admh.ui.settings.SettingsDestination
 import com.locusable.admh.ui.settings.AiSetupScreen
 import com.locusable.admh.ui.settings.DangerZone
-import com.locusable.admh.ui.settings.TokenUsageContent
+import com.locusable.admh.ui.settings.TokenUsagePage
+import androidx.compose.foundation.layout.PaddingValues
 import com.locusable.admh.data.TokenUsageStore
 import com.locusable.admh.data.settings.FullAccessPreferences
 import com.locusable.admh.ui.theme.AdmhTheme
@@ -52,7 +53,7 @@ class SettingsRouteHeaderTest {
             TokenUsageStore.record(context, usage(today, "background:partition_topics", 2_000, 0), diagnostics = null)
             compose.setContent {
                 AdmhTheme {
-                    CompositionLocalProvider(LocalContext provides context) { Column { TokenUsageContent() } }
+                    CompositionLocalProvider(LocalContext provides context) { TokenUsagePage(PaddingValues()) }
                 }
             }
             compose.waitUntil(5_000) { compose.onAllNodesWithText("3.5K").fetchSemanticsNodes().isNotEmpty() }

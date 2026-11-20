@@ -21,13 +21,13 @@ internal data class TopicBatch(val memories: List<MemorySegment>, val previous: 
 internal data class TopicDraft(val sources: List<String>, val continues: Boolean, val provisionalTitle: String = "")
 
 internal fun validateTopicDrafts(batch: TopicBatch, drafts: List<TopicDraft>) {
-    require(drafts.size <= batch.memories.size)
-val positions = batch.memories.mapIndexed { index, row -> row.id to index }.toMap()
+    require(drafts.size <= batch.memories.size) { "Too many topics" }
+    val positions = batch.memories.mapIndexed { index, row -> row.id to index }.toMap()
     val selected = drafts.flatMap { it.sources }.map { requireNotNull(positions[it]) { "Unknown source" } }
     require(selected.zipWithNext().all { (a, b) -> a < b }) { "Sources must be unique and chronological" }
     drafts.forEachIndexed { index, draft ->
-        require(draft.sources.isNotEmpty())
-        require(draft.provisionalTitle.length <= 100)
+        require(draft.sources.isNotEmpty()) { "Empty topic sources" }
+        require(draft.provisionalTitle.length <= 100) { "Topic title too long" }
         val rows = draft.sources.map { id -> batch.memories.first { it.id == id } }
         val zone = java.time.ZoneId.systemDefault()
         val day = java.time.Instant.ofEpochMilli(rows.first().startedAt).atZone(zone).toLocalDate()
@@ -37,7 +37,7 @@ val positions = batch.memories.mapIndexed { index, row -> row.id to index }.toMa
         require(!draft.continues || (index == 0 && batch.previous != null && !batch.previous.closed &&
             batch.memories.first().startedAt >= (batch.context.maxOfOrNull { it.startedAt } ?: batch.previous.endedAt) &&
             java.time.Instant.ofEpochMilli(batch.memories.first().startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate() ==
-                java.time.Instant.ofEpochMilli(batch.previous.startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()))
+                java.time.Instant.ofEpochMilli(batch.previous.startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate())) { "Invalid previous topic continuation" }
         var coveredThrough = if (draft.continues) checkNotNull(batch.previous).endedAt else rows.first().endedAt
         for (row in rows) {
             require(row.startedAt - coveredThrough < TOPIC_SILENCE_MILLIS) {

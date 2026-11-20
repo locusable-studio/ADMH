@@ -139,7 +139,10 @@ internal suspend fun <T : Any> runTaskAgent(
         }, call, call)
         JSONObject(com.locusable.admh.ai.ResponsesOutput.readCommand(response))
             .put("_responseRoute", compatibility.route).toString()
-    }, maxSteps = execution.maxSteps, onToolError = { staged = null },
+    }, maxSteps = execution.maxSteps, onToolError = {
+        staged = null
+        execution.onToolFailure(it)
+    },
         completion = if (commit != null) null else SessionCompletion(
             snapshot = { JSONObject() },
             restore = { checkNotNull(staged) { "已结束的任务缺少已校验的提案" } },

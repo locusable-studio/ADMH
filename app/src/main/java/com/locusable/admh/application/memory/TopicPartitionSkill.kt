@@ -36,7 +36,7 @@ internal object TopicPartitionSkill {
             val drafts=(0 until topics.length()).map { i ->
                 val t=topics.getJSONObject(i)
                 val ids=t.getJSONArray("sources")
-                TopicDraft((0 until ids.length()).map { ids.getString(it) },t.getBoolean("continues_previous"),t.getString("title").trim().also { require(it.isNotBlank()) })
+                TopicDraft((0 until ids.length()).map { ids.getString(it) },t.getBoolean("continues_previous"),t.getString("title").trim().also { require(it.isNotBlank()) { "Empty topic title" } })
             }
             validateTopicDrafts(batch,drafts)
             drafts

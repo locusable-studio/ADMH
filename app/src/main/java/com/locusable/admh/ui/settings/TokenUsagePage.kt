@@ -18,6 +18,7 @@ import com.locusable.admh.domain.usage.TokenUsageCategory
 import com.locusable.admh.domain.usage.TokenUsagePeriod
 import com.locusable.admh.domain.usage.TokenUsageTotals
 import com.locusable.admh.domain.usage.compactTokenCount
+import com.locusable.admh.ui.components.AppSectionTabs
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -25,7 +26,7 @@ import java.time.format.FormatStyle
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun TokenUsageContent() {
+internal fun TokenUsagePage(padding: PaddingValues) {
     val context = LocalContext.current
     val revision by TokenUsageStore.changes.collectAsState()
     var period by rememberSaveable { mutableStateOf(TokenUsagePeriod.DAY) }
@@ -34,50 +35,54 @@ internal fun TokenUsageContent() {
     val range = period.range(LocalDate.now(zone), offset)
     val locale = AppLanguage.locale()
     val date = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TokenUsagePeriod.entries.forEach { option ->
-            FilterChip(selected = period == option, onClick = {
+    SettingsPage(appText(R.string.token_usage), padding, fixedHeader = {
+        AppSectionTabs(
+            labels = TokenUsagePeriod.entries.map { appText(it.label()) },
+            selectedIndex = period.ordinal,
+            onSelect = { index ->
+                val option = TokenUsagePeriod.entries[index]
                 if (period != option) {
                     period = option
                     offset = 0
                 }
-            }, label = { Text(appText(option.label())) })
-        }
-    }
-    if (range != null) {
-        val lastDay = range.endExclusive.minusDays(1)
-        val label = if (lastDay == range.start) date.format(range.start)
-            else appText(R.string.token_usage_date_range, date.format(range.start), date.format(lastDay))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { offset++ }) {
-                Icon(painterResource(R.drawable.ic_chevron), appText(R.string.token_usage_previous), Modifier.rotate(180f))
-            }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Text(label, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            IconButton(onClick = { offset-- }, enabled = offset > 0) {
-                Icon(painterResource(R.drawable.ic_chevron), appText(R.string.token_usage_next))
-            }
-        }
-    }
-    key(period, offset, zone) {
-        val result by produceState<Result<Map<TokenUsageCategory, TokenUsageTotals>>?>(null, context, revision, range) {
-            value = try {
-                Result.success(TokenUsageStore.totals(context, range, zone))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                Result.failure(error)
+            },
+        )
+        if (range != null) {
+            val lastDay = range.endExclusive.minusDays(1)
+            val label = if (lastDay == range.start) date.format(range.start)
+                else appText(R.string.token_usage_date_range, date.format(range.start), date.format(lastDay))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { offset++ }) {
+                    Icon(painterResource(R.drawable.ic_chevron), appText(R.string.token_usage_previous), Modifier.rotate(180f))
+                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text(label, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = { offset-- }, enabled = offset > 0) {
+                    Icon(painterResource(R.drawable.ic_chevron), appText(R.string.token_usage_next))
+                }
             }
         }
-        val totals = result?.getOrNull()
-        when {
-            result == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            totals == null -> Text(appText(R.string.token_usage_error), color = MaterialTheme.colorScheme.error)
-            totals.isEmpty() -> Text(appText(R.string.token_usage_empty),
-                modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> TokenUsageBreakdown(totals) { compactTokenCount(it, locale) }
+    }) {
+        key(period, offset, zone) {
+            val result by produceState<Result<Map<TokenUsageCategory, TokenUsageTotals>>?>(null, context, revision, range) {
+                value = try {
+                    Result.success(TokenUsageStore.totals(context, range, zone))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+            }
+            val totals = result?.getOrNull()
+            when {
+                result == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                totals == null -> Text(appText(R.string.token_usage_error), color = MaterialTheme.colorScheme.error)
+                totals.isEmpty() -> Text(appText(R.string.token_usage_empty),
+                    modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> TokenUsageBreakdown(totals) { compactTokenCount(it, locale) }
+            }
         }
     }
 }
@@ -120,8 +125,6 @@ private fun TokenUsageBreakdown(totals: Map<TokenUsageCategory, TokenUsageTotals
             }
         }
     }
-    if (total.incomplete > 0) Text(appText(R.string.token_usage_incomplete, total.incomplete),
-        modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = secondary)
 }
 
 private fun TokenUsagePeriod.label(): Int = when (this) {

@@ -4,10 +4,15 @@ import android.content.Context
 import com.locusable.admh.data.AppStorage
 import com.locusable.admh.data.TokenUsageStore
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import org.json.JSONObject
 
 internal object ResponseUsage {
     private const val MAX_BYTES = 512 * 1024L
+    private val topicPartitionFile = Regex("""topic-partition-(\d{4}-\d{2}-\d{2})\.jsonl""")
+    private var topicPartitionCleanup: Pair<File, LocalDate>? = null
     private val safeCode = Regex("[A-Za-z0-9_.:-]{1,100}")
     @Volatile private var context: Context? = null
 
@@ -42,6 +47,37 @@ internal object ResponseUsage {
             .put("totalTokens", tokens(usage, "total_tokens"))
             .put("cachedInputTokens", tokens(usage?.optJSONObject("input_tokens_details"), "cached_tokens"))
             .put("reasoningTokens", tokens(usage?.optJSONObject("output_tokens_details"), "reasoning_tokens"))
+    }
+
+    @Synchronized
+    fun recordTopicPartition(context: Context, entry: JSONObject) {
+        val directory = runCatching {
+            if (AppStorage.available()) AppStorage.directory(context, "diagnostics") else null
+        }.getOrNull() ?: context.noBackupFilesDir
+        runCatching {
+            val now = System.currentTimeMillis()
+            val zone = ZoneId.systemDefault()
+            val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+            val cleanup = directory to today
+            if (topicPartitionCleanup != cleanup) {
+                val oldest = today.minusDays(6)
+                val oldestMillis = oldest.atStartOfDay(zone).toInstant().toEpochMilli()
+                directory.listFiles()?.let { files ->
+                    val expired = files.filter { file ->
+                        if (!file.isFile) return@filter false
+                        val dated = topicPartitionFile.matchEntire(file.name)
+                        when {
+                            dated != null -> dated.groupValues[1] < oldest.toString()
+                            file.name == "topic-partition.jsonl" || file.name == "topic-partition.previous.jsonl" ->
+                                file.lastModified() in 1 until oldestMillis
+                            else -> false
+                        }
+                    }
+                    if (expired.map { it.delete() }.all { it }) topicPartitionCleanup = cleanup
+                }
+            }
+            File(directory, "topic-partition-$today.jsonl").appendText(entry.put("at", now).toString() + "\n")
+        }
     }
 
     @Synchronized
