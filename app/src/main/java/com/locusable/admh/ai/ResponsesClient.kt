@@ -13,6 +13,7 @@ internal class AiHttpException(val status: Int, message: String, val code: Strin
 
 object ResponsesClient {
     internal fun testRequest(config: AiConfig): JSONObject = JSONObject()
+        .put("_usage_purpose", "connection_test")
         .put("model", config.model.trim()).put("store", false)
         .put("input", "Call connection_test with ok=true. This tests native function calling.")
         .put("tools", org.json.JSONArray().put(JSONObject().put("type", "function").put("name", "connection_test")
@@ -41,6 +42,7 @@ object ResponsesClient {
 
     internal fun requestBody(request: JSONObject): JSONObject =
         JSONObject(request.toString()).apply {
+            remove("_usage_purpose")
             val reasoning = optJSONObject("reasoning") ?: JSONObject()
             put("reasoning", reasoning.put("effort", "low"))
         }
@@ -63,6 +65,7 @@ object ResponsesClient {
             Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable { connection.disconnect() })
         }
         Dispatchers.IO.dispatch(continuation.context, Runnable {
+            var response: JSONObject? = null
             try {
                 continuation.context.ensureActive()
                 connection.requestMethod = "POST"
@@ -105,7 +108,8 @@ object ResponsesClient {
                     if (onText != null) {
                         check(connection.contentType?.substringBefore(';')?.trim()
                             .equals("text/event-stream", ignoreCase = true)) { "服务未返回流式响应" }
-                        return@use ResponsesStream.read(input, { continuation.context.ensureActive() }, onText, onReasoning)
+                        return@use ResponsesStream.read(input, { continuation.context.ensureActive() }, onText,
+                            onFailedResponse = { response = it }, onReasoning = onReasoning)
                     }
                     val output = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(8192)
@@ -120,8 +124,11 @@ object ResponsesClient {
                         .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
                         .decode(java.nio.ByteBuffer.wrap(output.toByteArray())).toString()
                 }
+                response = runCatching { JSONObject(result) }.getOrNull()
+                ResponseUsage.record(request, response)
                 continuation.resumeWith(Result.success(result))
             } catch (error: Throwable) {
+                ResponseUsage.record(request, response, error)
                 continuation.resumeWith(Result.failure(error))
             } finally { connection.disconnect() }
         })

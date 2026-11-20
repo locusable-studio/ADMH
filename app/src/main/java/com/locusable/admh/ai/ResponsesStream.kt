@@ -8,6 +8,7 @@ import org.json.JSONObject
 
 internal object ResponsesStream {
     fun read(input: InputStream, ensureActive: () -> Unit, onText: (String) -> Unit,
+        onFailedResponse: (JSONObject?) -> Unit = {},
         onReasoning: ((JSONObject) -> Unit)? = null): String {
         val bounded = object : FilterInputStream(input) {
             var remaining = 8 * 1024 * 1024
@@ -41,6 +42,7 @@ internal object ResponsesStream {
                 "response.reasoning_summary_text.delta", "response.reasoning_text.delta" -> onReasoning?.invoke(event)
                 "response.completed" -> return event.getJSONObject("response").toString()
                 "error", "response.failed", "response.incomplete" -> {
+                    onFailedResponse(event.optJSONObject("response") ?: event)
                     val code = event.optJSONObject("response")?.optJSONObject("error")?.optString("code")
                         ?: event.optString("code")
                     if (code == "context_length_exceeded") throw AiHttpException(400, "模型上下文超出限制", code)

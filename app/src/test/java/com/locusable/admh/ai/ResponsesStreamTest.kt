@@ -1,9 +1,24 @@
 package com.locusable.admh.ai
 
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class ResponsesStreamTest {
+    @Test fun usageRecordContainsOnlyMeasurementsAndPurposeStaysLocal() {
+        val request = JSONObject().put("model", "example").put("_usage_purpose", "conversation_tool_step")
+            .put("input", "private prompt")
+        val response = JSONObject("""{"status":"completed","output":[{"text":"private response"}],"usage":{"input_tokens":100,"output_tokens":20,"input_tokens_details":{"cached_tokens":40},"output_tokens_details":{"reasoning_tokens":5}}}""")
+        val usage = ResponseUsage.entry(request, response)
+        assertEquals("conversation_tool_step", usage.getString("purpose"))
+        assertEquals(100, usage.getInt("inputTokens"))
+        assertEquals(20, usage.getInt("outputTokens"))
+        assertEquals(40, usage.getInt("cachedInputTokens"))
+        assertEquals(5, usage.getInt("reasoningTokens"))
+        assertFalse(usage.toString().contains("private"))
+        assertFalse(ResponsesClient.requestBody(request).has("_usage_purpose"))
+    }
+
     @Test fun previewsOnlyTextAndReturnsTheCompletedResponseWithFullToolArguments() {
         val input = """
             : keep-alive
@@ -59,6 +74,17 @@ class ResponsesStreamTest {
         }
         assertEquals(listOf("核对日期"), deltas)
         assertEquals("核对日期\n\n检查来源", ResponsesOutput.reasoningSummary(ResponsesOutput.readTurn(body).items))
+    }
+
+    @Test fun incompleteStreamReportsUsageBeforeRejectingOutput() {
+        val input = """data: {"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"usage":{"output_tokens":123}}}""" + "\n\n"
+        var outputTokens = 0
+        assertThrows(IllegalStateException::class.java) {
+            ResponsesStream.read(input.byteInputStream(), {}, {}, onFailedResponse = {
+                outputTokens = checkNotNull(it).getJSONObject("usage").getInt("output_tokens")
+            })
+        }
+        assertEquals(123, outputTokens)
     }
 
     @Test fun incompleteOrDisconnectedStreamsDoNotReturnExecutableResponses() {

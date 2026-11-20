@@ -8,7 +8,7 @@ import java.nio.charset.CharacterCodingException
 import org.json.JSONArray
 
 internal object ContextTokens {
-    const val CONTEXT_WINDOW = 16_000
+    const val CONTEXT_WINDOW = 128_000
     const val CHAT_OUTPUT_TOKENS = 4096
     const val DEFAULT_TASK_OUTPUT_TOKENS = 8192
     const val COMPACTION_HEADROOM = 2048

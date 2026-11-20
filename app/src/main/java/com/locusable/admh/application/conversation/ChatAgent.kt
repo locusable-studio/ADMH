@@ -94,6 +94,8 @@ internal class ChatAgent(
                     checkSettings()
                     val task = SessionStore.modelTask(context, run)
                     val memory = com.locusable.admh.data.session.ConversationMemory.read(context).text
+                    val historyTailIsTool = (history.length() - 1 downTo 0).asSequence().map(history::getJSONObject)
+                        .map { it.optString("role") }.firstOrNull { it.isNotBlank() } == "tool"
                     val build = { messages: JSONArray -> ChatAgentProtocol.request(config,
                         JSONArray().put(JSONObject().put("role", "system").put("content",
                             "【任务状态】\n当前任务工作状态（可用 update_task 更新）：$task")).apply {
@@ -103,7 +105,8 @@ internal class ChatAgent(
                             .put("current", currentWindow?.json() ?: JSONObject.NULL)
                             .put("previous", previousWindow?.json() ?: JSONObject.NULL),
                         advertisedTools = tools.schemas(),
-                        longTermMemory = memory) }
+                        longTermMemory = memory).put("_usage_purpose",
+                            if (historyTailIsTool) "conversation_tool_step" else "conversation") }
                     val call = request ?: ResponsesClient::request
                     val persist: suspend (JSONArray) -> Unit = { SessionStore.appendCompaction(context, run, history.length(), it) }
                     val summarize: suspend (JSONObject) -> String = { call(config, AiProfile.GENERAL, it) }

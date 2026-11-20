@@ -120,6 +120,7 @@ internal suspend fun <T : Any> runTaskAgent(
             if (fixedInput && loaded.isNotEmpty()) append("\n\n").append(skills.instructions(loaded))
         }
         val build = { messages: JSONArray -> JSONObject()
+            .put("_usage_purpose", "background:${skill.id}")
             .put("model", config.model).put("store", false)
             .put("max_output_tokens", execution.maxOutputTokens)
             .put("input", AgentTranscript.withLongTermMemory(

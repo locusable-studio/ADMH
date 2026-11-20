@@ -3,6 +3,7 @@ package com.locusable.admh
 import android.app.Application
 import androidx.work.ExistingWorkPolicy
 import com.locusable.admh.ai.AiSettings
+import com.locusable.admh.ai.ResponseUsage
 import com.locusable.admh.application.intake.IntakeWorker
 import com.locusable.admh.application.memory.MemoryProcessingWorker
 import com.locusable.admh.capture.MemoryVectorWorker
@@ -37,6 +38,7 @@ class AdmhApplication : Application() {
     @OptIn(FlowPreview::class)
     override fun onCreate() {
         super.onCreate()
+        ResponseUsage.initialize(this)
         AppLanguage.initialize(this)
         initializeStorage()
     }
