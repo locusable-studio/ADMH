@@ -49,14 +49,6 @@ internal fun SettingsRow(title: String, subtitle: String? = null, icon: Int? = n
 }
 
 @Composable
-internal fun SettingsInfoRow(title: String, subtitle: String, icon: Int) {
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp),
-        colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
-        SettingsRowContent(title, subtitle, icon)
-    }
-}
-
-@Composable
 private fun SettingsRowContent(
     title: String,
     subtitle: String?,

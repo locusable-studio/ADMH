@@ -1,5 +1,6 @@
 package com.locusable.admh.ui.settings
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -113,10 +114,21 @@ internal fun AboutSettingsPage(contentPadding: PaddingValues, onBack: (() -> Uni
     val build = appText(R.string.build_number, info.longVersionCode)
     val versionDetails = listOfNotNull(info.versionName, build).joinToString(" · ")
     SettingsPage(appText(R.string.about), contentPadding, onBack = onBack) {
-        SettingsGroup {
-            SettingsInfoRow(appText(R.string.app_name), appText(R.string.about_tagline), R.drawable.ic_admh)
-            SettingsInfoRow(appText(R.string.version), versionDetails, R.drawable.ic_info)
-            LanguageSetting()
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Image(painterResource(R.drawable.ic_admh), contentDescription = null, modifier = Modifier.size(44.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(appText(R.string.app_name), style = MaterialTheme.typography.titleMedium)
+                com.locusable.admh.ui.components.AppSupportingText(appText(R.string.about_tagline))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    com.locusable.admh.ui.components.AppSupportingText(appText(R.string.version))
+                    com.locusable.admh.ui.components.AppSupportingText(versionDetails)
+                }
+            }
         }
+        SettingsGroup { LanguageSetting() }
     }
 }

@@ -39,15 +39,17 @@ internal fun SetupPermissionsPage() {
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (required.ready) {
-            Card(Modifier.fillMaxWidth(), shape = com.locusable.admh.ui.components.AppShapes.container,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Icon(painterResource(R.drawable.ic_granted), null, Modifier.size(20.dp))
-                    Column {
-                        Text(appText(R.string.ready), style = MaterialTheme.typography.bodyMedium)
-                        Text(appText(R.string.permissions_ready), style = MaterialTheme.typography.labelMedium)
-                    }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val accent = MaterialTheme.colorScheme.primary
+                Icon(painterResource(R.drawable.ic_granted), null, Modifier.size(20.dp), tint = accent)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(appText(R.string.ready), style = MaterialTheme.typography.titleSmall, color = accent)
+                    Text(appText(R.string.permissions_ready), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

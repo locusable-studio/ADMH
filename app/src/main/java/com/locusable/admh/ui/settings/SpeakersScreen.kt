@@ -119,7 +119,7 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
                 .withZone(ZoneId.systemDefault())
                 .format(Instant.ofEpochMilli(profile.createdAt))
         }
-        VoiceprintStatusCard(
+        VoiceprintStatus(
             title = appText(R.string.speaker_enrolled),
             description = appText(R.string.speaker_manage),
             detail = appText(R.string.speaker_recorded_at, recordedAt),
@@ -199,7 +199,7 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
             }
         }
     }
-    if (vector != null) VoiceprintStatusCard(
+    if (vector != null) VoiceprintStatus(
         title = appText(R.string.speaker_checked),
         description = appText(R.string.speaker_ready),
     )
@@ -266,30 +266,18 @@ private fun VoiceprintWaveform(session: SpeakerEnrollment.Session?) {
 }
 
 @Composable
-private fun VoiceprintStatusCard(title: String, description: String, detail: String? = null) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = AppShapes.container,
-        color = settingsContainerColor(),
+private fun VoiceprintStatus(title: String, description: String, detail: String? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
     ) {
-        Row(
-            Modifier.padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
-                Icon(
-                    painterResource(R.drawable.ic_check),
-                    contentDescription = null,
-                    modifier = Modifier.padding(12.dp).size(24.dp),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                AppSupportingText(description)
-                if (detail != null) AppSupportingText(detail)
-            }
+        val accent = MaterialTheme.colorScheme.primary
+        Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp), tint = accent)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = accent)
+            AppSupportingText(description)
+            if (detail != null) AppSupportingText(detail)
         }
     }
 }
