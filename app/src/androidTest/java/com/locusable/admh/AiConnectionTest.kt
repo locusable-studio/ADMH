@@ -3,24 +3,15 @@ package com.locusable.admh
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.admh.ai.*
-import com.locusable.admh.ui.settings.aiUrlWithSuffix
-import com.locusable.admh.ui.settings.editableAiBaseUrl
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
 class AiConnectionTest {
-    @Test fun fixedSuffixPreservesRootAndVersionedEndpoints() {
-        for (profile in AiProfile.entries) {
-            for (base in listOf("https://example.com", "https://example.com/v1", "https://example.com/proxy/v1")) {
-                val endpoint = "$base/${profile.endpointPath}"
-                assertEquals(base, editableAiBaseUrl(endpoint, profile))
-                assertEquals(endpoint, aiUrlWithSuffix(base, profile))
-                assertEquals(endpoint, aiUrlWithSuffix("$endpoint/", profile))
-                assertEquals(endpoint, AiConfig(aiUrlWithSuffix(base, profile)).endpoint(profile))
-            }
-        }
+    @Test fun officialProvidersUseFixedEndpoints() {
+        assertEquals("https://api.openai.com/v1/responses", AiConfig(AiProvider.OPENAI.baseUrl).endpoint())
+        assertEquals("https://api.deepseek.com/responses", AiConfig(AiProvider.DEEPSEEK.baseUrl).endpoint())
     }
 
     @Test fun endpointsAndValidation() {
@@ -50,6 +41,14 @@ class AiConnectionTest {
             assertEquals("", AiSettings.load(isolated).apiKey)
             AiSettings.save(isolated, AiConfig("https://example.com/v1", "test-secret-value", "test-model"))
             val stored = AiSettings.load(isolated)
+            val openAi = AiConfig(AiProvider.OPENAI.baseUrl, "test-openai", "openai-model", verified = true)
+            AiSettings.save(isolated, openAi)
+            assertEquals("", AiSettings.loadProvider(isolated, AiProfile.GENERAL, AiProvider.DEEPSEEK).apiKey)
+            AiSettings.save(isolated, AiConfig(AiProvider.DEEPSEEK.baseUrl, "test-deepseek", "deepseek-model"))
+            val restored = AiSettings.loadProvider(isolated, AiProfile.GENERAL, AiProvider.OPENAI)
+            assertEquals(openAi.apiKey, restored.apiKey)
+            assertEquals(openAi.model, restored.model)
+            assertTrue(restored.verified)
             assertEquals("test-secret-value", stored.apiKey)
             assertEquals("test-model", stored.model)
             assertFalse(File(directory, "ai-settings.enc").readText().contains("test-secret-value"))

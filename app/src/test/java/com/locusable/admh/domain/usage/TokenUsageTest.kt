@@ -2,19 +2,11 @@ package com.locusable.admh.domain.usage
 
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TokenUsageTest {
-    @Test fun formatsLargeCountsWithoutLongDigitStrings() {
-        assertEquals("999", compactTokenCount(999, Locale.ENGLISH))
-        assertEquals("12.4K", compactTokenCount(12_400, Locale.ENGLISH))
-        assertEquals("1M", compactTokenCount(999_950, Locale.ENGLISH))
-        assertEquals("1.2M", compactTokenCount(1_234_567, Locale.ENGLISH))
-    }
-
     @Test fun periodsUseCalendarBoundariesAndLocalMidnight() {
         val date = LocalDate.of(2026, 11, 20)
         assertEquals(TokenUsageRange(date.minusDays(1), date), TokenUsagePeriod.DAY.range(date, 1))

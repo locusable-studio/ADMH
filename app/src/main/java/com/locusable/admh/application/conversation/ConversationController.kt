@@ -88,9 +88,9 @@ internal class ConversationController(private val recordsContext: Context) {
         try {
             val saved = if (current?.agentSessionId?.isNotBlank() == true)
                 ConversationCoordinator.appendConversation(recordsContext, current.id, current.revision, id, floatArrayOf(0f), text,
-                    answer = answer)
+                    answer = answer, typedInput = true)
             else CardRepository.save(recordsContext, floatArrayOf(0f), text, id,
-                com.locusable.admh.ai.AiSettings.ready(recordsContext), harness = true)
+                com.locusable.admh.ai.AiSettings.ready(recordsContext), harness = true, typedInput = true)
             if (saved != null && CardRepository.get(recordsContext, saved)?.aiState == "pending")
                 if (com.locusable.admh.ai.AiSettings.ready(recordsContext))
                     com.locusable.admh.application.intake.IntakeWorker.enqueue(recordsContext, saved, replace = true)

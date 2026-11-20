@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.locusable.admh.agent.RunState
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiProfile
+import com.locusable.admh.ai.ResponsesCompatibility
 import com.locusable.admh.application.conversation.ChatAgent
 import com.locusable.admh.application.conversation.ChatPreview
 import com.locusable.admh.application.conversation.ConversationCoordinator
@@ -59,6 +60,60 @@ class ChatAgentTest {
     }
     private fun runner(context: Context, source: CardRecord, request: suspend (AiConfig, AiProfile, JSONObject) -> String) =
         ChatAgent(context, source, config, request = request, ready = { true })
+
+    @Test fun typedQuestionMarkCanStartAndContinueChat() = runBlocking {
+        isolated { context, source ->
+            assertNull(CardRepository.save(context, floatArrayOf(0f), "？", harness = true))
+            val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "？", harness = true, typedInput = true))
+            val question = checkNotNull(CardRepository.get(context, id))
+            assertEquals("？", question.text)
+            assertEquals(RunState.WAITING_USER, runner(context, question) { _, _, _ ->
+                response("ask_user", JSONObject().put("question", "请补充问题。"))
+            }.run())
+            val waiting = checkNotNull(CardRepository.get(context, id))
+            val turnId = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
+            assertNull(ConversationCoordinator.appendConversation(context, id, waiting.revision, turnId, floatArrayOf(0f), "？"))
+            assertEquals(id, ConversationCoordinator.appendConversation(context, id, waiting.revision, turnId,
+                floatArrayOf(0f), "？", typedInput = true))
+            assertEquals("？", ConversationCoordinator.turns(context, checkNotNull(CardRepository.get(context, id))).last().text)
+            assertNotEquals(source.id, id)
+        }
+    }
+
+    @Test fun switchedModelsReplayTextAndToolPairsWithoutForeignReasoning() = runBlocking {
+        isolated { context, source ->
+            val deepSeek = AiConfig("https://api.deepseek.com", "test", "deepseek-flash", true)
+            val openAi = AiConfig("https://api.openai.com/v1", "test", "gpt-6-luna", true)
+            assertEquals("https://api.deepseek.com/responses", deepSeek.endpoint())
+            var step = 0
+            val first = ChatAgent(context, source, deepSeek, ready = { true }, request = { _, _, body ->
+                if (step++ == 0) {
+                    val result = JSONObject(response("read_long_term_memory", JSONObject()))
+                    val output = result.getJSONArray("output")
+                    output.getJSONObject(0).put("id", "fc_native").put("status", "completed")
+                    output.put(JSONObject().put("type", "reasoning").put("id", "rs_native")
+                        .put("status", "completed").put("encrypted_content", "provider-state").put("summary", JSONArray()))
+                    result.toString()
+                } else {
+                    assertTrue(body.getJSONArray("input").toString().contains("provider-state"))
+                    chatTextResponse("已读取")
+                }
+            })
+            assertEquals(RunState.COMPLETED, first.run())
+            val history = SessionStore.locked(context) { db -> SessionStore.eventsLocked(db, source.agentSessionId) }
+            val wire = ResponsesCompatibility(openAi).input(history)
+            val items = List(wire.length(), wire::getJSONObject)
+            assertFalse(wire.toString().contains("provider-state"))
+            assertTrue(history.toString().contains("provider-state"))
+            assertTrue(items.any { it.optString("content") == "已读取" })
+            val tool = items.first { it.optString("name") == "read_long_term_memory" }
+            assertFalse(tool.has("id"))
+            assertFalse(tool.has("status"))
+            assertTrue(items.any { it.optString("type") == "function_call_output" && it.optString("call_id") == tool.getString("call_id") })
+            val otherDeepSeekModel = AiConfig("https://api.deepseek.com", "test", "deepseek-v4-pro")
+            assertFalse(ResponsesCompatibility(otherDeepSeekModel).input(history).toString().contains("provider-state"))
+        }
+    }
 
     @Test fun streamedReasoningStaysVisibleAcrossToolCalls() = runBlocking {
         isolated { context, source ->

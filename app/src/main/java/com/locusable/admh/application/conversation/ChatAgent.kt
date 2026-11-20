@@ -15,6 +15,7 @@ import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.ai.AiHttpException
 import com.locusable.admh.ai.ResponsesClient
 import com.locusable.admh.ai.ResponsesOutput
+import com.locusable.admh.ai.ResponsesCompatibility
 import com.locusable.admh.data.settings.ChatReasoningPreferences
 import com.locusable.admh.application.authorization.AuthorizationSkill
 import com.locusable.admh.application.card.CardQueryMetadata
@@ -192,7 +193,8 @@ internal class ChatAgent(
 
     override suspend fun context(): JSONArray = SessionStore.modelLog(context, run)
     override suspend fun pending(): ToolCall? = SessionStore.pending(context, run)
-    override suspend fun accept(turn: JSONObject): ToolCall = SessionStore.accept(context, run, turn)
+    override suspend fun accept(turn: JSONObject): ToolCall =
+        SessionStore.accept(context, run, turn.put("responseRoute", ResponsesCompatibility(config).route))
     override suspend fun pause(reason: String) = SessionStore.pause(context, run, reason)
 
     override suspend fun execute(call: ToolCall): RunState {

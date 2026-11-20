@@ -1,16 +1,13 @@
 package com.locusable.admh.ui.settings
 
 import android.app.Application
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.input.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.locusable.admh.R
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiProfile
+import com.locusable.admh.ai.AiProvider
 import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.ai.ResponsesClient
 import com.locusable.admh.appText
@@ -19,6 +16,8 @@ import kotlinx.coroutines.launch
 
 internal class AiSettingsViewModel(application: Application) : AndroidViewModel(application) {
     var baseUrl by mutableStateOf("")
+    var provider by mutableStateOf<AiProvider?>(AiProvider.OPENAI)
+        private set
     var apiKey by mutableStateOf("")
     var model by mutableStateOf("")
     var verified by mutableStateOf(false)
@@ -35,21 +34,47 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
         viewModelScope.launch {
             try {
                 val config = AiSettings.load(getApplication(), value)
-                baseUrl = editableAiBaseUrl(runCatching { config.endpoint(value) }.getOrDefault(config.baseUrl), value); model = config.model; apiKey = config.apiKey; verified = config.verified
+                show(config)
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) { failed = true }
             finally { loading = false }
         }
     }
 
-    fun edit(url: String = baseUrl, key: String = apiKey, name: String = model) {
-        if (loading || action != null || (url == baseUrl && key == apiKey && name == model)) return
+    private fun show(config: AiConfig) {
+        provider = AiProvider.from(config)
+        baseUrl = config.baseUrl
+        model = config.model
+        apiKey = config.apiKey
+        verified = config.verified
+    }
+
+    fun selectProvider(target: AiProvider) {
         val current = profile ?: return
-        baseUrl = editableAiBaseUrl(url, current); apiKey = key; model = name
+        if (loading || action != null || provider == target) return
+        loading = true
+        failed = false
+        ++revision
+        viewModelScope.launch {
+            try {
+                val config = AiSettings.loadProvider(getApplication(), current, target)
+                AiSettings.persist(getApplication(), config, current).await()
+                show(config)
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) { failed = true }
+            finally { loading = false }
+        }
+    }
+
+    fun edit(key: String = apiKey, name: String = model) {
+        if (loading || action != null || (key == apiKey && name == model)) return
+        val current = profile ?: return
+        apiKey = key
+        model = name
         verified = false
         failed = false
         val version = ++revision
-        val write = AiSettings.persist(getApplication(), AiConfig(aiUrlWithSuffix(baseUrl, current), apiKey, model), current)
+        val write = AiSettings.persist(getApplication(), AiConfig(baseUrl, apiKey, model), current)
         viewModelScope.launch {
             try { write.await() }
             catch (error: CancellationException) { throw error }
@@ -62,7 +87,7 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
     fun verify() {
         if (loading || action != null) return
         val current = profile ?: return
-        val config = AiConfig(aiUrlWithSuffix(baseUrl, current), apiKey, model)
+        val config = AiConfig(baseUrl, apiKey, model)
         verified = false
         action = appText(R.string.verifying)
         failed = false

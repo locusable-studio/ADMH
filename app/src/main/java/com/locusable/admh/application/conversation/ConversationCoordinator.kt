@@ -276,8 +276,8 @@ internal object ConversationCoordinator {
     }
 
     internal suspend fun appendConversation(context: Context, id: String, expectedRevision: Int, turnId: String,
-        samples: FloatArray, text: String, answer: ClarificationAnswer? = null): String? = withContext(Dispatchers.IO) {
-        if (!hasTranscriptContent(text)) return@withContext null
+        samples: FloatArray, text: String, answer: ClarificationAnswer? = null, typedInput: Boolean = false): String? = withContext(Dispatchers.IO) {
+        if (if (typedInput) text.isBlank() else !hasTranscriptContent(text)) return@withContext null
         require(validId(id) && validId(turnId) && samples.isNotEmpty())
         mutex.withLock {
             val current = checkNotNull(read(context, id)) { "待补充记录已不存在" }

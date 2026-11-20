@@ -18,16 +18,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import com.locusable.admh.R
 import com.locusable.admh.ai.AiProfile
+import com.locusable.admh.ai.AiProvider
 import com.locusable.admh.appText
-
-internal fun editableAiBaseUrl(value: String, profile: AiProfile): String {
-    val endpoint = "/${profile.endpointPath}"
-    val trimmed = value.trimEnd('/')
-    return if (trimmed.endsWith(endpoint)) trimmed.removeSuffix(endpoint) else value
-}
-
-internal fun aiUrlWithSuffix(baseUrl: String, profile: AiProfile): String =
-    editableAiBaseUrl(baseUrl.trim(), profile).trimEnd('/') + "/${profile.endpointPath}"
 
 @Composable
 internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabel: String? = null, onContinue: (() -> Unit)? = null, showAction: Boolean = true) {
@@ -35,10 +27,19 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabe
     val focus = LocalFocusManager.current
     val enabled = !editor.loading && editor.action == null
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        com.locusable.admh.ui.components.AppTextField(value = editor.baseUrl, onValueChange = { editor.edit(url = it) },
-            label = { Text(appText(R.string.base_url)) }, singleLine = true, enabled = enabled,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
-            suffix = { Text("/${profile.endpointPath}") }, modifier = Modifier.fillMaxWidth())
+        val providers = AiProvider.entries
+        val current = editor.provider
+        SettingsChoice(
+            title = appText(R.string.ai_provider),
+            labels = providers.map { it.label } + if (current == null) listOf(appText(R.string.ai_previous_provider)) else emptyList(),
+            selectedIndex = current?.ordinal ?: providers.size,
+            icon = R.drawable.ic_ai,
+            enabled = enabled,
+            onSelect = {
+                focus.clearFocus()
+                providers.getOrNull(it)?.let(editor::selectProvider)
+            },
+        )
         com.locusable.admh.ui.components.AppTextField(value = editor.model, onValueChange = { editor.edit(name = it) },
             label = { Text(appText(R.string.model_name)) }, singleLine = true, enabled = enabled,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())

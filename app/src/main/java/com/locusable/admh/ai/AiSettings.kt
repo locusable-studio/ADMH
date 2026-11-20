@@ -65,25 +65,50 @@ object AiSettings {
             generateKey()
         }
     }
+    private fun read(file: AtomicFile): JSONObject? {
+        if (!file.baseFile.exists()) return null
+        val bytes = file.readFully()
+        require(bytes.size > 12)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+        return JSONObject(String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8))
+    }
+
+    private fun JSONObject.config() =
+        AiConfig(getString("baseUrl"), getString("apiKey"), getString("model"), optBoolean("verified", false))
+
+    private fun AiConfig.toJson() = JSONObject()
+        .put("baseUrl", baseUrl).put("apiKey", apiKey).put("model", model).put("verified", verified)
+
     suspend fun load(context: Context, profile: AiProfile = AiProfile.GENERAL): AiConfig = withContext(Dispatchers.IO) {
         synchronized(lock) {
-            val file = AtomicFile(File(context.noBackupFilesDir, profile.fileName))
-            if (!file.baseFile.exists()) return@synchronized AiConfig(baseUrl = profile.defaultUrl)
-            val bytes = file.readFully()
-            require(bytes.size > 12)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
-            val json = JSONObject(String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8))
-            AiConfig(json.getString("baseUrl"), json.getString("apiKey"), json.getString("model"), json.optBoolean("verified", false))
+            read(AtomicFile(File(context.noBackupFilesDir, profile.fileName)))?.config()
+                ?: AiConfig(baseUrl = profile.defaultUrl)
         }
     }
+
+    internal suspend fun loadProvider(context: Context, profile: AiProfile, provider: AiProvider): AiConfig =
+        withContext(Dispatchers.IO) {
+            synchronized(lock) {
+                val saved = read(AtomicFile(File(context.noBackupFilesDir, profile.fileName)))
+                saved?.optJSONObject("providers")?.optJSONObject(provider.name)?.config()
+                    ?: AiConfig(baseUrl = provider.baseUrl)
+            }
+        }
+
     suspend fun save(context: Context, config: AiConfig, profile: AiProfile = AiProfile.GENERAL) = withContext(Dispatchers.IO) {
         synchronized(lock) {
-            val json = JSONObject().put("baseUrl", config.baseUrl).put("apiKey", config.apiKey).put("model", config.model).put("verified", config.verified)
+            val file = AtomicFile(File(context.noBackupFilesDir, profile.fileName))
+            val existing = read(file)
+            val providers = existing?.optJSONObject("providers") ?: JSONObject()
+            existing?.config()?.let { previous ->
+                AiProvider.from(previous)?.let { providers.put(it.name, previous.toJson()) }
+            }
+            AiProvider.from(config)?.let { providers.put(it.name, config.toJson()) }
+            val json = config.toJson().put("providers", providers)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key())
             val bytes = cipher.iv + cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
-            val file = AtomicFile(File(context.noBackupFilesDir, profile.fileName))
             val output = file.startWrite()
             try { output.write(bytes); file.finishWrite(output); changes.update { it + 1 } }
             catch (error: Throwable) { file.failWrite(output); throw error }

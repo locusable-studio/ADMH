@@ -6,6 +6,18 @@ enum class AiProfile(val fileName: String, val title: String, val defaultUrl: St
     GENERAL("ai-settings.enc", "通用模型", "https://api.openai.com/v1", "responses")
 }
 
+internal enum class AiProvider(val label: String, val baseUrl: String) {
+    OPENAI("OpenAI", "https://api.openai.com/v1"),
+    DEEPSEEK("DeepSeek", "https://api.deepseek.com");
+
+    companion object {
+        fun from(config: AiConfig): AiProvider? {
+            val endpoint = runCatching { config.endpoint() }.getOrNull() ?: return null
+            return entries.firstOrNull { endpoint == AiConfig(it.baseUrl).endpoint() }
+        }
+    }
+}
+
 class AiConfig(val baseUrl: String = "https://api.openai.com/v1", val apiKey: String = "", val model: String = "", val verified: Boolean = false) {
     fun endpoint(profile: AiProfile = AiProfile.GENERAL): String {
         val uri = try { URI(baseUrl.trim()) } catch (_: Exception) { throw IllegalArgumentException("服务地址格式不正确") }
@@ -13,6 +25,7 @@ class AiConfig(val baseUrl: String = "https://api.openai.com/v1", val apiKey: St
         val base = baseUrl.trim().trimEnd('/')
         return when {
             uri.path.trimEnd('/').endsWith("/${profile.endpointPath}") -> base
+            uri.host.equals("api.deepseek.com", ignoreCase = true) && uri.path.trimEnd('/').isEmpty() -> "$base/${profile.endpointPath}"
             uri.path.isNullOrBlank() || uri.path == "/" -> "$base/v1/${profile.endpointPath}"
             else -> "$base/${profile.endpointPath}"
         }

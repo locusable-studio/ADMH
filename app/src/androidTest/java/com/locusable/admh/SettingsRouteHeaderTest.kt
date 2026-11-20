@@ -151,7 +151,7 @@ class SettingsRouteHeaderTest {
             }
             if (route.last() == "词汇") capture("vocabulary-settings.png")
             if (route.last() == "通用模型") {
-                assertModelFormWithoutPreset()
+                assertModelFormWithProvider()
                 capture("ai-input-reference.png")
             }
             for (parent in route.dropLast(1).asReversed().map(::settingLabel) + appText(R.string.settings)) {
@@ -177,15 +177,14 @@ class SettingsRouteHeaderTest {
         heading(appText(R.string.speech_model)).assertIsDisplayed()
     }
 
-    @Test fun setupGeneralModelShowsTheFormWithoutPreset() {
+    @Test fun setupGeneralModelShowsTheFormWithProvider() {
         compose.setContent { AdmhTheme { AiSetupScreen(initialStep = 3, onFinish = {}) } }
         heading(appText(R.string.general_model)).assertIsDisplayed()
-        assertModelFormWithoutPreset()
+        assertModelFormWithProvider()
     }
 
-    private fun assertModelFormWithoutPreset() {
-        compose.onNodeWithText("OpenAI").assertDoesNotExist()
-        for (field in listOf(R.string.base_url, R.string.model_name, R.string.api_key)) {
+    private fun assertModelFormWithProvider() {
+        for (field in listOf(R.string.ai_provider, R.string.model_name, R.string.api_key)) {
             compose.onNodeWithText(appText(field)).performScrollTo().assertIsDisplayed()
         }
     }

@@ -15,18 +15,26 @@ import org.junit.Test
 class NativeAgentProtocolTest {
     @Test fun nativeCallAndEncryptedReasoningSurviveCheckpointReplay() {
         val items = JSONArray().put(JSONObject().put("type", "reasoning").put("id", "rs_1")
-            .put("summary", JSONArray()).put("encrypted_content", "encrypted"))
+            .put("summary", JSONArray()).put("encrypted_content", "encrypted").put("status", "completed"))
             .put(JSONObject().put("type", "function_call").put("call_id", "call_1")
                 .put("name", "search").put("arguments", """{"query":"车"}"""))
+        val route = ResponsesCompatibility(AiConfig(model = "openai-model"))
         val raw = com.locusable.admh.ai.ResponsesOutput.readCommand(JSONObject().put("status", "completed").put("output", items).toString())
-        val events = JSONArray().put(JSONObject().put("role", "assistant").put("callId", "call_1").put("content", raw))
+        val events = JSONArray().put(JSONObject().put("role", "assistant").put("callId", "call_1").put("content", raw)
+            .put("responseRoute", route.route))
             .put(AgentTranscript.toolResult("call_1", "search", JSONObject().put("candidates", JSONArray())))
-        val input = AgentTranscript.modelInput(events)
+        val input = route.input(events)
         assertEquals("encrypted", input.getJSONObject(0).getString("encrypted_content"))
         assertEquals("function_call", input.getJSONObject(1).getString("type"))
         assertEquals("function_call_output", input.getJSONObject(2).getString("type"))
         assertEquals("call_1", input.getJSONObject(2).getString("call_id"))
+        assertFalse(input.getJSONObject(0).has("status"))
         assertFalse(input.getJSONObject(1).getString("arguments").contains("_responseItems"))
+        val deepSeek = ResponsesCompatibility(AiConfig(AiProvider.DEEPSEEK.baseUrl, model = "deepseek-model"))
+        val switched = deepSeek.input(events)
+        assertEquals(2, switched.length())
+        assertEquals("function_call", switched.getJSONObject(0).getString("type"))
+        assertEquals("call_1", switched.getJSONObject(1).getString("call_id"))
     }
 
     @Test fun unfinishedCallCannotBeReplayedAsSuccess() {

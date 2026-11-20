@@ -2,6 +2,7 @@ package com.locusable.admh.application.conversation
 
 import com.locusable.admh.application.time.DateTimeSkill
 import com.locusable.admh.application.time.SearchDateRangeSkill
+import com.locusable.admh.ai.ResponsesCompatibility
 import com.locusable.admh.skill.SkillDefinition
 import com.locusable.admh.prompts.AppPrompts
 
@@ -139,7 +140,7 @@ internal object ChatAgentProtocol {
         .put("tools", advertisedTools)
         .put("tool_choice", "auto").put("parallel_tool_calls", false).put("include", JSONArray().put("reasoning.encrypted_content"))
         .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), queryContext.toString(), skills(now, zone, queryContext).catalog()))
-        .put("input", AgentTranscript.withLongTermMemory(AgentTranscript.modelInput(history), longTermMemory))
+        .put("input", AgentTranscript.withLongTermMemory(ResponsesCompatibility(config).input(history), longTermMemory))
 
     fun skills(now: Long, zone: String, queryContext: JSONObject = JSONObject()): SkillRegistry {
         val initialTime = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString()

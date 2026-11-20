@@ -201,7 +201,8 @@ internal object SessionStore {
                     val item = items.getJSONObject(index)
                     if (item.optString("type") != "function_call" || item.optString("call_id") in inserted) fresh.put(item)
                 }
-                appendLocked(db, run.sessionId, run.id, JSONObject().put("role", "assistant").put("content", "").put("responseItems", fresh))
+                appendLocked(db, run.sessionId, run.id, JSONObject().put("role", "assistant").put("content", "")
+                    .put("responseItems", fresh).put("responseRoute", response.optString("responseRoute").takeIf(String::isNotBlank)))
             }
             ToolCall.fromJson(calls.getJSONObject(0))
         }

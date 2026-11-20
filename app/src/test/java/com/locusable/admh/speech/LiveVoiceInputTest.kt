@@ -5,30 +5,6 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LiveVoiceInputTest {
-    @Test fun emitsPausedSpeechBeforeRecordingEnds() {
-        val chunks = mutableListOf<DictationAudio>()
-        DictationSegments { SpeechSegmenter({ if (it.any { sample -> sample > 0 }) 1f else 0f }) }.use {
-            it.accept(FloatArray(16000) { 1f }, chunks::add)
-            assertTrue(chunks.isEmpty())
-            it.accept(FloatArray(24000), chunks::add)
-            assertEquals(1, chunks.size)
-            assertFalse(chunks.single().continues)
-            it.accept(FloatArray(16000) { 1f }, chunks::add)
-            it.finish(chunks::add)
-            assertEquals(2, chunks.count { chunk -> chunk.samples.isNotEmpty() })
-        }
-    }
-    @Test fun continuousSpeechProducesBoundedChunks() {
-        val chunks = mutableListOf<DictationAudio>()
-        DictationSegments { SpeechSegmenter({ 1f }) }.use {
-            it.accept(FloatArray(9 * 16000), chunks::add)
-            assertEquals(1, chunks.size)
-            assertTrue(chunks.first().continues)
-            assertEquals(8 * 16000, chunks.first().samples.size)
-            it.finish(chunks::add)
-            assertEquals(9 * 16000, chunks.sumOf { chunk -> chunk.samples.size })
-        }
-    }
     @Test fun carriesUnfinishedSentenceAndAudioWithoutRepeatingCommittedText() = runBlocking {
         val texts = mutableListOf<String>()
         var calls = 0

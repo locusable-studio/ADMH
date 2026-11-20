@@ -22,7 +22,7 @@ internal object AgentTranscript {
             }
     }
 
-    fun modelInput(events: JSONArray): JSONArray = JSONArray().apply {
+    fun modelInput(events: JSONArray, projectItem: (JSONObject, JSONObject) -> JSONObject? = { _, item -> item }): JSONArray = JSONArray().apply {
         val calls = mutableSetOf<String>()
         fun appendCall(item: JSONObject, index: Int) {
             put(item)
@@ -46,7 +46,7 @@ internal object AgentTranscript {
             val responseItems = event.optJSONArray("responseItems") ?: command?.optJSONArray("_responseItems")
             if (responseItems != null) {
                 for (itemIndex in 0 until responseItems.length()) {
-                    val item = responseItems.getJSONObject(itemIndex)
+                    val item = projectItem(event, responseItems.getJSONObject(itemIndex)) ?: continue
                     if (item.optString("type") == "function_call") appendCall(item, index) else put(item)
                 }
             } else if (command != null) {
@@ -54,6 +54,7 @@ internal object AgentTranscript {
                 val name = command.getString("tool")
                 command.remove("tool")
                 command.remove("_callId")
+                command.remove("_responseRoute")
                 command.remove("_argumentError")
                 appendCall(JSONObject().put("type", "function_call").put("call_id", id)
                     .put("name", name).put("arguments", command.toString()), index)

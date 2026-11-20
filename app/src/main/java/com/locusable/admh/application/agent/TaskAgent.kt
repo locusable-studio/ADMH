@@ -23,6 +23,7 @@ internal suspend fun <T : Any> runTaskAgent(
     fixedInput: Boolean = false,
     request: suspend (AiConfig, AiProfile, JSONObject) -> String = ResponsesClient::request,
 ): T {
+    val compatibility = ResponsesCompatibility(config)
     var staged: T? = null
     val commit = execution.commit
     var proposal: JSONObject? = null
@@ -108,7 +109,7 @@ internal suspend fun <T : Any> runTaskAgent(
         val fixedModelInput = if (fixedInput) {
             // The batch is mandatory evidence, so only execution feedback can fall out of context.
             val feedback = observations.lastOrNull { it.optString("tool") in schemas }
-            AgentTranscript.modelInput(input).apply {
+            compatibility.input(input).apply {
                 if (feedback != null) {
                     val items = AgentTranscript.modelInput(JSONArray().put(feedback))
                     for (index in 0 until items.length()) put(items.getJSONObject(index))
@@ -124,7 +125,7 @@ internal suspend fun <T : Any> runTaskAgent(
             .put("model", config.model).put("store", false)
             .put("max_output_tokens", execution.maxOutputTokens)
             .put("input", AgentTranscript.withLongTermMemory(
-                fixedModelInput ?: AgentTranscript.modelInput(messages), execution.longTermMemory))
+                fixedModelInput ?: compatibility.input(messages), execution.longTermMemory))
             .put("instructions", AppPrompts.Agents.background(com.locusable.admh.AppLanguage.generationInstructions(), commit != null, skill.id, state, fixedInput, context.keys.joinToString(), execution.tools.keys.joinToString(), skillInstructions,
                 hasLongTermMemory = execution.longTermMemory.isNotBlank()))
             .put("tools", tools.schemas()).put("parallel_tool_calls", false).put("tool_choice", "required")
@@ -136,7 +137,8 @@ internal suspend fun <T : Any> runTaskAgent(
             for (index in 0 until events.length()) snapshot.put(events.getJSONObject(index))
             execution.checkpoint(snapshot)
         }, call, call)
-        com.locusable.admh.ai.ResponsesOutput.readCommand(response)
+        JSONObject(com.locusable.admh.ai.ResponsesOutput.readCommand(response))
+            .put("_responseRoute", compatibility.route).toString()
     }, maxSteps = execution.maxSteps, onToolError = { staged = null },
         completion = if (commit != null) null else SessionCompletion(
             snapshot = { JSONObject() },

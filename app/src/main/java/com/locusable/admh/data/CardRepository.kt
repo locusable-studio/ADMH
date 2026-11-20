@@ -56,9 +56,10 @@ internal object CardRepository {
         mutex.withLock { refreshIndex(context) }
     }
 
-    suspend fun save(context: Context, samples: FloatArray, text: String, stableId: String? = null, aiReady: Boolean = true, conversationHistory: String? = null, harness: Boolean = false): String? = withContext(Dispatchers.IO) {
+    suspend fun save(context: Context, samples: FloatArray, text: String, stableId: String? = null, aiReady: Boolean = true,
+        conversationHistory: String? = null, harness: Boolean = false, typedInput: Boolean = false): String? = withContext(Dispatchers.IO) {
         mutex.withLock {
-        if (!hasTranscriptContent(text)) return@withLock null
+        if (if (typedInput) text.isBlank() else !hasTranscriptContent(text)) return@withLock null
         require(samples.isNotEmpty()) { "录音为空" }
         val id = stableId ?: "${System.currentTimeMillis()}-${UUID.randomUUID()}"
         require(validId(id))

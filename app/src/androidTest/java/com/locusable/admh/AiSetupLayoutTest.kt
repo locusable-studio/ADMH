@@ -1,6 +1,8 @@
 package com.locusable.admh
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -12,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.admh.ai.*
 import com.locusable.admh.ui.settings.AiSetupScreen
+import com.locusable.admh.ui.settings.AiSettingsCard
 import com.locusable.admh.ui.theme.AdmhDarkColors
 import com.locusable.admh.ui.theme.AdmhLightColors
 import kotlinx.coroutines.runBlocking
@@ -41,22 +44,22 @@ class AiSetupLayoutTest {
     @Test fun smallScreenLargeTextAndDarkThemeRemainScrollable() {
         config(false)
         var dark by mutableStateOf(false)
-        var finished = false
         compose.setContent {
             val density = LocalDensity.current.density
             CompositionLocalProvider(LocalDensity provides Density(density, 1.8f)) {
                 MaterialTheme(colorScheme = if (dark) AdmhDarkColors else AdmhLightColors) {
-                    Box(Modifier.width(320.dp).height(480.dp)) { AiSetupScreen { finished = true } }
+                    Column(Modifier.width(320.dp).height(480.dp).verticalScroll(rememberScrollState())) { AiSettingsCard() }
                 }
             }
         }
-        compose.onNodeWithText(appText(R.string.models)).assertIsDisplayed()
         compose.onNodeWithText(appText(R.string.api_key)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(appText(R.string.verify)).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
         compose.runOnIdle { dark = true }
-        compose.onNodeWithText(appText(R.string.base_url)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.ai_provider)).performScrollTo().performClick()
+        compose.onNodeWithText("DeepSeek").assertIsDisplayed().performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("DeepSeek").fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("DeepSeek").assertIsDisplayed()
         compose.onNodeWithText(appText(R.string.skip)).assertDoesNotExist()
-        compose.runOnIdle { assertFalse(finished) }
     }
 
     @Test fun verifiedModelsAdvanceAndReturnWithoutDuplicateActions() {
@@ -78,8 +81,8 @@ class AiSetupLayoutTest {
 
     @Test fun keyboardKeepsFocusedFieldReachable() {
         config(false)
-        compose.setContent { MaterialTheme { AiSetupScreen {} } }
-        compose.waitUntil(5000) { compose.onAllNodes(hasSetTextAction() and isEnabled()).fetchSemanticsNodes().size == 3 }
+        compose.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { AiSettingsCard() } } }
+        compose.waitUntil(5000) { compose.onAllNodes(hasSetTextAction() and isEnabled()).fetchSemanticsNodes().size == 2 }
         compose.onNodeWithText(appText(R.string.api_key)).performScrollTo().performClick()
         compose.onNode(hasSetTextAction() and hasText(appText(R.string.api_key))).assertIsFocused().assertIsDisplayed()
         compose.onNodeWithText(appText(R.string.verify)).performScrollTo().assertIsDisplayed()

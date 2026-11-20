@@ -41,6 +41,7 @@ private data class PendingResponse(val eventIndex: Int, val calls: List<ToolCall
                     command.remove("tool")
                     command.remove("_callId")
                     command.remove("_responseItems")
+                    command.remove("_responseRoute")
                     listOf(ToolCall(id, name, command))
                 }
             }
@@ -104,6 +105,7 @@ internal suspend fun <T : Any> runToolSession(
             val id = parsed?.optString("_callId").orEmpty().ifBlank { java.util.UUID.randomUUID().toString() }
             val raw = if (special || parsed == null) turn else parsed.put("_callId", id).toString()
             val event = JSONObject().put("role", "assistant")
+                .put("responseRoute", parsed?.optString("_responseRoute")?.takeIf(String::isNotBlank))
             if (special) event.put("content", "").put("responseItems", parsed!!.getJSONArray("_responseItems"))
             else event.put("callId", id).put("content", raw)
             val index = history.length()

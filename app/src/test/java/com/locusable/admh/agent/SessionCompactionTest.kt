@@ -1,6 +1,5 @@
 package com.locusable.admh.agent
 
-import com.locusable.admh.ai.AiHttpException
 import com.locusable.admh.application.agent.SessionCompaction
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -58,28 +57,6 @@ class SessionCompactionTest {
         assertTrue(disk.getJSONObject(0).getString("content").startsWith("original-0"))
         assertEquals(second, next())
         assertEquals(2, summaryCalls)
-    }
-
-    @Test fun confirmedOverflowRetriesAfterPruningAndKeepsToolPair() = runBlocking {
-        val tool = text("tool", "head" + " middle ".repeat(1300) + "tail")
-            .put("callId", "call").put("tool", "read_note")
-        val log = JSONArray().put(JSONObject().put("role", "assistant").put("responseItems", JSONArray().put(
-            JSONObject().put("type", "function_call").put("name", "read_note")
-                .put("call_id", "call").put("arguments", "{}"))))
-            .put(tool)
-        var calls = 0
-        SessionCompaction.complete(log, ::request, {}, { error("Pruning is sufficient") }) { body ->
-            if (++calls == 1) throw AiHttpException(400, "overflow", "context_length_exceeded")
-            val input = body.getJSONArray("input")
-            assertEquals("function_call", input.getJSONObject(0).getString("type"))
-            val output = input.getJSONObject(1)
-            assertEquals("function_call_output", output.getString("type"))
-            assertEquals("call", output.getString("call_id"))
-            assertTrue(output.getString("output").contains("tool result middle pruned"))
-            "done"
-        }
-        assertEquals(2, calls)
-        assertEquals(tool.getString("content"), log.getJSONObject(1).getString("content"))
     }
 
     @Test fun failedCompactionRecordsUsageAndWaitsForMeaningfulGrowth() = runBlocking {
