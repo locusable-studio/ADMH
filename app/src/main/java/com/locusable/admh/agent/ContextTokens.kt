@@ -8,6 +8,10 @@ import java.nio.charset.CharacterCodingException
 import org.json.JSONArray
 
 internal object ContextTokens {
+    const val CONTEXT_WINDOW = 16_000
+    const val CHAT_OUTPUT_TOKENS = 4096
+    const val DEFAULT_TASK_OUTPUT_TOKENS = 8192
+    const val COMPACTION_HEADROOM = 2048
     private val encoding by lazy { Encodings.newLazyEncodingRegistry().getEncoding(EncodingType.O200K_BASE) }
 
     fun count(text: String): Int = encoding.countTokensOrdinary(text)

@@ -38,7 +38,12 @@ internal object ResponsesStream {
             when (event.optString("type")) {
                 "response.output_text.delta" -> onText(event.getString("delta"))
                 "response.completed" -> return event.getJSONObject("response").toString()
-                "error", "response.failed", "response.incomplete" -> error("模型流式响应未完成，请重试")
+                "error", "response.failed", "response.incomplete" -> {
+                    val code = event.optJSONObject("response")?.optJSONObject("error")?.optString("code")
+                        ?: event.optString("code")
+                    if (code == "context_length_exceeded") throw AiHttpException(400, "模型上下文超出限制", code)
+                    error("模型流式响应未完成，请重试")
+                }
             }
         }
         error("模型流式响应提前结束，请重试")

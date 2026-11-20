@@ -129,7 +129,8 @@ internal object ChatAgentProtocol {
         advertisedTools: JSONArray = JSONArray(tools().filter(ToolSpec::modelVisible).map(ToolSpec::responsesSchema)),
         longTermMemory: String = "",
     ): JSONObject = JSONObject()
-        .put("model", config.model.trim()).put("store", false).put("max_output_tokens", 8192)
+        .put("model", config.model.trim()).put("store", false)
+        .put("max_output_tokens", com.locusable.admh.agent.ContextTokens.CHAT_OUTPUT_TOKENS)
         .put("tools", advertisedTools)
         .put("tool_choice", "auto").put("parallel_tool_calls", false).put("include", JSONArray().put("reasoning.encrypted_content"))
         .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), queryContext.toString(), skills(now, zone, queryContext).catalog()))

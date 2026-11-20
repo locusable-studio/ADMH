@@ -105,7 +105,7 @@ internal suspend fun <T : Any> runTaskAgent(
             .mapNotNull { runCatching { JSONObject(it.getString("content")) }.getOrNull() }
             .filter { it.has("section") }.map { "${it.getString("section")}:${it.optInt("offset")}..${it.optInt("next_offset")}" }
         val state = "validated=${staged != null}, loaded_skills=$loaded, context_pages=$pages"
-        val modelInput = if (fixedInput) {
+        val fixedModelInput = if (fixedInput) {
             // The batch is mandatory evidence, so only execution feedback can fall out of context.
             val feedback = observations.lastOrNull { it.optString("tool") in schemas }
             AgentTranscript.modelInput(input).apply {
@@ -114,20 +114,28 @@ internal suspend fun <T : Any> runTaskAgent(
                     for (index in 0 until items.length()) put(items.getJSONObject(index))
                 }
             }
-        } else AgentTranscript.modelInput(SessionHistory.project(history, state))
+        } else null
         val skillInstructions = taskRules ?: buildString {
             append(skills.catalog())
             if (fixedInput && loaded.isNotEmpty()) append("\n\n").append(skills.instructions(loaded))
         }
-        val body = JSONObject()
+        val build = { messages: JSONArray -> JSONObject()
             .put("model", config.model).put("store", false)
             .put("max_output_tokens", execution.maxOutputTokens)
-            .put("input", AgentTranscript.withLongTermMemory(modelInput, execution.longTermMemory))
+            .put("input", AgentTranscript.withLongTermMemory(
+                fixedModelInput ?: AgentTranscript.modelInput(messages), execution.longTermMemory))
             .put("instructions", AppPrompts.Agents.background(com.locusable.admh.AppLanguage.generationInstructions(), commit != null, skill.id, state, fixedInput, context.keys.joinToString(), execution.tools.keys.joinToString(), skillInstructions,
                 hasLongTermMemory = execution.longTermMemory.isNotBlank()))
             .put("tools", tools.schemas()).put("parallel_tool_calls", false).put("tool_choice", "required")
-            .put("include", JSONArray().put("reasoning.encrypted_content"))
-        com.locusable.admh.ai.ResponsesOutput.readCommand(request(config, AiProfile.GENERAL, body))
+            .put("include", JSONArray().put("reasoning.encrypted_content")) }
+        val call: suspend (JSONObject) -> String = { request(config, AiProfile.GENERAL, it) }
+        val response = if (fixedInput) call(build(history))
+        else SessionCompaction.complete(history, build, { events ->
+            val snapshot = JSONArray(history.toString())
+            for (index in 0 until events.length()) snapshot.put(events.getJSONObject(index))
+            execution.checkpoint(snapshot)
+        }, call, call)
+        com.locusable.admh.ai.ResponsesOutput.readCommand(response)
     }, maxSteps = execution.maxSteps, onToolError = { staged = null },
         completion = if (commit != null) null else SessionCompletion(
             snapshot = { JSONObject() },

@@ -41,10 +41,10 @@ internal object AuthorizationSkill {
                 put(message)
             }
         })
-        .put("latestUser", (messages.length() - 1 downTo 0).firstOrNull {
+        .put("latestUserIndex", (messages.length() - 1 downTo 0).firstOrNull {
             val event = messages.getJSONObject(it)
             event.optString("role") == "user" && !event.has("skill_catalog")
-        }?.let { messages.getJSONObject(it).getString("content") }.orEmpty())
+        } ?: -1)
 
     private fun outcome(value: String): AuthorizationOutcome = when (value) {
             "approve" -> AuthorizationOutcome.APPROVE

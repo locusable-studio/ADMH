@@ -137,7 +137,32 @@ internal object SessionStore {
 
     suspend fun context(context: Context, run: AgentRun): JSONArray = locked(context) { db ->
         requireActiveLocked(context, db, run)
-        SessionContext.build(eventsLocked(db, run.sessionId), checkNotNull(findLocked(db, run.sourceId)).task)
+        val events = eventsLocked(db, run.sessionId)
+        val original = JSONArray()
+        for (index in 0 until events.length()) {
+            val event = events.getJSONObject(index)
+            if (!event.has("compaction") && !event.has("surface_replace")) original.put(event)
+        }
+        SessionContext.build(original, checkNotNull(findLocked(db, run.sourceId)).task)
+    }
+
+    suspend fun modelLog(context: Context, run: AgentRun): JSONArray = locked(context) { db ->
+        requireActiveLocked(context, db, run)
+        eventsLocked(db, run.sessionId)
+    }
+
+    suspend fun modelTask(context: Context, run: AgentRun): JSONObject = locked(context) { db ->
+        requireActiveLocked(context, db, run).task
+    }
+
+    suspend fun appendCompaction(context: Context, run: AgentRun, expectedSize: Int, events: JSONArray) = locked(context) { db ->
+        db.inTransaction {
+            requireActiveLocked(context, db, run)
+            val size = db.rawQuery("SELECT COUNT(*) FROM harness_event WHERE session_id = ?", arrayOf(run.sessionId))
+                .use { cursor -> check(cursor.moveToFirst()); cursor.getInt(0) }
+            if (size != expectedSize) throw CancellationException("会话历史已变化")
+            for (index in 0 until events.length()) appendLocked(db, run.sessionId, run.id, events.getJSONObject(index))
+        }
     }
 
     suspend fun pending(context: Context, run: AgentRun): ToolCall? = locked(context) { db ->

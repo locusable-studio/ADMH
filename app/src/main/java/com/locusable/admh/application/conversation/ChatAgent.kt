@@ -83,14 +83,24 @@ internal class ChatAgent(
                 if (authorizationState != RunState.RUNNING) return authorizationState
                 AgentLoop.create(this@ChatAgent, next = { history ->
                     checkSettings()
-                    val body = ChatAgentProtocol.request(config, history, turnAt, queryZone,
+                    val task = SessionStore.modelTask(context, run)
+                    val memory = com.locusable.admh.data.session.ConversationMemory.read(context).text
+                    val build = { messages: JSONArray -> ChatAgentProtocol.request(config,
+                        JSONArray().put(JSONObject().put("role", "system").put("content",
+                            "【任务状态】\n当前任务工作状态（可用 update_task 更新）：$task")).apply {
+                            for (index in 0 until messages.length()) put(messages.getJSONObject(index))
+                        }, turnAt, queryZone,
                         JSONObject().put("default", QueryWindow.default(turnAt, queryZone).json())
                             .put("current", currentWindow?.json() ?: JSONObject.NULL)
                             .put("previous", previousWindow?.json() ?: JSONObject.NULL),
                         advertisedTools = tools.schemas(),
-                        longTermMemory = com.locusable.admh.data.session.ConversationMemory.read(context).text)
-                    val response = request?.invoke(config, AiProfile.GENERAL, body)
-                        ?: requestWithPreview(body)
+                        longTermMemory = memory) }
+                    val call = request ?: ResponsesClient::request
+                    val persist: suspend (JSONArray) -> Unit = { SessionStore.appendCompaction(context, run, history.length(), it) }
+                    val summarize: suspend (JSONObject) -> String = { call(config, AiProfile.GENERAL, it) }
+                    val response = com.locusable.admh.application.agent.SessionCompaction.complete(history, build, persist, summarize) { body ->
+                        request?.invoke(config, AiProfile.GENERAL, body) ?: requestWithPreview(body)
+                    }
                     ChatAgentProtocol.decode(response, tools::isModelVisible)
                 }).run()
 
@@ -127,7 +137,7 @@ internal class ChatAgent(
         check(AiSettings.changes.value == settingsRevision && ready()) { "AI配置已变更，请继续以使用新配置" }
     }
 
-    override suspend fun context(): JSONArray = SessionStore.context(context, run)
+    override suspend fun context(): JSONArray = SessionStore.modelLog(context, run)
     override suspend fun pending(): ToolCall? = SessionStore.pending(context, run)
     override suspend fun accept(turn: JSONObject): ToolCall = SessionStore.accept(context, run, turn)
     override suspend fun pause(reason: String) = SessionStore.pause(context, run, reason)
@@ -394,7 +404,7 @@ internal class ChatAgent(
                     proposal.optBoolean("explicit_approval") -> AuthorizationOutcome.REVISE
                     else -> {
                         checkSettings()
-                        AuthorizationSkill.decide(config, proposal, context(), request ?: ResponsesClient::request)
+                        AuthorizationSkill.decide(config, proposal, SessionStore.context(context, run), request ?: ResponsesClient::request)
                     }
                 }
             }

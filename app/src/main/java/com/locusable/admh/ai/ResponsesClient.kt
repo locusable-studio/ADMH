@@ -9,7 +9,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
 
-internal class AiHttpException(val status: Int, message: String) : ModelCallException(message)
+internal class AiHttpException(val status: Int, message: String, val code: String = "") : ModelCallException(message)
 
 object ResponsesClient {
     internal fun testRequest(config: AiConfig): JSONObject = JSONObject()
@@ -85,7 +85,19 @@ object ResponsesClient {
                         429 -> "请求受限，请检查额度或稍后重试"
                         in 300..399 -> "接口发生重定向，请直接填写目标服务地址"
                         else -> "请求失败（HTTP $status），请确认服务支持 ${profile.endpointPath} 接口"
-                    }
+                    }, if (status == 400) runCatching {
+                        connection.errorStream?.use { stream ->
+                            val reader = stream.reader(Charsets.UTF_8)
+                            val chars = CharArray(8192)
+                            var size = 0
+                            while (size < chars.size) {
+                                val count = reader.read(chars, size, chars.size - size)
+                                if (count <= 0) break
+                                size += count
+                            }
+                            JSONObject(String(chars, 0, size)).optJSONObject("error")?.optString("code")
+                        }.orEmpty()
+                    }.getOrDefault("") else ""
                 )
                 val result = connection.inputStream.use { input ->
                     if (onText != null) {

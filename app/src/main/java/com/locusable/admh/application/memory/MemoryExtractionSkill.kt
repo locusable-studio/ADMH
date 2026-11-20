@@ -14,6 +14,26 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object MemoryExtractionSkill {
+    private val comparisonFields = listOf(
+        "title", "text", "noteText", "category", "memorySources", "createdAt", "updatedAt", "zoneId",
+        "reminderText", "reminderAt", "suggestedReminderAt", "reminderState", "timeEvidence",
+        "ledgerEntry", "measurementEntry",
+    )
+
+    internal fun comparisonCard(id: String, root: JSONObject): JSONObject = JSONObject().put("id", id).apply {
+        for (field in comparisonFields) {
+            root.opt(field)?.takeUnless { it == JSONObject.NULL }?.let { put(field, it) }
+        }
+        root.optJSONArray("items")?.let { items ->
+            put("items", JSONArray().apply {
+                for (index in 0 until items.length()) {
+                    val item = items.optJSONObject(index) ?: continue
+                    put(JSONObject().put("name", item.opt("name")).put("location", item.opt("location")))
+                }
+            })
+        }
+    }
+
     suspend fun summarize(context: Context, batch: SummaryBatch, config: AiConfig,
         execution: TaskExecution<List<JSONObject>> = TaskExecution(),
         request: suspend (AiConfig, AiProfile, JSONObject) -> String = ResponsesClient::request): List<JSONObject> {
@@ -44,9 +64,7 @@ internal object MemoryExtractionSkill {
         }
         val input = JSONArray().put(JSONObject().put("role", "user").put("content", batch.input))
         input.put(JSONObject().put("role", "user").put("content",
-            JSONObject().put("existing_cards", JSONArray(existing.map { (id, root) ->
-                JSONObject(root.toString()).put("id", id)
-            })).toString()))
+            JSONObject().put("existing_cards", JSONArray(existing.map { (id, root) -> comparisonCard(id, root) })).toString()))
         val skill = MemoryExtractionTool(byId, existing) { text, draft, startedAt ->
             DraftPreparer.prepare(context, CardRecord("source", File("unused"), text, startedAt), draft)
         }

@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object SessionHistory {
-    const val TOKEN_BUDGET = 100_000
+    const val TOKEN_BUDGET = ContextTokens.CONTEXT_WINDOW
 
     fun project(history: JSONArray, state: String = ""): JSONArray {
         if (ContextTokens.input(history) <= TOKEN_BUDGET) return history

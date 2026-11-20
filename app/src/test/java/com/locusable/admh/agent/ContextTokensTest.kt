@@ -31,11 +31,12 @@ class ContextTokensTest {
 
     @Test fun oversizedTaskStillFitsBudgetAndKeepsLatestUserMessage() {
         val events = JSONArray().put(JSONObject().put("role", "user").put("content", "继续核对预算"))
-        val task = JSONObject().put("goal", "整理").put("remaining", "大量任务状态".repeat(10000))
+        val remaining = "大量任务状态".repeat(SessionContext.TOKEN_BUDGET / 4)
+        val task = JSONObject().put("goal", "整理").put("remaining", remaining)
         val context = SessionContext.build(events, task)
         assertTrue(ContextTokens.input(context) <= SessionContext.TOKEN_BUDGET)
         assertTrue(context.toString().contains("继续核对预算"))
         assertTrue(context.toString().contains("任务状态超出预算"))
-        assertEquals("大量任务状态".repeat(10000), task.getString("remaining"))
+        assertEquals(remaining, task.getString("remaining"))
     }
 }

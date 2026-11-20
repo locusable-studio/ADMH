@@ -10,6 +10,6 @@ internal data class TaskExecution<T : Any>(
     val commit: (suspend (T, JSONObject) -> Unit)? = null,
     val tools: Map<String, ToolDefinition<JSONObject>> = emptyMap(),
     val maxSteps: Int? = null,
-    val maxOutputTokens: Int = 8192,
+    val maxOutputTokens: Int = com.locusable.admh.agent.ContextTokens.DEFAULT_TASK_OUTPUT_TOKENS,
     val longTermMemory: String = "",
 )

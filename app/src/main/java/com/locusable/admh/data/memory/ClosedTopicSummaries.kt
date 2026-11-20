@@ -2,7 +2,6 @@ package com.locusable.admh.data.memory
 
 import android.content.Context
 import com.locusable.admh.agent.ContextTokens
-import com.locusable.admh.agent.SessionContext
 import com.locusable.admh.data.inTransaction
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.ClosedTopicBatch
@@ -12,7 +11,8 @@ import com.locusable.admh.domain.memory.topicSummarySource
 import org.json.JSONObject
 
 internal object ClosedTopicSummaries {
-    private const val SOURCE_TOKEN_BUDGET = SessionContext.TOKEN_BUDGET - 16_000
+    private const val SOURCE_TOKEN_BUDGET = ContextTokens.CONTEXT_WINDOW -
+        ContextTokens.DEFAULT_TASK_OUTPUT_TOKENS - ContextTokens.COMPACTION_HEADROOM
 
     suspend fun next(context: Context): ClosedTopicBatch? = SessionStore.locked(context) { db ->
         val topic = db.rawQuery("SELECT id FROM memory_topic WHERE closed=1 AND summary='' ORDER BY started_at,id LIMIT 1",null).use {
@@ -54,11 +54,12 @@ internal object ClosedTopicSummaries {
         }
         check(candidates.isNotEmpty())
         val rows = mutableListOf<MemorySegment>()
-        var characters = 0
+        var tokens = 0
         for (row in candidates.take(60)) {
-            if (rows.isNotEmpty() && characters + row.text.length > 20_000) break
+            val size = ContextTokens.count(JSONObject.quote(row.topicSummarySource(topic.startedAt).toString())) + 1
+            if (rows.isNotEmpty() && tokens + size > SOURCE_TOKEN_BUDGET) break
             rows += row
-            characters += row.text.length
+            tokens += size
         }
         ClosedTopicBatch(topic,rows,previous,at,id,rows.size == candidates.size)
     }
