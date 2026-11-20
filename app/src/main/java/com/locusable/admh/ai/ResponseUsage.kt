@@ -2,6 +2,7 @@ package com.locusable.admh.ai
 
 import android.content.Context
 import com.locusable.admh.data.AppStorage
+import com.locusable.admh.data.TokenUsageStore
 import java.io.File
 import org.json.JSONObject
 
@@ -16,9 +17,11 @@ internal object ResponseUsage {
 
     fun record(request: JSONObject, response: JSONObject?, error: Throwable? = null) {
         val app = context ?: return
+        val entry = entry(request, response, error)
+        val diagnostics = runCatching { if (AppStorage.available()) AppStorage.directory(app, "diagnostics") else null }.getOrNull()
+        runCatching { TokenUsageStore.record(app, entry, diagnostics) }
         runCatching {
-            val directory = if (AppStorage.available()) AppStorage.directory(app, "diagnostics") else app.noBackupFilesDir
-            append(directory, entry(request, response, error))
+            append(diagnostics ?: app.noBackupFilesDir, entry)
         }
     }
 
@@ -36,6 +39,7 @@ internal object ResponseUsage {
             .put("model", request.optString("model").takeIf(safeCode::matches) ?: JSONObject.NULL)
             .put("status", status).put("reason", reason ?: JSONObject.NULL).put("httpStatus", http?.status ?: JSONObject.NULL)
             .put("inputTokens", tokens(usage, "input_tokens")).put("outputTokens", tokens(usage, "output_tokens"))
+            .put("totalTokens", tokens(usage, "total_tokens"))
             .put("cachedInputTokens", tokens(usage?.optJSONObject("input_tokens_details"), "cached_tokens"))
             .put("reasoningTokens", tokens(usage?.optJSONObject("output_tokens_details"), "reasoning_tokens"))
     }

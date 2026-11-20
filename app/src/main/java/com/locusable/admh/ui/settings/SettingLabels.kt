@@ -16,6 +16,7 @@ internal enum class SettingsDestination(
     VOCABULARY("词汇", R.string.vocabulary_settings, R.string.vocabulary_settings_summary, R.drawable.symbol_book),
     VOICEPRINTS("声纹设置", R.string.voiceprint_settings, R.string.voiceprint_settings_summary, R.drawable.ic_nav_profile),
     MODELS("模型设置", R.string.models, R.string.models_summary, R.drawable.ic_ai),
+    TOKEN_USAGE("Token 用量", R.string.token_usage, R.string.token_usage_settings_summary, R.drawable.ic_ledger),
     PERMISSIONS("权限", R.string.permissions, R.string.permissions_summary, R.drawable.ic_nav_permission),
     ABOUT("关于", R.string.about, R.string.about_settings_summary, R.drawable.ic_info),
     SPEAKERS("声纹", R.string.speakers, R.string.speaker_manage, R.drawable.ic_nav_profile, VOICEPRINTS),

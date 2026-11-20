@@ -30,6 +30,7 @@ internal fun SettingsContent(
         destination == CUSTOM_VOCABULARY -> CustomVocabularyPage(padding)
         destination == HIGHLIGHT_VOCABULARY -> CustomVocabularyPage(padding, highlight = true)
         destination == ABOUT -> AboutSettingsPage(padding)
+        destination == TOKEN_USAGE -> SettingsPage(appText(R.string.token_usage), padding) { TokenUsageContent() }
         displayPage != null -> SettingsPage(settingLabel(displayPage), padding) {
             when (destination) {
                 PERMISSIONS -> SetupPermissionsPage()

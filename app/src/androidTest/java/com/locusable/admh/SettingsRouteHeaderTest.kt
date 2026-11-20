@@ -2,6 +2,7 @@ package com.locusable.admh
 
 import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -14,6 +15,8 @@ import com.locusable.admh.ui.settings.settingLabel
 import com.locusable.admh.ui.settings.SettingsDestination
 import com.locusable.admh.ui.settings.AiSetupScreen
 import com.locusable.admh.ui.settings.DangerZone
+import com.locusable.admh.ui.settings.TokenUsageContent
+import com.locusable.admh.data.TokenUsageStore
 import com.locusable.admh.data.settings.FullAccessPreferences
 import com.locusable.admh.ui.theme.AdmhTheme
 import com.locusable.admh.ui.theme.ThemeMode
@@ -23,11 +26,58 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
+import org.json.JSONObject
 
 class SettingsRouteHeaderTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun heading(title: String) = compose.onNode(hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+
+    @Test fun tokenUsageImportsOlderRecordsAndFiltersByPeriod() {
+        val root = kotlin.io.path.createTempDirectory(compose.activity.cacheDir.toPath(), "token-usage-").toFile()
+        val context = object : ContextWrapper(compose.activity) {
+            override fun getFilesDir() = root
+            override fun getNoBackupFilesDir() = root
+        }
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+        fun usage(at: Long, purpose: String, input: Int, output: Int) = JSONObject().put("at", at)
+            .put("purpose", purpose).put("inputTokens", input).put("outputTokens", output).put("cachedInputTokens", 200)
+        try {
+            File(root, "response-usage.previous.jsonl").writeText(
+                usage(today - 1, "background:summarize_day", 1_000_000, 0).toString() + "\n")
+            TokenUsageStore.record(context, usage(today, "conversation_tool_step", 1_200, 300), diagnostics = null)
+            TokenUsageStore.record(context, usage(today, "background:partition_topics", 2_000, 0), diagnostics = null)
+            compose.setContent {
+                AdmhTheme {
+                    CompositionLocalProvider(LocalContext provides context) { Column { TokenUsageContent() } }
+                }
+            }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("3.5K").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(appText(R.string.token_usage_conversation)).assertIsDisplayed()
+            compose.onNodeWithText("1.5K").assertIsDisplayed()
+            compose.onNodeWithText(appText(R.string.token_usage_requests, 2)).assertIsDisplayed()
+            compose.onNodeWithContentDescription(appText(R.string.token_usage_previous)).performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("1M").fetchSemanticsNodes().size == 2 }
+            compose.onNodeWithText(appText(R.string.token_usage_all)).performClick()
+            val allRequests = appText(R.string.token_usage_requests, 3)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(allRequests).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(allRequests).assertIsDisplayed()
+            val totals = kotlinx.coroutines.runBlocking { TokenUsageStore.totals(context, null, zone).values }
+            assertEquals(1_003_500L, totals.sumOf { it.total })
+            assertEquals(3, totals.sumOf { it.requests })
+            val db = com.locusable.admh.data.RecordingDatabase.get(context).readableDatabase
+            assertEquals("admh.db", File(db.path).name)
+            db.rawQuery("SELECT count(*) FROM token_usage", null).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(3, it.getInt(0))
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 
     @Test fun fullAccessRequiresConfirmationToEnable() {
         val root = kotlin.io.path.createTempDirectory(compose.activity.cacheDir.toPath(), "full-access-").toFile()

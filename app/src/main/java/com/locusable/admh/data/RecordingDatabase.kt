@@ -21,7 +21,7 @@ import org.json.JSONObject
 
 /** The recording store serializes access. Only one database handle is needed per app process. */
 internal class RecordingDatabase private constructor(context: Context, path: String) :
-    SQLiteOpenHelper(context, path, null, 22) {
+    SQLiteOpenHelper(context, path, null, 23) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -92,11 +92,15 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         db.createDailyMemorySummaries()
         db.createMemoryVectors()
         db.createSpeakerTables()
+        db.createTokenUsageTables()
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion == 21 && newVersion == 22) { "数据库版本不匹配：$oldVersion，当前版本：$newVersion" }
-        check(db.rawQuery("SELECT clarification_answer FROM conversation_turn LIMIT 0", null).use { it.columnCount == 1 })
+        require(oldVersion in 21..22 && newVersion == 23) { "数据库版本不匹配：$oldVersion，当前版本：$newVersion" }
+        if (oldVersion == 21) {
+            check(db.rawQuery("SELECT clarification_answer FROM conversation_turn LIMIT 0", null).use { it.columnCount == 1 })
+        }
+        db.createTokenUsageTables()
     }
 
     fun sourceIds(): List<String> = readableDatabase.rawQuery(

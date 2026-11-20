@@ -649,7 +649,11 @@ class SessionStorageTest {
             assertEquals("none", saved.reminderState)
         }
     }
-    @Test fun version21WithManuallyAddedColumnOpensWithoutChangingRows() {
+    @Test fun usageMigrationPreservesRowsFromVersions21And22() {
+        for (version in 21..22) verifyUsageMigration(version)
+    }
+
+    private fun verifyUsageMigration(version: Int) {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val root = File(base.cacheDir, "topic-migration-${UUID.randomUUID()}").apply { mkdirs() }
         val context = object : ContextWrapper(base) { override fun getFilesDir() = root }
@@ -665,10 +669,14 @@ class SessionStorageTest {
                 db.execSQL("INSERT INTO conversation_turn VALUES('source','旧回答','确认')")
                 db.execSQL("INSERT INTO ambient_memory VALUES('source','原文','[]')")
                 db.execSQL("INSERT INTO memory_topic_standalone VALUES('source',NULL)")
-                db.version = 21
+                db.version = version
             }
             val db = helper.writableDatabase
-            assertEquals(22, db.version)
+            assertEquals(23, db.version)
+            db.rawQuery("SELECT count(*) FROM token_usage", null).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0, it.getInt(0))
+            }
             db.rawQuery("SELECT text,clarification_answer FROM conversation_turn", null).use {
                 assertTrue(it.moveToFirst())
                 assertEquals("旧回答", it.getString(0))
