@@ -53,6 +53,7 @@ internal fun ConversationMessageText(
     highlightVocabulary: Boolean = false,
     streaming: Boolean = false,
     compact: Boolean = false,
+    textColor: Color = if (compact) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
 ) {
     val compactHeading = if (compact) style.copy(fontWeight = FontWeight.SemiBold) else null
     val terms = if (highlightVocabulary) LocalHighlightVocabulary.current else emptyMap()
@@ -75,7 +76,7 @@ internal fun ConversationMessageText(
             annotator = annotator,
             modifier = Modifier.fillMaxWidth(),
             colors = markdownColor(
-                text = if (compact) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                text = textColor,
                 dividerColor = Color.Transparent,
             ),
             typography = markdownTypography(

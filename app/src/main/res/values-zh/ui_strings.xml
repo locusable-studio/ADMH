@@ -334,6 +334,7 @@
     <string name="chat_haptics">触感反馈</string>
     <string name="chat_show_reasoning">展示思考过程</string>
     <string name="chat_show_reasoning_hint">在对话中显示模型提供的思考摘要。</string>
+    <string name="chat_thinking_process">思考过程</string>
     <string name="chat_reasoning_summary">思考摘要</string>
     <string name="chat_haptics_hint">发送消息和助手回复完成时震动。</string>
     <string name="todo_set_reminder">设置提醒</string>

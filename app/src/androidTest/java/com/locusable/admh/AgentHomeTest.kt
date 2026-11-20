@@ -35,19 +35,32 @@ import org.junit.Assert.*
 class AgentHomeTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun toolProcessShowsNameAndResultOnOneNonClickableRow() {
+    @Test fun thinkingProcessTogglesSummaryAndInlineToolRowsTogether() {
         val step = ConversationToolStep("search_memory", "预算")
         val steps = mutableStateOf(listOf(step))
-        compose.setContent { AdmhTheme { ConversationProcess(steps.value) } }
+        compose.setContent { AdmhTheme { ConversationProcess(steps.value, "摘要正文", running = false) } }
+        val header = compose.onNodeWithText(appText(R.string.chat_thinking_process))
+        val summary = compose.onNodeWithText(appText(R.string.chat_reasoning_summary))
         val toolLabel = appText(R.string.chat_tool_search_memory)
         val inProgress = appText(R.string.chat_tool_in_progress)
-        compose.onNodeWithText("$toolLabel · $inProgress").assertIsDisplayed().assertHasNoClickAction()
+        val pending = compose.onNodeWithText("$toolLabel · $inProgress")
+        summary.assertDoesNotExist()
+        pending.assertDoesNotExist()
+        header.performClick()
+        summary.assertIsDisplayed().assertHasNoClickAction()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("摘要正文").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("摘要正文").assertIsDisplayed()
+        pending.assertIsDisplayed().assertHasNoClickAction()
         compose.runOnIdle {
             steps.value = listOf(step.copy(status = "completed", resultCount = 3))
         }
         val result = appText(R.string.chat_tool_result_count, 3)
-        compose.onNodeWithText("$toolLabel · $result").assertIsDisplayed().assertHasNoClickAction()
+        val completed = compose.onNodeWithText("$toolLabel · $result")
+        completed.assertIsDisplayed().assertHasNoClickAction()
         compose.onNodeWithText("预算", substring = true).assertDoesNotExist()
+        header.performClick()
+        summary.assertDoesNotExist()
+        completed.assertDoesNotExist()
     }
 
     @Test fun longTermMemoryDialogLoadsAndSavesEditableText() {

@@ -1,19 +1,59 @@
 package com.locusable.admh.ui.assistant
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.domain.conversation.ConversationToolStep
 
 @Composable
-internal fun ConversationProcess(steps: List<ConversationToolStep>) {
+internal fun ConversationProcess(steps: List<ConversationToolStep>, reasoning: String, running: Boolean) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable(
+                role = Role.Button,
+                onClickLabel = appText(if (expanded) R.string.collapse_content else R.string.expand_content),
+            ) { expanded = !expanded }.heightIn(min = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(appText(R.string.chat_thinking_process), color = color, style = MaterialTheme.typography.labelMedium)
+            Icon(
+                painterResource(R.drawable.ic_chevron),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp).rotate(if (expanded) 90f else 0f),
+                tint = color,
+            )
+        }
+        if (!expanded) return@Column
+        if (reasoning.isNotBlank()) ReasoningSummaryRow(reasoning, running, color)
+        val toolNameColor = MaterialTheme.colorScheme.primary
         steps.forEach { step ->
             val result = when (step.status) {
                 "" -> appText(R.string.chat_tool_in_progress)
@@ -23,8 +63,13 @@ internal fun ConversationProcess(steps: List<ConversationToolStep>) {
                     ?: appText(R.string.chat_tool_completed)
             }
             Text(
-                text = "${toolLabel(step.name)} · $result",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = buildAnnotatedString {
+                    withStyle(SpanStyle(color = toolNameColor, fontWeight = FontWeight.SemiBold)) {
+                        append(toolLabel(step.name))
+                    }
+                    append(" · $result")
+                },
+                color = color,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
