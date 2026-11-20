@@ -1,6 +1,5 @@
 package com.locusable.admh.ui.settings
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -119,7 +118,10 @@ internal fun AboutSettingsPage(contentPadding: PaddingValues, onBack: (() -> Uni
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.Top,
         ) {
-            Image(painterResource(R.drawable.ic_admh), contentDescription = null, modifier = Modifier.size(44.dp))
+            Icon(
+                painterResource(R.drawable.ic_admh), contentDescription = null,
+                modifier = Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSurface,
+            )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(appText(R.string.app_name), style = MaterialTheme.typography.titleMedium)
                 com.locusable.admh.ui.components.AppSupportingText(appText(R.string.about_tagline))
