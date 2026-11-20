@@ -16,7 +16,7 @@ class DateTimeExtractionTest {
 
     @Test fun sourceDayTimeWithoutExplicitDateCanBeComplete() {
         val due = "2026-11-18T21:00:00+08:00"
-        val result = CardExtractionParser.parseExtraction(draft(due, "晚上9点").toString(),
+        val result = MemoryExtractionParser.parseExtraction(draft(due, "晚上9点").toString(),
             "晚上9点给车加玻璃水", millis("2026-11-18T16:00:00+08:00"))
         assertEquals(millis(due), result.dueAt)
         assertFalse(result.needsConfirmation)
@@ -24,7 +24,7 @@ class DateTimeExtractionTest {
     }
 
     @Test fun pastTimeIsRejectedWithoutMovingItToTomorrow() {
-        val result = CardExtractionParser.parseExtraction(draft("2026-11-18T21:00:00+08:00", "晚上9点").toString(),
+        val result = MemoryExtractionParser.parseExtraction(draft("2026-11-18T21:00:00+08:00", "晚上9点").toString(),
             "晚上9点给车加玻璃水", millis("2026-11-18T22:00:00+08:00"))
         assertNull(result.dueAt)
         assertTrue(result.repairIssue.isNotBlank())
@@ -33,7 +33,7 @@ class DateTimeExtractionTest {
     @Test fun nextDayAndCrossMidnightTimesUseSourceTimestamp() {
         listOf("明天早上8点" to "2026-11-19T08:00:00+08:00",
             "半小时后" to "2026-11-19T00:20:00+08:00").forEach { (phrase, due) ->
-            val result = CardExtractionParser.parseExtraction(draft(due, phrase).toString(),
+            val result = MemoryExtractionParser.parseExtraction(draft(due, phrase).toString(),
                 phrase + "给车加玻璃水", millis("2026-11-18T23:50:00+08:00"))
             assertEquals(millis(due), result.dueAt)
             assertFalse(result.needsConfirmation)
@@ -41,14 +41,14 @@ class DateTimeExtractionTest {
     }
 
     @Test fun incompleteTimeDoesNotBecomeScheduled() {
-        val result = CardExtractionParser.parseExtraction(draft(null, "晚上", complete = false, confirm = true).toString(),
+        val result = MemoryExtractionParser.parseExtraction(draft(null, "晚上", complete = false, confirm = true).toString(),
             "晚上给车加玻璃水", millis("2026-11-18T16:00:00+08:00"))
         assertNull(result.dueAt)
         assertTrue(result.needsConfirmation)
     }
 
     @Test fun implicitDateMustNotFabricateQuotedToday() {
-        val result = CardExtractionParser.parseExtraction(draft("2026-11-18T21:00:00+08:00", "今天晚上9点").toString(),
+        val result = MemoryExtractionParser.parseExtraction(draft("2026-11-18T21:00:00+08:00", "今天晚上9点").toString(),
             "晚上9点给车加玻璃水", millis("2026-11-18T16:00:00+08:00"))
         assertNull(result.dueAt)
         assertTrue(result.repairIssue.isNotBlank())

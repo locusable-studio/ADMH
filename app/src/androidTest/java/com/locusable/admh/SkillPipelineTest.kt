@@ -2,7 +2,7 @@ package com.locusable.admh
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.admh.agent.*
-import com.locusable.admh.application.intake.CardExtractionTool
+import com.locusable.admh.application.intake.IntakeMemoryExtractionTool
 import com.locusable.admh.application.intake.CardMutationTool
 import com.locusable.admh.application.intake.DraftPreparer
 import com.locusable.admh.application.intake.ExtractionInput
@@ -44,7 +44,7 @@ class SkillPipelineTest {
                 .put("time_evidence", JSONObject().put("date", JSONArray().put("明天")).put("time", JSONArray()).put("relative", JSONArray())))
         )
         for ((category, source, data) in examples) {
-            val draft = runResultTool(CardExtractionTool, ExtractionInput(source,
+            val draft = runResultTool(IntakeMemoryExtractionTool, ExtractionInput(source,
                 JSONObject().put("category", category).put("data", data), null, ::prepare))
             assertEquals(category, draft.getString("category"))
         }
@@ -74,7 +74,7 @@ class SkillPipelineTest {
 
     @Test fun batchRequiresIntentAndCoverageBeforePreparingAnything() = runBlocking {
         val missingIntent = entry("甲", "note", JSONObject()).apply { remove("intent") }
-        val error = runCatching { CardExtractionTool.validateBatch("甲", JSONArray().put(missingIntent)) }.exceptionOrNull() as ToolValidationException
+        val error = runCatching { IntakeMemoryExtractionTool.validateBatch("甲", JSONArray().put(missingIntent)) }.exceptionOrNull() as ToolValidationException
         assertEquals("resolve_intent", error.skill)
         assertEquals("entries[0].intent", error.field)
         var prepared = 0
@@ -98,7 +98,7 @@ class SkillPipelineTest {
     }
 
     @Test fun cancellationNeverBecomesARepairRequest() = runBlocking {
-        val failure = runCatching { runResultTool(CardExtractionTool, ExtractionInput("原文",
+        val failure = runCatching { runResultTool(IntakeMemoryExtractionTool, ExtractionInput("原文",
             JSONObject().put("category", "note").put("data", JSONObject()), null,
             { _, _, _ -> throw CancellationException("cancelled") })) }.exceptionOrNull()
         assertTrue(failure is CancellationException)

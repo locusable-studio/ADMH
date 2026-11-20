@@ -3,6 +3,7 @@ package com.locusable.admh
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
+import com.locusable.admh.data.memory.ClosedTopicSummaries
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.memory.MemoryTopics
 import com.locusable.admh.domain.memory.*
@@ -23,10 +24,29 @@ class TopicContinuityContextTest {
         try { block(context) } finally { root.deleteRecursively() }
     }
 
+    @Test fun closedTopicWithinBudgetIsSummarizedOnceWithAllSources() = runBlocking {
+        withContext { context ->
+            val rows = (0 until 90).map { index ->
+                val start = 1000L + index * 1000
+                MemorySegment("source-$index", "session", start, start + 1000, "原文 $index")
+            }
+            for (row in rows) MemoryStore.save(context, row)
+            MemoryTopics.commit(context, TopicBatch(rows, null, emptyList(), endsAtSilence = true),
+                listOf(TopicDraft(rows.map { it.id }, false, "主题")))
+
+            val batch = checkNotNull(ClosedTopicSummaries.next(context))
+            assertTrue(batch.last)
+            assertNull(batch.previous)
+            assertEquals(rows.map { it.id }, batch.rows.map { it.id })
+            ClosedTopicSummaries.commit(context, batch, TopicText("主题", "总结"))
+            assertNull(ClosedTopicSummaries.next(context))
+        }
+    }
+
     @Test fun closesAtSilenceAfterFullBatchAndKeepsTheNextDialogue() = runBlocking {
         withContext { context ->
             val start = MemoryCardBatch.day(System.currentTimeMillis()).start + 3_600_000L
-            val rows = (0 until 101).map { index ->
+            val rows = (0 until 251).map { index ->
                 val time = start + index * 1000L
                 MemorySegment("m$index", "session", time, time + 1000, "原文")
             }
@@ -35,15 +55,15 @@ class TopicContinuityContextTest {
                 endedAt = rows.last().endedAt + TOPIC_SILENCE_MILLIS + 1000)
             (rows + after).forEach { MemoryStore.save(context, it) }
             val first = checkNotNull(MemoryTopics.next(context, after.endedAt))
-            assertEquals(100, first.memories.size)
+            assertEquals(250, first.memories.size)
             assertFalse(first.endsAtSilence)
             MemoryTopics.commit(context, first, listOf(TopicDraft(first.memories.map { it.id }, false, "A")))
 
             val second = checkNotNull(MemoryTopics.next(context, after.endedAt))
-            assertEquals(listOf("m100"), second.memories.map { it.id })
+            assertEquals(listOf("m250"), second.memories.map { it.id })
             assertEquals("m0", second.previous?.id)
             assertTrue(second.endsAtSilence)
-            MemoryTopics.commit(context, second, listOf(TopicDraft(listOf("m100"), true, "A")))
+            MemoryTopics.commit(context, second, listOf(TopicDraft(listOf("m250"), true, "A")))
 
             val next = checkNotNull(MemoryTopics.next(context, after.endedAt))
             assertEquals(listOf("after"), next.memories.map { it.id })

@@ -1,6 +1,6 @@
 package com.locusable.admh.application.intake
 
-import com.locusable.admh.prompts.AppPrompts
+import com.locusable.admh.skill.SkillDefinition
 
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.application.agent.ResultTool
@@ -13,12 +13,13 @@ internal data class SaveIntent(val mode: String, val category: String, val quote
 }
 
 internal object IntentTool : ResultTool<IntentInput, SaveIntent> {
-    override val id = "resolve_intent"
+    override val skill = SkillDefinition("resolve_intent",
+        "识别用户最新录入目标、保存类型与修改意图", IntakeSkillPrompts.intent())
+    override val id = skill.name
     override val outputSchema = JsonSchema.obj(
         "mode" to JsonSchema.string("auto", "new", "update"),
         "category" to JsonSchema.string("auto", "note", "todo", "item", "ledger", "measurement"),
         "quote" to JsonSchema.string())
-    override val skill = com.locusable.admh.skill.SkillDefinition(id, AppPrompts.Skills.description(id), AppPrompts.Skills.intent())
 
     fun validateDraft(draft: JSONObject) {
         val intent = draft.optJSONObject("intent") ?: return

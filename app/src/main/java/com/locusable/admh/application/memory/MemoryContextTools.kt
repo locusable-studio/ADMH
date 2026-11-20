@@ -1,4 +1,6 @@
-package com.locusable.admh.data.memory
+package com.locusable.admh.application.memory
+
+import com.locusable.admh.data.memory.MemoryStore
 
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.domain.memory.MemorySegment

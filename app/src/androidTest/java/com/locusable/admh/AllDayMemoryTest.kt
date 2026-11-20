@@ -10,9 +10,9 @@ import com.locusable.admh.application.conversation.ChatAgentProtocol
 import com.locusable.admh.application.memory.MemoryExtractionSkill
 import com.locusable.admh.capture.*
 import com.locusable.admh.data.CardRepository
-import com.locusable.admh.data.memory.MemoryContextTools
+import com.locusable.admh.application.memory.MemoryContextTools
 import com.locusable.admh.data.memory.MemoryStore
-import com.locusable.admh.data.memory.MemoryTopicTools
+import com.locusable.admh.application.memory.MemoryTopicTools
 import com.locusable.admh.data.memory.MemoryTopics
 import com.locusable.admh.data.memory.MemoryVectors
 import com.locusable.admh.data.session.SessionStore
@@ -157,20 +157,21 @@ class AllDayMemoryTest {
         }
     }
 
-    @Test fun topicQueueUsesHundredSourcesAndPreservesContinuation() = runBlocking {
+    @Test fun topicQueueUses250SourcesAndPreservesContinuation() = runBlocking {
         isolated { context ->
-            val rows = (1..201).map { i ->
+            val rows = (1..501).map { i ->
                 MemorySegment("batch-$i", "s", i * 1000L, i * 1000L + 100, "连续讨论$i")
             }
             rows.forEach { MemoryStore.save(context, it) }
-            val first = checkNotNull(MemoryTopics.next(context, 300000))
-            assertEquals(rows.take(100).map { it.id }, first.memories.map { it.id })
+            val cutoff = rows.last().endedAt
+            val first = checkNotNull(MemoryTopics.next(context, cutoff))
+            assertEquals(rows.take(250).map { it.id }, first.memories.map { it.id })
             MemoryTopics.commit(context, first, listOf(TopicDraft(first.memories.map { it.id }, false)))
-            val second = checkNotNull(MemoryTopics.next(context, 300000))
-            assertEquals(rows.drop(100).take(100).map { it.id }, second.memories.map { it.id })
+            val second = checkNotNull(MemoryTopics.next(context, cutoff))
+            assertEquals(rows.drop(250).take(250).map { it.id }, second.memories.map { it.id })
             assertNotNull(second.previous)
             MemoryTopics.commit(context, second, listOf(TopicDraft(second.memories.map { it.id }, true)))
-            val tail = checkNotNull(MemoryTopics.next(context, 300000))
+            val tail = checkNotNull(MemoryTopics.next(context, cutoff))
             assertEquals(listOf(rows.last().id), tail.memories.map { it.id })
             assertEquals(second.previous?.id, tail.previous?.id)
         }
@@ -366,7 +367,7 @@ private fun output(request: JSONObject, json: JSONObject): String {
                 execution = com.locusable.admh.application.agent.TaskExecution(commit = { value, _ ->
                     MemoryStore.commit(context, batch, value)
                 })) { _, _, request ->
-                assertTrue(request.getString("instructions").contains(com.locusable.admh.application.intake.DateTimeSkill.definition.content))
+                assertTrue(request.getString("instructions").contains(com.locusable.admh.application.time.DateTimeSkill.definition.content))
                 output(request, JSONObject().put("cards", JSONArray().put(JSONObject()
                     .put("title", "给车加玻璃水").put("content", raw.text).put("sources", JSONArray(listOf(raw.id)))
                     .put("structured", JSONObject().put("category", "todo").put("data", data)))))
@@ -426,7 +427,7 @@ private fun output(request: JSONObject, json: JSONObject): String {
             MemoryStore.save(context, raw)
             val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "查一下这段时间的项目预算", harness = true))
             var step = 0
-            val result = ChatAgent(context, checkNotNull(CardRepository.get(context, id)), config, ready = { true }, request = { _, _, body ->
+            val result = ChatAgent(context, checkNotNull(CardRepository.get(context, id)), config, ready = { true }, request = model@{ _, _, body ->
                 val name: String
                 val args: JSONObject
                 when (step++) {
@@ -434,7 +435,7 @@ private fun output(request: JSONObject, json: JSONObject): String {
                     1 -> { name = "read_memory"; args = JSONObject().put("id", raw.id) }
                     else -> {
                         assertTrue(body.toString().contains("三万元"))
-                        name = "finish"; args = JSONObject().put("message", "这段记忆提到项目预算三万元。")
+                        return@model chatTextResponse("这段记忆提到项目预算三万元。")
                     }
                 }
                 JSONObject().put("status", "completed").put("output", JSONArray().put(JSONObject().put("type", "function_call")
@@ -454,7 +455,7 @@ private fun output(request: JSONObject, json: JSONObject): String {
             MemoryStore.save(context, raw)
             val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "把这段记忆整理成笔记", harness = true))
             var step = 0
-            val result = ChatAgent(context, checkNotNull(CardRepository.get(context, id)), config, ready = { true }, request = { _, _, body ->
+            val result = ChatAgent(context, checkNotNull(CardRepository.get(context, id)), config, ready = { true }, request = model@{ _, _, body ->
                 val name: String
                 val args: JSONObject
                 when (step++) {
@@ -467,7 +468,7 @@ private fun output(request: JSONObject, json: JSONObject): String {
                         assertTrue(body.toString().contains("请先read_note"))
                         name = "read_memory"; args = JSONObject().put("id", raw.id)
                     }
-                    else -> { name = "finish"; args = JSONObject().put("message", "已保存") }
+                    else -> { return@model chatTextResponse("已保存") }
                 }
                 JSONObject().put("status", "completed").put("output", JSONArray().put(JSONObject().put("type", "function_call")
                     .put("call_id", "derive-$step").put("name", name).put("arguments", args.toString()))).toString()

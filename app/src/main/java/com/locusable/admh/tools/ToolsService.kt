@@ -29,6 +29,10 @@ internal class ToolsService<T : Any> {
         register(ToolSpec(name, definition.schema, definition.description)) { definition.execute(it.arguments) }
     }
 
+    fun registerAll(specs: Iterable<ToolSpec>, execute: suspend (ToolCall) -> T) {
+        specs.forEach { register(it, execute) }
+    }
+
     fun register(spec: ToolSpec, execute: suspend (ToolCall) -> T) {
         require(spec.name.matches(Regex("[a-z][a-z0-9_]*"))) { "Invalid tool name: ${spec.name}" }
         check(spec.name !in definitions) { "Tool already registered: ${spec.name}" }
@@ -37,6 +41,8 @@ internal class ToolsService<T : Any> {
 
     fun schemas(): JSONArray = JSONArray(definitions.values.map { it.first }
         .filter(ToolSpec::modelVisible).map(ToolSpec::responsesSchema))
+
+    fun isModelVisible(name: String): Boolean = definitions[name]?.first?.modelVisible == true
 
     suspend fun execute(call: ToolCall): T {
         currentCoroutineContext().ensureActive()

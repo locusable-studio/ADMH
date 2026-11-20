@@ -2,11 +2,11 @@ package com.locusable.admh.capture
 
 import com.locusable.admh.ui.memory.groupMemoryTranscripts
 import com.locusable.admh.ui.memory.groupMemoryTimeline
-import com.locusable.admh.ui.memory.sharesTranscriptHeader
+import com.locusable.admh.ui.memory.groupTranscriptTurns
+import com.locusable.admh.speaker.SpeakerMatch
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.MemoryTopic
 import com.locusable.admh.domain.memory.MemoryTimelineEntry
-import com.locusable.admh.speaker.SpeakerMatch
 
 import org.junit.Assert.*
 import org.junit.Test
@@ -15,22 +15,22 @@ class MemoryDisplayGroupsTest {
     private fun row(id: String, text: String = id, start: Long = 1000, end: Long = 5000) =
         MemorySegment(id,"session",start,end,text)
 
-    @Test fun rawTimelineHeaderAppearsOnlyAboveTheLastRowOfEachSpeakerAndMinute() {
-        val firstSpeaker = SpeakerMatch(id = "first", status = "matched")
-        val secondSpeaker = SpeakerMatch(id = "second", status = "matched")
-        val rows = listOf(
-            row("a", start = 63_000).copy(speaker = firstSpeaker),
-            row("b", start = 61_000).copy(speaker = firstSpeaker),
-            row("c", start = 59_000).copy(speaker = firstSpeaker),
-            row("d", start = 58_000).copy(speaker = secondSpeaker),
-            row("e", start = 57_000).copy(speaker = firstSpeaker),
-            row("f", start = 56_000),
-            row("g", start = 55_000),
-        )
-        val withHeader = rows.filterIndexed { index, row ->
-            !row.sharesTranscriptHeader(rows.getOrNull(index + 1))
-        }
-        assertEquals(listOf("b", "c", "d", "e", "f", "g"), withHeader.map { it.id })
+    @Test fun joinsOnlyAdjacentIdentifiedSpeechInEitherTimelineOrder() {
+        val speaker = SpeakerMatch(id = "one", status = "matched")
+        val first = row("a", start = 55_000, end = 59_000).copy(speaker = speaker)
+        val continuation = row("b", start = 62_000, end = 64_000).copy(speaker = speaker)
+        val afterPause = row("c", start = 95_000, end = 96_000).copy(speaker = speaker)
+        val other = row("d", start = 97_000, end = 98_000).copy(speaker = speaker.copy(id = "two"))
+        val resumed = row("e", start = 99_000, end = 100_000).copy(speaker = speaker)
+        val newSession = resumed.copy(id = "f", sessionId = "new", startedAt = 101_000, endedAt = 102_000)
+        val unknown = row("g", start = 103_000, end = 104_000)
+        val anotherUnknown = unknown.copy(id = "h", startedAt = 105_000, endedAt = 106_000)
+        val expected = listOf(listOf(first, continuation), listOf(afterPause), listOf(other),
+            listOf(resumed), listOf(newSession), listOf(unknown), listOf(anotherUnknown))
+        val rows = expected.flatten()
+        assertEquals(expected, groupTranscriptTurns(rows) { it })
+        assertEquals(expected.asReversed().map { it.asReversed() },
+            groupTranscriptTurns(rows.asReversed()) { it })
     }
 
     @Test fun restoresSentenceOrderInsteadOfLexicalOrReverseOrder() {

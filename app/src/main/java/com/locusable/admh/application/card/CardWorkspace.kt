@@ -7,7 +7,7 @@ import com.locusable.admh.appText
 import com.locusable.admh.agent.RunState
 import com.locusable.admh.tools.ToolCall
 import com.locusable.admh.tools.canonicalJson
-import com.locusable.admh.application.intake.CardExtractionTool
+import com.locusable.admh.application.intake.IntakeMemoryExtractionTool
 import com.locusable.admh.application.intake.DraftPreparer
 import com.locusable.admh.application.intake.ExtractionInput
 import com.locusable.admh.data.RecordStorage
@@ -28,7 +28,7 @@ internal class CardWorkspace(private val context: Context) {
             arrayOf(run.id),
         ).use { cursor ->
             generateSequence { if (cursor.moveToNext()) JSONObject(cursor.getString(0)) else null }
-                .any { it.optString("name") == com.locusable.admh.application.intake.DateTimeSkill.definition.name }
+                .any { it.optString("name") == com.locusable.admh.application.time.DateTimeSkill.definition.name }
         }
         require(loaded) { "请先调用 skill 加载 resolve_datetime，再根据原话和发言时间解析提醒时间" }
         val change = JSONObject(call.arguments.toString()).apply {
@@ -73,7 +73,7 @@ internal class CardWorkspace(private val context: Context) {
                     com.locusable.admh.data.index.ContentVectors.source(record) + "\n" + CardDrafts.editable(record)?.toString().orEmpty()
                 }
             }
-            result[index] = CardExtractionTool.execute(ExtractionInput(evidence, structured, null) { text, draft, _ ->
+            result[index] = IntakeMemoryExtractionTool.execute(ExtractionInput(evidence, structured, null) { text, draft, _ ->
                 if (draft.getString("category") == "todo") CardDrafts.todo(draft.getJSONObject("data"), text, previous)
                 else DraftPreparer.prepare(context, source.copy(text = text), draft).put("suggestedReminderAt", 0)
             })

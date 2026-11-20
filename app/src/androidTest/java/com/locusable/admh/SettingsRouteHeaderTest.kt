@@ -7,6 +7,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.locusable.admh.ui.AppContent
 import com.locusable.admh.ui.settings.settingLabel
+import com.locusable.admh.ui.settings.SettingsDestination
 import com.locusable.admh.ui.settings.AiSetupScreen
 import com.locusable.admh.ui.theme.AdmhTheme
 import org.junit.Assert.assertEquals
@@ -21,8 +22,15 @@ class SettingsRouteHeaderTest {
 
     @Test fun allSettingsRoutesExposeTheSharedHeading() {
         compose.setContent { AdmhTheme { AppContent(true, emptyList(), {}, {}, initialSettings = true) } }
+        capture("settings-overview.png")
+        SettingsDestination.entries.filter { it.parent == null }.forEach { destination ->
+            compose.onNodeWithText(appText(destination.summary)).performScrollTo().assertIsDisplayed()
+        }
+        capture("settings-overview-bottom.png")
         val routes = listOf(
-            listOf("外观"), listOf("功能设置"), listOf("功能设置", "声纹"), listOf("长期记忆"),
+            listOf("外观"), listOf("记忆显示"), listOf("录音与识别"), listOf("录音与识别", "声纹"),
+            listOf("词汇", "自定义词汇"), listOf("词汇", "高亮词汇"),
+            listOf("助手与提醒"), listOf("助手与提醒", "长期记忆"),
             listOf("模型设置"), listOf("模型设置", "通用模型"),
             listOf("模型设置", "语音模型"), listOf("模型设置", "声纹模型"), listOf("模型设置", "向量模型"))
         for (route in routes) {

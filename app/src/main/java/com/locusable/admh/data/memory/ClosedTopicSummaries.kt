@@ -1,14 +1,19 @@
 package com.locusable.admh.data.memory
 
 import android.content.Context
-import com.locusable.admh.ai.*
+import com.locusable.admh.agent.ContextTokens
+import com.locusable.admh.agent.SessionContext
 import com.locusable.admh.data.inTransaction
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.ClosedTopicBatch
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.TopicText
+import com.locusable.admh.domain.memory.topicSummarySource
+import org.json.JSONObject
 
 internal object ClosedTopicSummaries {
+    private const val SOURCE_TOKEN_BUDGET = SessionContext.TOKEN_BUDGET - 16_000
+
     suspend fun next(context: Context): ClosedTopicBatch? = SessionStore.locked(context) { db ->
         val topic = db.rawQuery("SELECT id FROM memory_topic WHERE closed=1 AND summary='' ORDER BY started_at,id LIMIT 1",null).use {
             if (it.moveToFirst()) checkNotNull(MemoryTopics.topic(db,it.getString(0))) else return@locked null
@@ -24,9 +29,28 @@ internal object ClosedTopicSummaries {
         val candidates = db.rawQuery("""
             SELECT m.id FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id
             WHERE s.topic_id=? AND (m.started_at>? OR (m.started_at=? AND m.id>?))
-            ORDER BY m.started_at,m.id LIMIT 61
-        """.trimIndent(),arrayOf(topic.id,at.toString(),at.toString(),id)).use { c ->
-            buildList { while(c.moveToNext()) add(checkNotNull(MemoryStore.read(db,c.getString(0)))) }
+            ORDER BY m.started_at,m.id LIMIT ?
+        """.trimIndent(), arrayOf(topic.id,at.toString(),at.toString(),id,if (previous == null) "-1" else "61")).use { c ->
+            buildList {
+                var tokens = 0L
+                while (c.moveToNext()) {
+                    val row = checkNotNull(MemoryStore.read(db,c.getString(0)))
+                    add(row)
+                    if (previous == null) {
+                        tokens += ContextTokens.count(JSONObject.quote(row.topicSummarySource(topic.startedAt).toString())) + 1L
+                        if (tokens > SOURCE_TOKEN_BUDGET) {
+                            // Keep only enough rows to choose the fallback batch and detect continuation.
+                            while (size < 61 && c.moveToNext()) {
+                                add(checkNotNull(MemoryStore.read(db,c.getString(0))))
+                            }
+                            return@buildList
+                        }
+                    }
+                }
+                if (previous == null && isNotEmpty()) {
+                    return@locked ClosedTopicBatch(topic, toList(), null, at, id, last = true)
+                }
+            }
         }
         check(candidates.isNotEmpty())
         val rows = mutableListOf<MemorySegment>()

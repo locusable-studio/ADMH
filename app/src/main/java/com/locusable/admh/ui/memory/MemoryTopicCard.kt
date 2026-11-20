@@ -18,7 +18,6 @@ import com.locusable.admh.capture.*
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.memory.MemoryTopics
 import com.locusable.admh.domain.memory.MemoryDay
-import com.locusable.admh.domain.memory.AudioTags
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.MemoryTopic
 import com.locusable.admh.domain.memory.isSingleCharacterMemory
@@ -35,40 +34,34 @@ internal fun memoryTime(at: Long, pattern: String = "MM-dd HH:mm:ss"): String =
     Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(pattern))
 
 @Composable
-internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = true, parts: List<MemorySegment> = listOf(memory),
+internal fun MemoryTranscriptContent(memory: MemorySegment, parts: List<MemorySegment> = listOf(memory),
     speakerRecognition: Boolean = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled(),
     flowZone: ZoneId? = null,
     showAudioTags: Boolean = com.locusable.admh.data.settings.rememberShowAudioTags(),
-    precedingTags: AudioTags? = null,
     showDate: Boolean = false,
-    headerAbove: Boolean = false,
 ) {
     val fromUser = memory.isOwnSpeech()
     val speakerLabel = if (!speakerRecognition) "" else when (memory.speaker.status) {
         "matched" -> if (fromUser) appText(R.string.speaker_me)
             else memory.speakerName?.takeIf { it.isNotBlank() } ?: appText(R.string.speaker_unknown)
-        "other", "unidentified" -> appText(R.string.speaker_unknown)
         "overlap" -> appText(R.string.speaker_overlap)
-        else -> ""
-    }
-    val header: @Composable () -> Unit = {
-        val timestamp = if (flowZone == null) memoryTime(memory.startedAt)
-            else Instant.ofEpochMilli(memory.startedAt).atZone(flowZone)
-                .format(DateTimeFormatter.ofPattern(if (showDate) "MM-dd HH:mm" else "HH:mm"))
-        val metadata = if (speakerLabel.isBlank()) timestamp else "$timestamp · $speakerLabel"
-        Text(metadata, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> appText(R.string.speaker_unknown)
     }
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = if (fromUser) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (showTime && headerAbove) header()
+        val timestamp = if (flowZone == null) memoryTime(memory.startedAt)
+            else Instant.ofEpochMilli(memory.startedAt).atZone(flowZone)
+                .format(DateTimeFormatter.ofPattern(if (showDate) "MM-dd HH:mm" else "HH:mm"))
+        val metadata = if (speakerLabel.isBlank()) timestamp else "$speakerLabel · $timestamp"
+        Text(metadata, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         com.locusable.admh.ui.components.ConversationBubble(fromUser) {
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     parts.forEachIndexed { index, part ->
-                        val previousTags = if (index == 0) precedingTags else parts[index - 1].audioTags
+                        val previousTags = parts.getOrNull(index - 1)?.audioTags
                         AudioTaggedTranscript(
                             text = com.locusable.admh.ui.components.searchHighlight(part.text),
                             tags = part.audioTags.takeIf { showAudioTags && it != previousTags },
@@ -78,48 +71,10 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, showTime: Boolean = 
                 }
             }
         }
-        if (showTime && !headerAbove) header()
     }
 }
 
 private fun MemorySegment.isOwnSpeech(): Boolean = speakerIsSelf && speaker.status == "matched"
-
-@Composable
-internal fun MemoryTranscriptRow(parts: List<MemorySegment>, previous: MemorySegment?,
-    speakerRecognition: Boolean, showAudioTags: Boolean, zone: ZoneId, showDate: Boolean = false,
-    headerAtGroupEnd: Boolean = false, next: MemorySegment? = null) {
-    val current = parts.first()
-    val sameSession = previous?.sessionId == current.sessionId
-    val gap = previous?.let {
-        if (it.startedAt > current.startedAt) it.startedAt - current.endedAt else current.startedAt - it.endedAt
-    } ?: 0L
-    val sectionBreak = previous != null && (!sameSession || gap >= 5 * 60_000L)
-    val sameHeader = if (headerAtGroupEnd) current.sharesTranscriptHeader(previous)
-        else previous != null && sameSession && previous.isOwnSpeech() == current.isOwnSpeech() &&
-            previous.startedAt / 60_000 == current.startedAt / 60_000 &&
-            (!speakerRecognition || previous.speakerHeader() == current.speakerHeader())
-    val showHeader = if (headerAtGroupEnd) !current.sharesTranscriptHeader(next) else !sameHeader
-    Column(Modifier.fillMaxWidth()) {
-        if (sectionBreak && (!headerAtGroupEnd || !sameHeader)) {
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-            )
-        }
-        Column(Modifier.padding(top = if (!sectionBreak && previous != null && !sameHeader) 12.dp else 0.dp)) {
-            MemoryTranscriptContent(current, showTime = showHeader, parts = parts, speakerRecognition = speakerRecognition,
-                flowZone = zone, showAudioTags = showAudioTags, precedingTags = previous?.audioTags.takeIf { sameHeader },
-                showDate = showDate, headerAbove = headerAtGroupEnd)
-        }
-    }
-}
-
-private fun MemorySegment.speakerHeader(): String? = when (speaker.status) {
-    "matched" -> speaker.id?.let { "matched:$it" } ?: speakerName?.let { "name:$it" } ?: "unknown"
-    "other", "unidentified" -> "unknown"
-    "overlap" -> "overlap"
-    else -> null
-}
 
 @Composable
 internal fun MemorySummaryCard(title: String, summary: String, onOpen: () -> Unit,
@@ -200,12 +155,16 @@ internal fun TopicTranscriptScreen(topic: MemoryTopic, hideShort: Boolean, day: 
         finally { loading = false }
     }
     var preparing by remember { mutableStateOf(true) }
-    LaunchedEffect(rows, hideShort) {
+    LaunchedEffect(rows, hideShort, speakerRecognition, query) {
         preparing = true
         try {
             groups = withContext(Dispatchers.Default) {
-                memoryTranscriptGroups(rows.filter { com.locusable.admh.domain.text.hasTranscriptContent(it.text) &&
-                    (!hideShort || !isSingleCharacterMemory(it.text)) })
+                val utterances = memoryTranscriptGroups(rows.filter { com.locusable.admh.domain.text.hasTranscriptContent(it.text) })
+                val turns = if (!speakerRecognition || query.isNotBlank()) utterances
+                    else groupTranscriptTurns(utterances) { it.first() }.map { it.flatten() }
+                if (!hideShort) turns else turns.mapNotNull { turn ->
+                    turn.filterNot { isSingleCharacterMemory(it.text) }.takeIf { it.isNotEmpty() }
+                }
             }
         } finally { preparing = false }
     }
@@ -217,7 +176,7 @@ internal fun TopicTranscriptScreen(topic: MemoryTopic, hideShort: Boolean, day: 
 androidx.activity.compose.BackHandler(onBack = back)
 CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
 com.locusable.admh.ui.settings.SettingsScaffold(onBack = back) { padding ->
-    com.locusable.admh.ui.components.AppCollectionList(listState, padding, itemSpacing = 4.dp, header = {
+    com.locusable.admh.ui.components.AppCollectionList(listState, padding, itemSpacing = 12.dp, header = {
         com.locusable.admh.ui.settings.SettingsPageTitle(title, highlightVocabulary = true)
         com.locusable.admh.ui.components.AppSearchField(query, { query = it.take(300) }, appText(R.string.collection_search))
     }) {
@@ -247,10 +206,10 @@ com.locusable.admh.ui.settings.SettingsScaffold(onBack = back) { padding ->
             Text(appText(R.string.memory_view_original), Modifier.padding(top = 4.dp).semantics { heading() },
                 style = MaterialTheme.typography.titleSmall)
         }
-        groups.forEachIndexed { index, parts ->
+        groups.forEach { parts ->
             item(key = parts.first().id, contentType = "transcript") {
-                MemoryTranscriptRow(parts, groups.getOrNull(index - 1)?.lastOrNull(),
-                    speakerRecognition, showAudioTags, transcriptZone, showDate = day == null)
+                MemoryTranscriptContent(parts.first(), parts, speakerRecognition, transcriptZone,
+                    showAudioTags, showDate = day == null)
             }
         }
         if (failed) item(key = "error") {

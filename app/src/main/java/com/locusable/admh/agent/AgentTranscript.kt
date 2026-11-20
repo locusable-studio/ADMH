@@ -38,6 +38,8 @@ internal object AgentTranscript {
         }
         for (index in 0 until events.length()) {
             val event = events.getJSONObject(index)
+            // The current Skill catalog is supplied in the request instructions.
+            if (event.has("skill_catalog")) continue
             val command = if (event.optString("role") == "assistant" && event.has("callId"))
                 runCatching { JSONObject(event.getString("content")) }.getOrNull()?.takeIf { it.has("tool") } else null
             val responseItems = event.optJSONArray("responseItems") ?: command?.optJSONArray("_responseItems")

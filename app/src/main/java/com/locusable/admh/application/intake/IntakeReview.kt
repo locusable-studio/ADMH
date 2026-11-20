@@ -1,6 +1,7 @@
 package com.locusable.admh.application.intake
 
-import com.locusable.admh.domain.card.CardExtractionParser
+
+import com.locusable.admh.domain.card.MemoryExtractionParser
 import com.locusable.admh.domain.card.LedgerEntry
 import com.locusable.admh.domain.card.MeasurementEntry
 import com.locusable.admh.domain.memory.CardMemory
@@ -47,7 +48,7 @@ internal object IntakeReview {
                 "note" -> Unit
                 "ledger" -> LedgerEntry.fromJson(draft.getJSONObject("ledgerEntry"))
                 "measurement" -> require(MeasurementEntry.fromJson(draft.getJSONObject("measurementEntry")).hasEvidence(text))
-                "item" -> require(CardExtractionParser.parseItems(JSONObject().put("items", draft.getJSONArray("items")).toString(), text, memory).any { it.location.isNotBlank() })
+                "item" -> require(MemoryExtractionParser.parseItems(JSONObject().put("items", draft.getJSONArray("items")).toString(), text, memory).any { it.location.isNotBlank() })
                 "todo" -> {
                     require(draft.getString("reminderText").isNotBlank())
                     val state = draft.getString("reminderState")

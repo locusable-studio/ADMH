@@ -9,7 +9,7 @@ import com.locusable.admh.application.reminders.ReminderDelivery
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.RecordingDatabase
 import com.locusable.admh.data.memory.CardMemoryRepository
-import com.locusable.admh.domain.card.CardExtractionParser
+import com.locusable.admh.domain.card.MemoryExtractionParser
 import com.locusable.admh.domain.memory.CardMemory
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject

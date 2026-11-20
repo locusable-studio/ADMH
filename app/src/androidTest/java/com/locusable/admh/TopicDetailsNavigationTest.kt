@@ -40,28 +40,38 @@ class TopicDetailsNavigationTest {
         org.junit.Assert.assertEquals(otherBounds.left, unknownBounds.left)
     }
 
-    @Test fun repeatedUnknownMetadataDoesNotHideTranscriptOrBridgeSessions() {
+    @Test fun eachBubbleShowsMetadataAboveItsTextAcrossSessions() {
         val tags = com.locusable.admh.domain.memory.AudioTags("neutral", "speech")
         val first = com.locusable.admh.domain.memory.MemorySegment("first", "one", 1000, 2000, "第一句",
             audioTags = tags, speaker = com.locusable.admh.speaker.SpeakerMatch(status = "unidentified"))
         val second = first.copy(id = "second", startedAt = 3000, endedAt = 4000, text = "第二句")
         val third = second.copy(id = "third", sessionId = "two", text = "第三句")
+        val rows = listOf(second, first, third)
         compose.setContent {
             MaterialTheme {
                 Column {
-                    var previous: com.locusable.admh.domain.memory.MemorySegment? = null
-                    listOf(first, second, third).forEach { segment ->
-                        com.locusable.admh.ui.memory.MemoryTranscriptRow(listOf(segment), previous,
-                            speakerRecognition = true, showAudioTags = true, zone = java.time.ZoneOffset.UTC)
-                        previous = segment
+                    rows.forEach { segment ->
+                        com.locusable.admh.ui.memory.MemoryTranscriptContent(segment,
+                            speakerRecognition = true, showAudioTags = true, flowZone = java.time.ZoneOffset.UTC)
                     }
                 }
             }
         }
-        listOf(first, second, third).forEach { compose.onNodeWithText(it.text).assertIsDisplayed() }
-        compose.onAllNodesWithText(appText(R.string.speaker_unknown), substring = true).assertCountEquals(2)
+        rows.forEach { compose.onNodeWithText(it.text).assertIsDisplayed() }
+        val metadata = compose.onAllNodesWithText("${appText(R.string.speaker_unknown)} · 00:00")
+        metadata.assertCountEquals(3)
+        rows.forEachIndexed { index, segment ->
+            val headerBounds = metadata[index].getUnclippedBoundsInRoot()
+            val bubbleTextBounds = compose.onNodeWithText(segment.text).getUnclippedBoundsInRoot()
+            org.junit.Assert.assertTrue(headerBounds.bottom <= bubbleTextBounds.top)
+            if (index > 0) {
+                val previous = rows[index - 1]
+                val previousBounds = compose.onNodeWithText(previous.text).getUnclippedBoundsInRoot()
+                org.junit.Assert.assertTrue(previousBounds.bottom <= headerBounds.top)
+            }
+        }
         compose.onAllNodesWithContentDescription(appText(R.string.audio_event_tag, appText(R.string.audio_event_speech)))
-            .assertCountEquals(2)
+            .assertCountEquals(3)
     }
 
     @Test fun featureSwitchHidesAndRestoresAudioTagsWithoutHidingTranscript() {
@@ -78,9 +88,7 @@ class TopicDetailsNavigationTest {
                     MaterialTheme {
                         androidx.compose.foundation.layout.Column {
                             com.locusable.admh.ui.memory.MemoryTranscriptContent(memory, speakerRecognition = false)
-                            com.locusable.admh.ui.settings.FeatureSettings(
-                                onVocabulary = {}, onHighlightVocabulary = {}, onVoiceprint = {},
-                            )
+                            com.locusable.admh.ui.settings.MemoryDisplaySettings()
                         }
                     }
                 }

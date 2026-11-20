@@ -152,8 +152,9 @@ internal object MemoryTopics {
                 buildList { while (cursor.moveToNext()) add(checkNotNull(MemoryStore.read(db, cursor.getString(0)))) }
             }
         }
-        val firstRows = interveningRows(newestFirst = false, TOPIC_BATCH_SIZE + 1)
-        val complete = firstRows.size <= TOPIC_BATCH_SIZE && firstRows.sumOf { it.text.length.toLong() } <= 20_000L
+        val interveningLimit = 100
+        val firstRows = interveningRows(newestFirst = false, interveningLimit + 1)
+        val complete = firstRows.size <= interveningLimit && firstRows.sumOf { it.text.length.toLong() } <= 20_000L
         val intervening = if (complete) firstRows else {
             val edges = firstRows.take(12) + interveningRows(newestFirst = true, 12).asReversed()
             edges.distinctBy { it.id }.map { it.copy(text = it.text.take(500)) }

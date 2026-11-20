@@ -1,7 +1,7 @@
 package com.locusable.admh.application.harness
 
 import com.locusable.admh.application.card.CardDrafts
-import com.locusable.admh.application.intake.CardExtractionTool
+import com.locusable.admh.application.intake.IntakeMemoryExtractionTool
 import com.locusable.admh.domain.card.*
 import com.locusable.admh.tools.JsonSchema
 import java.io.File
@@ -16,7 +16,7 @@ class HarnessCardDraftsTest {
         val cards = listOf(task, task.copy(category = "item", items = listOf(ItemLocation("钥匙", "抽屉"))),
             task.copy(category = "measurement", measurementEntry = MeasurementEntry("体重", "65", "kg")),
             task.copy(category = "ledger", ledgerEntry = LedgerEntry("30", "expense", items = listOf("午餐"))))
-        for (card in cards) JsonSchema.validate("classify", CardExtractionTool.outputSchema,
+        for (card in cards) JsonSchema.validate("classify", IntakeMemoryExtractionTool.outputSchema,
             checkNotNull(CardDrafts.editable(card)), "structured")
         assertNull(CardDrafts.editable(task.copy(category = "note")))
     }
@@ -53,10 +53,10 @@ class HarnessCardDraftsTest {
     @Test fun structuredValuesRemainValidEvidenceWhenEditingAnotherField() {
         val ledger = task.copy(category = "ledger", ledgerEntry = LedgerEntry("30", "expense", people = listOf("小王")))
         val data = CardDrafts.editable(ledger)!!.getJSONObject("data")
-        assertEquals(ledger.ledgerEntry, CardExtractionParser.parseLedger(data.toString(), data.toString()))
+        assertEquals(ledger.ledgerEntry, MemoryExtractionParser.parseLedger(data.toString(), data.toString()))
         val measurement = task.copy(category = "measurement", measurementEntry = MeasurementEntry("体重", "65", "kg"))
         val reading = CardDrafts.editable(measurement)!!.getJSONObject("data")
-        assertEquals(measurement.measurementEntry, CardExtractionParser.parseMeasurement(reading.toString(), "体重：65 kg"))
+        assertEquals(measurement.measurementEntry, MemoryExtractionParser.parseMeasurement(reading.toString(), "体重：65 kg"))
     }
     @Test fun readingAndResavingDoesNotReplaceSuggestionWithEnabledAlarmTime() {
         val previous = task.copy(suggestedReminderAt = 1_700_000_000_000L,
@@ -72,8 +72,8 @@ class HarnessCardDraftsTest {
         val data = CardDrafts.editable(previous)!!.getJSONObject("data")
         data.getJSONArray("items").getJSONObject(0).put("location", "书桌")
         assertEquals(listOf(ItemLocation("钥匙", "书桌")),
-            CardExtractionParser.parseItems(data.toString(), "钥匙原在抽屉，现在移到书桌"))
-        assertThrows(IllegalArgumentException::class.java) { CardExtractionParser.parseItems(data.toString(), "钥匙在抽屉") }
+            MemoryExtractionParser.parseItems(data.toString(), "钥匙原在抽屉，现在移到书桌"))
+        assertThrows(IllegalArgumentException::class.java) { MemoryExtractionParser.parseItems(data.toString(), "钥匙在抽屉") }
     }
 
 }

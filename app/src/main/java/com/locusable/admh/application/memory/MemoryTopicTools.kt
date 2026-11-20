@@ -1,4 +1,8 @@
-package com.locusable.admh.data.memory
+package com.locusable.admh.application.memory
+
+import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.memory.MemoryTopics
+import com.locusable.admh.data.memory.TopicVectors
 
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.domain.memory.MemoryTopic

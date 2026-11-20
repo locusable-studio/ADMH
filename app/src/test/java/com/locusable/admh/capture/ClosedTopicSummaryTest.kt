@@ -1,6 +1,7 @@
 package com.locusable.admh.capture
 
 import com.locusable.admh.ai.AiConfig
+import com.locusable.admh.application.agent.TaskExecution
 import com.locusable.admh.application.memory.TopicSummarySkill
 import com.locusable.admh.domain.memory.ClosedTopicBatch
 import com.locusable.admh.domain.memory.MemorySegment
@@ -34,9 +35,28 @@ class ClosedTopicSummaryTest {
             val content=JSONObject(body.getJSONArray("input").getJSONObject(0).getString("content"))
             assertEquals(prior.summary,content.getJSONObject("previous_summary").getString("summary"))
             assertEquals(1,content.getJSONArray("sources").length())
+            val source = content.getJSONArray("sources").getJSONArray(0)
+            assertEquals(0L, source.getLong(0))
+            assertTrue(source.isNull(1))
+            assertEquals(batch.rows.single().text, source.getString(2))
             if (validated(body)) toolResponse("finish", JSONObject()) else response("系统宕机与修复","讨论了宕机现象及修复。")
         }
         assertEquals("系统宕机与修复",result.title)
+    }
+    @Test fun onlyFinalBatchGetsDisplaySummaryInstructions() = runBlocking {
+        for (last in listOf(false, true)) {
+            var called = false
+            TopicSummarySkill.summarize(
+                batch.copy(last = last), config, execution = TaskExecution(commit = { _, _ -> }),
+            ) { _, _, body ->
+                called = true
+                val instructions = body.getString("instructions")
+                assertEquals(last, instructions.contains("一至三句展示摘要"))
+                assertEquals(!last, instructions.contains("按事项分条的完整累计纪要"))
+                response("系统宕机", "讨论了宕机现象。")
+            }
+            assertTrue(called)
+        }
     }
     @Test fun emptyOrOversizedTitleIsRejected() {
         assertThrows(IllegalArgumentException::class.java) { TopicText("","摘要").validate() }

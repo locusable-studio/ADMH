@@ -117,6 +117,31 @@ class AgentLoopTest {
         assertTrue(decoded.getJSONArray("calls").getJSONObject(0).getJSONObject("arguments").has("_argumentError"))
     }
 
+    @Test fun providerCannotInvokeInternalChatToolsButPlainReplyCanFinish() {
+        val output = JSONArray().put(JSONObject().put("type", "function_call").put("call_id", "internal")
+            .put("name", "finish").put("arguments", "{}"))
+        val rejected = ChatAgentProtocol.decode(JSONObject().put("status", "completed").put("output", output).toString())
+        assertTrue(rejected.getJSONArray("calls").getJSONObject(0).getJSONObject("arguments").has("_argumentError"))
+
+        val message = JSONArray().put(JSONObject().put("type", "message").put("role", "assistant")
+            .put("content", JSONArray().put(JSONObject().put("type", "output_text").put("text", "完成"))))
+        val reply = ChatAgentProtocol.decode(JSONObject().put("status", "completed").put("output", message).toString())
+        val finish = reply.getJSONArray("calls").getJSONObject(0)
+        assertEquals("finish", finish.getString("name"))
+        assertEquals("完成", finish.getJSONObject("arguments").getString("message"))
+    }
+
+    @Test fun intakeRequestUsesCurrentSkillCatalogOnce() {
+        val history = JSONArray().put(JSONObject().put("role", "user").put("content", "记下这件事"))
+        com.locusable.admh.application.intake.IntakeSkills.registry().publish(history)
+        val config = com.locusable.admh.ai.AiConfig("https://example.test/v1", "test", "scripted", true)
+        val body = com.locusable.admh.application.intake.IntakeModelRequest.request(config, history, 1000, "Asia/Shanghai")
+        assertTrue(body.getString("instructions").contains("【可用技能】"))
+        assertEquals(1, body.getJSONArray("input").length())
+        assertEquals("记下这件事", body.getJSONArray("input").getJSONObject(0).getString("content"))
+        assertTrue(history.getJSONObject(1).has("skill_catalog"))
+    }
+
     @Test fun generatedEditsDoNotNeedToBeVerbatimSpeech() {
         val patch = JSONObject().put("textEdits", JSONArray().put(JSONObject().put("before", "今天说了挺多项目的事")
             .put("after", "## 项目讨论\n- 明确范围\n- 安排后续工作")))

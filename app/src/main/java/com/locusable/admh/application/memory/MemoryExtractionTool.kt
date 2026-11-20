@@ -1,10 +1,10 @@
 package com.locusable.admh.application.memory
 
-import com.locusable.admh.prompts.AppPrompts
+import com.locusable.admh.skill.SkillDefinition
 
 import com.locusable.admh.tools.canonicalJson
 
-import com.locusable.admh.application.intake.CardExtractionTool
+import com.locusable.admh.application.intake.IntakeMemoryExtractionTool
 import com.locusable.admh.application.intake.ExtractionInput
 import com.locusable.admh.domain.card.NoteText
 import com.locusable.admh.tools.JsonSchema
@@ -17,8 +17,10 @@ internal class MemoryExtractionTool(
     private val existing: Map<String, JSONObject>,
     private val prepare: suspend (String, JSONObject, Long) -> JSONObject,
 ) : ResultTool<JSONObject, List<JSONObject>> {
-    override val id = "extract_memories"
-    override val supportingSkills = listOf(com.locusable.admh.application.intake.DateTimeSkill.definition)
+    override val skill = SkillDefinition("extract_memories",
+        "从环境对话中提取有来源的记忆并合并相关事实", MemorySkillPrompts.memoryExtraction(com.locusable.admh.AppLanguage.generationInstructions(), java.time.ZoneId.systemDefault().id))
+    override val id = skill.name
+    override val supportingSkills = listOf(com.locusable.admh.application.time.DateTimeSkill.definition)
     override fun snapshot(result: List<JSONObject>): JSONObject = JSONObject()
         .put("version", 1).put("cards", JSONArray(result.map { JSONObject(it.toString()) }))
 
@@ -28,11 +30,10 @@ internal class MemoryExtractionTool(
         require(cards.length() <= 30)
         return (0 until cards.length()).map { JSONObject(cards.getJSONObject(it).toString()) }
     }
-    private val draftSchema = JSONObject(CardExtractionTool.outputSchema.toString()).apply { put("anyOf", remove("oneOf")) }
+    private val draftSchema = JSONObject(IntakeMemoryExtractionTool.outputSchema.toString()).apply { put("anyOf", remove("oneOf")) }
     override val outputSchema = JsonSchema.obj("cards" to JsonSchema.array(JsonSchema.obj(
             "title" to JsonSchema.string(), "content" to JsonSchema.string(), "sources" to JsonSchema.array(JsonSchema.string()),
             "target_id" to JsonSchema.string(), "structured" to draftSchema, required = listOf("title", "content", "sources"))))
-    override val skill = com.locusable.admh.skill.SkillDefinition(id, AppPrompts.Skills.description(id), AppPrompts.Skills.memoryExtraction(com.locusable.admh.AppLanguage.generationInstructions(), java.time.ZoneId.systemDefault().id))
 
     override suspend fun execute(input: JSONObject): List<JSONObject> {
         JsonSchema.validate(id, outputSchema, input, "result")
@@ -58,7 +59,7 @@ internal class MemoryExtractionTool(
             NoteText.validate(content, evidence)
             val structured = card.optJSONObject("structured")
             val root = if (structured == null || structured.optString("category") == "note") JSONObject().put("category", "note").put("noteText", content)
-            else CardExtractionTool.execute(ExtractionInput(evidence, structured, null) { text, draft, _ ->
+            else IntakeMemoryExtractionTool.execute(ExtractionInput(evidence, structured, null) { text, draft, _ ->
                 prepare(text, draft, selected.first().getLong("started_at"))
             })
             if (previous != null) {

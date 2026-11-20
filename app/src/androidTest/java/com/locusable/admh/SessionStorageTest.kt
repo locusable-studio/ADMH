@@ -14,7 +14,7 @@ import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.RecordStorage
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.memory.MemoryTopics
-import com.locusable.admh.data.memory.MemoryTopicTools
+import com.locusable.admh.application.memory.MemoryTopicTools
 import com.locusable.admh.data.memory.TopicChanges
 import com.locusable.admh.data.session.AgentRun
 import com.locusable.admh.data.session.SessionStore
@@ -179,9 +179,7 @@ class SessionStorageTest {
                     requests++
                     assertFalse(body.getJSONArray("tools").toString().contains("review_authorization"))
                     assertEquals(listOf("已更新", "已更新"), ids.map { CardRepository.get(context, it)?.text })
-                    JSONObject().put("status", "completed").put("output", JSONArray().put(JSONObject()
-                        .put("type", "function_call").put("call_id", UUID.randomUUID().toString())
-                        .put("name", "finish").put("arguments", """{"message":"已完成"}"""))).toString()
+                    chatTextResponse("已完成")
                 }, ready = { true })
             assertEquals(if (approved) RunState.COMPLETED else RunState.CANCELLED, agent.run())
             assertEquals(if (approved) 1 else 0, requests)

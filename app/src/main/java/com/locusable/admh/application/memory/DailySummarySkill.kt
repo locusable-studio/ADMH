@@ -1,6 +1,5 @@
 package com.locusable.admh.application.memory
 
-import com.locusable.admh.prompts.AppPrompts
 
 import com.locusable.admh.AppLanguage
 import com.locusable.admh.ai.*
@@ -27,7 +26,7 @@ internal object DailySummarySkill {
                 it.json().put("local_started_at",java.time.Instant.ofEpochMilli(it.startedAt).atZone(batch.day.zone).toString())
                     .put("local_ended_at",java.time.Instant.ofEpochMilli(it.endedAt).atZone(batch.day.zone).toString())
             })).toString()))
-        val skill = StructuredResultTool("summarize_day", AppPrompts.Skills.dailySummary(AppLanguage.generationInstructions()), schema) { result ->
+        val skill = StructuredResultTool("summarize_day", MemorySkillPrompts.dailySummary(AppLanguage.generationInstructions()), schema) { result ->
             result.also { com.locusable.admh.domain.memory.DailySummaryValidation.validate(batch, it) }
         }
         return runTaskAgent(config, input, skill,

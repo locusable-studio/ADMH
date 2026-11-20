@@ -19,6 +19,7 @@ import com.locusable.admh.appText
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.speech.*
 import com.locusable.admh.ui.settings.SettingsScaffold
+import com.locusable.admh.ui.settings.SettingsDestination
 import com.locusable.admh.ui.settings.rememberSettingsAttention
 import com.locusable.admh.ui.settings.settingLabel
 import kotlinx.coroutines.launch
@@ -54,11 +55,7 @@ val navigateBack: () -> Unit = {
             libraryRequested = false
             requestedNoteId = null
         }
-        settingsPage == "语音模型" -> settingsPage = "模型设置"
-        settingsPage == "声纹模型" -> settingsPage = "模型设置"
-        settingsPage == "向量模型" -> settingsPage = "模型设置"
-        settingsPage in setOf("自定义词汇", "高亮词汇", "声纹") -> settingsPage = "功能设置"
-        settingsPage != null -> settingsPage = null
+        settingsPage != null -> settingsPage = SettingsDestination.forRoute(settingsPage)?.parent?.route
         else -> settings = false
     }
 }

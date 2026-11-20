@@ -1,5 +1,8 @@
 package com.locusable.admh.application.intake
 
+import com.locusable.admh.application.agent.SkillTool
+
+
 import com.locusable.admh.agent.*
 import com.locusable.admh.domain.conversation.ConversationLimit
 import com.locusable.admh.domain.memory.CardMemory
@@ -64,7 +67,7 @@ internal class IntakeAgent(
             val operation = entry.operation
 
             val draft = if (operation == CardOperation.CREATE) entry.draft?.let {
-                runResultTool(CardExtractionTool, ExtractionInput(text, it, memory, prepare))
+                runResultTool(IntakeMemoryExtractionTool, ExtractionInput(text, it, memory, prepare))
             } ?: error("创建卡片必须提供完整 draft")
             else runResultTool(CardMutationTool, MutationInput(text, operation.value, entry.patch, memory))
             intent?.let { draft.put("intent", it.toJson()) }
@@ -113,7 +116,7 @@ internal class IntakeAgent(
             if (command.getString("tool") == "submit") {
                 check(!committed) { "本轮整批写入已完成，不能重复写入；请依据工具结果完成回复或继续检索" }
                 val entries = command.getJSONArray("entries")
-                CardExtractionTool.validateBatch(source, entries)
+                IntakeMemoryExtractionTool.validateBatch(source, entries)
                 drafts.clear()
                 try {
                     for (index in 0 until entries.length()) try {
@@ -135,7 +138,7 @@ internal class IntakeAgent(
             }
             val result = when (command.getString("tool")) {
                 "read_session" -> SessionHistory.read(history, command.getInt("event"), command.optInt("offset", 0), command.optInt("limit", 4000))
-                "skill" -> skills.load(command.getString("name"))
+                "skill" -> SkillTool.load(skills, command)
                 "complete" -> {
                     val completed = checkNotNull(executed) { "尚无执行结果，不能宣称完成；请先调用工具或澄清" }
                     complete?.invoke(completed)
@@ -179,10 +182,8 @@ internal class IntakeAgent(
             return AgentStep(result)
         }
         val tools = com.locusable.admh.tools.ToolsService<AgentStep<List<JSONObject>>>()
-        IntakeProtocol.tools().forEach { spec ->
-            tools.register(spec) { call ->
-                dispatch(JSONObject(call.arguments.toString()).put("tool", call.name))
-            }
+        tools.registerAll(IntakeProtocol.tools()) { call ->
+            dispatch(JSONObject(call.arguments.toString()).put("tool", call.name))
         }
         skills.publish(history)
         return runToolSession(history, next = { next(SessionHistory.project(it, "committed=$committed, staged=${drafts.size}")) }, checkpoint = { events ->

@@ -5,13 +5,6 @@ import com.locusable.admh.domain.memory.MemoryTimelineEntry
 
 import com.locusable.admh.capture.*
 
-internal fun MemorySegment.sharesTranscriptHeader(other: MemorySegment?): Boolean {
-    if (other == null || startedAt / 60_000 != other.startedAt / 60_000) return false
-    if (speaker.status != "matched" || other.speaker.status != "matched") return false
-    if (speakerIsSelf || other.speakerIsSelf) return speakerIsSelf && other.speakerIsSelf
-    return speaker.id != null && speaker.id == other.speaker.id
-}
-
 private data class MemoryDisplayKey(
     val session: String, val chunk: String, val start: Long, val end: Long,
     val speaker: String?, val status: String,
@@ -53,4 +46,27 @@ internal fun groupMemoryTimeline(rows: List<MemoryTimelineEntry>): List<MemoryTi
             }
         }
     }
+}
+
+internal fun <T> groupTranscriptTurns(rows: List<T>, segment: (T) -> MemorySegment?): List<List<T>> {
+    val turns = mutableListOf<MutableList<T>>()
+    var previous: MemorySegment? = null
+    for (row in rows) {
+        val current = segment(row)
+        if (current != null && previous != null && current.continuesTurn(previous)) {
+            turns.last().add(row)
+        } else {
+            turns.add(mutableListOf(row))
+        }
+        previous = current
+    }
+    return turns
+}
+
+private fun MemorySegment.continuesTurn(other: MemorySegment): Boolean {
+    if (sessionId != other.sessionId || speaker.status != "matched" || other.speaker.status != "matched") return false
+    val sameSpeaker = if (speakerIsSelf || other.speakerIsSelf) speakerIsSelf && other.speakerIsSelf
+        else speaker.id != null && speaker.id == other.speaker.id
+    val gap = if (startedAt < other.startedAt) other.startedAt - endedAt else startedAt - other.endedAt
+    return sameSpeaker && gap <= 30_000L
 }

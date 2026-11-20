@@ -1,5 +1,8 @@
 package com.locusable.admh.application.conversation
 
+import com.locusable.admh.application.agent.SkillTool
+
+
 import android.content.Context
 import com.locusable.admh.agent.AgentLoop
 import com.locusable.admh.agent.RunState
@@ -18,9 +21,9 @@ import com.locusable.admh.data.RecordStorage
 import com.locusable.admh.data.inTransaction
 import com.locusable.admh.data.index.ContentVectors
 import com.locusable.admh.data.memory.CardMemoryRepository
-import com.locusable.admh.data.memory.MemoryContextTools
+import com.locusable.admh.application.memory.MemoryContextTools
 import com.locusable.admh.data.memory.MemoryStore
-import com.locusable.admh.data.memory.MemoryTopicTools
+import com.locusable.admh.application.memory.MemoryTopicTools
 import com.locusable.admh.data.memory.MemoryVectors
 import com.locusable.admh.data.session.AgentRun
 import com.locusable.admh.data.session.ConversationVectors
@@ -61,7 +64,7 @@ internal class ChatAgent(
     private val workspace = CardWorkspace(context)
     private val settingsRevision = AiSettings.changes.value
     private val tools = ToolsService<RunState>().apply {
-        ChatAgentProtocol.tools().forEach { register(it, this@ChatAgent::executeRegistered) }
+        registerAll(ChatAgentProtocol.tools(), this@ChatAgent::executeRegistered)
     }
 
     suspend fun run(): RunState = sessions[(context.filesDir.absolutePath + source.agentSessionId).hashCode().ushr(1) % sessions.size].withLock {
@@ -88,7 +91,7 @@ internal class ChatAgent(
                         longTermMemory = com.locusable.admh.data.session.ConversationMemory.read(context).text)
                     val response = request?.invoke(config, AiProfile.GENERAL, body)
                         ?: requestWithPreview(body)
-                    ChatAgentProtocol.decode(response)
+                    ChatAgentProtocol.decode(response, tools::isModelVisible)
                 }).run()
 
         } catch (error: CancellationException) { throw error }
@@ -189,31 +192,31 @@ internal class ChatAgent(
                             ToolResult(JSONObject().put("status", if (saved) "saved" else "conflict")
                                 .put("destination", "long_term_memory"))
                         }
-                        "skill" -> ToolResult(ChatAgentProtocol.skills(turnAt, queryZone, JSONObject()
+                        "skill" -> ToolResult(SkillTool.load(ChatAgentProtocol.skills(turnAt, queryZone, JSONObject()
                             .put("default", QueryWindow.default(turnAt, queryZone).json())
                             .put("current", currentWindow?.json() ?: JSONObject.NULL)
-                            .put("previous", previousWindow?.json() ?: JSONObject.NULL)).load(call.arguments.getString("name")))
+                            .put("previous", previousWindow?.json() ?: JSONObject.NULL)), call.arguments))
                         "search_topics" -> {
                             val args = call.arguments
-                            ToolResult(com.locusable.admh.data.memory.MemoryTopicTools.search(db,
+                            ToolResult(com.locusable.admh.application.memory.MemoryTopicTools.search(db,
                                 args.getString("query"), queryWindow.after, queryWindow.before,
                                 args.optInt("offset", 0), args.optInt("limit", 10), queryVector))
                         }
                         "read_topic" -> {
                             val args = call.arguments
-                            ToolResult(com.locusable.admh.data.memory.MemoryTopicTools.read(db,
+                            ToolResult(com.locusable.admh.application.memory.MemoryTopicTools.read(db,
                                 args.getString("id"), args.optInt("offset", 0), args.optInt("limit", 10)))
                         }
                         "rename_topic", "dissolve_topic" -> workspace.changeTopic(db, active, call)
                         "memory_overview" -> {
                             val args = call.arguments
-                            ToolResult(com.locusable.admh.data.memory.MemoryContextTools.overview(db,
+                            ToolResult(com.locusable.admh.application.memory.MemoryContextTools.overview(db,
                                 queryWindow.after, queryWindow.before,
                                 args.optInt("offset", 0), queryZone))
                         }
                         "read_memory_context" -> {
                             val args = call.arguments
-                            ToolResult(com.locusable.admh.data.memory.MemoryContextTools.around(db,
+                            ToolResult(com.locusable.admh.application.memory.MemoryContextTools.around(db,
                                 args.getString("id"), args.optInt("before", 3), args.optInt("after", 3)))
                         }
                         "search_memory" -> {

@@ -19,7 +19,6 @@ class TopicSourceSearchTest {
         val context = object : ContextWrapper(base) {
             override fun getFilesDir() = root
             override fun getNoBackupFilesDir() = root
-            override fun getApplicationContext() = this
         }
         try {
             val rows = (0..30).map { index ->

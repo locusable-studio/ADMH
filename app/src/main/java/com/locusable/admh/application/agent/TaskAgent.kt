@@ -9,11 +9,8 @@ import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.ai.ResponsesClient
 import com.locusable.admh.skill.SkillRegistry
-import com.locusable.admh.tools.JsonSchema
-import com.locusable.admh.application.agent.ResultTool
 import com.locusable.admh.tools.ToolDefinition
 import com.locusable.admh.tools.ToolsService
-import com.locusable.admh.application.agent.runResultTool
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -53,18 +50,8 @@ internal suspend fun <T : Any> runTaskAgent(
     val schemas = linkedMapOf(
         skill.id to skill.outputSchema,
     )
-    if (commit == null) {
-        schemas["finish"] = JsonSchema.obj()
-        schemas["skill"] = SkillRegistry.loadTool().schema
-    }
-    if (!fixedInput) {
-        val offset = JSONObject().put("type", "integer")
-        val contextLimit = JSONObject().put("type", "integer").put("minimum", 1000).put("maximum", 8000)
-        schemas["read_context"] = JsonSchema.obj("section" to JsonSchema.string(), "offset" to offset,
-            "limit" to contextLimit, required = listOf("section"))
-        schemas["read_session"] = JsonSchema.obj("event" to JSONObject().put("type", "integer"), "offset" to offset,
-            "limit" to JSONObject().put("type", "integer"), required = listOf("event"))
-    }
+    val supportTools = taskSupportTools(committing = commit != null, fixedInput = fixedInput).associateBy { it.name }
+    supportTools.forEach { (name, tool) -> schemas[name] = tool.schema }
     require(execution.tools.keys.none { it in schemas })
     execution.tools.forEach { (name, tool) -> schemas[name] = tool.schema }
     suspend fun dispatch(name: String, args: JSONObject): AgentStep<T> {
@@ -83,7 +70,7 @@ internal suspend fun <T : Any> runTaskAgent(
                 }
             }
             "read_session" -> AgentStep(SessionHistory.read(history, args.getInt("event"), args.optInt("offset", 0), args.optInt("limit", 4000)))
-            "skill" -> AgentStep(skills.load(args.getString("name")))
+            "skill" -> AgentStep(SkillTool.load(skills, args))
             "read_context" -> {
                 val section = args.getString("section")
                 val text = requireNotNull(context[section]) { "未知上下文名称" }.toString()
@@ -105,11 +92,7 @@ internal suspend fun <T : Any> runTaskAgent(
     schemas.forEach { (name, schema) ->
         val description = when (name) {
             skill.id -> if (commit != null) "提交完整结果。校验成功后写入并结束任务。" else skill.skill.description
-            "finish" -> "确认已校验的提案并结束任务。"
-            "skill" -> SkillRegistry.loadTool().description
-            "read_context" -> "按名称分页读取任务上下文。"
-            "read_session" -> "按日志位置分页读取会话原文。"
-            else -> execution.tools.getValue(name).description
+            else -> supportTools[name]?.description ?: execution.tools.getValue(name).description
         }
         tools.register(name, ToolDefinition(schema, description) { args -> dispatch(name, args) })
     }

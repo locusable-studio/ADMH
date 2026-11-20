@@ -1,6 +1,5 @@
 package com.locusable.admh.application.memory
 
-import com.locusable.admh.prompts.AppPrompts
 
 import com.locusable.admh.AppLanguage
 import com.locusable.admh.ai.*
@@ -32,7 +31,7 @@ internal object TopicPartitionSkill {
             .put("intervening_complete", batch.interveningComplete)
             .put("ends_at_confirmed_silence", batch.endsAtSilence)
             .put("previous_topic",previous ?: JSONObject.NULL).put("new_sources",JSONArray(batch.memories.map { it.json() })).toString()))
-        val skill = StructuredResultTool("partition_topics", AppPrompts.Skills.topicPartition(AppLanguage.generationInstructions()), schema) { json ->
+        val skill = StructuredResultTool("partition_topics", MemorySkillPrompts.topicPartition(AppLanguage.generationInstructions()), schema) { json ->
             val topics=json.getJSONArray("topics")
             val drafts=(0 until topics.length()).map { i ->
                 val t=topics.getJSONObject(i)

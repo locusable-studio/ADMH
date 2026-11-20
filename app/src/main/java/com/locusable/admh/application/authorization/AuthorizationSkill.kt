@@ -1,6 +1,5 @@
 package com.locusable.admh.application.authorization
 
-import com.locusable.admh.prompts.AppPrompts
 
 import com.locusable.admh.application.agent.StructuredResultTool
 
@@ -17,7 +16,7 @@ internal object AuthorizationSkill {
         call: suspend (AiConfig, AiProfile, JSONObject) -> String = ResponsesClient::request): AuthorizationOutcome {
         val tool = com.locusable.admh.application.agent.StructuredResultTool(
             id = "review_authorization",
-            instructions = AppPrompts.Skills.authorization(),
+            instructions = AuthorizationSkillPrompts.authorization(),
             outputSchema = JsonSchema.obj(
                 "outcome" to JsonSchema.string("approve", "cancel", "revise"),
                 "explanation" to JsonSchema.string()),

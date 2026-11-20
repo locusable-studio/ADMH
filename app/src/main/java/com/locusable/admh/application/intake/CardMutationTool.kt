@@ -1,6 +1,6 @@
 package com.locusable.admh.application.intake
 
-import com.locusable.admh.prompts.AppPrompts
+import com.locusable.admh.skill.SkillDefinition
 
 import com.locusable.admh.domain.card.MeasurementEntry
 import com.locusable.admh.domain.card.NoteText
@@ -13,8 +13,9 @@ import org.json.JSONObject
 internal data class MutationInput(val source: String, val operation: String, val patch: JSONObject, val target: CardMemory?)
 
 internal object CardMutationTool : ResultTool<MutationInput, JSONObject> {
-    override val id = "mutate_card"
-    override val skill = com.locusable.admh.skill.SkillDefinition(id, AppPrompts.Skills.description(id), AppPrompts.Skills.cardMutation())
+    override val skill = SkillDefinition("mutate_card",
+        "依据原话与当前版本准备卡片修改或完成操作", IntakeSkillPrompts.cardMutation())
+    override val id = skill.name
     override val outputSchema = JsonSchema.obj(
         "text" to JsonSchema.string(), "reminderText" to JsonSchema.string(),
         "reminderAt" to JSONObject().put("type", "integer"), "reminderState" to JsonSchema.string("scheduled"),

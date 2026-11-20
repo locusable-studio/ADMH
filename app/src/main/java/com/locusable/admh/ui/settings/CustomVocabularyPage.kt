@@ -86,7 +86,8 @@ internal fun CustomVocabularyPage(padding: PaddingValues, highlight: Boolean = f
     }
     val visible = remember(terms, query) { words.filter { it.contains(query.trim(), ignoreCase = true) } }
     AppCollectionList(rememberLazyListState(), padding, header = {
-        SettingsPageTitle(appText(if (highlight) R.string.highlight_vocabulary else R.string.custom_vocabulary), actions = {
+        val destination = if (highlight) SettingsDestination.HIGHLIGHT_VOCABULARY else SettingsDestination.CUSTOM_VOCABULARY
+        SettingsPageTitle(appText(destination.title), actions = {
             Text("${words.size}/500", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         })

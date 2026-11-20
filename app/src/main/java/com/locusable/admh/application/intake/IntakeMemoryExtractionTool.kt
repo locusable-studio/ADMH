@@ -1,6 +1,5 @@
 package com.locusable.admh.application.intake
 
-import com.locusable.admh.prompts.AppPrompts
 
 import com.locusable.admh.domain.memory.CardMemory
 import com.locusable.admh.tools.JsonSchema
@@ -16,9 +15,9 @@ internal data class ExtractionInput(
     val prepare: suspend (String, JSONObject, CardMemory?) -> JSONObject,
 )
 
-internal object CardExtractionTool : ResultTool<ExtractionInput, JSONObject> {
-    override val id = "classify_extract"
-    override val skill = com.locusable.admh.skill.SkillDefinition(id, AppPrompts.Skills.description(id), AppPrompts.Skills.cardExtraction())
+internal object IntakeMemoryExtractionTool : ResultTool<ExtractionInput, JSONObject> {
+    override val id = IntakeMemoryExtractionSkill.ID
+    override val skill = IntakeMemoryExtractionSkill.definition
     private val strings = JsonSchema.array(JsonSchema.string())
     private val boolean = JSONObject().put("type", "boolean")
     private val dataSchemas = mapOf(

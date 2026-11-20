@@ -97,7 +97,7 @@ class ChatAgentTest {
             assertEquals(RunState.COMPLETED, runner(context, pending) { _, _, request ->
                 assertEquals("deleted", lastOutput(request).getString("status"))
                 assertEquals(100, lastOutput(request).getInt("count"))
-                response("finish", JSONObject().put("message", "已删除词汇"))
+                chatTextResponse("已删除词汇")
             }.run())
             assertEquals(retained, vocabulary.load(context))
             assertEquals(mapOf("项目乙" to "GREEN"), com.locusable.admh.data.settings.HighlightVocabulary.load(context))
@@ -108,7 +108,7 @@ class ChatAgentTest {
         isolated { context, source ->
             suspend fun close(record: CardRecord) {
                 assertEquals(RunState.COMPLETED, runner(context, record) { _, _, _ ->
-                    response("finish", JSONObject().put("message", "已处理"))
+                    chatTextResponse("已处理")
                 }.run())
                 ConversationCoordinator.closeConversation(context)
             }
@@ -165,7 +165,7 @@ class ChatAgentTest {
                     }
                     else -> {
                         assertEquals("saved", lastOutput(request).getString("status"))
-                        response("finish", JSONObject().put("message", "已保存到长期记忆。"))
+                        chatTextResponse("已保存到长期记忆。")
                     }
                 }
             }.run())
@@ -188,7 +188,7 @@ class ChatAgentTest {
                     .put(JSONObject().put("description", memory).put("body", memory).put("type", "feedback").put("evidence", quote))))
             }
             assertEquals(RunState.COMPLETED, runner(context, source) { _, _, _ ->
-                response("finish", JSONObject().put("message", "知道了"))
+                chatTextResponse("知道了")
             }.run())
             val through = SessionStore.locked(context, ConversationMemory::latestPosition)
             ConversationMemoryWorker.extract(context, through, config) { _, _, _ ->
@@ -210,7 +210,7 @@ class ChatAgentTest {
                 val input = request.getJSONArray("input")
                 assertEquals("整理资料时保留原文",
                     JSONObject(input.getJSONObject(0).getString("content")).getString("longTermMemory"))
-                response("finish", JSONObject().put("message", "知道了"))
+                chatTextResponse("知道了")
             }.run())
             val next = SessionStore.locked(context, ConversationMemory::latestPosition)
             ConversationCoordinator.closeConversation(context)
@@ -269,7 +269,7 @@ class ChatAgentTest {
                 assertEquals(JSONArray(listOf("方案", "预算")).toString(), replies.getJSONObject(0).getJSONArray("selected").toString())
                 assertEquals("进度", replies.getJSONObject(0).getString("custom"))
                 assertTrue(replies.getJSONObject(1).getBoolean("skipped"))
-                response("finish", JSONObject().put("message", "已继续"))
+                chatTextResponse("已继续")
             }.run())
             val history = ConversationCoordinator.sessionPage(context, null, null, null).messages
             assertEquals(answerText, history.last { it.fromUser }.text)
@@ -323,7 +323,7 @@ class ChatAgentTest {
                 val answer = JSONObject(user.getString("content")).getJSONObject("clarificationAnswer")
                 assertEquals(timeQuestion.id, answer.getString("questionId"))
                 assertEquals("上周", answer.getString("custom"))
-                response("finish", JSONObject().put("message", "已继续整理项目乙。"))
+                chatTextResponse("已继续整理项目乙。")
             }.run()
             assertEquals(RunState.COMPLETED, result)
             val completed = SessionStore.locked(context) { db -> checkNotNull(SessionStore.findLocked(db, source.id)) }
@@ -347,7 +347,7 @@ class ChatAgentTest {
                         .put("revision", note.getInt("revision")).put("content", "## 项目进展\n- 范围：待定\n- 预算：下周确认")
                         .put("title", "项目进展").put("tags", JSONArray(listOf("项目"))).put("sources", JSONArray(listOf(id)))))
                 }
-                else -> response("finish", JSONObject().put("message", "已整理项目笔记。"))
+                else -> chatTextResponse("已整理项目笔记。")
             } }.run()
             assertEquals(RunState.COMPLETED, result)
             val notes = CardRepository.list(context)
@@ -393,7 +393,7 @@ class ChatAgentTest {
                 }
                 else -> {
                     assertEquals("committed", lastOutput(request).getString("status"))
-                    response("finish", JSONObject().put("message", "已设置提醒。"))
+                    chatTextResponse("已设置提醒。")
                 }
             } }.run()
             assertEquals(RunState.COMPLETED, result)
@@ -433,7 +433,7 @@ class ChatAgentTest {
                 }
                 else -> {
                     assertEquals("error", lastOutput(request).getString("status"))
-                    response("finish", JSONObject().put("message", "已完成"))
+                    chatTextResponse("已完成")
                 }
             } }.run()
             assertEquals(RunState.COMPLETED, result)
@@ -461,7 +461,7 @@ class ChatAgentTest {
                 }
                 1 -> response("apply_changes", changes("revise", JSONObject().put("operation", "edit").put("id", note.id)
                     .put("revision", lastOutput(request).getInt("revision")).put("content", "整理后的初稿")))
-                else -> response("finish", JSONObject().put("message", "已续办完成"))
+                else -> chatTextResponse("已续办完成")
             } }.run())
             assertEquals(1, CardRepository.list(context).count { it.intakeComplete })
             assertEquals("整理后的初稿", CardRepository.get(context, note.id)?.text)
@@ -484,7 +484,7 @@ class ChatAgentTest {
             var step = 0
             assertEquals(RunState.COMPLETED, runner(context, checkNotNull(CardRepository.get(context, source.id))) { _, _, _ ->
                 if (step++ == 0) response("apply_changes", changes("fresh", create("新任务内容")))
-                else response("finish", JSONObject().put("message", "已完成"))
+                else chatTextResponse("已完成")
             }.run())
             assertEquals(1, CardRepository.list(context).count { it.text == "新任务内容" })
         }
@@ -500,7 +500,7 @@ class ChatAgentTest {
                     requests++
                     entered.complete(Unit)
                     release.await()
-                    response("finish", JSONObject().put("message", "完成"))
+                    chatTextResponse("完成")
                 }.run()
             }
             entered.await()
@@ -526,7 +526,7 @@ class ChatAgentTest {
                 if (step++ == 0) response("apply_changes", changes("invalid", create("不应保存").put("title", 123)))
                 else {
                     assertEquals("error", lastOutput(request).getString("status"))
-                    response("finish", JSONObject().put("message", "参数无效，未保存"))
+                    chatTextResponse("参数无效，未保存")
                 }
             }.run()
             assertEquals(RunState.COMPLETED, result)

@@ -167,7 +167,7 @@ class TaskAgentTest {
         })) { _, _, body ->
             requests++
             val tools = body.getJSONArray("tools").toString()
-            assertTrue(body.getString("instructions").contains(com.locusable.admh.application.intake.DateTimeSkill.definition.content))
+            assertTrue(body.getString("instructions").contains(com.locusable.admh.application.time.DateTimeSkill.definition.content))
             assertFalse(tools.contains("\"name\":\"skill\""))
             assertFalse(tools.contains("\"name\":\"finish\""))
             assertFalse(tools.contains("save_result"))
@@ -178,8 +178,22 @@ class TaskAgentTest {
         assertEquals(1, result.size)
     }
 
+    @Test fun intakeMemoryExtractionSkillUsesTheRegisteredContract() {
+        val definition = com.locusable.admh.application.intake.IntakeMemoryExtractionSkill.definition
+        val intake = com.locusable.admh.application.intake.IntakeSkills.registry()
+        val chat = com.locusable.admh.application.conversation.ChatAgentProtocol.skills(1000, "Asia/Shanghai")
+        val content = intake.load(definition.name).getString("content")
+        assertThrows(IllegalArgumentException::class.java) { chat.load(definition.name) }
+        assertThrows(IllegalArgumentException::class.java) { intake.load("memory-assistant") }
+        assertEquals(definition.content, content)
+        assertFalse(definition.description.contains("卡片"))
+        assertFalse(content.contains("卡片"))
+        val sections = listOf("【任务】", "【输入】", "【规则】", "【输出】").map(content::indexOf)
+        assertTrue(sections.first() >= 0 && sections.zipWithNext().all { (first, second) -> first < second })
+    }
+
     @Test fun dateTimeSkillCanBeLoadedByInteractiveAndBackgroundAgents() = runBlocking {
-        val definition = com.locusable.admh.application.intake.DateTimeSkill.definition
+        val definition = com.locusable.admh.application.time.DateTimeSkill.definition
         assertEquals(definition.content, com.locusable.admh.application.intake.IntakeSkills.registry()
             .load(definition.name).getString("content"))
         assertEquals(definition.content, com.locusable.admh.application.conversation.ChatAgentProtocol

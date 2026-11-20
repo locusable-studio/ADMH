@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 internal data class TodoExtraction(val content: String, val dueAt: Long?, val needsConfirmation: Boolean, val repairIssue: String = "")
 
-internal object CardExtractionParser {
+internal object MemoryExtractionParser {
     fun parseMeasurement(output: String, original: String): MeasurementEntry? {
         val json = JSONObject(output.trim()).optJSONObject("entry") ?: return null
         return runCatching { MeasurementEntry.fromJson(json) }

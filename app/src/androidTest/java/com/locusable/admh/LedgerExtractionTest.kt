@@ -1,6 +1,6 @@
 package com.locusable.admh
 
-import com.locusable.admh.domain.card.CardExtractionParser
+import com.locusable.admh.domain.card.MemoryExtractionParser
 import com.locusable.admh.domain.card.LedgerEntry
 import org.json.JSONArray
 import org.json.JSONObject
@@ -13,7 +13,7 @@ class LedgerExtractionTest {
             .toJson().put("amount_text", evidence)).toString()
 
     @Test fun extractsAndPersistsRequiredAndOptionalFields() {
-        val entry = CardExtractionParser.parseLedger(output(), "给小王买书花了30元")
+        val entry = MemoryExtractionParser.parseLedger(output(), "给小王买书花了30元")
         assertEquals("expense", entry.direction)
         assertEquals(listOf("小王"), entry.people)
         assertEquals(listOf("书"), entry.items)
@@ -25,7 +25,7 @@ class LedgerExtractionTest {
     @Test fun rejectsMissingOrInventedDetails() {
         for (body in listOf("""{"entry":null}""", output(amount = "300"), output(person = "小李"), output(evidence = "300元"),
             """{"entry":{"direction":"expense","currency":"CNY","people":[],"items":[]}}""")) {
-            assertTrue(body, runCatching { CardExtractionParser.parseLedger(body, "给小王买书花了30元") }.isFailure)
+            assertTrue(body, runCatching { MemoryExtractionParser.parseLedger(body, "给小王买书花了30元") }.isFailure)
         }
         assertNull(LedgerEntry.read(JSONObject("""{"ledgerEntry":{"amount":"30"}}""")))
     }
@@ -35,13 +35,13 @@ class LedgerExtractionTest {
         val multiple = JSONArray().put(entry).put(entry)
         for (body in listOf(JSONObject().put("entries", multiple), JSONObject().put("entry", multiple),
             JSONObject().put("entry", entry).put("entries", multiple))) {
-            assertTrue(runCatching { CardExtractionParser.parseLedger(body.toString(), "给小王买书花了30元") }.isFailure)
+            assertTrue(runCatching { MemoryExtractionParser.parseLedger(body.toString(), "给小王买书花了30元") }.isFailure)
         }
         assertNull(LedgerEntry.read(JSONObject().put("ledgerEntry", multiple)))
     }
 
     @Test fun rejectsAmountTakenFromInsideLargerNumber() {
-        assertTrue(runCatching { CardExtractionParser.parseLedger(output(), "给小王买书花了130元") }.isFailure)
-        assertTrue(runCatching { CardExtractionParser.parseLedger(output(), "给小王买书花了30元五角") }.isFailure)
+        assertTrue(runCatching { MemoryExtractionParser.parseLedger(output(), "给小王买书花了130元") }.isFailure)
+        assertTrue(runCatching { MemoryExtractionParser.parseLedger(output(), "给小王买书花了30元五角") }.isFailure)
     }
 }

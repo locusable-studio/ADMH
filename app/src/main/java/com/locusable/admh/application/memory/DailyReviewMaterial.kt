@@ -2,7 +2,6 @@ package com.locusable.admh.application.memory
 
 import android.content.Context
 import com.locusable.admh.data.CardRepository
-import com.locusable.admh.data.memory.MemoryTopicTools
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.DailyMemoryBatch
 import com.locusable.admh.tools.JsonSchema

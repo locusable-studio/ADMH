@@ -6,7 +6,7 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.ResponsesOutput
-import com.locusable.admh.domain.card.CardExtractionParser
+import com.locusable.admh.domain.card.MemoryExtractionParser
 import com.locusable.admh.symbols.*
 import com.locusable.admh.ui.cards.ItemSymbols
 import java.io.File
@@ -40,7 +40,7 @@ assertEquals(EmbeddingModelState.Missing, store.state.value)
         assertEquals(listOf("inventory_2", "inventory_2"), SymbolMatcher.match(context, listOf("眼镜", "钥匙"), store))
         val request = com.locusable.admh.application.intake.IntakeModelRequest.request(AiConfig(model = "test"), org.json.JSONArray(), 0, "Asia/Shanghai")
         assertFalse(request.getString("instructions").contains("symbol"))
-        val result = CardExtractionParser.parseItems("""{"items":[{"name":"眼镜","location":"桌上","symbol":"eyeglasses"}]}""", "眼镜在桌上")
+        val result = MemoryExtractionParser.parseItems("""{"items":[{"name":"眼镜","location":"桌上","symbol":"eyeglasses"}]}""", "眼镜在桌上")
         assertEquals("inventory_2", result.single().symbol)
     }
 

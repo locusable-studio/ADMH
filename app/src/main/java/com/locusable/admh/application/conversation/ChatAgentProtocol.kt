@@ -1,14 +1,17 @@
 package com.locusable.admh.application.conversation
 
+import com.locusable.admh.application.time.DateTimeSkill
+import com.locusable.admh.skill.SkillDefinition
 import com.locusable.admh.prompts.AppPrompts
 
 import com.locusable.admh.agent.AgentTranscript
 import com.locusable.admh.tools.ToolCall
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.ResponsesOutput
-import com.locusable.admh.application.intake.CardExtractionTool
+import com.locusable.admh.application.intake.IntakeMemoryExtractionTool
 import com.locusable.admh.domain.query.QueryWindow
 import com.locusable.admh.skill.SkillRegistry
+import com.locusable.admh.application.agent.SkillTool
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.tools.ToolSpec
 import org.json.JSONArray
@@ -46,7 +49,7 @@ internal object ChatAgentProtocol {
     )
 
     fun schemas(includeInternal: Boolean = false): Map<String, JSONObject> {
-        val structured = JSONObject(CardExtractionTool.outputSchema.toString())
+        val structured = JSONObject(IntakeMemoryExtractionTool.outputSchema.toString())
         structured.put("anyOf", structured.remove("oneOf"))
         val change = JsonSchema.obj(
             "operation" to JsonSchema.string("create", "edit", "complete", "cancel_reminder", "delete"),
@@ -56,7 +59,7 @@ internal object ChatAgentProtocol {
             "sources" to strings(), "memory_sources" to strings(), "structured" to structured,
             required = listOf("operation"))
         return linkedMapOf(
-            "skill" to SkillRegistry.loadTool().schema,
+            "skill" to SkillTool.spec().schema,
             "search_topics" to JsonSchema.obj("query" to JsonSchema.string(), "after" to integer(), "before" to integer(),
                 "offset" to integer(), "limit" to integer(), required = listOf("query")),
             "read_topic" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to integer(), required = listOf("id")),
@@ -117,7 +120,7 @@ internal object ChatAgentProtocol {
     }
 
     fun tools(): List<ToolSpec> = schemas(includeInternal = true).map { (name, schema) ->
-        if (name == "skill") SkillRegistry.loadTool()
+        if (name == "skill") SkillTool.spec()
         else ToolSpec(name, schema, descriptions.getValue(name), modelVisible = name !in internalTools)
     }
 
@@ -132,12 +135,17 @@ internal object ChatAgentProtocol {
         .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), queryContext.toString(), skills(now, zone, queryContext).catalog()))
         .put("input", AgentTranscript.withLongTermMemory(AgentTranscript.modelInput(history), longTermMemory))
 
-    fun skills(now: Long, zone: String, queryContext: JSONObject = JSONObject()) = com.locusable.admh.skill.SkillRegistry(listOf(
-        com.locusable.admh.skill.SkillDefinition("memory-assistant", AppPrompts.Skills.description("memory-assistant"), AppPrompts.Skills.memoryAssistant(java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString(), queryContext.toString())), com.locusable.admh.application.intake.DateTimeSkill.definition))
+    fun skills(now: Long, zone: String, queryContext: JSONObject = JSONObject()) = SkillRegistry(listOf(
+        SkillDefinition("memory-assistant", "检索记忆、管理回忆卡片、来源核实与变更撤销",
+            ConversationSkillPrompts.memoryAssistant(java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString(),
+                queryContext.toString())), DateTimeSkill.definition))
 
-    fun decode(body: String): JSONObject {
+    fun decode(body: String, isModelVisible: (String) -> Boolean = schemas().keys::contains): JSONObject {
         val (items, toolCalls) = ResponsesOutput.readTurn(body)
-        val calls = JSONArray(toolCalls.map(ToolCall::toJson))
+        val calls = JSONArray(toolCalls.map { call ->
+            if (isModelVisible(call.name)) call.toJson()
+            else call.copy(arguments = JSONObject().put("_argumentError", "工具未向当前模型开放")).toJson()
+        })
         if (calls.length() == 0) {
             val message = ResponsesOutput.outputText(body)
             val id = java.util.UUID.randomUUID().toString()

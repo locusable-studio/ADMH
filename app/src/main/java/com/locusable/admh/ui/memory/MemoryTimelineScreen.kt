@@ -105,13 +105,24 @@ internal fun MemoryTimelineScreen(onBack: () -> Unit) {
     }
     val displayInput = memories to hideShort
     var displayedInput by remember(query, day, topicsOnly) { mutableStateOf<Pair<List<MemoryTimelineEntry>, Boolean>?>(null) }
-    LaunchedEffect(query, day, topicsOnly, displayInput) {
+    LaunchedEffect(query, day, topicsOnly, displayInput, speakerRecognition) {
         val rowsToShow = withContext(Dispatchers.Default) {
             val (rows, hideShortRows) = displayInput
-            groupMemoryTimeline(rows.filter { entry ->
-                entry.hasContent && (entry.memory?.let { com.locusable.admh.domain.text.hasTranscriptContent(it.text) } ?: true) &&
-                    (!hideShortRows || !entry.hiddenByShortFilter)
+            val mergeTurns = speakerRecognition && !topicsOnly && query.isBlank()
+            val entries = groupMemoryTimeline(rows.filter { entry ->
+                entry.hasContent && (mergeTurns || !hideShortRows || !entry.hiddenByShortFilter) &&
+                    (entry.memory?.let { com.locusable.admh.domain.text.hasTranscriptContent(it.text) } ?: true)
             })
+            if (!mergeTurns) entries
+            else groupTranscriptTurns(entries) { it.memory }.mapNotNull { turn ->
+                val visible = if (!hideShortRows) turn else turn.mapNotNull { entry ->
+                    val parts = entry.transcriptParts.filterNot { isSingleCharacterMemory(it.text) }
+                    entry.copy(transcriptParts = parts).takeIf { parts.isNotEmpty() || entry.topic != null }
+                }
+                visible.firstOrNull()?.let { newest ->
+                    newest.copy(transcriptParts = visible.asReversed().flatMap { it.transcriptParts })
+                }
+            }
         }
         val stayAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
         if (rowsToShow.isNotEmpty() && (positionAtTop || stayAtTop)) {
@@ -148,7 +159,7 @@ if (selectedDaily != null) {
         MemoryViewSwitch(topicsOnly) { topicsOnly = it }
     }
     SettingsScaffold(onBack = onBack) { padding ->
-        com.locusable.admh.ui.components.AppCollectionList(listState, padding, itemSpacing = if (topicsOnly) 12.dp else 4.dp, header = {
+        com.locusable.admh.ui.components.AppCollectionList(listState, padding, itemSpacing = 12.dp, header = {
             SettingsPageTitle(appText(R.string.all_day_memory), actions = { com.locusable.admh.ui.components.CollectionSearchToggle(searchOpen) { searchOpen = !searchOpen; focusSearch = searchOpen; listState.requestScrollToItem(0); if (!searchOpen) query = "" } })
             if (searchOpen) com.locusable.admh.ui.components.CollectionSearchField(query, { query = it.take(300) }, focusSearch) { focusSearch = false }
             if (!searchOpen) dateAndView()
@@ -163,11 +174,8 @@ if (selectedDaily != null) {
                 if (topic != null) CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) { MemoryTopicCard(topic) { selectedTopicId = topic.id } }
                 else {
                     CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
-                        val previous = visibleMemories.getOrNull(index - 1)
-                        val previousPart = previous?.transcriptParts?.lastOrNull() ?: previous?.memory
-                        val next = visibleMemories.getOrNull(index + 1)?.memory
-                        MemoryTranscriptRow(entry.transcriptParts, previousPart, speakerRecognition, showAudioTags, day.zone,
-                            headerAtGroupEnd = !topicsOnly, next = next)
+                        MemoryTranscriptContent(entry.transcriptParts.first(), entry.transcriptParts,
+                            speakerRecognition, day.zone, showAudioTags)
                     }
                 }
             }

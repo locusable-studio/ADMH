@@ -2,7 +2,7 @@ package com.locusable.admh.application.intake
 
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.tools.ToolSpec
-import com.locusable.admh.skill.SkillRegistry
+import com.locusable.admh.application.agent.SkillTool
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -20,7 +20,7 @@ internal object IntakeProtocol {
     )
 
     fun tools(): List<ToolSpec> {
-        val draft = JSONObject(CardExtractionTool.outputSchema.toString())
+        val draft = JSONObject(IntakeMemoryExtractionTool.outputSchema.toString())
         draft.put("anyOf", draft.remove("oneOf"))
         val entry = JsonSchema.obj(
             "evidence" to JsonSchema.array(JsonSchema.string()),
@@ -29,7 +29,7 @@ internal object IntakeProtocol {
             "memoryId" to JsonSchema.string(), "reference" to JsonSchema.string(),
             "draft" to draft, "patch" to CardMutationTool.outputSchema,
             required = listOf("evidence", "intent", "operation"))
-        return listOf(SkillRegistry.loadTool()) + linkedMapOf(
+        return listOf(SkillTool.spec()) + linkedMapOf(
             "read_session" to JsonSchema.obj("event" to JSONObject().put("type", "integer"), "offset" to JSONObject().put("type", "integer"), "limit" to JSONObject().put("type", "integer"), required = listOf("event")),
             "submit" to JsonSchema.obj("entries" to JsonSchema.array(entry)),
             "search" to JsonSchema.obj("query" to JsonSchema.string(),

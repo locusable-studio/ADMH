@@ -14,6 +14,7 @@ import com.locusable.admh.R
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.appText
 import com.locusable.admh.speech.SpeechModelStore
+import com.locusable.admh.ui.settings.SettingsDestination.*
 import com.locusable.admh.ui.theme.ThemePreference
 
 @Composable
@@ -25,24 +26,27 @@ internal fun SettingsContent(
 ) {
     val context = LocalContext.current
     val models = remember { SpeechModelStore.get(context) }
+    val destination = SettingsDestination.forRoute(displayPage)
     when {
         displayProfile != null -> SettingsPage(settingLabel(displayProfile.title), padding) {
             AiSettingsCard(displayProfile)
         }
-        displayPage == "声纹" -> SpeakersScreen(padding)
-        displayPage == "自定义词汇" -> CustomVocabularyPage(padding)
-        displayPage == "高亮词汇" -> CustomVocabularyPage(padding, highlight = true)
-        displayPage == "关于" -> AboutSettingsPage(padding)
+        destination == SPEAKERS -> SpeakersScreen(padding)
+        destination == CUSTOM_VOCABULARY -> CustomVocabularyPage(padding)
+        destination == HIGHLIGHT_VOCABULARY -> CustomVocabularyPage(padding, highlight = true)
+        destination == ABOUT -> AboutSettingsPage(padding)
         displayPage != null -> SettingsPage(settingLabel(displayPage), padding) {
-            when (displayPage) {
-                "长期记忆" -> ConversationMemorySettings()
-                "权限" -> SetupPermissionsPage()
-                "功能设置" -> FeatureSettings(
-                    onVocabulary = { onPage("自定义词汇") },
-                    onHighlightVocabulary = { onPage("高亮词汇") },
-                    onVoiceprint = { onPage("声纹") },
-                )
-                "外观" -> SettingsGroup {
+            when (destination) {
+                LONG_TERM_MEMORY -> ConversationMemorySettings()
+                PERMISSIONS -> SetupPermissionsPage()
+                RECORDING -> RecordingSettings { onPage(SPEAKERS.route) }
+                MEMORY_DISPLAY -> MemoryDisplaySettings()
+                VOCABULARY -> SettingsGroup {
+                    SettingsDestinationRow(CUSTOM_VOCABULARY) { onPage(CUSTOM_VOCABULARY.route) }
+                    SettingsDestinationRow(HIGHLIGHT_VOCABULARY) { onPage(HIGHLIGHT_VOCABULARY.route) }
+                }
+                ASSISTANT -> AssistantSettings { onPage(LONG_TERM_MEMORY.route) }
+                APPEARANCE -> SettingsGroup {
                     ThemeModeCard()
                     if (android.os.Build.VERSION.SDK_INT >= 31) {
                         val dynamic by ThemePreference.state(context).collectAsState()
@@ -62,44 +66,48 @@ internal fun SettingsContent(
                         }
                     }
                 }
-                "模型设置" -> SettingsGroup {
+                MODELS -> SettingsGroup {
                     AiProfile.entries.forEach { profile ->
                         AiConfigurationRow(profile) { onProfile(profile) }
                     }
-                    SettingsRow(settingLabel("语音模型"), icon = R.drawable.ic_mic) { onPage("语音模型") }
-                    SettingsRow(settingLabel("声纹模型"), icon = R.drawable.ic_mic) { onPage("声纹模型") }
-                    SettingsRow(settingLabel("向量模型"), icon = R.drawable.ic_ai) { onPage("向量模型") }
+                    for (model in listOf(SPEECH_MODEL, SPEAKER_MODEL, EMBEDDING_MODEL)) {
+                        SettingsDestinationRow(model) { onPage(model.route) }
+                    }
                 }
-                "语音模型" -> {
+                SPEECH_MODEL -> {
                     LocalModelSurface { ModelDownloadCard(models, standalone = true) }
                     SettingsGroup { VoiceOptions(showAutoRecord = false) }
                 }
-                "声纹模型" -> {
+                SPEAKER_MODEL -> {
                     SpeakerModelCard()
                     SettingsGroup { SpeakerOptions() }
                 }
-                else -> {
+                EMBEDDING_MODEL -> {
                     EmbeddingModelCard()
-                    if (displayPage == "向量模型") SettingsGroup { EmbeddingOptions() }
+                    SettingsGroup { EmbeddingOptions() }
                 }
+                else -> EmbeddingModelCard()
             }
         }
         displaySettings -> SettingsPage(appText(R.string.settings), padding, settingsScroll) {
-            IndexingBanner { onPage("向量模型") }
-            Text(appText(R.string.settings_preferences_section), style = MaterialTheme.typography.titleSmall)
+            IndexingBanner { onPage(EMBEDDING_MODEL.route) }
+            Text(appText(R.string.settings_recording_memory_section), style = MaterialTheme.typography.titleSmall)
             SettingsGroup {
-                SettingsRow(settingLabel("功能设置"), appText(R.string.features_summary), icon = R.drawable.ic_settings) { onPage("功能设置") }
-                SettingsRow(settingLabel("外观"), appText(R.string.appearance_summary), icon = R.drawable.ic_appearance) { onPage("外观") }
+                for (destination in listOf(RECORDING, MEMORY_DISPLAY, VOCABULARY)) {
+                    SettingsDestinationRow(destination) { onPage(destination.route) }
+                }
             }
             Text(appText(R.string.settings_assistant_models_section), style = MaterialTheme.typography.titleSmall)
             SettingsGroup {
-                SettingsRow(settingLabel("长期记忆"), icon = R.drawable.ic_ai) { onPage("长期记忆") }
-                SettingsRow(settingLabel("模型设置"), appText(R.string.models_summary), icon = R.drawable.ic_ai) { onPage("模型设置") }
+                for (destination in listOf(ASSISTANT, MODELS)) {
+                    SettingsDestinationRow(destination) { onPage(destination.route) }
+                }
             }
             Text(appText(R.string.settings_maintenance_section), style = MaterialTheme.typography.titleSmall)
             SettingsGroup {
-                SettingsRow(settingLabel("权限"), appText(R.string.permissions_summary), icon = R.drawable.ic_nav_permission) { onPage("权限") }
-                SettingsRow(settingLabel("关于"), icon = R.drawable.ic_nav_profile) { onPage("关于") }
+                for (destination in listOf(APPEARANCE, PERMISSIONS, ABOUT)) {
+                    SettingsDestinationRow(destination) { onPage(destination.route) }
+                }
             }
         }
     }

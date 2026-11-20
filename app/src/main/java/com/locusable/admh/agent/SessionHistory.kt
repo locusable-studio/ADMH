@@ -54,6 +54,7 @@ internal object SessionHistory {
             """.trimIndent()).append('\n')
             for (index in 0 until removed) {
                 val event = history.getJSONObject(index)
+                if (event.has("skill_catalog")) continue
                 append("event=$index role=${event.optString("role")} tool=${event.optString("tool")}: ")
                 append(ContextTokens.take(event.optString("content"), 80)).append('\n')
             }

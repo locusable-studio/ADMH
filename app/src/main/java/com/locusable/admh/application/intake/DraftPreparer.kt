@@ -1,7 +1,7 @@
 package com.locusable.admh.application.intake
 
 import android.content.Context
-import com.locusable.admh.domain.card.CardExtractionParser
+import com.locusable.admh.domain.card.MemoryExtractionParser
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.card.NoteText
 import com.locusable.admh.domain.memory.CardMemory
@@ -48,17 +48,17 @@ internal object DraftPreparer {
         }
         val turns = conversation?.let { org.json.JSONArray(it) }
         val referenceTime = turns?.takeIf { it.length() > 0 }?.getJSONObject(turns.length() - 1)?.getLong("at") ?: record.createdAt
-        val extraction = if (category == "todo") CardExtractionParser.parseExtraction(
+        val extraction = if (category == "todo") MemoryExtractionParser.parseExtraction(
             draft.getJSONObject("data").toString(), record.text, referenceTime).also {
                 require(it.repairIssue.isBlank()) { it.repairIssue }
             } else null
-        val items = if (category == "item") CardExtractionParser.parseItems(
+        val items = if (category == "item") MemoryExtractionParser.parseItems(
             draft.getJSONObject("data").toString(), record.text, memory).also {
                 require(it.any { item -> item.location.isNotBlank() }) { "物品草稿缺少明确位置，请修正分类或补充依据" }
             } else emptyList()
-        val measurement = if (category == "measurement") requireNotNull(CardExtractionParser.parseMeasurement(
+        val measurement = if (category == "measurement") requireNotNull(MemoryExtractionParser.parseMeasurement(
             draft.getJSONObject("data").toString(), record.text)) { "数值草稿缺少原文依据，请修正分类或字段" } else null
-        val ledger = if (category == "ledger") CardExtractionParser.parseLedger(
+        val ledger = if (category == "ledger") MemoryExtractionParser.parseLedger(
             draft.getJSONObject("data").toString(), record.text, memory) else null
         val symbols = SymbolMatcher.match(context, items.map { it.name })
         val resolvedItems = items.mapIndexed { index, item -> item.copy(symbol = symbols[index]) }

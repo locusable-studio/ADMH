@@ -47,6 +47,11 @@ internal fun SettingsNavigationRow(title: String, summary: String, onClick: () -
 }
 
 @Composable
+internal fun SettingsDestinationRow(destination: SettingsDestination, onClick: () -> Unit) {
+    SettingsRow(appText(destination.title), appText(destination.summary), destination.icon, onClick = onClick)
+}
+
+@Composable
 internal fun settingsContainerColor() = MaterialTheme.colorScheme.surfaceContainerLow
 
 @Composable
