@@ -54,6 +54,8 @@ internal class ChatAgent(
     private val config: AiConfig,
     private val request: (suspend (AiConfig, AiProfile, JSONObject) -> String)? = null,
     private val ready: suspend () -> Boolean = { AiSettings.ready(context) },
+    private val requestStreaming: suspend (AiConfig, AiProfile, JSONObject, ((JSONObject) -> Unit)?, (String) -> Unit) -> String =
+        ResponsesClient::requestStreaming,
 ) : SessionJournal<JSONObject, ToolCall> {
     companion object {
         private val sessions = Array(32) { Mutex() }
@@ -163,7 +165,7 @@ internal class ChatAgent(
             summaryParts.getOrPut(key, ::StringBuilder).append(event.getString("delta"))
             publish()
         } else null
-        return ResponsesClient.requestStreaming(config, AiProfile.GENERAL, body, onReasoning) { delta ->
+        return requestStreaming(config, AiProfile.GENERAL, body, onReasoning) { delta ->
             preview.append(delta)
             publish()
         }.also { response ->
@@ -194,7 +196,7 @@ internal class ChatAgent(
     }
 
     private suspend fun executeRegistered(call: ToolCall): RunState {
-        if (call.name != "finish") stream?.close()
+        if (call.name != "finish") stream?.publish("", reasoningSummary)
 
         checkSettings()
         val result = try {

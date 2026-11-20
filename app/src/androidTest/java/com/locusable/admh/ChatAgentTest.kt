@@ -7,6 +7,7 @@ import com.locusable.admh.agent.RunState
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.application.conversation.ChatAgent
+import com.locusable.admh.application.conversation.ChatPreview
 import com.locusable.admh.application.conversation.ConversationCoordinator
 import com.locusable.admh.application.conversation.ConversationMemoryWorker
 import com.locusable.admh.data.CardRepository
@@ -21,6 +22,7 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.json.JSONArray
@@ -57,6 +59,40 @@ class ChatAgentTest {
     }
     private fun runner(context: Context, source: CardRecord, request: suspend (AiConfig, AiProfile, JSONObject) -> String) =
         ChatAgent(context, source, config, request = request, ready = { true })
+
+    @Test fun streamedReasoningStaysVisibleAcrossToolCalls() = runBlocking {
+        isolated { context, source ->
+            com.locusable.admh.data.settings.ChatReasoningPreferences.setEnabled(context, true)
+            var step = 0
+            val agent = ChatAgent(context, source, config, ready = { true }, requestStreaming = { _, _, _, onReasoning, onText ->
+                when (step++) {
+                    0 -> {
+                        checkNotNull(onReasoning)(JSONObject().put("delta", "先查当前设置"))
+                        onText("临时正文")
+                        response("read_long_term_memory", JSONObject())
+                    }
+                    1 -> {
+                        val previous = ChatPreview.observe(context).first().single()
+                        assertEquals("先查当前设置", previous.reasoningSummary)
+                        assertEquals("", previous.text)
+                        checkNotNull(onReasoning)(JSONObject().put("delta", "已核对设置"))
+                        response("read_long_term_memory", JSONObject())
+                    }
+                    2 -> {
+                        assertEquals("先查当前设置\n\n已核对设置", ChatPreview.observe(context).first().single().reasoningSummary)
+                        chatTextResponse("已完成")
+                    }
+                    else -> error("Unexpected model request")
+                }
+            })
+            assertEquals(RunState.COMPLETED, agent.run())
+            assertTrue(ChatPreview.observe(context).first().isEmpty())
+            val history = SessionStore.locked(context) { db ->
+                com.locusable.admh.data.session.ConversationHistory.page(db, source.agentSessionId)
+            }
+            assertEquals("先查当前设置\n\n已核对设置", history.messages.last().reasoningSummary)
+        }
+    }
 
     @Test fun assistantManagesVocabularyAndWaitsForDeleteApproval() = runBlocking {
         isolated { context, source ->
