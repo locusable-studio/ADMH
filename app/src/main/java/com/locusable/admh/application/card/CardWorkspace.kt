@@ -272,13 +272,14 @@ internal class CardWorkspace(private val context: Context) {
         val request = canonicalJson(JSONObject(args.toString()).put("operation", call.name))
         applied(db, run, key, request)?.let { return it }
         val title = if (call.name == "rename_topic") args.getString("title") else null
+        val summary = if (call.name == "update_topic_summary") args.getString("summary") else null
         val targets = args.optJSONArray("topics")?.let { rows ->
             require(call.name == "dissolve_topic" && !args.has("id") && !args.has("revision"))
             require(rows.length() in 1..20)
             List(rows.length(), rows::getJSONObject)
         } ?: listOf(args)
         require(targets.distinctBy { it.getString("id") }.size == targets.size) { "主题不能重复" }
-        val snapshots = targets.map { TopicChanges.plan(db, it.getString("id"), it.getInt("revision"), title) }
+        val snapshots = targets.map { TopicChanges.plan(db, it.getString("id"), it.getInt("revision"), title, summary) }
         return apply(db, run, call, JSONObject().put("key", key).put("request", request)
             .put("note_ids", JSONArray()).put("snapshots", JSONArray(snapshots)))
     }

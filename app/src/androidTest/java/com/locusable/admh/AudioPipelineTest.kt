@@ -7,17 +7,13 @@ import com.locusable.admh.capture.AmbientChunk
 import com.locusable.admh.data.AppStorage
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.session.SessionStore
-import com.locusable.admh.data.settings.AmbientAudioPreferences
 import com.locusable.admh.domain.memory.AudioTags
 import com.locusable.admh.speech.*
 import com.locusable.admh.speaker.SpeakerMatch
 import com.locusable.admh.speaker.SpeakerSpan
 import java.io.File
 import java.util.UUID
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -64,63 +60,21 @@ class AudioPipelineTest {
             assertFalse(chunk.pcm.exists())
         }
     }
-    @Test fun disabledDeletionRetainsOriginalBytesOutsideTranscriptionQueue() = runBlocking {
+    @Test fun successfulTranscriptionDeletesOnlyTheProcessedRecording() = runBlocking {
         isolated { context ->
-            AmbientChunk.setDeleteAfterTranscription(context, false)
+            val archived = File(AppStorage.directory(context, "recordings/retained"), "previous.pcm")
+                .apply { writeBytes(byteArrayOf(1, 2)) }
             val chunk = AmbientChunk.create(context, "test", 1000)
             chunk.append(ShortArray(16000) { 4000 }, 16000)
             chunk.close()
-            val original = chunk.pcm.readBytes()
             assertTrue(AmbientChunk.processAligned(context, chunk.id,
                 recognize = { TimedTranscript("完整文字。", listOf(TimedText("完整文字。", 0, it.size)), true) },
                 segment = { SpeechSegment(0, it.size) },
                 enqueueSpeakers = { _, _, _, _, _, _ -> }))
-            val retained = File(AppStorage.directory(context, "recordings/retained"), chunk.pcm.name)
-            assertArrayEquals(original, retained.readBytes())
+            assertFalse(chunk.pcm.exists())
             assertTrue(AmbientChunk.pending(context).isEmpty())
             assertEquals("完整文字。", MemoryStore.list(context).single().text)
-            AmbientChunk.setDeleteAfterTranscription(context, true)
-            assertFalse(retained.exists())
-            assertTrue(AmbientAudioPreferences.deleteAfterTranscription(context))
-            assertEquals("完整文字。", MemoryStore.list(context).single().text)
-        }
-    }
-    @Test fun enablingDeletionDoesNotWaitForAnInFlightTranscription() = runBlocking {
-        isolated { context ->
-            AmbientChunk.setDeleteAfterTranscription(context, false)
-            val chunk = AmbientChunk.create(context, "retention", 1000)
-            chunk.append(ShortArray(16000) { 4000 }, 16000)
-            chunk.close()
-            val archive = AppStorage.directory(context, "recordings/retained")
-            val retained = File(archive, "previous.pcm").apply { writeBytes(byteArrayOf(1, 2)) }
-            val started = CompletableDeferred<Unit>()
-            val resume = CompletableDeferred<Unit>()
-            val transcription = async {
-                AmbientChunk.processAligned(context, chunk.id,
-                    recognize = { clip ->
-                        started.complete(Unit)
-                        resume.await()
-                        TimedTranscript("完整文字。", listOf(TimedText("完整文字。", 0, clip.size)), true)
-                    },
-                    segment = { SpeechSegment(0, it.size) },
-                    enqueueSpeakers = { _, _, _, _, _, _ -> })
-            }
-            val enableDeletion = async {
-                started.await()
-                AmbientChunk.setDeleteAfterTranscription(context, true)
-            }
-            try {
-                withTimeout(5_000) {
-                    enableDeletion.await()
-                    assertFalse(retained.exists())
-                    assertFalse(transcription.isCompleted)
-                }
-            } finally {
-                resume.complete(Unit)
-            }
-            assertTrue(transcription.await())
-            assertFalse(chunk.pcm.exists())
-            assertTrue(archive.listFiles().orEmpty().isEmpty())
+            assertArrayEquals(byteArrayOf(1, 2), archived.readBytes())
         }
     }
 

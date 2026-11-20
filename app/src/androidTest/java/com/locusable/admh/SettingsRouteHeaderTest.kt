@@ -1,7 +1,10 @@
 package com.locusable.admh
 
+import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -10,6 +13,8 @@ import com.locusable.admh.ui.components.HighlightColor
 import com.locusable.admh.ui.settings.settingLabel
 import com.locusable.admh.ui.settings.SettingsDestination
 import com.locusable.admh.ui.settings.AiSetupScreen
+import com.locusable.admh.ui.settings.DangerZone
+import com.locusable.admh.data.settings.FullAccessPreferences
 import com.locusable.admh.ui.theme.AdmhTheme
 import com.locusable.admh.ui.theme.ThemeMode
 import com.locusable.admh.ui.theme.ThemePreference
@@ -24,6 +29,33 @@ class SettingsRouteHeaderTest {
 
     private fun heading(title: String) = compose.onNode(hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
 
+    @Test fun fullAccessRequiresConfirmationToEnable() {
+        val root = kotlin.io.path.createTempDirectory(compose.activity.cacheDir.toPath(), "full-access-").toFile()
+        val context = object : ContextWrapper(compose.activity) {
+            override fun getFilesDir() = root
+        }
+        try {
+            compose.setContent {
+                AdmhTheme {
+                    CompositionLocalProvider(LocalContext provides context) { DangerZone() }
+                }
+            }
+            val toggle = compose.onNodeWithText(appText(R.string.full_access))
+            toggle.assertIsOff().performClick()
+            heading(appText(R.string.full_access_confirm_title)).assertIsDisplayed()
+            assertEquals(false, FullAccessPreferences.enabled(context))
+            compose.onNodeWithText(appText(R.string.cancel)).performClick()
+            toggle.assertIsOff().performClick()
+            compose.onNodeWithText(appText(R.string.full_access_confirm_action)).performClick()
+            toggle.assertIsOn()
+            assertEquals(true, FullAccessPreferences.enabled(context))
+            toggle.performClick().assertIsOff()
+            assertEquals(false, FullAccessPreferences.enabled(context))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun allSettingsRoutesExposeTheSharedHeading() {
         compose.setContent { AdmhTheme { AppContent(true, emptyList(), {}, {}, initialSettings = true) } }
         capture("settings-overview.png")
@@ -37,7 +69,7 @@ class SettingsRouteHeaderTest {
         preferences.performScrollTo().assertIsDisplayed()
         val items = listOf(
             R.string.show_audio_tags, R.string.memory_short_filter, R.string.chat_haptics,
-            R.string.automatic_reminders, R.string.delete_original_audio,
+            R.string.automatic_reminders,
         ).map { compose.onNodeWithText(appText(it)) }
         val rowPositions = items.map { it.getUnclippedBoundsInRoot().top }
         assertEquals(rowPositions.sorted(), rowPositions)

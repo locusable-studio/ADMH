@@ -9,11 +9,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object TopicChanges {
-    fun plan(db: SQLiteDatabase, id: String, revision: Int, title: String?): JSONObject {
+    fun plan(db: SQLiteDatabase, id: String, revision: Int, title: String?, summary: String? = null): JSONObject {
         val before = requireNotNull(snapshot(db, id)) { "主题不存在" }
         require(before.getInt("revision") == revision) { "主题版本已变化，请重新读取" }
         val after = JSONObject(before.toString()).put("revision", revision + 1)
-        if (title == null) after.put("present", false).put("dissolve_token", UUID.randomUUID().toString())
+        if (summary != null) {
+            require(before.getBoolean("closed")) { "主题尚未结束，结束后可更新摘要" }
+            val text = summary.trim()
+            require(text.length in 1..2000) { "主题摘要须为 1 至 2000 个字符" }
+            require(text != before.getString("summary")) { "新摘要与当前摘要相同" }
+            after.put("summary", text)
+        } else if (title == null) after.put("present", false).put("dissolve_token", UUID.randomUUID().toString())
         else {
             val name = title.trim()
             require(name.isNotEmpty() && name.length <= 100) { "主题标题须为 1 至 100 个字符" }
@@ -66,8 +72,8 @@ internal object TopicChanges {
             """.trimIndent(), arrayOf(token, id))
             db.execSQL("DELETE FROM memory_topic WHERE id=?", arrayOf(id))
         } else if (before.getBoolean("present")) {
-            db.execSQL("UPDATE memory_topic SET title=?,revision=? WHERE id=?",
-                arrayOf<Any>(after.getString("title"), after.getInt("revision"), id))
+            db.execSQL("UPDATE memory_topic SET title=?,summary=?,revision=? WHERE id=?",
+                arrayOf<Any>(after.getString("title"), after.getString("summary"), after.getInt("revision"), id))
         } else {
             if (!after.getBoolean("closed")) {
                 require(!db.rawQuery(
@@ -102,6 +108,9 @@ internal object TopicChanges {
         return when {
             !after.getBoolean("present") -> appText(R.string.approval_dissolve_topic, displayTitle(before), sources(before).size)
             !before.getBoolean("present") -> appText(R.string.approval_restore_topic, displayTitle(after), sources(after).size)
+            before.getString("summary") != after.getString("summary") -> appText(
+                R.string.approval_update_topic_summary, displayTitle(after),
+                after.getString("summary").ifBlank { appText(R.string.approval_empty_topic_summary) })
             else -> appText(R.string.approval_rename_topic, displayTitle(before), displayTitle(after))
         }
     }

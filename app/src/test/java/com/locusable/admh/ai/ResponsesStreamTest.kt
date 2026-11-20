@@ -46,6 +46,21 @@ class ResponsesStreamTest {
         assertEquals("核对日期\n\n检查来源", ResponsesOutput.reasoningSummary(ResponsesOutput.readTurn(body).items))
     }
 
+    @Test fun bailianReasoningTextStreamsAndSurvivesAnEmptySummary() {
+        val input = """
+            data: {"type":"response.reasoning_text.delta","delta":"核对日期"}
+
+            data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"reasoning","summary":[],"content":[{"type":"reasoning_text","text":"核对日期"}]},{"type":"reasoning","summary":[{"type":"summary_text","text":"检查来源"}],"content":[{"type":"reasoning_text","text":"检查来源的过程"}]}]}}
+
+        """.trimIndent() + "\n"
+        val deltas = mutableListOf<String>()
+        val body = ResponsesStream.read(input.byteInputStream(), {}, { error("Unexpected reply text") }) { event ->
+            deltas.add(event.getString("delta"))
+        }
+        assertEquals(listOf("核对日期"), deltas)
+        assertEquals("核对日期\n\n检查来源", ResponsesOutput.reasoningSummary(ResponsesOutput.readTurn(body).items))
+    }
+
     @Test fun incompleteOrDisconnectedStreamsDoNotReturnExecutableResponses() {
         for (ending in listOf(
             """data: {"type":"response.incomplete","response":{"status":"incomplete"}}""",

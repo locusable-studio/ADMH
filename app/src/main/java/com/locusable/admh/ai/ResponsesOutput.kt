@@ -39,15 +39,18 @@ internal object ResponsesOutput {
         for (index in 0 until items.length()) {
             val item = items.getJSONObject(index)
             if (item.optString("type") != "reasoning") continue
-            val summary = item.optJSONArray("summary") ?: continue
-            for (partIndex in 0 until summary.length()) {
-                val part = summary.optJSONObject(partIndex) ?: continue
-                if (part.optString("type") == "summary_text") {
-                    part.optString("text").trim().takeIf(String::isNotEmpty)?.let(::add)
-                }
-            }
+            val summary = reasoningParts(item.optJSONArray("summary"), "summary_text")
+            addAll(summary.ifEmpty { reasoningParts(item.optJSONArray("content"), "reasoning_text") })
         }
     }.joinToString("\n\n")
+
+    private fun reasoningParts(parts: JSONArray?, type: String): List<String> = buildList {
+        if (parts == null) return@buildList
+        for (index in 0 until parts.length()) {
+            val part = parts.optJSONObject(index) ?: continue
+            if (part.optString("type") == type) part.optString("text").trim().takeIf(String::isNotEmpty)?.let(::add)
+        }
+    }
 
     fun outputText(body: String): String {
         val response = JSONObject(body)

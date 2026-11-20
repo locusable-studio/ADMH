@@ -475,8 +475,20 @@ class SessionStorageTest {
             approve(propose("undo_changes", JSONObject().put("change_id", renamed.getString("change_id"))))
             assertEquals("旧标题", title())
 
+            suspend fun summary() = SessionStore.locked(context) { MemoryTopics.topic(it, topicId)?.summary }
+            val updateSummary = propose("update_topic_summary", JSONObject().put("key", "update-summary").put("id", topicId)
+                .put("revision", 3).put("summary", "新摘要"))
+            assertEquals("摘要", summary())
+            assertEquals(appText(R.string.approval_update_topic_summary, "旧标题", "新摘要"),
+                updateSummary.output.getJSONArray("changes").getString(0))
+            val updated = approve(updateSummary)
+            assertEquals("新摘要", summary())
+            assertEquals("旧标题", title())
+            approve(propose("undo_changes", JSONObject().put("change_id", updated.getString("change_id"))))
+            assertEquals("摘要", summary())
+
             val dissolve = propose("dissolve_topic", JSONObject().put("key", "dissolve").put("topics", JSONArray()
-                .put(JSONObject().put("id", topicId).put("revision", 3))
+                .put(JSONObject().put("id", topicId).put("revision", 5))
                 .put(JSONObject().put("id", anotherTopic).put("revision", 1))))
             assertEquals(2, dissolve.output.getJSONArray("changes").length())
             assertEquals(appText(R.string.approval_dissolve_topic, "旧标题", 2), dissolve.output.getJSONArray("changes").getString(0))
@@ -503,6 +515,23 @@ class SessionStorageTest {
                     assertTrue(it.moveToFirst())
                     assertEquals(0, it.getInt(0))
                 }
+            }
+            val access = com.locusable.admh.data.settings.FullAccessPreferences
+            access.setEnabled(context, true)
+            try {
+                val revision = SessionStore.locked(context) { db -> checkNotNull(MemoryTopics.topic(db, topicId)).revision }
+                val direct = propose("update_topic_summary", JSONObject().put("key", "direct-summary")
+                    .put("id", topicId).put("revision", revision).put("summary", "直接更新"))
+                assertEquals("committed", direct.output.getString("status"))
+                assertEquals(RunState.RUNNING, direct.state)
+                assertEquals("直接更新", summary())
+                val otherRevision = SessionStore.locked(context) { db -> checkNotNull(MemoryTopics.topic(db, anotherTopic)).revision }
+                val directDissolve = propose("dissolve_topic", JSONObject().put("key", "direct-dissolve")
+                    .put("id", anotherTopic).put("revision", otherRevision))
+                assertEquals("committed", directDissolve.output.getString("status"))
+                assertEquals(RunState.RUNNING, directDissolve.state)
+            } finally {
+                access.setEnabled(context, false)
             }
         }
     }

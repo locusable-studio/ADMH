@@ -23,12 +23,11 @@
     <string name="dismiss_model_update_notice">Dismiss</string>
     <string name="model_update_name_separator">", "</string>
     <string name="memory_topic_summary">Summary</string>
-    <string name="delete_original_audio">Delete original audio after transcription</string>
     <string name="settings_danger_zone">Danger zone</string>
     <string name="full_access">Full access</string>
-    <string name="full_access_hint">The assistant can delete cards or vocabulary and change topics without asking for confirmation.</string>
-    <string name="delete_original_audio_hint">Turn off to keep recordings in ADMH/recordings/retained. Turning it back on deletes saved recordings.</string>
-    <string name="audio_retention_update_failed">Could not update recording retention. Try again.</string>
+    <string name="full_access_hint">Updates, deletions, and other changes made in chat will be applied without an approval card.</string>
+    <string name="full_access_confirm_title">Enable full access?</string>
+    <string name="full_access_confirm_action">Enable full access</string>
     <string name="speech_remove_recording">Stop all-day recording before removing the speech recognition model.</string>
     <string name="chat_ai_setup_required">Set up a large language model in Settings → Models, then send your question again. Local recording and transcription still work.</string>
     <string name="chat_request_failed">%1$s. This request has ended. Saved content is kept. You can send your question again after resolving the issue.</string>
@@ -400,6 +399,8 @@
     <string name="approval_dissolve_topic">Dissolve “%1$s” and show its %2$d entries separately.</string>
     <string name="approval_restore_topic">Restore “%1$s” and group its %2$d entries.</string>
     <string name="approval_rename_topic">Rename “%1$s” to “%2$s”.</string>
+    <string name="approval_update_topic_summary">Update the summary for “%1$s” to: %2$s</string>
+    <string name="approval_empty_topic_summary">Empty summary</string>
     <string name="question_position">Question %1$d of %2$d</string>
     <string name="question_custom">Your own answer</string>
     <string name="question_previous">Previous</string>

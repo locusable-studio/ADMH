@@ -52,7 +52,9 @@ internal fun EmbeddingOptions() {
 }
 
 @Composable
-internal fun OptionSwitch(title: String, description: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun OptionSwitch(title: String, description: String, checked: Boolean, enabled: Boolean = true,
+    colors: SwitchColors = SwitchDefaults.colors(), onChange: (Boolean) -> Unit,
+) {
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
         Row(Modifier.fillMaxWidth().toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -60,7 +62,7 @@ internal fun OptionSwitch(title: String, description: String, checked: Boolean, 
                 if (description.isNotEmpty()) com.locusable.admh.ui.components.AppSupportingText(description)
             }
             Spacer(Modifier.width(12.dp))
-            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled, colors = colors)
         }
     }
 }

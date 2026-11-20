@@ -107,7 +107,7 @@ internal class ChatAgent(
                         requestWithOptionalReasoning(body)
                     }
                     ChatAgentProtocol.decode(response, tools::isModelVisible).also { turn ->
-                        if (ChatReasoningPreferences.enabled(context)) {
+                        if (request != null && ChatReasoningPreferences.enabled(context)) {
                             reasoningSummary = joinReasoning(ResponsesOutput.reasoningSummary(turn.getJSONArray("items")))
                         }
                     }
@@ -134,31 +134,32 @@ internal class ChatAgent(
         val includeSummary = showReasoning && !reasoningUnsupported
         suspend fun complete(payload: JSONObject, streamReasoning: Boolean) =
             request?.invoke(config, AiProfile.GENERAL, payload) ?: requestWithPreview(payload, streamReasoning)
-        if (!includeSummary) return complete(body, false)
+        if (!includeSummary) return complete(body, showReasoning)
         val withSummary = JSONObject(body.toString()).put("reasoning", JSONObject().put("summary", "auto"))
         return try {
             complete(withSummary, true)
         } catch (error: AiHttpException) {
             if (error.status != 400 || error.code == "context_length_exceeded") throw error
             reasoningUnsupported = true
-            complete(body, false)
+            complete(body, showReasoning)
         }
     }
 
     private suspend fun requestWithPreview(body: JSONObject, streamReasoning: Boolean): String {
-        val currentStream = ChatPreview.start(context, source.id, source.revision, reasoningSummary).also { stream = it }
+        val currentStream = stream ?: ChatPreview.start(context, source.id, source.revision, reasoningSummary).also { stream = it }
         val preview = StringBuilder()
         val summaryParts = linkedMapOf<Pair<Int, Int>, StringBuilder>()
+        fun streamedSummary() = summaryParts.values.joinToString("\n\n").trim()
         var lastPreviewAt = -1L
         fun publish() {
             val now = android.os.SystemClock.elapsedRealtime()
             if (lastPreviewAt < 0 || now - lastPreviewAt >= 33) {
                 lastPreviewAt = now
-                currentStream.publish(preview.toString(), joinReasoning(summaryParts.values.joinToString("\n\n")))
+                currentStream.publish(preview.toString(), joinReasoning(streamedSummary()))
             }
         }
         val onReasoning: ((JSONObject) -> Unit)? = if (streamReasoning) { event ->
-            val key = event.optInt("output_index") to event.optInt("summary_index")
+            val key = event.optInt("output_index") to event.optInt("summary_index", event.optInt("content_index"))
             summaryParts.getOrPut(key, ::StringBuilder).append(event.getString("delta"))
             publish()
         } else null
@@ -166,10 +167,11 @@ internal class ChatAgent(
             preview.append(delta)
             publish()
         }.also { response ->
-            val summary = if (streamReasoning) {
-                ResponsesOutput.reasoningSummary(JSONObject(response).getJSONArray("output"))
-            } else ""
-            currentStream.publish(preview.toString(), joinReasoning(summary))
+            if (streamReasoning) {
+                val completed = ResponsesOutput.reasoningSummary(JSONObject(response).getJSONArray("output"))
+                reasoningSummary = joinReasoning(completed.ifBlank { streamedSummary() })
+            }
+            currentStream.publish(preview.toString(), reasoningSummary)
         }
     }
 
@@ -258,7 +260,7 @@ internal class ChatAgent(
                             ToolResult(com.locusable.admh.application.memory.MemoryTopicTools.read(db,
                                 args.getString("id"), args.optInt("offset", 0), args.optInt("limit", 10)))
                         }
-                        "rename_topic", "dissolve_topic" -> workspace.changeTopic(db, active, call)
+                        "rename_topic", "update_topic_summary", "dissolve_topic" -> workspace.changeTopic(db, active, call)
                         "memory_overview" -> {
                             val args = call.arguments
                             ToolResult(com.locusable.admh.application.memory.MemoryContextTools.overview(db,

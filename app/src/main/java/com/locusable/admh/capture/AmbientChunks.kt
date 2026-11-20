@@ -5,8 +5,6 @@ import com.locusable.admh.domain.memory.MemoryTranscriptQuality
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.AudioTags
 import com.locusable.admh.data.memory.MemoryStore
-import com.locusable.admh.data.AppStorage
-import com.locusable.admh.data.settings.AmbientAudioPreferences
 
 import android.content.Context
 import com.locusable.admh.speaker.*
@@ -60,15 +58,8 @@ internal class AmbientChunk private constructor(private val folder: File, val id
         catch (error: Throwable) { marker.failWrite(output); throw error }
         android.util.Log.w("AmbientTranscription", "Invalid chunk isolated; original files retained")
     }
-    private fun finish(context: Context) {
-        if (pcm.exists()) {
-            if (AmbientAudioPreferences.deleteAfterTranscription(context)) {
-                check(pcm.delete())
-            } else {
-                val archive = AppStorage.directory(context, "recordings/retained")
-                check(pcm.renameTo(File(archive, pcm.name)))
-            }
-        }
+    private fun finish() {
+        if (pcm.exists()) check(pcm.delete())
         metadata.delete()
     }
     companion object {
@@ -76,18 +67,6 @@ internal class AmbientChunk private constructor(private val folder: File, val id
         const val MAX_SAMPLES = 16_000 * 60
         private val active = ConcurrentHashMap.newKeySet<String>()
         private val processing = Mutex()
-        private val retention = Mutex()
-        suspend fun setDeleteAfterTranscription(context: Context, enabled: Boolean) = withContext(Dispatchers.IO + NonCancellable) {
-            retention.withLock {
-                if (enabled) {
-                    val archive = AppStorage.directory(context, "recordings/retained")
-                    checkNotNull(archive.listFiles()).forEach { file ->
-                        if (file.isFile && file.extension == "pcm") check(file.delete() || !file.exists())
-                    }
-                }
-                AmbientAudioPreferences.setDeleteAfterTranscription(context, enabled)
-            }
-        }
         private fun directory(context: Context) = com.locusable.admh.data.AppStorage.directory(context, "recordings/ambient").apply { mkdirs() }
         fun pending(context: Context): List<String> = directory(context).listFiles().orEmpty()
             .filter { it.extension == "json" && it.nameWithoutExtension !in active && !File(it.parentFile, "${it.nameWithoutExtension}.failed").exists() }.map { it.nameWithoutExtension }.sorted()
@@ -242,7 +221,7 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                 val out=tailFile.startWrite()
                 try { out.write(next.toString().toByteArray()); tailFile.finishWrite(out) }
                 catch(error: Throwable) { tailFile.failWrite(out); throw error }
-                retention.withLock { chunk.finish(context) }
+                chunk.finish()
                 if(!next.has("pcm")) tailFile.delete()
                 true
             }
