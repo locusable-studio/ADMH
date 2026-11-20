@@ -35,6 +35,7 @@ import com.locusable.admh.data.session.ToolResult
 import com.locusable.admh.domain.authorization.AuthorizationOutcome
 import com.locusable.admh.domain.authorization.ConfirmationSession
 import com.locusable.admh.domain.card.CardRecord
+import com.locusable.admh.domain.conversation.ConversationToolStep
 import com.locusable.admh.domain.query.QueryWindow
 import com.locusable.admh.reminders.ReminderManager
 import com.locusable.admh.tools.ToolsService
@@ -67,6 +68,7 @@ internal class ChatAgent(
     private var previousWindow: QueryWindow? = null
     private var stream: ChatPreview.Stream? = null
     private var reasoningSummary = ""
+    private val toolSteps = mutableListOf<ConversationToolStep>()
     private var reasoningUnsupported = false
     private val workspace = CardWorkspace(context)
     private val settingsRevision = AiSettings.changes.value
@@ -148,7 +150,7 @@ internal class ChatAgent(
     }
 
     private suspend fun requestWithPreview(body: JSONObject, streamReasoning: Boolean): String {
-        val currentStream = stream ?: ChatPreview.start(context, source.id, source.revision, reasoningSummary).also { stream = it }
+        val currentStream = previewStream()
         val preview = StringBuilder()
         val summaryParts = linkedMapOf<Pair<Int, Int>, StringBuilder>()
         fun streamedSummary() = summaryParts.values.joinToString("\n\n").trim()
@@ -157,7 +159,7 @@ internal class ChatAgent(
             val now = android.os.SystemClock.elapsedRealtime()
             if (lastPreviewAt < 0 || now - lastPreviewAt >= 33) {
                 lastPreviewAt = now
-                currentStream.publish(preview.toString(), joinReasoning(streamedSummary()))
+                currentStream.publish(preview.toString(), joinReasoning(streamedSummary()), toolSteps.toList())
             }
         }
         val onReasoning: ((JSONObject) -> Unit)? = if (streamReasoning) { event ->
@@ -173,9 +175,12 @@ internal class ChatAgent(
                 val completed = ResponsesOutput.reasoningSummary(JSONObject(response).getJSONArray("output"))
                 reasoningSummary = joinReasoning(completed.ifBlank { streamedSummary() })
             }
-            currentStream.publish(preview.toString(), reasoningSummary)
+            currentStream.publish(preview.toString(), reasoningSummary, toolSteps.toList())
         }
     }
+
+    private fun previewStream() =
+        stream ?: ChatPreview.start(context, source.id, source.revision, reasoningSummary).also { stream = it }
 
     private suspend fun checkSettings() {
         currentCoroutineContext().ensureActive()
@@ -196,9 +201,16 @@ internal class ChatAgent(
     }
 
     private suspend fun executeRegistered(call: ToolCall): RunState {
-        if (call.name != "finish") stream?.publish("", reasoningSummary)
-
         checkSettings()
+        val step = if (call.name in setOf("finish", "cancel_task", "update_task")) null else {
+            val detailField = when (call.name) {
+                "skill" -> "name"
+                "rename_topic" -> "title"
+                else -> "query"
+            }
+            ConversationToolStep(call.name, call.arguments.optString(detailField).trim().take(120))
+        }
+        if (step != null) previewStream().publish("", reasoningSummary, toolSteps + step)
         val result = try {
             val queryWindow = if (call.name in QueryWindow.searchTools && !(call.name == "recall_conversation" && call.arguments.optLong("event_position") > 0))
                 QueryWindow.resolve(call.arguments, turnAt, queryZone, currentWindow, previousWindow)
@@ -384,9 +396,10 @@ internal class ChatAgent(
                             if (call.name in QueryWindow.searchTools && !(call.name == "recall_conversation" && call.arguments.optLong("event_position") > 0)) currentWindow = queryWindow
                         }
                     }.let { result ->
-                        if (result.message.isNotBlank() && ChatReasoningPreferences.enabled(context))
-                            result.copy(reasoningSummary = reasoningSummary)
-                        else result
+                        if (result.state == RunState.RUNNING) result else result.copy(
+                            reasoningSummary = reasoningSummary.takeIf { ChatReasoningPreferences.enabled(context) }.orEmpty(),
+                            toolSteps = toolSteps + listOfNotNull(step?.let { completeToolStep(it, result.output) }),
+                        )
                     }
                 }
             }
@@ -396,7 +409,22 @@ internal class ChatAgent(
             SessionStore.execute(context, run, call) { _, _ -> ToolResult(toolFailure(error)) }
         }
         reconcileReminders(result.output)
+        if (step != null) {
+            toolSteps += completeToolStep(step, result.output)
+            stream?.publish("", reasoningSummary, toolSteps.toList())
+        }
         return result.state
+    }
+
+    private fun completeToolStep(step: ConversationToolStep, output: JSONObject): ConversationToolStep {
+        val counts = listOf("memories", "topics", "notes", "events", "terms", "changes", "days")
+            .mapNotNull { output.optJSONArray(it)?.length() }
+        val status = when (output.optString("status")) {
+            "awaiting_user" -> "awaiting_user"
+            "error", "conflict" -> "error"
+            else -> "completed"
+        }
+        return step.copy(status = status, resultCount = counts.takeIf { it.isNotEmpty() }?.sum())
     }
 
     private suspend fun search(args: JSONObject, queryWindow: QueryWindow): JSONObject {

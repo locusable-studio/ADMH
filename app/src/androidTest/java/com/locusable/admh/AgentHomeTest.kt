@@ -22,6 +22,8 @@ import com.locusable.admh.ui.assistant.OperationApprovalPanel
 import com.locusable.admh.domain.conversation.OperationApproval
 import com.locusable.admh.ui.assistant.ConversationViewModel
 import com.locusable.admh.ui.assistant.ConversationMessageText
+import com.locusable.admh.ui.assistant.ConversationProcess
+import com.locusable.admh.domain.conversation.ConversationToolStep
 import com.locusable.admh.ui.settings.ConversationMemoryDialog
 import com.locusable.admh.ui.theme.AdmhTheme
 import java.io.File
@@ -32,6 +34,25 @@ import org.junit.Assert.*
 
 class AgentHomeTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun toolProcessShowsActiveActionAndExpandableCompletedSteps() {
+        val step = ConversationToolStep("search_memory", "预算")
+        val steps = mutableStateOf(listOf(step))
+        val running = mutableStateOf(true)
+        compose.setContent { AdmhTheme { ConversationProcess(steps.value, "", running.value) } }
+        val toolLabel = appText(R.string.chat_tool_search_memory)
+        compose.onNodeWithText(appText(R.string.chat_tool_running, toolLabel)).assertIsDisplayed()
+        compose.onNodeWithText("预算").assertIsDisplayed()
+        compose.runOnIdle {
+            steps.value = listOf(step.copy(status = "completed", resultCount = 3))
+            running.value = false
+        }
+        compose.onNodeWithText(toolLabel).assertDoesNotExist()
+        compose.onNodeWithText(appText(R.string.chat_tools_finished, 1)).performClick()
+        compose.onNodeWithText(toolLabel).performClick()
+        compose.onNodeWithText("预算").assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.chat_tool_result_count, 3)).assertIsDisplayed()
+    }
 
     @Test fun longTermMemoryDialogLoadsAndSavesEditableText() {
         val app = ApplicationProvider.getApplicationContext<Application>()

@@ -3,17 +3,19 @@ package com.locusable.admh.data.session
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.R
 import com.locusable.admh.appText
+import com.locusable.admh.domain.conversation.ConversationToolStep
 import org.json.JSONObject
 
 internal data class HistoryMessage(val position: Long, val text: String, val fromUser: Boolean, val at: Long = 0L,
-    val responseCompleted: Boolean = false, val reasoningSummary: String = "")
+    val responseCompleted: Boolean = false, val reasoningSummary: String = "",
+    val toolSteps: List<ConversationToolStep> = emptyList())
 internal data class HistoryPage(val messages: List<HistoryMessage>, val hasOlder: Boolean)
 
 internal object ConversationHistory {
     const val PAGE_SIZE = 25
     private const val visible = """(json_extract(payload,'$.role')='user' OR
         (json_extract(payload,'$.role')='assistant' AND json_type(payload,'$.responseItems') IS NULL))
-        AND length(trim(COALESCE(json_extract(payload,'$.content'),'')))>0"""
+        AND (length(trim(COALESCE(json_extract(payload,'$.content'),'')))>0 OR json_array_length(payload,'$.toolSteps')>0)"""
 
     fun page(db: SQLiteDatabase, session: String, before: Long = Long.MAX_VALUE, oldest: Long? = null): HistoryPage {
         val condition = if (oldest == null) "position<?" else "position>=?"
@@ -26,7 +28,8 @@ internal object ConversationHistory {
                     val fromUser = event.getString("role") == "user"
                     val text = event.getString("content")
                     add(HistoryMessage(cursor.getLong(0), if (fromUser) userText(db, event, text) else text, fromUser,
-                        event.optLong("at"), event.optBoolean("responseCompleted"), event.optString("reasoningSummary")))
+                        event.optLong("at"), event.optBoolean("responseCompleted"), event.optString("reasoningSummary"),
+                        ConversationToolStep.read(event.optJSONArray("toolSteps"))))
                 }
             }
         }

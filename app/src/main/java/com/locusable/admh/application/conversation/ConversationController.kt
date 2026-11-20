@@ -34,7 +34,7 @@ internal class ConversationController(private val recordsContext: Context) {
             if (page?.session != null && page.oldest != null && window?.first != page.session)
                 historyWindow.value = page.session to page.oldest
             val sessionMessages = (page?.messages ?: ConversationCoordinator.sessionMessages(recordsContext, conversation))
-                .map { ConversationMessage(it.text, it.fromUser, it.references, it.key, it.at, it.reasoningSummary) }
+                .map { ConversationMessage(it.text, it.fromUser, it.references, it.key, it.at, it.reasoningSummary, it.toolSteps) }
             AssistantContentState(
                 conversation,
                 conversation?.let { ConversationCoordinator.conversationIssue(recordsContext, it.id) }.orEmpty(),

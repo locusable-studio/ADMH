@@ -101,8 +101,9 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     } else null
     val preview = draft?.text?.takeIf(String::isNotBlank)
     val liveReasoning = draft?.reasoningSummary.orEmpty().takeIf { showReasoning && it.isNotBlank() }
+    val liveToolSteps = draft?.toolSteps.orEmpty()
     val status = when (current?.aiState) {
-        "pending" -> preview ?: if (liveReasoning == null) appText(R.string.conversation_processing) else ""
+        "pending" -> preview ?: if (liveReasoning == null && liveToolSteps.isEmpty()) appText(R.string.conversation_processing) else ""
         "needs_confirmation" -> if (approval == null && questionnaire == null) clarificationQuestion(content.issue) else null
         "awaiting_model" -> appText(R.string.conversation_model_required)
         "error" -> current.aiError.takeIf { it.isNotBlank() }
@@ -110,7 +111,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     }
     val messages = content.completedMessages + content.conversationMessages +
         if (status != null && current != null) listOf(ConversationMessage(status, false, key = "status:${current.id}",
-            reasoningSummary = liveReasoning.orEmpty()))
+            reasoningSummary = liveReasoning.orEmpty(), toolSteps = liveToolSteps))
         else emptyList()
     val scroll = remember { androidx.compose.foundation.lazy.LazyListState() }
     val showScrollToBottom by remember { derivedStateOf { scroll.canScrollBackward } }
@@ -270,9 +271,13 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            if (showReasoning && !message.fromUser && message.reasoningSummary.isNotBlank()) {
-                                ReasoningSummaryRow(message.reasoningSummary,
-                                    running = running && message.key == "status:${current?.id}")
+                            val processRunning = running && message.key == "status:${current?.id}"
+                            val reasoning = message.reasoningSummary.takeIf { showReasoning && !message.fromUser }.orEmpty()
+                            if (reasoning.isNotBlank() && (processRunning || message.toolSteps.isEmpty())) {
+                                ReasoningSummaryRow(reasoning, running = processRunning)
+                            }
+                            if (message.toolSteps.isNotEmpty()) {
+                                ConversationProcess(message.toolSteps, reasoning, processRunning)
                             }
                             if (message.text.isNotBlank()) com.locusable.admh.ui.components.ConversationBubble(message.fromUser) {
                                 ConversationMessageText(message.text, message.fromUser,

@@ -12,6 +12,7 @@ import com.locusable.admh.data.inTransaction
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.NoteReference
+import com.locusable.admh.domain.conversation.ConversationToolStep
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +27,8 @@ internal data class AgentRun(
 )
 
 internal data class ToolResult(val output: JSONObject, val state: RunState = RunState.RUNNING, val message: String = "",
-    val clarificationOptions: List<String> = emptyList(), val questions: JSONArray? = null, val reasoningSummary: String = "")
+    val clarificationOptions: List<String> = emptyList(), val questions: JSONArray? = null, val reasoningSummary: String = "",
+    val toolSteps: List<ConversationToolStep> = emptyList())
 internal data class SessionMessage(val text: String, val fromUser: Boolean, val references: List<NoteReference> = emptyList())
 
 /** All methods ending in Locked run under RecordStorage.mutex. */
@@ -221,7 +223,7 @@ internal object SessionStore {
             if (result.state != RunState.RUNNING)
                 settleLocked(context, db, active, result.state, result.message, result.clarificationOptions,
                     questionId = if (call.name == "ask_user") "${run.id}:${call.id}" else null, questions = result.questions,
-                    reasoningSummary = result.reasoningSummary)
+                    reasoningSummary = result.reasoningSummary, toolSteps = result.toolSteps)
             result
         }
     }
@@ -262,6 +264,7 @@ internal object SessionStore {
         questions: JSONArray? = null,
         responseCompleted: Boolean = state == RunState.COMPLETED || state == RunState.WAITING_USER,
         reasoningSummary: String = "",
+        toolSteps: List<ConversationToolStep> = emptyList(),
     ) {
         val root = checkNotNull(RecordStorage.metadata(context, run.sourceId))
         val waiting = state in setOf(RunState.WAITING_USER, RunState.PAUSED)
@@ -280,9 +283,10 @@ internal object SessionStore {
         RecordStorage.persist(context, run.sourceId, root)
         db.execSQL("UPDATE harness_run SET state = ?, source_revision = ?, updated_at = ? WHERE id = ?",
             arrayOf(state.name, root.getInt("revision"), System.currentTimeMillis(), run.id))
-        if (message.isNotBlank()) appendLocked(db, run.sessionId, run.id, JSONObject()
-            .put("role", "assistant").put("content", message).put("responseCompleted", responseCompleted).apply {
+        if (message.isNotBlank() || toolSteps.isNotEmpty()) appendLocked(db, run.sessionId, run.id, JSONObject()
+            .put("role", "assistant").put("content", message).put("responseCompleted", responseCompleted && message.isNotBlank()).apply {
                 if (reasoningSummary.isNotBlank()) put("reasoningSummary", reasoningSummary)
+                if (toolSteps.isNotEmpty()) put("toolSteps", JSONArray(toolSteps.map(ConversationToolStep::json)))
             })
         RecordStorage.markChanged(context, run.sourceId)
     }

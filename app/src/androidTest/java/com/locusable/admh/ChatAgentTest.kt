@@ -75,6 +75,8 @@ class ChatAgentTest {
                         val previous = ChatPreview.observe(context).first().single()
                         assertEquals("先查当前设置", previous.reasoningSummary)
                         assertEquals("", previous.text)
+                        assertEquals("read_long_term_memory", previous.toolSteps.single().name)
+                        assertEquals("completed", previous.toolSteps.single().status)
                         checkNotNull(onReasoning)(JSONObject().put("delta", "已核对设置"))
                         response("read_long_term_memory", JSONObject())
                     }
@@ -91,6 +93,7 @@ class ChatAgentTest {
                 com.locusable.admh.data.session.ConversationHistory.page(db, source.agentSessionId)
             }
             assertEquals("先查当前设置\n\n已核对设置", history.messages.last().reasoningSummary)
+            assertEquals(listOf("completed", "completed"), history.messages.last().toolSteps.map { it.status })
         }
     }
 
