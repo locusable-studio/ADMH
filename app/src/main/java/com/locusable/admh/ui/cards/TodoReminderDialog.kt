@@ -82,7 +82,7 @@ internal fun TodoReminderDialog(record: CardRecord, onDismiss: () -> Unit) {
                             finally { busy = false }
                         }
                     }) { Text(appText(R.string.todo_cancel_reminder)) }
-                if (updateFailed) Text(appText(R.string.reminder_update_failed), color = MaterialTheme.colorScheme.error)
+                if (updateFailed) Text(appText(R.string.save_failed), color = MaterialTheme.colorScheme.error)
                 if (needsNotifications) {
                     Text(appText(R.string.todo_notification_required), color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = {

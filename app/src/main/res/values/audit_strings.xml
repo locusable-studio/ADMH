@@ -1,5 +1,4 @@
 <resources>
     <string name="retry_action">Try again</string>
-    <string name="speaker_delete_failed">Could not delete this voiceprint. Please try again.</string>
     <string name="local_model_downloaded">Downloaded</string>
 </resources>

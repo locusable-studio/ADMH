@@ -62,7 +62,7 @@ internal fun ConversationMemorySettings() {
         )
         val message = when {
             loadFailed -> appText(R.string.read_failed)
-            saveFailed -> appText(R.string.long_term_memory_save_failed)
+            saveFailed -> appText(R.string.save_failed)
             conflict -> appText(R.string.long_term_memory_conflict)
             !fits ->
                 appText(R.string.long_term_memory_limit, ConversationMemory.MAX_LENGTH)

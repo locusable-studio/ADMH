@@ -24,9 +24,10 @@ internal fun PermissionStatusCard(icon: Int, title: String, description: String,
             Icon(painterResource(icon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(title, style = MaterialTheme.typography.bodyMedium)
                     Text(appText(if (required) R.string.permission_required else R.string.permission_optional),
+                        modifier = Modifier.align(Alignment.CenterVertically),
                         style = MaterialTheme.typography.labelSmall, color = if (required && granted != true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 com.locusable.admh.ui.components.AppSupportingText(description)

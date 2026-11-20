@@ -4,7 +4,7 @@
     <string name="speaker_manage">在录音对话中识别我的声音</string>
     <string name="speaker_rerecord">重新录入</string>
     <string name="speaker_delete">删除声纹</string>
-    <string name="speaker_delete_hint">删除当前声纹后，使用这份声纹匹配的发言将显示为未知。</string>
+    <string name="speaker_delete_hint">删除声纹后，之前匹配的发言将只显示时间。</string>
     <string name="speaker_recording_progress">第 %1$d 次录音，共 %2$d 次</string>
     <string name="speaker_recording_now">录音中</string>
     <string name="speaker_waveform">录音波形</string>
@@ -20,12 +20,10 @@
     <string name="speaker_inconsistent">三篇录音的声音不够一致，请由同一个人在安静环境中重新朗读三篇。</string>
     <string name="speaker_interrupted">录音已中断，请重新录入。</string>
     <string name="speaker_busy">正在录入声纹</string>
-    <string name="speaker_save_failed">声纹保存失败，请重试。</string>
     <string name="speaker_download_failed">下载失败，请检查网络和剩余空间后重试。</string>
     <string name="speaker_model_required">请先在“设置 → 模型 → 声纹模型”中下载模型，再录入声纹。</string>
     <string name="speaker_permission">请允许麦克风权限后录入声纹</string>
     <string name="speaker_passage">小红帽提着篮子去看外婆。经过树林时，阳光从树叶间洒下来，路旁开满了野花。她挑了几朵放进篮子，继续沿着小路往前走。到了外婆家，她轻轻敲了敲门，说：“外婆，我来看你了。我带了蛋糕，还给你摘了几朵花。”\n\n外婆请她进屋，倒了两杯热茶。小红帽把花插进窗边的玻璃瓶，又帮外婆把蛋糕切好。她们坐在桌边，聊起路上遇见的小鸟和松鼠。吃完蛋糕，小红帽收好篮子，答应下个周末再来看外婆。</string>
-    <string name="speaker_save">保存</string>
     <string name="speaker_passage_three_pigs">三只小猪出门盖房子。老大在草地旁搭了一间小草屋，老二在树林边盖了一座木屋。老三一块一块地垒起砖头，还给屋子装上了结实的门和窗。傍晚，大灰狼沿着小路走来，一口气吹倒了草屋，又吹倒了木屋。两只小猪赶紧跑进砖屋，老三把门关得严严实实。大灰狼吹得满头大汗，砖屋还是稳稳地立在那里。等脚步声走远，三只小猪才打开窗户，坐在一起吃晚饭。</string>
     <string name="speaker_passage_ugly_duckling">池塘边有一只灰扑扑的小鸭子。它和别的小鸭长得不太一样，便顺着芦苇丛游到湖的另一边。秋天，几只白色的天鹅从它头顶飞过，它抬起头，看了很久。冬天过去，湖面又变得清亮。小鸭走到岸边喝水，忽然看见水里映着一双洁白的翅膀。原来它已经长成了一只天鹅。几只天鹅游过来，陪它一起穿过清晨的薄雾。</string>
     <string name="speaker_model_ready">已下载 · 34 MB</string>

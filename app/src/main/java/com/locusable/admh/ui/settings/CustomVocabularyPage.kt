@@ -48,15 +48,14 @@ internal fun CustomVocabularyPage(padding: PaddingValues, highlight: Boolean = f
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var draft by rememberSaveable { mutableStateOf("") }
     var draftColor by rememberSaveable { mutableStateOf(HighlightColor.RED.name) }
-    var saveFailed by remember { mutableStateOf(false) }
-    var deleting by rememberSaveable { mutableStateOf(false) }
+    var persistenceError by remember { mutableStateOf<Int?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    fun persist(next: Map<String, String>) {
+    fun persist(next: Map<String, String>, failureMessage: Int = R.string.save_failed) {
         if (saving) return
         val original = terms
         saving = true
-        saveFailed = false
+        persistenceError = null
         scope.launch {
             try {
                 val (success, latest) = withContext(Dispatchers.IO) {
@@ -68,16 +67,16 @@ internal fun CustomVocabularyPage(padding: PaddingValues, highlight: Boolean = f
                         (current == original && CustomVocabulary.save(context, next.keys.joinToString("\n"))) to current
                     }
                 }
-                if (success) { terms = next; editing = null; deleting = false }
+                if (success) { terms = next; editing = null }
                 else {
                     if (latest != original) {
                         terms = latest
                         if (editing?.let { it.isNotEmpty() && it !in latest } == true) editing = null
                     }
-                    saveFailed = true
+                    persistenceError = failureMessage
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { saveFailed = true }
+            catch (_: Exception) { persistenceError = failureMessage }
             finally { saving = false }
         }
     }
@@ -101,16 +100,15 @@ internal fun CustomVocabularyPage(padding: PaddingValues, highlight: Boolean = f
                         editing = word
                         draft = word
                         draftColor = terms.getValue(word).ifEmpty { HighlightColor.RED.name }
-                        deleting = false
-                        saveFailed = false
+                        persistenceError = null
                     }
                 }
             }
         }
         item {
             AppPrimaryButton(appText(R.string.custom_vocabulary_add), enabled = words.size < 500 && !saving) {
-                editing = ""; draft = ""; deleting = false
-                draftColor = HighlightColor.RED.name; saveFailed = false
+                editing = ""; draft = ""
+                draftColor = HighlightColor.RED.name; persistenceError = null
             }
         }
     }
@@ -129,46 +127,45 @@ internal fun CustomVocabularyPage(padding: PaddingValues, highlight: Boolean = f
             else -> null
         }
         val valid = term.isNotEmpty() && error == null
-        val showColors = highlight && !deleting
         val changed = term != original || terms[original] != value
         fun save() { if (valid && changed && !saving) persist(next) }
-        val dismiss: () -> Unit = { if (!saving) { editing = null; deleting = false } }
-        val title = appText(if (deleting) R.string.custom_vocabulary_delete else if (original.isEmpty())
+        val dismiss: () -> Unit = { if (!saving) editing = null }
+        val title = appText(if (original.isEmpty())
             R.string.custom_vocabulary_add else R.string.custom_vocabulary_edit)
         val editor: @Composable () -> Unit = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (deleting) Text(original) else {
-                    AppTextField(draft, { draft = it }, Modifier.fillMaxWidth(),
-                        enabled = !saving, singleLine = true, isError = error != null,
-                        placeholder = { Text(appText(R.string.custom_vocabulary_placeholder)) },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { save() }))
-                    error?.let {
-                        Text(appText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    }
+                AppTextField(draft, { draft = it }, Modifier.fillMaxWidth(),
+                    enabled = !saving, singleLine = true, isError = error != null,
+                    placeholder = { Text(appText(R.string.custom_vocabulary_placeholder)) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save() }))
+                error?.let {
+                    Text(appText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
-                if (showColors) HighlightColorPicker(draftColor, !saving, darkTheme) { draftColor = it }
-                if (saveFailed) Text(appText(R.string.custom_vocabulary_failed), color = MaterialTheme.colorScheme.error)
+                if (highlight) HighlightColorPicker(draftColor, !saving, darkTheme) { draftColor = it }
+                persistenceError?.let {
+                    Text(appText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
             }
         }
         val actions: @Composable () -> Unit = {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                if (original.isNotEmpty() && !deleting) {
-                    TextButton(enabled = !saving, onClick = { deleting = true },
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (original.isNotEmpty()) {
+                    TextButton(enabled = !saving, onClick = { persist(terms - original, R.string.delete_failed) },
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                        Text(appText(R.string.custom_vocabulary_delete))
+                        Text(appText(R.string.delete))
                     }
                 }
-                TextButton(enabled = !saving, onClick = { if (deleting) deleting = false else editing = null }) {
-                    Text(appText(R.string.cancel))
-                }
-                TextButton(enabled = !saving && (deleting || (valid && changed)), onClick = {
-                    if (deleting) persist(terms - original) else save()
-                }) {
-                    Text(appText(if (saving) R.string.saving else if (deleting) R.string.custom_vocabulary_delete else R.string.save))
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                    TextButton(enabled = !saving, onClick = dismiss) {
+                        Text(appText(R.string.cancel))
+                    }
+                    TextButton(enabled = !saving && valid && changed, onClick = { save() }) {
+                        Text(appText(if (saving) R.string.saving else R.string.save))
+                    }
                 }
             }
         }
@@ -178,17 +175,13 @@ internal fun CustomVocabularyPage(padding: PaddingValues, highlight: Boolean = f
 
 @Composable
 private fun HighlightColorPicker(selectedColor: String, enabled: Boolean, darkTheme: Boolean, onSelect: (String) -> Unit) {
-    FlowRow(
-        Modifier.fillMaxWidth().selectableGroup(),
-        horizontalArrangement = Arrangement.Center,
-        maxItemsInEachRow = 4,
-    ) {
+    Row(Modifier.fillMaxWidth().selectableGroup()) {
         HighlightColor.entries.forEach { option ->
             val selected = selectedColor == option.name
             val label = appText(option.label)
             val color = option.color(darkTheme)
             Box(
-                Modifier.size(48.dp).clip(CircleShape)
+                Modifier.weight(1f).height(48.dp).clip(CircleShape)
                     .selectable(selected, enabled = enabled, role = Role.RadioButton) { onSelect(option.name) }
                     .semantics { contentDescription = label },
                 contentAlignment = Alignment.Center,

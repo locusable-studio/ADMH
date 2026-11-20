@@ -4,7 +4,7 @@
     <string name="speaker_manage">Identify your voice in recorded conversations</string>
     <string name="speaker_rerecord">Record again</string>
     <string name="speaker_delete">Delete voiceprint</string>
-    <string name="speaker_delete_hint">Delete your voiceprint? Its past matches will show as unknown.</string>
+    <string name="speaker_delete_hint">After you delete your voiceprint, previously matched speech will show only the time.</string>
     <string name="speaker_recording_progress">Recording %1$d of %2$d</string>
     <string name="speaker_record">Start recording</string>
     <string name="speaker_recording_now">Recording</string>
@@ -20,12 +20,10 @@
     <string name="speaker_inconsistent">The voice differs across the three recordings. Have the same person read all three stories again in a quiet place.</string>
     <string name="speaker_interrupted">Recording interrupted. Please try again.</string>
     <string name="speaker_busy">Voiceprint recording is in progress</string>
-    <string name="speaker_save_failed">Could not save your voiceprint. Please try again.</string>
     <string name="speaker_download_failed">Download failed. Check your connection and free storage, then retry.</string>
     <string name="speaker_model_required">Download the model in Settings → Models → Speaker model before enrolling a voiceprint.</string>
     <string name="speaker_permission">Allow microphone access to record a voiceprint</string>
     <string name="speaker_passage">Little Red Riding Hood took a basket to visit her grandmother. Sunlight fell through the trees, and wildflowers grew beside the path. She picked a few flowers and laid them beside the cake. When she reached the cottage, she knocked gently and called, “Grandma, it’s me. I brought you some cake and a few flowers from the woods.”\n\nHer grandmother invited her inside and poured two cups of tea. Little Red Riding Hood put the flowers in a glass vase and helped slice the cake. They sat by the window and talked about the birds and squirrels she had seen. Before leaving, she promised to come back the following weekend.</string>
-    <string name="speaker_save">Save</string>
     <string name="speaker_passage_three_pigs">Three little pigs set out to build their houses. The first built a straw house beside a meadow. The second made a wooden house near the forest. The third laid bricks one by one and fitted a strong door and sturdy windows. At dusk, the wolf came down the path. He blew down the straw house and then the wooden house. Two pigs ran to the brick house, and the third shut the door tightly. The wolf huffed until he was tired, but the house stood firm. When his footsteps faded, the pigs opened a window and sat down to supper.</string>
     <string name="speaker_passage_ugly_duckling">A little gray duckling lived beside a pond. It looked different from the other ducklings, so it swam past the reeds to the far side of the lake. In autumn, a flock of white swans flew overhead, and the duckling watched for a long time. After winter, the lake grew clear again. The duckling went to the shore for a drink and saw a pair of white wings reflected in the water. It had grown into a swan. A few other swans came over, and together they swam through the morning mist.</string>
     <string name="speaker_model_ready">Downloaded · 34 MB</string>

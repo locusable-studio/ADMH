@@ -36,6 +36,7 @@ internal fun SpeakersScreen(padding: PaddingValues) {
     var retry by remember { mutableIntStateOf(0) }
     var deleting by remember { mutableStateOf(false) }
     var deletingBusy by remember { mutableStateOf(false) }
+    var deleteFailed by remember { mutableStateOf(false) }
     LaunchedEffect(revision, retry) {
         try { profile = SpeakerStore.currentSelf(context); loaded = true; loadFailed = false }
         catch (e: CancellationException) { throw e }
@@ -44,7 +45,10 @@ internal fun SpeakersScreen(padding: PaddingValues) {
     SettingsPage(appText(R.string.speakers), padding) {
         if (loadFailed) AppRetryButton { retry++ }
         else if (loaded) key(profile?.id, profile?.createdAt) {
-            SpeakerEditor(profile, onDelete = if (profile == null) null else { { deleting = true } })
+            SpeakerEditor(profile, onDelete = if (profile == null) null else { {
+                deleteFailed = false
+                deleting = true
+            } })
         }
     }
     if (deleting) {
@@ -53,16 +57,21 @@ internal fun SpeakersScreen(padding: PaddingValues) {
             onDismissRequest = { if (!deletingBusy) deleting = false },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(appText(R.string.speaker_delete_hint))
+                if (deleteFailed) {
+                    Text(appText(R.string.delete_failed),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
             } },
             confirmButton = { TextButton(enabled = !deletingBusy, onClick = {
                 deletingBusy = true
+                deleteFailed = false
                 scope.launch {
                     try { SpeakerStore.deleteSelf(context); deleting = false }
                     catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { }
+                    catch (_: Exception) { deleteFailed = true }
                     finally { deletingBusy = false }
                 }
-            }) { Text(appText(R.string.speaker_delete), color = MaterialTheme.colorScheme.error) } },
+            }) { Text(appText(R.string.delete), color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(enabled = !deletingBusy, onClick = { deleting = false }) { Text(appText(R.string.cancel)) } })
     }
 }
@@ -203,7 +212,7 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
     }, enabled = !busy, modifier = Modifier.fillMaxWidth(), shape = AppShapes.container) {
         Text(appText(R.string.speaker_rerecord))
     }
-    if (vector != null) AppPrimaryButton(appText(if (saving) R.string.saving else R.string.speaker_save), enabled = !busy && vector != null) {
+    if (vector != null) AppPrimaryButton(appText(if (saving) R.string.saving else R.string.save), enabled = !busy && vector != null) {
         val token = ++epoch
         val savedVector = checkNotNull(vector)
         saving = true
@@ -211,13 +220,13 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
         job = scope.launch {
             try { SpeakerStore.saveSelf(context, appText(R.string.speaker_me), savedVector); MemorySpeakerJobs.kick(context); if (epoch == token) recordingMode = false }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { if (epoch == token) error = appText(R.string.speaker_save_failed) }
+            catch (_: Exception) { if (epoch == token) error = appText(R.string.save_failed) }
             finally { if (epoch == token) { busy = false; saving = false } }
         }
     }
-    if (onDelete != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+    if (onDelete != null) Row(Modifier.fillMaxWidth()) {
         TextButton(enabled = !busy && session == null, onClick = onDelete) {
-            Text(appText(R.string.speaker_delete), color = MaterialTheme.colorScheme.error)
+            Text(appText(R.string.delete), color = MaterialTheme.colorScheme.error)
         }
     }
 }

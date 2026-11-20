@@ -41,11 +41,11 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, parts: List<MemorySe
     showDate: Boolean = false,
 ) {
     val fromUser = memory.isOwnSpeech()
-    val speakerLabel = if (!speakerRecognition) "" else when (memory.speaker.status) {
-        "matched" -> if (fromUser) appText(R.string.speaker_me)
-            else memory.speakerName?.takeIf { it.isNotBlank() } ?: appText(R.string.speaker_unknown)
-        "overlap" -> appText(R.string.speaker_overlap)
-        else -> appText(R.string.speaker_unknown)
+    val speakerLabel = when {
+        !speakerRecognition -> ""
+        fromUser -> appText(R.string.speaker_me)
+        memory.speaker.status == "overlap" -> appText(R.string.speaker_overlap)
+        else -> ""
     }
     Column(
         Modifier.fillMaxWidth(),
