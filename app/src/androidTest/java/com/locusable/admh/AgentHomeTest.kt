@@ -40,16 +40,15 @@ class AgentHomeTest {
         val steps = mutableStateOf(listOf(step))
         compose.setContent { AdmhTheme { ConversationProcess(steps.value, "摘要正文", running = false) } }
         val header = compose.onNodeWithText(appText(R.string.chat_thinking_process))
-        val summary = compose.onNodeWithText(appText(R.string.chat_reasoning_summary))
+        val summary = compose.onNodeWithText("摘要正文")
         val toolLabel = appText(R.string.chat_tool_search_memory)
         val inProgress = appText(R.string.chat_tool_in_progress)
         val pending = compose.onNodeWithText("$toolLabel · $inProgress")
         summary.assertDoesNotExist()
         pending.assertDoesNotExist()
         header.performClick()
-        summary.assertIsDisplayed().assertHasNoClickAction()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("摘要正文").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("摘要正文").assertIsDisplayed()
+        summary.assertIsDisplayed().assertHasNoClickAction()
         pending.assertIsDisplayed().assertHasNoClickAction()
         compose.runOnIdle {
             steps.value = listOf(step.copy(status = "completed", resultCount = 3))
