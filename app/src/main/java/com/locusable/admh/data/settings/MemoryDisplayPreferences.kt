@@ -5,14 +5,11 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 
-internal const val HIDE_SHORT_MEMORIES = "hide-single-character"
+internal const val HIDE_SHORT_MEMORIES = true
 internal const val SHOW_AUDIO_TAGS = "show-audio-tags"
 
 internal fun memoryDisplayPreferences(context: Context): SharedPreferences =
     com.locusable.admh.data.settings.StoragePreferences.get(context, "memory-display")
-
-@Composable
-internal fun rememberHideShortMemories(): Boolean = rememberMemoryDisplayFlag(HIDE_SHORT_MEMORIES, false)
 
 @Composable
 internal fun rememberShowAudioTags(): Boolean = rememberMemoryDisplayFlag(SHOW_AUDIO_TAGS, true)

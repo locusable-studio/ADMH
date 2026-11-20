@@ -22,7 +22,7 @@ import com.locusable.admh.ui.assistant.OperationApprovalPanel
 import com.locusable.admh.domain.conversation.OperationApproval
 import com.locusable.admh.ui.assistant.ConversationViewModel
 import com.locusable.admh.ui.assistant.ConversationMessageText
-import com.locusable.admh.ui.settings.ConversationMemorySettings
+import com.locusable.admh.ui.settings.ConversationMemoryDialog
 import com.locusable.admh.ui.theme.AdmhTheme
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -33,7 +33,7 @@ import org.junit.Assert.*
 class AgentHomeTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun longTermMemorySettingsLoadsAndSavesEditableText() {
+    @Test fun longTermMemoryDialogLoadsAndSavesEditableText() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val root = File(app.cacheDir, "memory-editor-${System.nanoTime()}").apply { mkdirs() }
         val context = object : ContextWrapper(app) { override fun getFilesDir() = root }
@@ -41,7 +41,7 @@ class AgentHomeTest {
             assertTrue(ConversationMemory.replace(context, ConversationMemory.read(context).revision, "原来的长期偏好"))
             compose.setContent {
                 CompositionLocalProvider(LocalContext provides context) {
-                    AdmhTheme { ConversationMemorySettings() }
+                    AdmhTheme { ConversationMemoryDialog {} }
                 }
             }
             val editor = compose.onNode(hasSetTextAction())
@@ -124,6 +124,14 @@ class AgentHomeTest {
             compose.setContent { AdmhTheme {
                 AgentHomeScreen(voice, PaddingValues(16.dp), {}, { notesOpened = true }, { memoriesOpened = true }, {})
             } }
+            val longTermMemory = compose.onNodeWithContentDescription(appText(R.string.long_term_memory))
+            val settings = compose.onNodeWithContentDescription(appText(R.string.settings))
+            assertTrue(longTermMemory.getUnclippedBoundsInRoot().left < settings.getUnclippedBoundsInRoot().left)
+            longTermMemory.performClick()
+            compose.onNode(isDialog()).assertIsDisplayed()
+            compose.onNodeWithText(appText(R.string.cancel)).performClick()
+            compose.onNode(isDialog()).assertDoesNotExist()
+            longTermMemory.assertIsDisplayed()
             val bitmap = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
             File(app.externalCacheDir, "agent-home-current.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             compose.onNodeWithTag("chat-input").assertIsDisplayed().performTextInput("今天聊了什么？")

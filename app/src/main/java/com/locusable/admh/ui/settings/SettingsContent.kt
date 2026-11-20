@@ -32,9 +32,7 @@ internal fun SettingsContent(
         destination == ABOUT -> AboutSettingsPage(padding)
         displayPage != null -> SettingsPage(settingLabel(displayPage), padding) {
             when (destination) {
-                LONG_TERM_MEMORY -> ConversationMemorySettings()
                 PERMISSIONS -> SetupPermissionsPage()
-                FEATURES -> FeatureSettings()
                 VOCABULARY -> SettingsGroup {
                     SettingsDestinationRow(CUSTOM_VOCABULARY) { onPage(CUSTOM_VOCABULARY.route) }
                     SettingsDestinationRow(HIGHLIGHT_VOCABULARY) { onPage(HIGHLIGHT_VOCABULARY.route) }
@@ -83,6 +81,7 @@ internal fun SettingsContent(
                     SettingsDestinationRow(destination) { onPage(destination.route) }
                 }
             }
+            UsagePreferences()
         }
     }
 }

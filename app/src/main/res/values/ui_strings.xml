@@ -303,7 +303,7 @@
     <string name="capture_on">On</string>
     <string name="capture_off">Off</string>
     <string name="capture_permissions_hint">Allow %1$s in Settings → Permissions.</string>
-    <string name="chat_haptics">Vibration feedback</string>
+    <string name="chat_haptics">Haptic feedback</string>
     <string name="chat_haptics_hint">Vibrate when you send a message and when the assistant finishes replying.</string>
     <string name="todo_set_reminder">Set reminder</string>
     <string name="todo_date">Date</string>
@@ -315,13 +315,11 @@
     <string name="todo_cancel_reminder">Cancel reminder</string>
     <string name="todo_choose_date">Choose date</string>
     <string name="todo_choose_time">Choose time</string>
-    <string name="feature_settings">Features</string>
-    <string name="features_summary">Memory display, recording retention, vibration, and reminders</string>
+    <string name="settings_usage_preferences">Usage preferences</string>
     <string name="vocabulary_settings">Vocabulary (Beta)</string>
     <string name="vocabulary_settings_summary">Transcription corrections and text highlighting</string>
-    <string name="voiceprint_settings">Voiceprints (Beta)</string>
+    <string name="voiceprint_settings">Voiceprints</string>
     <string name="voiceprint_settings_summary">Speaker recognition and voiceprint enrollment</string>
-    <string name="long_term_memory_settings_summary">View and edit what the assistant remembers across chats</string>
     <string name="speaker_model_settings_summary">Download and preload speaker identification models</string>
     <string name="embedding_model_settings_summary">Local model for semantic search and item icons</string>
     <string name="about_settings_summary">App language and version</string>
@@ -374,8 +372,8 @@
     <string name="capture_on_status">Continuous recording</string>
     <string name="capture_off_status">Recording is off</string>
     <string name="chat_voice_finish">Finish voice input</string>
-    <string name="long_term_memory">Assistant long-term memory</string>
-    <string name="long_term_memory_description">The assistant uses this text in future chats and may update it as new information replaces old details. You can edit the same text here.</string>
+    <string name="long_term_memory">Long-term memory</string>
+    <string name="long_term_memory_description">The assistant will refer to this in future conversations.</string>
     <string name="long_term_memory_limit">Use at most %1$d characters.</string>
     <string name="long_term_memory_conflict">Memory changed while you were editing. Save again to replace the latest version with your draft.</string>
     <string name="open_search">Open search</string>

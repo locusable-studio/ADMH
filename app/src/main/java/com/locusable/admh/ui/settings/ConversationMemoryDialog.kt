@@ -1,0 +1,114 @@
+package com.locusable.admh.ui.settings
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.locusable.admh.R
+import com.locusable.admh.appText
+import com.locusable.admh.data.session.ConversationMemory
+import com.locusable.admh.ui.components.AppDialog
+import com.locusable.admh.ui.components.AppTextField
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun ConversationMemoryDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var saved by remember { mutableStateOf<ConversationMemory.Snapshot?>(null) }
+    var draft by rememberSaveable { mutableStateOf<String?>(null) }
+    var draftRevision by rememberSaveable { mutableStateOf<Long?>(null) }
+    var loadFailed by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
+    var conflict by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    LaunchedEffect(context) {
+        ConversationMemory.observe(context).catch { loadFailed = true }.collect { saved = it }
+    }
+    val text = draft ?: saved?.text.orEmpty()
+    val fits = ConversationMemory.fits(text)
+    val title = appText(R.string.long_term_memory)
+    AppDialog(
+        title = title,
+        onDismissRequest = { if (!saving) onDismiss() },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(appText(R.string.long_term_memory_description), style = MaterialTheme.typography.bodyMedium)
+                AppTextField(
+                    value = text,
+                    onValueChange = {
+                        if (draft == null) draftRevision = saved?.revision
+                        draft = it
+                        saveFailed = false
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 224.dp, max = 280.dp)
+                        .semantics { contentDescription = title },
+                    enabled = saved != null && !saving,
+                    isError = !fits,
+                )
+                val message = when {
+                    loadFailed -> appText(R.string.read_failed)
+                    saveFailed -> appText(R.string.save_failed)
+                    conflict -> appText(R.string.long_term_memory_conflict)
+                    !fits ->
+                        appText(R.string.long_term_memory_limit, ConversationMemory.MAX_LENGTH)
+                    else -> null
+                }
+                if (message != null) Text(message, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !saving, onClick = onDismiss) { Text(appText(R.string.cancel)) }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = saved != null && !saving && text != saved?.text && fits,
+                onClick = {
+                    saving = true
+                    saveFailed = false
+                    scope.launch {
+                        try {
+                            val revision = draftRevision ?: checkNotNull(saved).revision
+                            val (written, latest) = withContext(Dispatchers.IO) {
+                                ConversationMemory.replace(context, revision, text) to ConversationMemory.read(context)
+                            }
+                            saved = latest
+                            conflict = !written
+                            if (written) {
+                                onDismiss()
+                            } else draftRevision = latest.revision
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            saveFailed = true
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+            ) { Text(appText(if (saving) R.string.saving else R.string.save)) }
+        },
+    )
+}

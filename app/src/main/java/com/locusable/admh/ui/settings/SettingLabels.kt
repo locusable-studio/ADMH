@@ -13,10 +13,8 @@ internal enum class SettingsDestination(
     val parent: SettingsDestination? = null,
 ) {
     APPEARANCE("外观", R.string.appearance, R.string.appearance_summary, R.drawable.ic_appearance),
-    FEATURES("功能设置", R.string.feature_settings, R.string.features_summary, R.drawable.ic_settings),
     VOCABULARY("词汇", R.string.vocabulary_settings, R.string.vocabulary_settings_summary, R.drawable.symbol_book),
     VOICEPRINTS("声纹设置", R.string.voiceprint_settings, R.string.voiceprint_settings_summary, R.drawable.ic_nav_profile),
-    LONG_TERM_MEMORY("长期记忆", R.string.long_term_memory, R.string.long_term_memory_settings_summary, R.drawable.ic_ai),
     MODELS("模型设置", R.string.models, R.string.models_summary, R.drawable.ic_ai),
     PERMISSIONS("权限", R.string.permissions, R.string.permissions_summary, R.drawable.ic_nav_permission),
     ABOUT("关于", R.string.about, R.string.about_settings_summary, R.drawable.ic_info),

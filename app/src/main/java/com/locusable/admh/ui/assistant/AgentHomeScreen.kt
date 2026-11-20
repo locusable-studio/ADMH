@@ -30,6 +30,7 @@ import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.ui.common.AppIcon
+import com.locusable.admh.ui.settings.ConversationMemoryDialog
 import com.locusable.admh.ui.settings.SettingsPageTitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -54,6 +55,8 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         com.locusable.admh.capture.canToggleMemoryCapture(context)
     }
     var input by rememberSaveable { mutableStateOf("") }
+    var showLongTermMemory by rememberSaveable { mutableStateOf(false) }
+    if (showLongTermMemory) ConversationMemoryDialog { showLongTermMemory = false }
     var inputQuestionId by rememberSaveable { mutableStateOf<String?>(null) }
     var inputId by rememberSaveable { mutableStateOf("${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}") }
     var voiceInputOpen by remember { mutableStateOf(false) }
@@ -79,7 +82,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     LaunchedEffect(sentTurnAt, content.completedReplyTo) {
         if (sentTurnAt != null && sentTurnAt == content.completedReplyTo) {
             sentTurnAt = null
-            vibrateChatFeedback(view, durationMillis = 38)
+            vibrateChatFeedback(view, durationMillis = 48)
         }
     }
     val scope = rememberCoroutineScope()
@@ -158,7 +161,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         scope.launch {
             try {
                 if (voice.sendText(text, turnId, answer)) {
-                    vibrateChatFeedback(view, durationMillis = 24)
+                    vibrateChatFeedback(view, durationMillis = 32)
                     sentTurnAt = turnId.substringBefore('-').toLongOrNull()
                     followSentConversation = true
                     if (option == null && approve == null && replies == null) {
@@ -186,6 +189,9 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         val clarificationMaxHeight = maxHeight * 0.8f
         Column(Modifier.fillMaxSize().testTag("agent-home"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!compactComposer) SettingsPageTitle(appText(R.string.app_name), actions = {
+                IconButton(onClick = { closeVoiceInput(); showLongTermMemory = true }) {
+                    AppIcon(R.drawable.ic_ai, appText(R.string.long_term_memory))
+                }
                 IconButton(onClick = { closeVoiceInput(); onOpenSettings() }) {
                     AppIcon(R.drawable.ic_settings, appText(R.string.settings))
                 }

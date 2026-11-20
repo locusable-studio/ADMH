@@ -28,44 +28,41 @@ class SettingsRouteHeaderTest {
         compose.setContent { AdmhTheme { AppContent(true, emptyList(), {}, {}, initialSettings = true) } }
         capture("settings-overview.png")
         val appearance = compose.onNodeWithText(appText(R.string.appearance)).getUnclippedBoundsInRoot()
-        val features = compose.onNodeWithText(appText(R.string.feature_settings)).getUnclippedBoundsInRoot()
-        assertTrue(appearance.top < features.top)
+        val preferences = heading(appText(R.string.settings_usage_preferences))
+        assertTrue(appearance.top < preferences.getUnclippedBoundsInRoot().top)
+        compose.onNodeWithText(appText(R.string.long_term_memory)).assertDoesNotExist()
         SettingsDestination.entries.filter { it.parent == null }.forEach { destination ->
             compose.onNodeWithText(appText(destination.summary)).performScrollTo().assertIsDisplayed()
         }
+        preferences.performScrollTo().assertIsDisplayed()
+        val items = listOf(
+            R.string.show_audio_tags, R.string.memory_short_filter, R.string.chat_haptics,
+            R.string.automatic_reminders, R.string.delete_original_audio,
+        ).map { compose.onNodeWithText(appText(it)) }
+        val rowPositions = items.map { it.getUnclippedBoundsInRoot().top }
+        assertEquals(rowPositions.sorted(), rowPositions)
+        items.forEach { it.performScrollTo().assertIsDisplayed() }
+        items[1].performScrollTo().assertIsOn().assertIsNotEnabled()
         capture("settings-overview-bottom.png")
+        val reminders = items[3].performScrollTo()
+        val wasOn = reminders.fetchSemanticsNode().config[SemanticsProperties.ToggleableState] ==
+            androidx.compose.ui.state.ToggleableState.On
+        if (!wasOn) reminders.performClick()
+        try {
+            reminders.assertIsOn()
+            compose.onNodeWithText(appText(R.string.notification_permission)).assertDoesNotExist()
+            compose.onNodeWithText(appText(R.string.exact_permission)).assertDoesNotExist()
+        } finally {
+            if (!wasOn) reminders.performClick()
+        }
         val routes = listOf(
-            listOf("外观"), listOf("功能设置"), listOf("声纹设置"), listOf("声纹设置", "声纹"),
+            listOf("外观"), listOf("声纹设置"), listOf("声纹设置", "声纹"),
             listOf("词汇"), listOf("词汇", "自定义词汇"), listOf("词汇", "高亮词汇"),
-            listOf("长期记忆"),
             listOf("模型设置"), listOf("模型设置", "通用模型"),
             listOf("模型设置", "语音模型"), listOf("模型设置", "声纹模型"), listOf("模型设置", "向量模型"))
         for (route in routes) {
             route.forEach { compose.onNodeWithText(settingLabel(it)).performScrollTo().performClick() }
             heading(settingLabel(route.last())).assertIsDisplayed()
-            if (route.last() == "功能设置") {
-                capture("feature-settings.png")
-                val items = listOf(
-                    R.string.show_audio_tags, R.string.memory_short_filter,
-                    R.string.delete_original_audio, R.string.chat_haptics, R.string.automatic_reminders,
-                ).map { compose.onNodeWithText(appText(it)) }
-                val rowPositions = items.map { it.getUnclippedBoundsInRoot().top }
-                assertEquals(rowPositions.sorted(), rowPositions)
-                items.forEach { item ->
-                    item.performScrollTo().assertIsDisplayed()
-                }
-                val reminders = items.last()
-                val wasOn = reminders.fetchSemanticsNode().config[SemanticsProperties.ToggleableState] ==
-                    androidx.compose.ui.state.ToggleableState.On
-                if (!wasOn) reminders.performClick()
-                try {
-                    reminders.assertIsOn()
-                    compose.onNodeWithText(appText(R.string.notification_permission)).assertDoesNotExist()
-                    compose.onNodeWithText(appText(R.string.exact_permission)).assertDoesNotExist()
-                } finally {
-                    if (!wasOn) reminders.performClick()
-                }
-            }
             if (route.last() == "声纹设置") {
                 compose.onNodeWithText(appText(R.string.speaker_recognition)).assertIsDisplayed()
                 capture("voiceprint-settings.png")

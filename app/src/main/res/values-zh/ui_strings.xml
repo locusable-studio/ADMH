@@ -304,7 +304,7 @@
     <string name="capture_on">开启</string>
     <string name="capture_off">关闭</string>
     <string name="capture_permissions_hint">请在权限设置中授权：%1$s</string>
-    <string name="chat_haptics">震动反馈</string>
+    <string name="chat_haptics">触感反馈</string>
     <string name="chat_haptics_hint">发送消息和助手回复完成时震动。</string>
     <string name="todo_set_reminder">设置提醒</string>
     <string name="todo_date">日期</string>
@@ -316,13 +316,11 @@
     <string name="todo_cancel_reminder">取消提醒</string>
     <string name="todo_choose_date">选择日期</string>
     <string name="todo_choose_time">选择时间</string>
-    <string name="feature_settings">功能</string>
-    <string name="features_summary">记忆显示、录音保留、震动与提醒</string>
+    <string name="settings_usage_preferences">使用偏好</string>
     <string name="vocabulary_settings">词汇（Beta）</string>
     <string name="vocabulary_settings_summary">转写纠错与文字高亮</string>
-    <string name="voiceprint_settings">声纹（Beta）</string>
+    <string name="voiceprint_settings">声纹</string>
     <string name="voiceprint_settings_summary">说话人识别与声纹录入</string>
-    <string name="long_term_memory_settings_summary">查看或编辑助手跨会话记住的内容</string>
     <string name="speaker_model_settings_summary">声纹识别模型下载与预热</string>
     <string name="embedding_model_settings_summary">用于语义搜索与物品图标匹配的本地模型</string>
     <string name="about_settings_summary">应用语言与版本</string>
@@ -375,8 +373,8 @@
     <string name="capture_on_status">持续录音中</string>
     <string name="capture_off_status">录音已关闭</string>
     <string name="chat_voice_finish">结束语音输入</string>
-    <string name="long_term_memory">助手长期记忆</string>
-    <string name="long_term_memory_description">助手会在后续聊天中参考这份内容，并根据新信息整理旧条目。你也可以在这里修改同一份文本。</string>
+    <string name="long_term_memory">长期记忆</string>
+    <string name="long_term_memory_description">助手会在之后的对话中参考这些内容。</string>
     <string name="long_term_memory_limit">最多可保存 %1$d 个字符。</string>
     <string name="long_term_memory_conflict">编辑期间记忆已更新。再次保存会用当前草稿替换最新版本。</string>
     <string name="open_search">打开搜索</string>

@@ -13,7 +13,7 @@ import com.locusable.admh.appText
 import com.locusable.admh.capture.*
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.memory.MemoryTopics
-import com.locusable.admh.data.settings.rememberHideShortMemories
+import com.locusable.admh.data.settings.HIDE_SHORT_MEMORIES
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemoryTimelineEntry
 import com.locusable.admh.domain.memory.isSingleCharacterMemory
@@ -54,7 +54,7 @@ internal fun MemoryTimelineScreen(onBack: () -> Unit) {
     }
     var selectedTopicId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var selectedDaily by androidx.compose.runtime.saveable.rememberSaveable(day) { mutableStateOf<String?>(null) }
-    val hideShort = rememberHideShortMemories()
+    val hideShort = HIDE_SHORT_MEMORIES
     val speakerRecognition = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled()
     val revision by MemoryStore.changes.collectAsState()
     val summaryRevision by com.locusable.admh.data.memory.DailyMemoryStore.changes.collectAsState()
