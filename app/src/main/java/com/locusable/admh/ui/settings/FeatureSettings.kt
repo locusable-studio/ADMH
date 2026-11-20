@@ -16,19 +16,39 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun RecordingSettings(onVoiceprint: () -> Unit) {
+internal fun FeatureSettings(onPage: (SettingsDestination) -> Unit) {
     val context = LocalContext.current
+    val hideShort = rememberHideShortMemories()
+    val showAudioTags = rememberShowAudioTags()
     val speakerRecognition = rememberSpeakerRecognitionEnabled()
+    var chatHaptics by remember(context) { mutableStateOf(ChatHapticsPreferences.enabled(context)) }
     var deleteOriginalAudio by remember(context) {
         mutableStateOf(AmbientAudioPreferences.deleteAfterTranscription(context))
     }
     val scope = rememberCoroutineScope()
     var updatingAudioRetention by remember { mutableStateOf(false) }
+    val automaticReminders = com.locusable.admh.data.settings.AutomaticReminderPreferences.rememberEnabled()
     SettingsGroup {
+        SettingsDestinationRow(SettingsDestination.CUSTOM_VOCABULARY) { onPage(SettingsDestination.CUSTOM_VOCABULARY) }
         OptionSwitch(appText(R.string.speaker_recognition), appText(R.string.speaker_recognition_hint), speakerRecognition) {
             com.locusable.admh.data.settings.SpeakerRecognitionPreferences.setEnabled(context, it)
         }
-        SettingsDestinationRow(SettingsDestination.SPEAKERS, onClick = onVoiceprint)
+        SettingsDestinationRow(SettingsDestination.SPEAKERS) { onPage(SettingsDestination.SPEAKERS) }
+        OptionSwitch(appText(R.string.show_audio_tags), appText(R.string.show_audio_tags_hint), showAudioTags) {
+            memoryDisplayPreferences(context).edit().putBoolean(SHOW_AUDIO_TAGS, it).apply()
+        }
+        OptionSwitch(appText(R.string.memory_short_filter), appText(R.string.memory_short_filter_hint), hideShort) {
+            memoryDisplayPreferences(context).edit().putBoolean(HIDE_SHORT_MEMORIES, it).apply()
+        }
+        SettingsDestinationRow(SettingsDestination.HIGHLIGHT_VOCABULARY) { onPage(SettingsDestination.HIGHLIGHT_VOCABULARY) }
+        OptionSwitch(appText(R.string.automatic_reminders), appText(R.string.automatic_reminders_hint), automaticReminders) {
+            com.locusable.admh.data.settings.AutomaticReminderPreferences.setEnabled(context, it)
+        }
+        if (automaticReminders) AutomaticReminderAccess()
+        OptionSwitch(appText(R.string.chat_haptics), appText(R.string.chat_haptics_hint), chatHaptics) {
+            ChatHapticsPreferences.setEnabled(context, it)
+            chatHaptics = it
+        }
         OptionSwitch(appText(R.string.delete_original_audio), appText(R.string.delete_original_audio_hint),
             deleteOriginalAudio, enabled = !updatingAudioRetention) { enabled ->
             deleteOriginalAudio = enabled
@@ -46,39 +66,6 @@ internal fun RecordingSettings(onVoiceprint: () -> Unit) {
                 }
             }
         }
-    }
-}
-
-@Composable
-internal fun MemoryDisplaySettings() {
-    val context = LocalContext.current
-    val hideShort = rememberHideShortMemories()
-    val showAudioTags = rememberShowAudioTags()
-    SettingsGroup {
-        OptionSwitch(appText(R.string.show_audio_tags), appText(R.string.show_audio_tags_hint), showAudioTags) {
-            memoryDisplayPreferences(context).edit().putBoolean(SHOW_AUDIO_TAGS, it).apply()
-        }
-        OptionSwitch(appText(R.string.memory_short_filter), appText(R.string.memory_short_filter_hint), hideShort) {
-            memoryDisplayPreferences(context).edit().putBoolean(HIDE_SHORT_MEMORIES, it).apply()
-        }
-    }
-}
-
-@Composable
-internal fun AssistantSettings(onLongTermMemory: () -> Unit) {
-    val context = LocalContext.current
-    var chatHaptics by remember(context) { mutableStateOf(ChatHapticsPreferences.enabled(context)) }
-    val automaticReminders = com.locusable.admh.data.settings.AutomaticReminderPreferences.rememberEnabled()
-    SettingsGroup {
-        SettingsDestinationRow(SettingsDestination.LONG_TERM_MEMORY, onClick = onLongTermMemory)
-        OptionSwitch(appText(R.string.chat_haptics), appText(R.string.chat_haptics_hint), chatHaptics) {
-            ChatHapticsPreferences.setEnabled(context, it)
-            chatHaptics = it
-        }
-        OptionSwitch(appText(R.string.automatic_reminders), appText(R.string.automatic_reminders_hint), automaticReminders) {
-            com.locusable.admh.data.settings.AutomaticReminderPreferences.setEnabled(context, it)
-        }
-        if (automaticReminders) AutomaticReminderAccess()
     }
 }
 

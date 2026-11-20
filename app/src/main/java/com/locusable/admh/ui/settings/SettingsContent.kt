@@ -39,13 +39,7 @@ internal fun SettingsContent(
             when (destination) {
                 LONG_TERM_MEMORY -> ConversationMemorySettings()
                 PERMISSIONS -> SetupPermissionsPage()
-                RECORDING -> RecordingSettings { onPage(SPEAKERS.route) }
-                MEMORY_DISPLAY -> MemoryDisplaySettings()
-                VOCABULARY -> SettingsGroup {
-                    SettingsDestinationRow(CUSTOM_VOCABULARY) { onPage(CUSTOM_VOCABULARY.route) }
-                    SettingsDestinationRow(HIGHLIGHT_VOCABULARY) { onPage(HIGHLIGHT_VOCABULARY.route) }
-                }
-                ASSISTANT -> AssistantSettings { onPage(LONG_TERM_MEMORY.route) }
+                FEATURES -> FeatureSettings { onPage(it.route) }
                 APPEARANCE -> SettingsGroup {
                     ThemeModeCard()
                     if (android.os.Build.VERSION.SDK_INT >= 31) {

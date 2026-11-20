@@ -306,7 +306,6 @@
     <string name="capture_on">On</string>
     <string name="capture_off">Off</string>
     <string name="capture_permissions_hint">Allow %1$s in Settings → Permissions.</string>
-    <string name="vocabulary_settings">Vocabulary</string>
     <string name="chat_haptics">Vibration feedback</string>
     <string name="chat_haptics_hint">Vibrate when you send a message and when the assistant finishes replying.</string>
     <string name="todo_set_reminder">Set reminder</string>
@@ -319,13 +318,8 @@
     <string name="todo_cancel_reminder">Cancel reminder</string>
     <string name="todo_choose_date">Choose date</string>
     <string name="todo_choose_time">Choose time</string>
-    <string name="features_speech_section">Recording and recognition</string>
-    <string name="features_memory_display_section">Memory display</string>
-    <string name="features_assistant_reminders_section">Assistant and reminders</string>
-    <string name="recording_settings_summary">Speaker recognition and audio retention</string>
-    <string name="memory_display_settings_summary">Audio labels and short transcripts</string>
-    <string name="vocabulary_settings_summary">Transcription corrections and text highlighting</string>
-    <string name="assistant_settings_summary">Long-term memory, haptics, and reminders</string>
+    <string name="feature_settings">Features</string>
+    <string name="features_summary">Speech, memory display, reminders, and recording retention</string>
     <string name="long_term_memory_settings_summary">View and edit what the assistant remembers across chats</string>
     <string name="speaker_model_settings_summary">Download and preload speaker identification models</string>
     <string name="embedding_model_settings_summary">Local model for semantic search and item icons</string>

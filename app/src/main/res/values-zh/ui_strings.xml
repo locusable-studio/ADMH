@@ -307,7 +307,6 @@
     <string name="capture_on">开启</string>
     <string name="capture_off">关闭</string>
     <string name="capture_permissions_hint">请在权限设置中授权：%1$s</string>
-    <string name="vocabulary_settings">词汇</string>
     <string name="chat_haptics">震动反馈</string>
     <string name="chat_haptics_hint">发送消息和助手回复完成时震动。</string>
     <string name="todo_set_reminder">设置提醒</string>
@@ -320,13 +319,8 @@
     <string name="todo_cancel_reminder">取消提醒</string>
     <string name="todo_choose_date">选择日期</string>
     <string name="todo_choose_time">选择时间</string>
-    <string name="features_speech_section">录音与识别</string>
-    <string name="features_memory_display_section">记忆显示</string>
-    <string name="features_assistant_reminders_section">助手与提醒</string>
-    <string name="recording_settings_summary">声纹识别与原始录音保留</string>
-    <string name="memory_display_settings_summary">音频标签与短句显示</string>
-    <string name="vocabulary_settings_summary">转写纠错与文本高亮</string>
-    <string name="assistant_settings_summary">长期记忆、聊天震动与自动提醒</string>
+    <string name="feature_settings">功能</string>
+    <string name="features_summary">语音识别、记忆显示、提醒与录音保留</string>
     <string name="long_term_memory_settings_summary">查看或编辑助手跨会话记住的内容</string>
     <string name="speaker_model_settings_summary">声纹识别模型下载与预热</string>
     <string name="embedding_model_settings_summary">用于语义搜索与物品图标匹配的本地模型</string>

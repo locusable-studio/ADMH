@@ -28,17 +28,26 @@ class SettingsRouteHeaderTest {
         }
         capture("settings-overview-bottom.png")
         val routes = listOf(
-            listOf("外观"), listOf("记忆显示"), listOf("录音与识别"), listOf("录音与识别", "声纹"),
-            listOf("词汇", "自定义词汇"), listOf("词汇", "高亮词汇"),
-            listOf("助手与提醒"), listOf("助手与提醒", "长期记忆"),
+            listOf("外观"), listOf("功能设置"), listOf("功能设置", "声纹"),
+            listOf("功能设置", "自定义词汇"), listOf("功能设置", "高亮词汇"),
+            listOf("长期记忆"),
             listOf("模型设置"), listOf("模型设置", "通用模型"),
             listOf("模型设置", "语音模型"), listOf("模型设置", "声纹模型"), listOf("模型设置", "向量模型"))
         for (route in routes) {
             route.forEach { compose.onNodeWithText(settingLabel(it)).performScrollTo().performClick() }
             heading(settingLabel(route.last())).assertIsDisplayed()
+            if (route.last() == "功能设置") {
+                capture("feature-settings.png")
+                listOf(R.string.speaker_recognition, R.string.show_audio_tags, R.string.automatic_reminders,
+                    R.string.chat_haptics, R.string.delete_original_audio).forEach { item ->
+                    compose.onNodeWithText(appText(item)).performScrollTo().assertIsDisplayed()
+                }
+            }
             if (route.last() == "通用模型") capture("ai-input-reference.png")
-            repeat(route.size) { compose.onNodeWithContentDescription(appText(R.string.back)).performClick() }
-            heading(appText(R.string.settings)).assertIsDisplayed()
+            for (parent in route.dropLast(1).asReversed().map(::settingLabel) + appText(R.string.settings)) {
+                compose.onNodeWithContentDescription(appText(R.string.back)).performClick()
+                heading(parent).assertIsDisplayed()
+            }
         }
         for (page in listOf("权限", "关于")) {
             compose.onNodeWithText(settingLabel(page)).performScrollTo().performClick()
@@ -49,7 +58,7 @@ class SettingsRouteHeaderTest {
 
     @Test fun setupUsesSharedSemanticHeading() {
         compose.setContent { AdmhTheme { AiSetupScreen(onFinish = {}) } }
-        heading(appText(R.string.models)).assertIsDisplayed()
+        heading(appText(R.string.speech_model)).assertIsDisplayed()
     }
 
     @Test fun aboutLanguageDialogKeepsSelectionAndCanDismiss() {
