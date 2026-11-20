@@ -16,6 +16,7 @@ import com.locusable.admh.data.memory.TopicChanges
 import com.locusable.admh.data.session.AgentRun
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.session.ToolResult
+import com.locusable.admh.data.settings.FullAccessPreferences
 import com.locusable.admh.domain.card.NoteText
 import java.util.UUID
 import org.json.JSONArray
@@ -298,7 +299,7 @@ internal class CardWorkspace(private val context: Context) {
             check(topicChanges.size == snapshots.length())
             topicChanges.forEach { TopicChanges.verify(db, it) }
         } else verifySnapshots(snapshots)
-        if (!approved && (topicChanges.isNotEmpty() || deletedIds.length() > 0 ||
+        if (!approved && !FullAccessPreferences.enabled(context) && (topicChanges.isNotEmpty() || deletedIds.length() > 0 ||
                 requiresConfirmation(snapshots, plan.getJSONArray("note_ids").length()))) {
             return propose(db, run, call, plan)
         }

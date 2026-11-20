@@ -19,10 +19,10 @@ internal object ChatPreview {
         }.distinctUntilChanged()
     }
 
-    fun start(context: Context, sourceId: String, revision: Int): Stream {
+    fun start(context: Context, sourceId: String, revision: Int, reasoningSummary: String): Stream {
         val key = context.filesDir.absolutePath to sourceId
         return Stream(key).also { stream ->
-            drafts.update { it + (key to Entry(stream, Draft(sourceId, revision, ""))) }
+            drafts.update { it + (key to Entry(stream, Draft(sourceId, revision, "", reasoningSummary))) }
         }
     }
 

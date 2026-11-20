@@ -2,7 +2,6 @@ package com.locusable.admh.ui.assistant
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,8 +46,8 @@ internal fun ReasoningSummaryRow(summary: String, running: Boolean) {
             modifier = Modifier.size(16.dp).rotate(if (expanded) 90f else 0f), tint = color)
     }
     if (expanded) {
-        SelectionContainer(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-            Text(summary, color = color, style = MaterialTheme.typography.bodySmall)
-        }
+        ConversationMessageText(summary, fromUser = false,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall, streaming = running, compact = true)
     }
 }

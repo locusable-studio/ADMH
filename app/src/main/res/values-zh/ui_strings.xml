@@ -24,6 +24,9 @@
     <string name="model_update_name_separator">、</string>
     <string name="memory_topic_summary">总结</string>
     <string name="delete_original_audio">转写后删除原始录音</string>
+    <string name="settings_danger_zone">危险区域</string>
+    <string name="full_access">完全访问权限</string>
+    <string name="full_access_hint">对话助手删除卡片或词汇、变更主题等操作会直接执行，无需再次确认。</string>
     <string name="delete_original_audio_hint">关闭后，环境录音保存在 ADMH/recordings/retained。重新开启会清除已保留的录音。</string>
     <string name="audio_retention_update_failed">无法更新原始录音保留设置，请重试。</string>
     <string name="speech_remove_recording">请先停止全天录音，再移除语音识别模型。</string>

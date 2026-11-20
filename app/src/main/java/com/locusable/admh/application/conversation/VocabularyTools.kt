@@ -8,6 +8,7 @@ import com.locusable.admh.data.session.AgentRun
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.session.ToolResult
 import com.locusable.admh.data.settings.CustomVocabulary
+import com.locusable.admh.data.settings.FullAccessPreferences
 import com.locusable.admh.data.settings.HighlightVocabulary
 import com.locusable.admh.tools.ToolCall
 import com.locusable.admh.ui.components.HighlightColor
@@ -36,7 +37,7 @@ internal class VocabularyTools(private val context: Context) {
         return synchronized(store(list)) {
             val terms = load(list)
             val operation = args.getString("operation")
-            if (operation == "delete") return@synchronized proposeDeletion(db, run, call, list, terms)
+            if (operation == "delete") return@synchronized delete(db, run, call, list, terms)
             require(!args.has("terms")) { "只有删除词汇时可提供批量词条" }
             val requested = checkedTerm(args.getString("term"))
             val existing = terms.keys.firstOrNull { it.equals(requested, ignoreCase = list == "highlight") }
@@ -70,7 +71,7 @@ internal class VocabularyTools(private val context: Context) {
         }
     }
 
-    private fun proposeDeletion(db: SQLiteDatabase, run: AgentRun, call: ToolCall, list: String, terms: Map<String, String>): ToolResult {
+    private fun delete(db: SQLiteDatabase, run: AgentRun, call: ToolCall, list: String, terms: Map<String, String>): ToolResult {
         val args = call.arguments
         require(!args.has("color") && !args.has("new_term")) { "删除只需指定词表和目标词汇" }
         require(args.has("term") != args.has("terms")) { "请提供单个词条或一组词条" }
@@ -87,6 +88,7 @@ internal class VocabularyTools(private val context: Context) {
         }.distinct()
         val plan = JSONObject().put("vocabulary", list)
             .put("terms", JSONArray(targets.map { term(list, it, terms.getValue(it)) }))
+        if (FullAccessPreferences.enabled(context)) return deleteApproved(plan)
         val label = appText(if (list == "highlight") R.string.highlight_vocabulary else R.string.custom_vocabulary)
         return SessionStore.proposeLocked(context, db, run, call, plan,
             targets.map { appText(R.string.approval_delete_vocabulary, label, it) })

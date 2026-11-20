@@ -100,8 +100,9 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         it.sourceId == current.id && it.revision == current.revision
     } else null
     val preview = draft?.text?.takeIf(String::isNotBlank)
+    val liveReasoning = draft?.reasoningSummary.orEmpty().takeIf { showReasoning && it.isNotBlank() }
     val status = when (current?.aiState) {
-        "pending" -> preview ?: appText(R.string.conversation_processing)
+        "pending" -> preview ?: if (liveReasoning == null) appText(R.string.conversation_processing) else ""
         "needs_confirmation" -> if (approval == null && questionnaire == null) clarificationQuestion(content.issue) else null
         "awaiting_model" -> appText(R.string.conversation_model_required)
         "error" -> current.aiError.takeIf { it.isNotBlank() }
@@ -109,7 +110,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     }
     val messages = content.completedMessages + content.conversationMessages +
         if (status != null && current != null) listOf(ConversationMessage(status, false, key = "status:${current.id}",
-            reasoningSummary = draft?.reasoningSummary.orEmpty()))
+            reasoningSummary = liveReasoning.orEmpty()))
         else emptyList()
     val scroll = remember { androidx.compose.foundation.lazy.LazyListState() }
     val showScrollToBottom by remember { derivedStateOf { scroll.canScrollBackward } }
@@ -273,7 +274,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                                 ReasoningSummaryRow(message.reasoningSummary,
                                     running = running && message.key == "status:${current?.id}")
                             }
-                            com.locusable.admh.ui.components.ConversationBubble(message.fromUser) {
+                            if (message.text.isNotBlank()) com.locusable.admh.ui.components.ConversationBubble(message.fromUser) {
                                 ConversationMessageText(message.text, message.fromUser,
                                     style = MaterialTheme.typography.bodyMedium,
                                     streaming = preview != null && message.key == "status:${current?.id}")

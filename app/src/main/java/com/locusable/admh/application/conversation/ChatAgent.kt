@@ -146,8 +146,7 @@ internal class ChatAgent(
     }
 
     private suspend fun requestWithPreview(body: JSONObject, streamReasoning: Boolean): String {
-        stream?.close()
-        val currentStream = ChatPreview.start(context, source.id, source.revision).also { stream = it }
+        val currentStream = ChatPreview.start(context, source.id, source.revision, reasoningSummary).also { stream = it }
         val preview = StringBuilder()
         val summaryParts = linkedMapOf<Pair<Int, Int>, StringBuilder>()
         var lastPreviewAt = -1L

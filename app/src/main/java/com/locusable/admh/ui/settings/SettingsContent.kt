@@ -82,6 +82,7 @@ internal fun SettingsContent(
                 }
             }
             UsagePreferences()
+            DangerZone()
         }
     }
 }

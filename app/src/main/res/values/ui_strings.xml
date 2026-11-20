@@ -24,6 +24,9 @@
     <string name="model_update_name_separator">", "</string>
     <string name="memory_topic_summary">Summary</string>
     <string name="delete_original_audio">Delete original audio after transcription</string>
+    <string name="settings_danger_zone">Danger zone</string>
+    <string name="full_access">Full access</string>
+    <string name="full_access_hint">The assistant can delete cards or vocabulary and change topics without asking for confirmation.</string>
     <string name="delete_original_audio_hint">Turn off to keep recordings in ADMH/recordings/retained. Turning it back on deletes saved recordings.</string>
     <string name="audio_retention_update_failed">Could not update recording retention. Try again.</string>
     <string name="speech_remove_recording">Stop all-day recording before removing the speech recognition model.</string>
