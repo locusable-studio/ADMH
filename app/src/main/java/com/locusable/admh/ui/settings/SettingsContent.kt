@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.appText
+import com.locusable.admh.data.settings.SpeakerRecognitionPreferences
 import com.locusable.admh.speech.SpeechModelStore
 import com.locusable.admh.ui.settings.SettingsDestination.*
 import com.locusable.admh.ui.theme.ThemePreference
@@ -39,7 +40,16 @@ internal fun SettingsContent(
             when (destination) {
                 LONG_TERM_MEMORY -> ConversationMemorySettings()
                 PERMISSIONS -> SetupPermissionsPage()
-                FEATURES -> FeatureSettings { onPage(it.route) }
+                FEATURES -> FeatureSettings()
+                VOCABULARY -> SettingsGroup {
+                    SettingsDestinationRow(CUSTOM_VOCABULARY) { onPage(CUSTOM_VOCABULARY.route) }
+                    SettingsDestinationRow(HIGHLIGHT_VOCABULARY) { onPage(HIGHLIGHT_VOCABULARY.route) }
+                }
+                VOICEPRINTS -> SettingsGroup {
+                    OptionSwitch(appText(R.string.speaker_recognition), appText(R.string.speaker_recognition_hint),
+                        rememberSpeakerRecognitionEnabled()) { SpeakerRecognitionPreferences.setEnabled(context, it) }
+                    SettingsDestinationRow(SPEAKERS) { onPage(SPEAKERS.route) }
+                }
                 APPEARANCE -> SettingsGroup {
                     ThemeModeCard()
                     if (android.os.Build.VERSION.SDK_INT >= 31) {

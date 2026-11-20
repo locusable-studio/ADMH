@@ -13,10 +13,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.AppLanguage
 import com.locusable.admh.R
 import com.locusable.admh.appText
+import com.locusable.admh.ui.components.AppShapes
 
 @Composable
 internal fun LanguageSetting() {
@@ -29,13 +32,15 @@ internal fun LanguageSetting() {
     }
     if (choosing) AlertDialog(
         onDismissRequest = { choosing = false },
-        title = { Text(appText(R.string.language)) },
+        shape = AppShapes.container,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(appText(R.string.language), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 choices.forEachIndexed { index, (tag, label) ->
-                    val shape = com.locusable.admh.ui.components.AppShapes.groupedItem(index, choices.size)
+                    val shape = AppShapes.groupedItem(index, choices.size)
                     Surface(shape = shape,
-                        color = if (selected == tag) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                        color = if (selected == tag) MaterialTheme.colorScheme.secondaryContainer else settingsContainerColor(),
                         contentColor = if (selected == tag) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.fillMaxWidth().clip(shape)
                         .selectable(selected == tag, enabled = selected != tag, role = Role.RadioButton, onClick = {
@@ -43,7 +48,7 @@ internal fun LanguageSetting() {
                             choosing = false
                             AppLanguage.select(tag)
                         })) {
-                        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                             if (selected == tag) Icon(painterResource(R.drawable.ic_language_selected), null, tint = MaterialTheme.colorScheme.primary)
                         }

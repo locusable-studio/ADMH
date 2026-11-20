@@ -319,7 +319,11 @@
     <string name="todo_choose_date">Choose date</string>
     <string name="todo_choose_time">Choose time</string>
     <string name="feature_settings">Features</string>
-    <string name="features_summary">Speech, memory display, reminders, and recording retention</string>
+    <string name="features_summary">Memory display, recording retention, vibration, and reminders</string>
+    <string name="vocabulary_settings">Vocabulary</string>
+    <string name="vocabulary_settings_summary">Transcription corrections and text highlighting</string>
+    <string name="voiceprint_settings">Voiceprints</string>
+    <string name="voiceprint_settings_summary">Speaker recognition and voiceprint enrollment</string>
     <string name="long_term_memory_settings_summary">View and edit what the assistant remembers across chats</string>
     <string name="speaker_model_settings_summary">Download and preload speaker identification models</string>
     <string name="embedding_model_settings_summary">Local model for semantic search and item icons</string>

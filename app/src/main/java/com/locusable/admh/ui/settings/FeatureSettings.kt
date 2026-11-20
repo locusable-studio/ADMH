@@ -16,11 +16,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun FeatureSettings(onPage: (SettingsDestination) -> Unit) {
+internal fun FeatureSettings() {
     val context = LocalContext.current
     val hideShort = rememberHideShortMemories()
     val showAudioTags = rememberShowAudioTags()
-    val speakerRecognition = rememberSpeakerRecognitionEnabled()
     var chatHaptics by remember(context) { mutableStateOf(ChatHapticsPreferences.enabled(context)) }
     var deleteOriginalAudio by remember(context) {
         mutableStateOf(AmbientAudioPreferences.deleteAfterTranscription(context))
@@ -29,25 +28,11 @@ internal fun FeatureSettings(onPage: (SettingsDestination) -> Unit) {
     var updatingAudioRetention by remember { mutableStateOf(false) }
     val automaticReminders = com.locusable.admh.data.settings.AutomaticReminderPreferences.rememberEnabled()
     SettingsGroup {
-        SettingsDestinationRow(SettingsDestination.CUSTOM_VOCABULARY) { onPage(SettingsDestination.CUSTOM_VOCABULARY) }
-        OptionSwitch(appText(R.string.speaker_recognition), appText(R.string.speaker_recognition_hint), speakerRecognition) {
-            com.locusable.admh.data.settings.SpeakerRecognitionPreferences.setEnabled(context, it)
-        }
-        SettingsDestinationRow(SettingsDestination.SPEAKERS) { onPage(SettingsDestination.SPEAKERS) }
         OptionSwitch(appText(R.string.show_audio_tags), appText(R.string.show_audio_tags_hint), showAudioTags) {
             memoryDisplayPreferences(context).edit().putBoolean(SHOW_AUDIO_TAGS, it).apply()
         }
         OptionSwitch(appText(R.string.memory_short_filter), appText(R.string.memory_short_filter_hint), hideShort) {
             memoryDisplayPreferences(context).edit().putBoolean(HIDE_SHORT_MEMORIES, it).apply()
-        }
-        SettingsDestinationRow(SettingsDestination.HIGHLIGHT_VOCABULARY) { onPage(SettingsDestination.HIGHLIGHT_VOCABULARY) }
-        OptionSwitch(appText(R.string.automatic_reminders), appText(R.string.automatic_reminders_hint), automaticReminders) {
-            com.locusable.admh.data.settings.AutomaticReminderPreferences.setEnabled(context, it)
-        }
-        if (automaticReminders) AutomaticReminderAccess()
-        OptionSwitch(appText(R.string.chat_haptics), appText(R.string.chat_haptics_hint), chatHaptics) {
-            ChatHapticsPreferences.setEnabled(context, it)
-            chatHaptics = it
         }
         OptionSwitch(appText(R.string.delete_original_audio), appText(R.string.delete_original_audio_hint),
             deleteOriginalAudio, enabled = !updatingAudioRetention) { enabled ->
@@ -66,32 +51,12 @@ internal fun FeatureSettings(onPage: (SettingsDestination) -> Unit) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun AutomaticReminderAccess() {
-    val context = LocalContext.current
-    val activity = androidx.activity.compose.LocalActivity.current
-    var notifications by remember { mutableStateOf(com.locusable.admh.reminders.ReminderManager.notificationsAllowed(context)) }
-    var exact by remember { mutableStateOf(com.locusable.admh.reminders.ReminderManager.exactAllowed(context)) }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-        notifications = com.locusable.admh.reminders.ReminderManager.notificationsAllowed(context)
-        exact = com.locusable.admh.reminders.ReminderManager.exactAllowed(context)
-    }
-    val requestNotifications = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        notifications = com.locusable.admh.reminders.ReminderManager.notificationsAllowed(context)
-        openNotificationSettingsAfterDenial(activity, granted)
-    }
-    com.locusable.admh.reminders.ReminderAccess(notifications, exact, onNotifications = {
-        openReminderNotificationAccess(context) {
-            requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        OptionSwitch(appText(R.string.chat_haptics), appText(R.string.chat_haptics_hint), chatHaptics) {
+            ChatHapticsPreferences.setEnabled(context, it)
+            chatHaptics = it
         }
-    }, onExact = {
-        if (android.os.Build.VERSION.SDK_INT >= 31) openPermissionSettings(context,
-            android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                android.net.Uri.parse("package:${context.packageName}")))
-    })
+        OptionSwitch(appText(R.string.automatic_reminders), appText(R.string.automatic_reminders_hint), automaticReminders) {
+            com.locusable.admh.data.settings.AutomaticReminderPreferences.setEnabled(context, it)
+        }
+    }
 }

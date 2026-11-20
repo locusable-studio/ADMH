@@ -43,17 +43,38 @@ internal fun SettingsRow(title: String, subtitle: String? = null, icon: Int? = n
     val haptics = LocalHapticFeedback.current
     Card(onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() }, enabled = enabled, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp),
         colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
-                Icon(painterResource(icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(12.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyMedium, color = titleColor)
-                if (!subtitle.isNullOrBlank()) com.locusable.admh.ui.components.AppSupportingText(subtitle)
-            }
+        SettingsRowContent(title, subtitle, icon, titleColor) { SettingsChevron() }
+    }
+}
+
+@Composable
+internal fun SettingsInfoRow(title: String, subtitle: String, icon: Int) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp),
+        colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
+        SettingsRowContent(title, subtitle, icon)
+    }
+}
+
+@Composable
+private fun SettingsRowContent(
+    title: String,
+    subtitle: String?,
+    icon: Int?,
+    titleColor: Color = Color.Unspecified,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Icon(painterResource(icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))
-            SettingsChevron()
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = titleColor)
+            if (!subtitle.isNullOrBlank()) com.locusable.admh.ui.components.AppSupportingText(subtitle)
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(12.dp))
+            trailing()
         }
     }
 }

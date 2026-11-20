@@ -320,7 +320,11 @@
     <string name="todo_choose_date">选择日期</string>
     <string name="todo_choose_time">选择时间</string>
     <string name="feature_settings">功能</string>
-    <string name="features_summary">语音识别、记忆显示、提醒与录音保留</string>
+    <string name="features_summary">记忆显示、录音保留、震动与提醒</string>
+    <string name="vocabulary_settings">词汇</string>
+    <string name="vocabulary_settings_summary">转写纠错与文字高亮</string>
+    <string name="voiceprint_settings">声纹</string>
+    <string name="voiceprint_settings_summary">说话人识别与声纹录入</string>
     <string name="long_term_memory_settings_summary">查看或编辑助手跨会话记住的内容</string>
     <string name="speaker_model_settings_summary">声纹识别模型下载与预热</string>
     <string name="embedding_model_settings_summary">用于语义搜索与物品图标匹配的本地模型</string>
