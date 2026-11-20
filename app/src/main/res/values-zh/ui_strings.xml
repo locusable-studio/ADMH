@@ -251,9 +251,6 @@
     <string name="conversation_title">当前对话</string>
     <string name="conversation_listening">正在听</string>
     <string name="conversation_processing">思考中…</string>
-    <string name="chat_tool_running">正在%1$s</string>
-    <string name="chat_tools_waiting">工具调用</string>
-    <string name="chat_tools_finished">执行过程 · %1$d 个步骤</string>
     <string name="chat_tool_in_progress">执行中</string>
     <string name="chat_tool_failed">执行失败</string>
     <string name="chat_tool_awaiting_user">等待你的回应</string>
@@ -338,8 +335,6 @@
     <string name="chat_show_reasoning">展示思考过程</string>
     <string name="chat_show_reasoning_hint">在对话中显示模型提供的思考摘要。</string>
     <string name="chat_reasoning_summary">思考摘要</string>
-    <string name="chat_expand_reasoning_summary">展开思考摘要</string>
-    <string name="chat_hide_reasoning_summary">收起思考摘要</string>
     <string name="chat_haptics_hint">发送消息和助手回复完成时震动。</string>
     <string name="todo_set_reminder">设置提醒</string>
     <string name="todo_date">日期</string>

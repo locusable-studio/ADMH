@@ -250,9 +250,6 @@
     <string name="conversation_title">Current conversation</string>
     <string name="conversation_listening">Listening</string>
     <string name="conversation_processing">Thinking…</string>
-    <string name="chat_tool_running">Running: %1$s</string>
-    <string name="chat_tools_waiting">Tool calls</string>
-    <string name="chat_tools_finished">Execution details · %1$d steps</string>
     <string name="chat_tool_in_progress">Running</string>
     <string name="chat_tool_failed">Failed</string>
     <string name="chat_tool_awaiting_user">Waiting for your response</string>
@@ -337,8 +334,6 @@
     <string name="chat_show_reasoning">Show thinking process</string>
     <string name="chat_show_reasoning_hint">Show a reasoning summary when the model provides one.</string>
     <string name="chat_reasoning_summary">Reasoning summary</string>
-    <string name="chat_expand_reasoning_summary">Show reasoning summary</string>
-    <string name="chat_hide_reasoning_summary">Hide reasoning summary</string>
     <string name="chat_haptics_hint">Vibrate when you send a message and when the assistant finishes replying.</string>
     <string name="todo_set_reminder">Set reminder</string>
     <string name="todo_date">Date</string>

@@ -273,11 +273,11 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                             }
                             val processRunning = running && message.key == "status:${current?.id}"
                             val reasoning = message.reasoningSummary.takeIf { showReasoning && !message.fromUser }.orEmpty()
-                            if (reasoning.isNotBlank() && (processRunning || message.toolSteps.isEmpty())) {
+                            if (reasoning.isNotBlank()) {
                                 ReasoningSummaryRow(reasoning, running = processRunning)
                             }
                             if (message.toolSteps.isNotEmpty()) {
-                                ConversationProcess(message.toolSteps, reasoning, processRunning)
+                                ConversationProcess(message.toolSteps)
                             }
                             if (message.text.isNotBlank()) com.locusable.admh.ui.components.ConversationBubble(message.fromUser) {
                                 ConversationMessageText(message.text, message.fromUser,

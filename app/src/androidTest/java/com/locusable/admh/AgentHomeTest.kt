@@ -35,23 +35,19 @@ import org.junit.Assert.*
 class AgentHomeTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun toolProcessShowsActiveActionAndExpandableCompletedSteps() {
+    @Test fun toolProcessShowsNameAndResultOnOneNonClickableRow() {
         val step = ConversationToolStep("search_memory", "预算")
         val steps = mutableStateOf(listOf(step))
-        val running = mutableStateOf(true)
-        compose.setContent { AdmhTheme { ConversationProcess(steps.value, "", running.value) } }
+        compose.setContent { AdmhTheme { ConversationProcess(steps.value) } }
         val toolLabel = appText(R.string.chat_tool_search_memory)
-        compose.onNodeWithText(appText(R.string.chat_tool_running, toolLabel)).assertIsDisplayed()
-        compose.onNodeWithText("预算").assertIsDisplayed()
+        val inProgress = appText(R.string.chat_tool_in_progress)
+        compose.onNodeWithText("$toolLabel · $inProgress").assertIsDisplayed().assertHasNoClickAction()
         compose.runOnIdle {
             steps.value = listOf(step.copy(status = "completed", resultCount = 3))
-            running.value = false
         }
-        compose.onNodeWithText(toolLabel).assertDoesNotExist()
-        compose.onNodeWithText(appText(R.string.chat_tools_finished, 1)).performClick()
-        compose.onNodeWithText(toolLabel).performClick()
-        compose.onNodeWithText("预算").assertIsDisplayed()
-        compose.onNodeWithText(appText(R.string.chat_tool_result_count, 3)).assertIsDisplayed()
+        val result = appText(R.string.chat_tool_result_count, 3)
+        compose.onNodeWithText("$toolLabel · $result").assertIsDisplayed().assertHasNoClickAction()
+        compose.onNodeWithText("预算", substring = true).assertDoesNotExist()
     }
 
     @Test fun longTermMemoryDialogLoadsAndSavesEditableText() {
