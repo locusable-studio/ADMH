@@ -37,7 +37,7 @@ internal object MemoryVectors {
     suspend fun search(context: Context, query: String, after: Long = 0, before: Long = Long.MAX_VALUE,
         offset: Int = 0, limit: Int = 20, speaker: String = "",
         embed: suspend (String) -> FloatArray? = { SymbolMatcher.embedContent(context, it) }): List<MemorySegment> = withContext(Dispatchers.IO) {
-        require(query.length <= 300 && after >= 0 && before >= after && offset in 0..100_000 && limit in 1..51)
+        require(query.length <= 300 && after >= 0 && before >= after && offset in 0..100_000 && limit in 1..101)
         val vector = if (query.isBlank()) null else try { embed(query) }
             catch (error: CancellationException) { throw error }
             catch (_: Exception) { null }

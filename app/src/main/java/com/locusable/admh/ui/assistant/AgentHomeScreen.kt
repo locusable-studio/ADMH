@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.locusable.admh.data.settings.ChatReasoningPreferences
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.capture.AmbientRecorder
@@ -44,6 +45,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     onCapture: (Boolean) -> Unit, onOpenPrerequisite: (String) -> Unit = { onOpenSettings() }) {
     val content by voice.homeAssistantContent.collectAsState(initial = AssistantContentState())
     val chatPreviews by voice.chatPreviews.collectAsState(initial = emptyList())
+    val showReasoning = ChatReasoningPreferences.rememberEnabled()
     val capture by AmbientRecorder.state.collectAsState()
     val typing = WindowInsets.isImeVisible
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -94,9 +96,10 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     LaunchedEffect(approval?.id, questionnaire?.id) {
         if (approval != null || questionnaire != null) closeVoiceInput()
     }
-    val preview = if (running) chatPreviews.firstOrNull {
-        it.sourceId == current.id && it.revision == current.revision && it.text.isNotBlank()
-    }?.text else null
+    val draft = if (running) chatPreviews.firstOrNull {
+        it.sourceId == current.id && it.revision == current.revision
+    } else null
+    val preview = draft?.text?.takeIf(String::isNotBlank)
     val status = when (current?.aiState) {
         "pending" -> preview ?: appText(R.string.conversation_processing)
         "needs_confirmation" -> if (approval == null && questionnaire == null) clarificationQuestion(content.issue) else null
@@ -105,7 +108,8 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         else -> null
     }
     val messages = content.completedMessages + content.conversationMessages +
-        if (status != null && current != null) listOf(ConversationMessage(status, false, key = "status:${current.id}"))
+        if (status != null && current != null) listOf(ConversationMessage(status, false, key = "status:${current.id}",
+            reasoningSummary = draft?.reasoningSummary.orEmpty()))
         else emptyList()
     val scroll = remember { androidx.compose.foundation.lazy.LazyListState() }
     val showScrollToBottom by remember { derivedStateOf { scroll.canScrollBackward } }
@@ -264,6 +268,10 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                                     modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (showReasoning && !message.fromUser && message.reasoningSummary.isNotBlank()) {
+                                ReasoningSummaryRow(message.reasoningSummary,
+                                    running = running && message.key == "status:${current?.id}")
                             }
                             com.locusable.admh.ui.components.ConversationBubble(message.fromUser) {
                                 ConversationMessageText(message.text, message.fromUser,

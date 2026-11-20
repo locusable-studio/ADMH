@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 internal object ChatPreview {
-    data class Draft(val sourceId: String, val revision: Int, val text: String)
+    data class Draft(val sourceId: String, val revision: Int, val text: String, val reasoningSummary: String = "")
     private data class Entry(val stream: Stream, val draft: Draft)
 
     private val drafts = MutableStateFlow<Map<Pair<String, String>, Entry>>(emptyMap())
@@ -27,9 +27,9 @@ internal object ChatPreview {
     }
 
     class Stream(private val key: Pair<String, String>) {
-        fun publish(text: String) = drafts.update { current ->
+        fun publish(text: String, reasoningSummary: String) = drafts.update { current ->
             val entry = current[key]
-            if (entry?.stream === this) current + (key to entry.copy(draft = entry.draft.copy(text = text))) else current
+            if (entry?.stream === this) current + (key to entry.copy(draft = entry.draft.copy(text = text, reasoningSummary = reasoningSummary))) else current
         }
 
         fun close() = drafts.update { if (it[key]?.stream === this) it - key else it }

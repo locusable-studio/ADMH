@@ -16,6 +16,7 @@ import com.locusable.admh.appText
 import com.locusable.admh.capture.AmbientChunk
 import com.locusable.admh.data.settings.AmbientAudioPreferences
 import com.locusable.admh.data.settings.ChatHapticsPreferences
+import com.locusable.admh.data.settings.ChatReasoningPreferences
 import com.locusable.admh.data.settings.HIDE_SHORT_MEMORIES
 import com.locusable.admh.data.settings.SHOW_AUDIO_TAGS
 import com.locusable.admh.data.settings.memoryDisplayPreferences
@@ -27,6 +28,7 @@ import kotlinx.coroutines.launch
 internal fun UsagePreferences() {
     val context = LocalContext.current
     val showAudioTags = rememberShowAudioTags()
+    val chatReasoning = ChatReasoningPreferences.rememberEnabled()
     var chatHaptics by remember(context) { mutableStateOf(ChatHapticsPreferences.enabled(context)) }
     var deleteOriginalAudio by remember(context) {
         mutableStateOf(AmbientAudioPreferences.deleteAfterTranscription(context))
@@ -47,6 +49,9 @@ internal fun UsagePreferences() {
             OptionSwitch(appText(R.string.chat_haptics), appText(R.string.chat_haptics_hint), chatHaptics) {
                 ChatHapticsPreferences.setEnabled(context, it)
                 chatHaptics = it
+            }
+            OptionSwitch(appText(R.string.chat_show_reasoning), appText(R.string.chat_show_reasoning_hint), chatReasoning) {
+                ChatReasoningPreferences.setEnabled(context, it)
             }
             OptionSwitch(appText(R.string.automatic_reminders), appText(R.string.automatic_reminders_hint), automaticReminders) {
                 com.locusable.admh.data.settings.AutomaticReminderPreferences.setEnabled(context, it)

@@ -7,6 +7,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object ConversationRecall {
+    private const val PAGE_SIZE = 100
+
     private val eventTime = """COALESCE(json_extract(e.payload, '$.at'),
         (SELECT json_extract(u.payload, '$.at') FROM harness_event u
          WHERE u.session_id=e.session_id AND u.position<=e.position AND json_extract(u.payload, '$.role')='user'
@@ -40,7 +42,7 @@ internal object ConversationRecall {
             SELECT e.position, e.session_id, e.payload, $eventTime AS event_at
             FROM harness_event e JOIN harness_run r ON r.id=e.run_id
             WHERE $where AND $eventTime>=CAST(? AS INTEGER) AND $eventTime<CAST(? AS INTEGER)
-            ORDER BY e.position DESC LIMIT 21 OFFSET ?
+            ORDER BY e.position DESC LIMIT ${PAGE_SIZE + 1} OFFSET ?
         """.trimIndent(), arrayOf(parameter, range.after.toString(), range.before.toString(), offset.toString())).use { cursor ->
             while (cursor.moveToNext()) {
                 val payload = cursor.getString(2)
@@ -49,8 +51,8 @@ internal object ConversationRecall {
                     .put("event", payload.take(3000)).put("truncated", payload.length > 3000))
             }
         }
-        val more = events.length() > 20
-        if (more) events.remove(20)
+        val more = events.length() > PAGE_SIZE
+        if (more) events.remove(PAGE_SIZE)
         return JSONObject().put("status", "ok").put("events", events).put("has_more", more).put("next_offset", offset + events.length())
     }
     private fun hybrid(db: SQLiteDatabase, query: String, offset: Int, range: QueryWindow, vector: FloatArray?): JSONObject {
@@ -81,9 +83,9 @@ internal object ConversationRecall {
                 }
             }
         }
-        val selected = rankConversationMatches(lexical, semantic).drop(offset).take(21)
+        val selected = rankConversationMatches(lexical, semantic).drop(offset).take(PAGE_SIZE + 1)
         val events = JSONArray()
-        for (position in selected.take(20)) {
+        for (position in selected.take(PAGE_SIZE)) {
             db.rawQuery("SELECT e.payload,e.session_id,$eventTime FROM harness_event e JOIN harness_run r ON r.id=e.run_id WHERE e.position=?",
                 arrayOf(position.toString())).use { cursor ->
                 if (cursor.moveToFirst()) {
@@ -95,7 +97,7 @@ internal object ConversationRecall {
             }
         }
         return QueryWindow.annotate(JSONObject().put("status","ok").put("events",events)
-            .put("has_more",selected.size > 20).put("next_offset",offset + events.length()),range)
+            .put("has_more",selected.size > PAGE_SIZE).put("next_offset",offset + events.length()),range)
     }
 
 }

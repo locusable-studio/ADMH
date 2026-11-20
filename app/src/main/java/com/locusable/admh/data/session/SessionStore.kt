@@ -26,7 +26,7 @@ internal data class AgentRun(
 )
 
 internal data class ToolResult(val output: JSONObject, val state: RunState = RunState.RUNNING, val message: String = "",
-    val clarificationOptions: List<String> = emptyList(), val questions: JSONArray? = null)
+    val clarificationOptions: List<String> = emptyList(), val questions: JSONArray? = null, val reasoningSummary: String = "")
 internal data class SessionMessage(val text: String, val fromUser: Boolean, val references: List<NoteReference> = emptyList())
 
 /** All methods ending in Locked run under RecordStorage.mutex. */
@@ -220,7 +220,8 @@ internal object SessionStore {
             appendLocked(db, run.sessionId, run.id, AgentTranscript.toolResult(call.id, call.name, result.output))
             if (result.state != RunState.RUNNING)
                 settleLocked(context, db, active, result.state, result.message, result.clarificationOptions,
-                    questionId = if (call.name == "ask_user") "${run.id}:${call.id}" else null, questions = result.questions)
+                    questionId = if (call.name == "ask_user") "${run.id}:${call.id}" else null, questions = result.questions,
+                    reasoningSummary = result.reasoningSummary)
             result
         }
     }
@@ -260,6 +261,7 @@ internal object SessionStore {
         questionId: String? = null,
         questions: JSONArray? = null,
         responseCompleted: Boolean = state == RunState.COMPLETED || state == RunState.WAITING_USER,
+        reasoningSummary: String = "",
     ) {
         val root = checkNotNull(RecordStorage.metadata(context, run.sourceId))
         val waiting = state in setOf(RunState.WAITING_USER, RunState.PAUSED)
@@ -279,7 +281,9 @@ internal object SessionStore {
         db.execSQL("UPDATE harness_run SET state = ?, source_revision = ?, updated_at = ? WHERE id = ?",
             arrayOf(state.name, root.getInt("revision"), System.currentTimeMillis(), run.id))
         if (message.isNotBlank()) appendLocked(db, run.sessionId, run.id, JSONObject()
-            .put("role", "assistant").put("content", message).put("responseCompleted", responseCompleted))
+            .put("role", "assistant").put("content", message).put("responseCompleted", responseCompleted).apply {
+                if (reasoningSummary.isNotBlank()) put("reasoningSummary", reasoningSummary)
+            })
         RecordStorage.markChanged(context, run.sourceId)
     }
 

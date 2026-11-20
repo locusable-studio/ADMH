@@ -48,7 +48,7 @@ internal object ConversationCoordinator {
         val session = SessionStore.currentSessionLocked(context) ?: return@locked MessagePage(null, emptyList(), null, false)
         val page = com.locusable.admh.data.session.ConversationHistory.page(db, session,
             oldest = oldest.takeIf { session == windowSession })
-        val messages = page.messages.mapTo(mutableListOf()) { Message(it.text, it.fromUser, key = "event:${it.position}", at = it.at) }
+        val messages = page.messages.mapTo(mutableListOf()) { Message(it.text, it.fromUser, key = "event:${it.position}", at = it.at, reasoningSummary = it.reasoningSummary) }
         if (current?.agentSessionId == session) {
             val root = metadata(context, current.id)
             if (root != null && !root.optBoolean("archived")) {
@@ -70,7 +70,7 @@ internal object ConversationCoordinator {
     internal data class OperationNotice(val directory: String, val message: String, val at: Long = System.currentTimeMillis())
     internal val sessionChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
     internal data class Message(val text: String, val fromUser: Boolean,
-        val references: List<com.locusable.admh.domain.conversation.NoteReference> = emptyList(), val key: String = "", val at: Long = 0L)
+        val references: List<com.locusable.admh.domain.conversation.NoteReference> = emptyList(), val key: String = "", val at: Long = 0L, val reasoningSummary: String = "")
 
     internal fun messages(context: Context): List<Message> {
         val history = history(context)

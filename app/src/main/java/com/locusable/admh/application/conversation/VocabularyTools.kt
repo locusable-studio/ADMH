@@ -20,7 +20,7 @@ internal class VocabularyTools(private val context: Context) {
         val query = args.optString("query").trim()
         val offset = args.optInt("offset", 0)
         val limit = args.optInt("limit", 20)
-        require(query.length <= 64 && offset in 0..500 && limit in 1..50)
+        require(query.length <= 64 && offset in 0..500 && limit in 1..100)
         val matches = load(list).entries.filter { it.key.contains(query, ignoreCase = true) }.sortedBy { it.key }
         val page = matches.drop(offset).take(limit)
         return result("ok", list) {

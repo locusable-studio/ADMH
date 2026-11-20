@@ -49,11 +49,13 @@ object ResponsesClient {
         exchange(config, profile, request)
 
     internal suspend fun requestStreaming(
-        config: AiConfig, profile: AiProfile, request: JSONObject, onText: (String) -> Unit,
-    ): String = exchange(config, profile, request, onText)
+        config: AiConfig, profile: AiProfile, request: JSONObject,
+        onReasoning: ((JSONObject) -> Unit)?, onText: (String) -> Unit,
+    ): String = exchange(config, profile, request, onText, onReasoning)
 
     private suspend fun exchange(
         config: AiConfig, profile: AiProfile, request: JSONObject, onText: ((String) -> Unit)? = null,
+        onReasoning: ((JSONObject) -> Unit)? = null,
     ): String = suspendCancellableCoroutine { continuation ->
         config.validate(profile)
         val connection = URL(config.endpoint(profile)).openConnection() as HttpURLConnection
@@ -103,7 +105,7 @@ object ResponsesClient {
                     if (onText != null) {
                         check(connection.contentType?.substringBefore(';')?.trim()
                             .equals("text/event-stream", ignoreCase = true)) { "服务未返回流式响应" }
-                        return@use ResponsesStream.read(input, { continuation.context.ensureActive() }, onText)
+                        return@use ResponsesStream.read(input, { continuation.context.ensureActive() }, onText, onReasoning)
                     }
                     val output = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(8192)

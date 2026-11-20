@@ -29,15 +29,17 @@ internal object MemoryContextTools {
                 total++
             }
         }
+        val page = days.values.drop(offset).take(10)
+        val nextOffset = offset + page.size
         return JSONObject().put("speakers", JSONArray(db.rawQuery("SELECT id,name,is_self FROM speaker_profile WHERE id=? AND model_version=?", arrayOf(com.locusable.admh.speaker.SpeakerStore.SELF_ID, com.locusable.admh.speaker.SpeakerModelStore.VERSION)).use { c -> buildList { while (c.moveToNext()) add(JSONObject().put("id",c.getString(0)).put("name",c.getString(1)).put("is_self",c.getInt(2)==1)) } })).put("status", "ok").put("timezone", zone).put("count", total)
             .put("first_at", first ?: JSONObject.NULL).put("last_at", last ?: JSONObject.NULL)
-            .put("days", JSONArray(days.values.drop(offset).take(31)))
-            .put("has_more", days.size > offset + 31).put("next_offset", offset + minOf(31, maxOf(0, days.size - offset)))
+            .put("days", JSONArray(page))
+            .put("has_more", nextOffset < days.size).put("next_offset", nextOffset)
             .put("coverage_note", "These are saved transcript counts and first/last timestamps, not proof of continuous recording.")
     }
 
     fun around(db: SQLiteDatabase, id: String, before: Int, after: Int): JSONObject {
-        require(before in 0..20 && after in 0..20)
+        require(before in 0..99 && after in 0..99 && before + after <= 99)
         val center = checkNotNull(MemoryStore.read(db, id)) { "记忆片段不存在" }
         fun neighbors(previous: Boolean, limit: Int): List<MemorySegment> {
             val comparison = if (previous) "<" else ">"

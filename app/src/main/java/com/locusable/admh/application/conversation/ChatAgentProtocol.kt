@@ -1,6 +1,7 @@
 package com.locusable.admh.application.conversation
 
 import com.locusable.admh.application.time.DateTimeSkill
+import com.locusable.admh.application.time.SearchDateRangeSkill
 import com.locusable.admh.skill.SkillDefinition
 import com.locusable.admh.prompts.AppPrompts
 
@@ -19,6 +20,7 @@ import org.json.JSONObject
 
 internal object ChatAgentProtocol {
     private fun integer() = JSONObject().put("type", "integer")
+    private fun pageLimit() = integer().put("minimum", 1).put("maximum", 100)
     private fun boolean() = JSONObject().put("type", "boolean")
     private fun strings() = JsonSchema.array(JsonSchema.string())
     private val internalTools = setOf("finish", "cancel_task", "update_task")
@@ -61,8 +63,8 @@ internal object ChatAgentProtocol {
         return linkedMapOf(
             "skill" to SkillTool.spec().schema,
             "search_topics" to JsonSchema.obj("query" to JsonSchema.string(), "after" to integer(), "before" to integer(),
-                "offset" to integer(), "limit" to integer(), required = listOf("query")),
-            "read_topic" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to integer(), required = listOf("id")),
+                "offset" to integer(), "limit" to pageLimit(), required = listOf("query")),
+            "read_topic" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to pageLimit(), required = listOf("id")),
             "rename_topic" to JsonSchema.obj("key" to JsonSchema.string(), "id" to JsonSchema.string(),
                 "revision" to integer(), "title" to JsonSchema.string()),
             "dissolve_topic" to JsonSchema.obj(
@@ -72,15 +74,15 @@ internal object ChatAgentProtocol {
             "memory_overview" to JsonSchema.obj("after" to integer(), "before" to integer(), "offset" to integer(), required = emptyList()),
             "read_memory_context" to JsonSchema.obj("id" to JsonSchema.string(), "before" to integer(), "after" to integer(), required = listOf("id")),
             "search_memory" to JsonSchema.obj("speaker" to JsonSchema.string(), "query" to JsonSchema.string(), "after" to integer(), "before" to integer(),
-                "offset" to integer(), "limit" to integer(), required = listOf("query")),
+                "offset" to integer(), "limit" to pageLimit(), required = listOf("query")),
             "read_memory" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to integer(), required = listOf("id")),
             "search_notes" to JsonSchema.obj("query" to JsonSchema.string(),
-                "offset" to integer(), "limit" to integer(), required = listOf("query")),
+                "offset" to integer(), "limit" to pageLimit(), required = listOf("query")),
             "read_note" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to integer(), required = listOf("id")),
             "read_long_term_memory" to JsonSchema.obj(),
             "search_vocabulary" to JsonSchema.obj(
                 "vocabulary" to JsonSchema.string("custom", "highlight"),
-                "query" to JsonSchema.string(), "offset" to integer(), "limit" to integer(),
+                "query" to JsonSchema.string(), "offset" to integer(), "limit" to pageLimit(),
                 required = listOf("vocabulary")),
             "change_vocabulary" to JsonSchema.obj(
                 "vocabulary" to JsonSchema.string("custom", "highlight"),
@@ -136,10 +138,15 @@ internal object ChatAgentProtocol {
         .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), queryContext.toString(), skills(now, zone, queryContext).catalog()))
         .put("input", AgentTranscript.withLongTermMemory(AgentTranscript.modelInput(history), longTermMemory))
 
-    fun skills(now: Long, zone: String, queryContext: JSONObject = JSONObject()) = SkillRegistry(listOf(
-        SkillDefinition("memory-assistant", "检索记忆、管理回忆卡片、来源核实与变更撤销",
-            ConversationSkillPrompts.memoryAssistant(java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString(),
-                queryContext.toString())), DateTimeSkill.definition))
+    fun skills(now: Long, zone: String, queryContext: JSONObject = JSONObject()): SkillRegistry {
+        val initialTime = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString()
+        return SkillRegistry(listOf(
+            SkillDefinition("memory-assistant", "检索记忆、管理回忆卡片、来源核实与变更撤销",
+                ConversationSkillPrompts.memoryAssistant(initialTime)),
+            SearchDateRangeSkill.definition(initialTime, queryContext.toString()),
+            DateTimeSkill.definition,
+        ))
+    }
 
     fun decode(body: String, isModelVisible: (String) -> Boolean = schemas().keys::contains): JSONObject {
         val (items, toolCalls) = ResponsesOutput.readTurn(body)

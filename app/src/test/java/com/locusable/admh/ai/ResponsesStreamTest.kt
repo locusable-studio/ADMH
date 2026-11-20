@@ -27,6 +27,25 @@ class ResponsesStreamTest {
         assertEquals("哪一天？", call.arguments.getString("question"))
     }
 
+    @Test fun reasoningSummaryIsSeparateFromReplyTextAndEncryptedReasoning() {
+        val input = """
+            data: {"type":"response.reasoning_summary_text.delta","delta":"核对日期"}
+
+            data: {"type":"response.output_text.delta","delta":"已找到"}
+
+            data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"reasoning","encrypted_content":"opaque","summary":[{"type":"summary_text","text":"核对日期"},{"type":"summary_text","text":"检查来源"}]},{"type":"message","content":[{"type":"output_text","text":"已找到"}]}]}}
+
+        """.trimIndent() + "\n"
+        val textDeltas = mutableListOf<String>()
+        val summaryDeltas = mutableListOf<String>()
+        val body = ResponsesStream.read(input.byteInputStream(), {}, textDeltas::add) { event ->
+            summaryDeltas.add(event.getString("delta"))
+        }
+        assertEquals(listOf("已找到"), textDeltas)
+        assertEquals(listOf("核对日期"), summaryDeltas)
+        assertEquals("核对日期\n\n检查来源", ResponsesOutput.reasoningSummary(ResponsesOutput.readTurn(body).items))
+    }
+
     @Test fun incompleteOrDisconnectedStreamsDoNotReturnExecutableResponses() {
         for (ending in listOf(
             """data: {"type":"response.incomplete","response":{"status":"incomplete"}}""",

@@ -12,7 +12,10 @@ import com.locusable.admh.tools.toolFailure
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.ai.AiSettings
+import com.locusable.admh.ai.AiHttpException
 import com.locusable.admh.ai.ResponsesClient
+import com.locusable.admh.ai.ResponsesOutput
+import com.locusable.admh.data.settings.ChatReasoningPreferences
 import com.locusable.admh.application.authorization.AuthorizationSkill
 import com.locusable.admh.application.card.CardQueryMetadata
 import com.locusable.admh.application.card.CardWorkspace
@@ -61,6 +64,8 @@ internal class ChatAgent(
     private var currentWindow: QueryWindow? = null
     private var previousWindow: QueryWindow? = null
     private var stream: ChatPreview.Stream? = null
+    private var reasoningSummary = ""
+    private var reasoningUnsupported = false
     private val workspace = CardWorkspace(context)
     private val settingsRevision = AiSettings.changes.value
     private val tools = ToolsService<RunState>().apply {
@@ -99,9 +104,13 @@ internal class ChatAgent(
                     val persist: suspend (JSONArray) -> Unit = { SessionStore.appendCompaction(context, run, history.length(), it) }
                     val summarize: suspend (JSONObject) -> String = { call(config, AiProfile.GENERAL, it) }
                     val response = com.locusable.admh.application.agent.SessionCompaction.complete(history, build, persist, summarize) { body ->
-                        request?.invoke(config, AiProfile.GENERAL, body) ?: requestWithPreview(body)
+                        requestWithOptionalReasoning(body)
                     }
-                    ChatAgentProtocol.decode(response, tools::isModelVisible)
+                    ChatAgentProtocol.decode(response, tools::isModelVisible).also { turn ->
+                        if (ChatReasoningPreferences.enabled(context)) {
+                            reasoningSummary = joinReasoning(ResponsesOutput.reasoningSummary(turn.getJSONArray("items")))
+                        }
+                    }
                 }).run()
 
         } catch (error: CancellationException) { throw error }
@@ -117,18 +126,51 @@ internal class ChatAgent(
         }
     }
 
-    private suspend fun requestWithPreview(body: JSONObject): String {
+    private fun joinReasoning(text: String): String =
+        listOf(reasoningSummary, text).filter(String::isNotBlank).joinToString("\n\n").take(12_000)
+
+    private suspend fun requestWithOptionalReasoning(body: JSONObject): String {
+        val showReasoning = ChatReasoningPreferences.enabled(context)
+        val includeSummary = showReasoning && !reasoningUnsupported
+        suspend fun complete(payload: JSONObject, streamReasoning: Boolean) =
+            request?.invoke(config, AiProfile.GENERAL, payload) ?: requestWithPreview(payload, streamReasoning)
+        if (!includeSummary) return complete(body, false)
+        val withSummary = JSONObject(body.toString()).put("reasoning", JSONObject().put("summary", "auto"))
+        return try {
+            complete(withSummary, true)
+        } catch (error: AiHttpException) {
+            if (error.status != 400 || error.code == "context_length_exceeded") throw error
+            reasoningUnsupported = true
+            complete(body, false)
+        }
+    }
+
+    private suspend fun requestWithPreview(body: JSONObject, streamReasoning: Boolean): String {
         stream?.close()
         val currentStream = ChatPreview.start(context, source.id, source.revision).also { stream = it }
         val preview = StringBuilder()
+        val summaryParts = linkedMapOf<Pair<Int, Int>, StringBuilder>()
         var lastPreviewAt = -1L
-        return ResponsesClient.requestStreaming(config, AiProfile.GENERAL, body) { delta ->
-            preview.append(delta)
+        fun publish() {
             val now = android.os.SystemClock.elapsedRealtime()
             if (lastPreviewAt < 0 || now - lastPreviewAt >= 33) {
                 lastPreviewAt = now
-                currentStream.publish(preview.toString())
+                currentStream.publish(preview.toString(), joinReasoning(summaryParts.values.joinToString("\n\n")))
             }
+        }
+        val onReasoning: ((JSONObject) -> Unit)? = if (streamReasoning) { event ->
+            val key = event.optInt("output_index") to event.optInt("summary_index")
+            summaryParts.getOrPut(key, ::StringBuilder).append(event.getString("delta"))
+            publish()
+        } else null
+        return ResponsesClient.requestStreaming(config, AiProfile.GENERAL, body, onReasoning) { delta ->
+            preview.append(delta)
+            publish()
+        }.also { response ->
+            val summary = if (streamReasoning) {
+                ResponsesOutput.reasoningSummary(JSONObject(response).getJSONArray("output"))
+            } else ""
+            currentStream.publish(preview.toString(), joinReasoning(summary))
         }
     }
 
@@ -162,7 +204,7 @@ internal class ChatAgent(
             val memorySearch = if (call.name == "search_memory") {
                 val args = call.arguments
                 val limit = args.optInt("limit", 10)
-                require(limit in 1..20)
+                require(limit in 1..100)
                 com.locusable.admh.data.memory.MemoryVectors.search(context, args.getString("query"),
                     queryWindow.after, queryWindow.before, args.optInt("offset", 0), limit + 1, speaker = args.optString("speaker"))
             } else null
@@ -232,7 +274,7 @@ internal class ChatAgent(
                         "search_memory" -> {
                             val args = call.arguments
                             val limit = args.optInt("limit", 10)
-                            require(limit in 1..20)
+                            require(limit in 1..100)
                             val offset = args.optInt("offset", 0)
                             val memories = checkNotNull(memorySearch)
                             ToolResult(JSONObject().put("status", "ok").put("memories", JSONArray(memories.take(limit).map { it.json(false) }))
@@ -261,7 +303,7 @@ internal class ChatAgent(
                             val offset = call.arguments.optInt("offset", 0)
                             require(offset in 0..100_000)
                             val changes = JSONArray()
-                            db.rawQuery("SELECT id, run_id, snapshots, created_at, undone FROM harness_change WHERE created_at>=? AND created_at<? ORDER BY created_at DESC, rowid DESC LIMIT 21 OFFSET ?", arrayOf(queryWindow.after.toString(), queryWindow.before.toString(), offset.toString())).use { cursor ->
+                            db.rawQuery("SELECT id, run_id, snapshots, created_at, undone FROM harness_change WHERE created_at>=? AND created_at<? ORDER BY created_at DESC, rowid DESC LIMIT 101 OFFSET ?", arrayOf(queryWindow.after.toString(), queryWindow.before.toString(), offset.toString())).use { cursor ->
                                 while (cursor.moveToNext()) {
                                     val notes = JSONArray()
                                     val topics = JSONArray()
@@ -280,8 +322,8 @@ internal class ChatAgent(
                                         .put("notes", notes).put("topics", topics).put("at", cursor.getLong(3)).put("undone", cursor.getInt(4) != 0))
                                 }
                             }
-                            val more = changes.length() > 20
-                            if (more) changes.remove(20)
+                            val more = changes.length() > 100
+                            if (more) changes.remove(100)
                             ToolResult(JSONObject().put("status", "ok").put("changes", changes).put("has_more", more).put("next_offset", offset + changes.length()))
                         }
                         "recall_conversation" -> ToolResult(ConversationRecall.query(db, active.sessionId, call.arguments, queryWindow, queryVector))
@@ -338,6 +380,10 @@ internal class ChatAgent(
                             QueryWindow.annotate(result.output, queryWindow)
                             if (call.name in QueryWindow.searchTools && !(call.name == "recall_conversation" && call.arguments.optLong("event_position") > 0)) currentWindow = queryWindow
                         }
+                    }.let { result ->
+                        if (result.message.isNotBlank() && ChatReasoningPreferences.enabled(context))
+                            result.copy(reasoningSummary = reasoningSummary)
+                        else result
                     }
                 }
             }
@@ -355,7 +401,7 @@ internal class ChatAgent(
         require(query.length <= 300)
         val offset = args.optInt("offset", 0)
         val limit = args.optInt("limit", 10)
-        require(offset in 0..100_000 && limit in 1..20)
+        require(offset in 0..100_000 && limit in 1..100)
         val cards = CardRepository.list(context).filter { it.intakeComplete && !it.archived && it.id != source.id && queryWindow.contains(it.createdAt) }
         val hybrid = if (query.isBlank()) emptyList() else CardMemoryRepository.search(context, query, source.id, queryWindow.after, queryWindow.before).map { it.id }
         val terms = CardMemoryRepository.terms(query)

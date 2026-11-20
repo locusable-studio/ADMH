@@ -305,6 +305,11 @@
     <string name="capture_off">关闭</string>
     <string name="capture_permissions_hint">请在权限设置中授权：%1$s</string>
     <string name="chat_haptics">触感反馈</string>
+    <string name="chat_show_reasoning">展示思考过程</string>
+    <string name="chat_show_reasoning_hint">在对话中显示模型提供的思考摘要。</string>
+    <string name="chat_reasoning_summary">思考摘要</string>
+    <string name="chat_expand_reasoning_summary">展开思考摘要</string>
+    <string name="chat_hide_reasoning_summary">收起思考摘要</string>
     <string name="chat_haptics_hint">发送消息和助手回复完成时震动。</string>
     <string name="todo_set_reminder">设置提醒</string>
     <string name="todo_date">日期</string>

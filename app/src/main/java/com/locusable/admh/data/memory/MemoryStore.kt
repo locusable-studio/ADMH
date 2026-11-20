@@ -100,7 +100,7 @@ internal object MemoryStore {
         } }
     }
     fun search(db: SQLiteDatabase, query: String, after: Long, before: Long, offset: Int, limit: Int, speaker: String = ""): List<MemorySegment> {
-        require(query.length <= 300 && after >= 0 && before >= after && offset in 0..100_000 && limit in 1..51)
+        require(query.length <= 300 && after >= 0 && before >= after && offset in 0..100_000 && limit in 1..101)
         return db.rawQuery("SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE started_at >= ? AND started_at < ? AND instr(lower(text), lower(?)) > 0 AND (?='' OR speaker_id IN (SELECT id FROM speaker_profile WHERE id='${SpeakerStore.SELF_ID}' AND model_version='${SpeakerModelStore.VERSION}' AND (?='self' OR id=? OR name=?))) ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?",
             arrayOf(after.toString(), before.toString(), query, speaker, speaker, speaker, speaker, limit.toString(), offset.toString())).use { cursor ->
             buildList { while (cursor.moveToNext()) add(withSpeaker(db, MemorySegment(cursor.getString(0), cursor.getString(1), cursor.getLong(2), cursor.getLong(3), cursor.getString(4)))) }

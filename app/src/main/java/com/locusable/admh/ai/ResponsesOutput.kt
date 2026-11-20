@@ -35,6 +35,20 @@ internal object ResponsesOutput {
         return call.arguments.put("tool", call.name).put("_callId", call.id).put("_responseItems", output).toString()
     }
 
+    fun reasoningSummary(items: JSONArray): String = buildList {
+        for (index in 0 until items.length()) {
+            val item = items.getJSONObject(index)
+            if (item.optString("type") != "reasoning") continue
+            val summary = item.optJSONArray("summary") ?: continue
+            for (partIndex in 0 until summary.length()) {
+                val part = summary.optJSONObject(partIndex) ?: continue
+                if (part.optString("type") == "summary_text") {
+                    part.optString("text").trim().takeIf(String::isNotEmpty)?.let(::add)
+                }
+            }
+        }
+    }.joinToString("\n\n")
+
     fun outputText(body: String): String {
         val response = JSONObject(body)
         require(response.optString("status") == "completed") { "模型输出未完成" }

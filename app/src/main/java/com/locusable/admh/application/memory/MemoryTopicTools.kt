@@ -21,7 +21,7 @@ internal object MemoryTopicTools {
     }
 
     fun search(db: SQLiteDatabase, query: String, after: Long, before: Long, offset: Int, limit: Int, vector: FloatArray? = null): JSONObject {
-        require(query.length <= 300 && after >= 0 && before >= after && offset in 0..100_000 && limit in 1..20)
+        require(query.length <= 300 && after >= 0 && before >= after && offset in 0..100_000 && limit in 1..100)
         val text = query.trim()
         val hybrid = vector != null && text.isNotEmpty() && before > after
         val lexical = if (before == after) emptyList() else db.rawQuery("""
@@ -48,7 +48,7 @@ internal object MemoryTopicTools {
     }
 
     fun read(db: SQLiteDatabase, id: String, offset: Int, limit: Int): JSONObject {
-        require(offset in 0..100_000 && limit in 1..20)
+        require(offset in 0..100_000 && limit in 1..100)
         val topic = checkNotNull(MemoryTopics.topic(db, id)) { "主题组不存在" }
         val rows = db.rawQuery("""
             SELECT m.id FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id

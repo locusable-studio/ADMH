@@ -6,7 +6,7 @@ import com.locusable.admh.appText
 import org.json.JSONObject
 
 internal data class HistoryMessage(val position: Long, val text: String, val fromUser: Boolean, val at: Long = 0L,
-    val responseCompleted: Boolean = false)
+    val responseCompleted: Boolean = false, val reasoningSummary: String = "")
 internal data class HistoryPage(val messages: List<HistoryMessage>, val hasOlder: Boolean)
 
 internal object ConversationHistory {
@@ -26,7 +26,7 @@ internal object ConversationHistory {
                     val fromUser = event.getString("role") == "user"
                     val text = event.getString("content")
                     add(HistoryMessage(cursor.getLong(0), if (fromUser) userText(db, event, text) else text, fromUser,
-                        event.optLong("at"), event.optBoolean("responseCompleted")))
+                        event.optLong("at"), event.optBoolean("responseCompleted"), event.optString("reasoningSummary")))
                 }
             }
         }

@@ -304,6 +304,11 @@
     <string name="capture_off">Off</string>
     <string name="capture_permissions_hint">Allow %1$s in Settings → Permissions.</string>
     <string name="chat_haptics">Haptic feedback</string>
+    <string name="chat_show_reasoning">Show thinking process</string>
+    <string name="chat_show_reasoning_hint">Show a reasoning summary when the model provides one.</string>
+    <string name="chat_reasoning_summary">Reasoning summary</string>
+    <string name="chat_expand_reasoning_summary">Show reasoning summary</string>
+    <string name="chat_hide_reasoning_summary">Hide reasoning summary</string>
     <string name="chat_haptics_hint">Vibrate when you send a message and when the assistant finishes replying.</string>
     <string name="todo_set_reminder">Set reminder</string>
     <string name="todo_date">Date</string>

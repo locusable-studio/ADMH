@@ -7,7 +7,8 @@ import java.nio.charset.CodingErrorAction
 import org.json.JSONObject
 
 internal object ResponsesStream {
-    fun read(input: InputStream, ensureActive: () -> Unit, onText: (String) -> Unit): String {
+    fun read(input: InputStream, ensureActive: () -> Unit, onText: (String) -> Unit,
+        onReasoning: ((JSONObject) -> Unit)? = null): String {
         val bounded = object : FilterInputStream(input) {
             var remaining = 8 * 1024 * 1024
 
@@ -37,6 +38,7 @@ internal object ResponsesStream {
             ensureActive()
             when (event.optString("type")) {
                 "response.output_text.delta" -> onText(event.getString("delta"))
+                "response.reasoning_summary_text.delta" -> onReasoning?.invoke(event)
                 "response.completed" -> return event.getJSONObject("response").toString()
                 "error", "response.failed", "response.incomplete" -> {
                     val code = event.optJSONObject("response")?.optJSONObject("error")?.optString("code")
