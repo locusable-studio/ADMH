@@ -91,21 +91,8 @@ internal fun SettingsContent(
         }
         displaySettings -> SettingsPage(appText(R.string.settings), padding, settingsScroll) {
             IndexingBanner { onPage(EMBEDDING_MODEL.route) }
-            Text(appText(R.string.settings_recording_memory_section), style = MaterialTheme.typography.titleSmall)
             SettingsGroup {
-                for (destination in listOf(RECORDING, MEMORY_DISPLAY, VOCABULARY)) {
-                    SettingsDestinationRow(destination) { onPage(destination.route) }
-                }
-            }
-            Text(appText(R.string.settings_assistant_models_section), style = MaterialTheme.typography.titleSmall)
-            SettingsGroup {
-                for (destination in listOf(ASSISTANT, MODELS)) {
-                    SettingsDestinationRow(destination) { onPage(destination.route) }
-                }
-            }
-            Text(appText(R.string.settings_maintenance_section), style = MaterialTheme.typography.titleSmall)
-            SettingsGroup {
-                for (destination in listOf(APPEARANCE, PERMISSIONS, ABOUT)) {
+                for (destination in SettingsDestination.entries.filter { it.parent == null }) {
                     SettingsDestinationRow(destination) { onPage(destination.route) }
                 }
             }

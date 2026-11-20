@@ -379,14 +379,11 @@
     <string name="capture_on_status">持续录音中</string>
     <string name="capture_off_status">录音已关闭</string>
     <string name="chat_voice_finish">结束语音输入</string>
-    <string name="settings_recording_memory_section">录音与记忆</string>
-    <string name="settings_assistant_models_section">助手与模型</string>
     <string name="long_term_memory">助手长期记忆</string>
     <string name="long_term_memory_description">助手会在后续聊天中参考这份内容，并根据新信息整理旧条目。你也可以在这里修改同一份文本。</string>
     <string name="long_term_memory_save_failed">保存长期记忆失败，请重试。</string>
     <string name="long_term_memory_limit">最多可保存 %1$d 个字符。</string>
     <string name="long_term_memory_conflict">编辑期间记忆已更新。再次保存会用当前草稿替换最新版本。</string>
-    <string name="settings_maintenance_section">应用</string>
     <string name="open_search">打开搜索</string>
     <string name="close_search">关闭搜索</string>
     <string name="reminder_update_failed">更新提醒失败，请重试。</string>

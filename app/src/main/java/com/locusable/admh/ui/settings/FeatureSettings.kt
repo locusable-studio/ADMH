@@ -29,8 +29,6 @@ internal fun RecordingSettings(onVoiceprint: () -> Unit) {
             com.locusable.admh.data.settings.SpeakerRecognitionPreferences.setEnabled(context, it)
         }
         SettingsDestinationRow(SettingsDestination.SPEAKERS, onClick = onVoiceprint)
-    }
-    SettingsGroup {
         OptionSwitch(appText(R.string.delete_original_audio), appText(R.string.delete_original_audio_hint),
             deleteOriginalAudio, enabled = !updatingAudioRetention) { enabled ->
             deleteOriginalAudio = enabled
@@ -77,8 +75,6 @@ internal fun AssistantSettings(onLongTermMemory: () -> Unit) {
             ChatHapticsPreferences.setEnabled(context, it)
             chatHaptics = it
         }
-    }
-    SettingsGroup {
         OptionSwitch(appText(R.string.automatic_reminders), appText(R.string.automatic_reminders_hint), automaticReminders) {
             com.locusable.admh.data.settings.AutomaticReminderPreferences.setEnabled(context, it)
         }

@@ -378,14 +378,11 @@
     <string name="capture_on_status">Continuous recording</string>
     <string name="capture_off_status">Recording is off</string>
     <string name="chat_voice_finish">Finish voice input</string>
-    <string name="settings_recording_memory_section">Recording and memory</string>
-    <string name="settings_assistant_models_section">Assistant and models</string>
     <string name="long_term_memory">Assistant long-term memory</string>
     <string name="long_term_memory_description">The assistant uses this text in future chats and may update it as new information replaces old details. You can edit the same text here.</string>
     <string name="long_term_memory_save_failed">Could not save long-term memory. Try again.</string>
     <string name="long_term_memory_limit">Use at most %1$d characters.</string>
     <string name="long_term_memory_conflict">Memory changed while you were editing. Save again to replace the latest version with your draft.</string>
-    <string name="settings_maintenance_section">App</string>
     <string name="open_search">Open search</string>
     <string name="close_search">Close search</string>
     <string name="reminder_update_failed">Could not update the reminder. Try again.</string>
