@@ -48,8 +48,9 @@ internal fun SpeakersScreen(padding: PaddingValues) {
         }
     }
     if (deleting) {
-        AlertDialog(onDismissRequest = { if (!deletingBusy) deleting = false },
-            title = { Text(appText(R.string.speaker_delete)) },
+        AppDialog(
+            title = appText(R.string.speaker_delete),
+            onDismissRequest = { if (!deletingBusy) deleting = false },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(appText(R.string.speaker_delete_hint))
             } },
@@ -114,7 +115,7 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
             description = appText(R.string.speaker_manage),
             detail = appText(R.string.speaker_recorded_at, recordedAt),
         )
-        OutlinedButton(onClick = { recordingMode = true }, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = { recordingMode = true }, modifier = Modifier.fillMaxWidth(), shape = AppShapes.container) {
             Text(appText(R.string.speaker_rerecord))
         }
     }
@@ -199,7 +200,7 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
         vector = null
         recordedAudio = null
         error = null
-    }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+    }, enabled = !busy, modifier = Modifier.fillMaxWidth(), shape = AppShapes.container) {
         Text(appText(R.string.speaker_rerecord))
     }
     if (vector != null) AppPrimaryButton(appText(if (saving) R.string.saving else R.string.speaker_save), enabled = !busy && vector != null) {

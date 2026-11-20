@@ -6,10 +6,13 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.locusable.admh.ui.AppContent
+import com.locusable.admh.ui.components.HighlightColor
 import com.locusable.admh.ui.settings.settingLabel
 import com.locusable.admh.ui.settings.SettingsDestination
 import com.locusable.admh.ui.settings.AiSetupScreen
 import com.locusable.admh.ui.theme.AdmhTheme
+import com.locusable.admh.ui.theme.ThemeMode
+import com.locusable.admh.ui.theme.ThemePreference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -68,7 +71,10 @@ class SettingsRouteHeaderTest {
                 capture("voiceprint-settings.png")
             }
             if (route.last() == "词汇") capture("vocabulary-settings.png")
-            if (route.last() == "通用模型") capture("ai-input-reference.png")
+            if (route.last() == "通用模型") {
+                assertModelFormWithoutPreset()
+                capture("ai-input-reference.png")
+            }
             for (parent in route.dropLast(1).asReversed().map(::settingLabel) + appText(R.string.settings)) {
                 compose.onNodeWithContentDescription(appText(R.string.back)).performClick()
                 heading(parent).assertIsDisplayed()
@@ -92,6 +98,19 @@ class SettingsRouteHeaderTest {
         heading(appText(R.string.speech_model)).assertIsDisplayed()
     }
 
+    @Test fun setupGeneralModelShowsTheFormWithoutPreset() {
+        compose.setContent { AdmhTheme { AiSetupScreen(initialStep = 3, onFinish = {}) } }
+        heading(appText(R.string.general_model)).assertIsDisplayed()
+        assertModelFormWithoutPreset()
+    }
+
+    private fun assertModelFormWithoutPreset() {
+        compose.onNodeWithText("OpenAI").assertDoesNotExist()
+        for (field in listOf(R.string.base_url, R.string.model_name, R.string.api_key)) {
+            compose.onNodeWithText(appText(field)).performScrollTo().assertIsDisplayed()
+        }
+    }
+
     @Test fun aboutLanguageDialogKeepsSelectionAndCanDismiss() {
         compose.setContent { AdmhTheme { AppContent(true, emptyList(), {}, {}, initialSettings = true) } }
         compose.onNodeWithText(settingLabel("关于")).performScrollTo().performClick()
@@ -108,6 +127,52 @@ class SettingsRouteHeaderTest {
         compose.onNodeWithText(appText(R.string.cancel)).performClick()
         compose.onNodeWithText(appText(R.string.cancel)).assertDoesNotExist()
         heading(appText(R.string.about)).assertIsDisplayed()
+    }
+
+    @Test fun vocabularyEditorsShareADialogAndKeepEveryHighlightColorReachable() {
+        compose.setContent { AdmhTheme { AppContent(true, emptyList(), {}, {}, initialSettings = true) } }
+        compose.onNodeWithText(appText(R.string.vocabulary_settings)).performClick()
+        for (page in listOf(SettingsDestination.CUSTOM_VOCABULARY, SettingsDestination.HIGHLIGHT_VOCABULARY)) {
+            compose.onNodeWithText(appText(page.title)).performClick()
+            compose.onNodeWithText(appText(R.string.custom_vocabulary_add)).performClick()
+            heading(appText(R.string.custom_vocabulary_add)).assertIsDisplayed()
+            capture("vocabulary-${page.name}.png", dialog = true)
+            if (page == SettingsDestination.HIGHLIGHT_VOCABULARY) {
+                for (color in HighlightColor.entries) {
+                    compose.onNodeWithContentDescription(appText(color.label)).performScrollTo().assertIsDisplayed()
+                }
+                compose.onNodeWithContentDescription(appText(HighlightColor.PURPLE.label)).performClick().assertIsSelected()
+            }
+            compose.onNodeWithText(appText(R.string.cancel)).performClick()
+            compose.onNode(isDialog()).assertDoesNotExist()
+            compose.onNodeWithContentDescription(appText(R.string.back)).performClick()
+        }
+    }
+
+    @Test fun appearanceShowsCurrentThemeAndUpdatesItFromThePicker() {
+        val original = ThemePreference.modeState(compose.activity).value
+        val next = if (original == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK
+        fun label(mode: ThemeMode) = if (mode == ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(mode.label)
+        fun option(mode: ThemeMode) = compose.onNode(hasText(label(mode)) and hasAnyAncestor(isDialog()))
+        compose.setContent { AdmhTheme { AppContent(true, emptyList(), {}, {}, initialSettings = true) } }
+        try {
+            compose.onNodeWithText(appText(R.string.appearance)).performClick()
+            capture("appearance-reference.png")
+            val row = compose.onNode(hasText(appText(R.string.theme_mode)) and hasClickAction())
+            row.assertTextContains(label(original)).performClick()
+            heading(appText(R.string.theme_mode)).assertIsDisplayed()
+            option(original).assertIsSelected()
+            capture("theme-picker.png", dialog = true)
+            option(next).performClick()
+            compose.onNode(isDialog()).assertDoesNotExist()
+            row.assertTextContains(label(next))
+            row.performClick()
+            option(next).assertIsSelected()
+            compose.onNodeWithText(appText(R.string.cancel)).performClick()
+            row.assertTextContains(label(next))
+        } finally {
+            compose.runOnIdle { ThemePreference.setMode(compose.activity, original) }
+        }
     }
 
     private fun capture(name: String, dialog: Boolean = false) {

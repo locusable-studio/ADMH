@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.session.ConversationMemory
+import com.locusable.admh.ui.components.AppShapes
 import com.locusable.admh.ui.components.AppTextField
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -70,6 +71,7 @@ internal fun ConversationMemorySettings() {
         if (message != null) Text(message, color = MaterialTheme.colorScheme.error)
         Button(
             modifier = Modifier.align(Alignment.End),
+            shape = AppShapes.control,
             enabled = saved != null && !saving && text != saved?.text && fits,
             onClick = {
                 saving = true

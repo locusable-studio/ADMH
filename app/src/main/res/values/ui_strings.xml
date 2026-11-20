@@ -320,9 +320,9 @@
     <string name="todo_choose_time">Choose time</string>
     <string name="feature_settings">Features</string>
     <string name="features_summary">Memory display, recording retention, vibration, and reminders</string>
-    <string name="vocabulary_settings">Vocabulary</string>
+    <string name="vocabulary_settings">Vocabulary (Beta)</string>
     <string name="vocabulary_settings_summary">Transcription corrections and text highlighting</string>
-    <string name="voiceprint_settings">Voiceprints</string>
+    <string name="voiceprint_settings">Voiceprints (Beta)</string>
     <string name="voiceprint_settings_summary">Speaker recognition and voiceprint enrollment</string>
     <string name="long_term_memory_settings_summary">View and edit what the assistant remembers across chats</string>
     <string name="speaker_model_settings_summary">Download and preload speaker identification models</string>
@@ -339,7 +339,7 @@
     <string name="capture_resume_message">Your phone has restarted. Tap to open the app and resume recording nearby conversations and transcribing locally.</string>
     <string name="collection_search">Search content</string>
     <string name="collection_empty">No content yet</string>
-    <string name="custom_vocabulary">Custom vocabulary (Beta)</string>
+    <string name="custom_vocabulary">Custom vocabulary</string>
     <string name="highlight_vocabulary">Highlight vocabulary</string>
     <string name="highlight_vocabulary_hint">Color matching terms in transcripts, topics, and saved memories.</string>
     <string name="highlight_red">Red</string>
@@ -354,7 +354,7 @@
     <string name="custom_vocabulary_invalid">Enter one term with 2–64 characters, including letters or Chinese characters.</string>
     <string name="custom_vocabulary_limit">The vocabulary list is full. Shorten or remove an existing term.</string>
     <string name="custom_vocabulary_failed">Could not save. Try again.</string>
-    <string name="memory_view_topics">Topics</string>
+    <string name="memory_view_overview">Overview</string>
     <string name="memory_view_original">Original</string>
     <string name="memory_topics_empty">No topics yet</string>
     <string name="warm_embedding_model">Preload embedding model</string>

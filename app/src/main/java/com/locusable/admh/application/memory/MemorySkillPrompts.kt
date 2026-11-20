@@ -6,7 +6,7 @@ internal object MemorySkillPrompts {
     fun memoryExtraction(language: String, zone: String): String = """
         $language
         【任务】
-        你负责从新收到的环境对话中提取少量、可靠、有独立使用价值的记忆条目。记忆页面已经保存原文、主题摘要和全天总结；回忆页面保存以后要执行、查询或复用的内容，不是第二份时间线或摘要。
+        你负责从新收到的环境对话中提取少量、可靠、有独立使用价值的记忆条目。「记忆」中的「概览」展示主题摘要和全天总结，「原文」展示转写；回忆页面保存以后要执行、查询或复用的内容，不是第二份时间线或摘要。
         【输入】
         本批环境转写为片段数组，每条带 id、text、started_at、ended_at、speaker 和可选 audio_tags；另给 {"existing_cards":[已有记忆条目]} 供同日比对，记忆条目带 id。
         【规则】

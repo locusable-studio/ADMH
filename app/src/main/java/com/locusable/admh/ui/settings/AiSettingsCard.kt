@@ -19,7 +19,6 @@ import androidx.lifecycle.ViewModelProvider
 import com.locusable.admh.R
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.appText
-import com.locusable.admh.ui.components.AppSingleChoice
 
 internal fun editableAiBaseUrl(value: String, profile: AiProfile): String {
     val endpoint = "/${profile.endpointPath}"
@@ -36,16 +35,6 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabe
     val focus = LocalFocusManager.current
     val enabled = !editor.loading && editor.action == null
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-
-        if (profile == AiProfile.GENERAL) {
-            AppSingleChoice(
-                labels = listOf("OpenAI"),
-                selectedIndex = if (editor.baseUrl.trim().trimEnd('/') == profile.defaultUrl) 0 else -1,
-                onSelect = { editor.edit(url = profile.defaultUrl) },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = enabled,
-            )
-        }
         com.locusable.admh.ui.components.AppTextField(value = editor.baseUrl, onValueChange = { editor.edit(url = it) },
             label = { Text(appText(R.string.base_url)) }, singleLine = true, enabled = enabled,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),

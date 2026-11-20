@@ -321,9 +321,9 @@
     <string name="todo_choose_time">选择时间</string>
     <string name="feature_settings">功能</string>
     <string name="features_summary">记忆显示、录音保留、震动与提醒</string>
-    <string name="vocabulary_settings">词汇</string>
+    <string name="vocabulary_settings">词汇（Beta）</string>
     <string name="vocabulary_settings_summary">转写纠错与文字高亮</string>
-    <string name="voiceprint_settings">声纹</string>
+    <string name="voiceprint_settings">声纹（Beta）</string>
     <string name="voiceprint_settings_summary">说话人识别与声纹录入</string>
     <string name="long_term_memory_settings_summary">查看或编辑助手跨会话记住的内容</string>
     <string name="speaker_model_settings_summary">声纹识别模型下载与预热</string>
@@ -340,7 +340,7 @@
     <string name="capture_resume_message">手机已重启，全天记忆尚未恢复。点按打开应用，继续记录周围对话并转成文字。</string>
     <string name="collection_search">搜索内容</string>
     <string name="collection_empty">暂无内容</string>
-    <string name="custom_vocabulary">自定义词汇（Beta）</string>
+    <string name="custom_vocabulary">自定义词汇</string>
     <string name="highlight_vocabulary">高亮词汇</string>
     <string name="highlight_vocabulary_hint">为原文、主题和回忆中匹配的词汇设置文字颜色。</string>
     <string name="highlight_red">红色</string>
@@ -355,7 +355,7 @@
     <string name="custom_vocabulary_invalid">请输入一个 2–64 字符的词汇，包含中文或字母。</string>
     <string name="custom_vocabulary_limit">词汇列表已达容量上限，请缩短或删除已有词汇。</string>
     <string name="custom_vocabulary_failed">保存失败，请重试。</string>
-    <string name="memory_view_topics">主题</string>
+    <string name="memory_view_overview">概览</string>
     <string name="memory_view_original">原文</string>
     <string name="memory_topics_empty">暂无主题</string>
     <string name="warm_embedding_model">提前加载向量模型</string>

@@ -23,13 +23,13 @@ internal object ChatAgentProtocol {
     private fun strings() = JsonSchema.array(JsonSchema.string())
     private val internalTools = setOf("finish", "cancel_task", "update_task")
     private val descriptions = mapOf(
-        "search_topics" to "按关键词和时间范围查找对话主题。",
+        "search_topics" to "按关键词和时间范围查找「记忆 → 概览」中展示的对话主题。",
         "read_topic" to "按 ID 分页读取对话主题。",
         "rename_topic" to "按主题 ID 和版本提出重命名，等待用户确认。",
         "dissolve_topic" to "按主题 ID 和版本提出解散。多个主题用 topics 一次提交，等待一次确认。原文独立显示。",
-        "memory_overview" to "查看指定时间范围内的记忆概览。",
+        "memory_overview" to "查看指定时间范围内的原文总数、首末时间、按日计数和已录入的说话人。",
         "read_memory_context" to "读取指定记忆附近的对话。",
-        "search_memory" to "按内容、说话人和时间查找记忆。",
+        "search_memory" to "按内容、说话人和时间查找「记忆 → 原文」中的转写。",
         "read_memory" to "按 ID 分页读取记忆原文。",
         "search_notes" to "查找笔记或事项，返回可用于后续读取的卡片。",
         "read_note" to "按 ID 分页读取卡片及其当前版本。",

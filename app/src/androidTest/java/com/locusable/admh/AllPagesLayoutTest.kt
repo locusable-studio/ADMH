@@ -62,8 +62,10 @@ class AllPagesLayoutTest {
         repeat(2) {
             tap("外观")
             snapshot("$it-appearance")
+            tap(appText(R.string.theme_mode))
             compose.onNodeWithText("跟随系统").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("深色").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(appText(R.string.cancel)).performClick()
             compose.onNodeWithText("动态配色").performScrollTo().assertIsDisplayed()
             back()
             tap(appText(R.string.voice_input))

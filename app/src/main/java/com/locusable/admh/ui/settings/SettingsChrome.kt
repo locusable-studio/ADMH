@@ -87,18 +87,14 @@ internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-internal fun ThemeModeCard() {
+internal fun ThemeModeSetting() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val mode by ThemePreference.modeState(context).collectAsState()
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp), colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(appText(R.string.theme_mode), style = MaterialTheme.typography.labelLarge)
-            com.locusable.admh.ui.components.AppSingleChoice(
-                labels = ThemeMode.entries.map { if (it == ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(it.label) },
-                selectedIndex = mode.ordinal,
-                onSelect = { ThemePreference.setMode(context, ThemeMode.entries[it]) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
+    SettingsChoice(
+        title = appText(R.string.theme_mode),
+        labels = ThemeMode.entries.map { if (it == ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(it.label) },
+        selectedIndex = mode.ordinal,
+        icon = R.drawable.ic_appearance,
+        onSelect = { ThemePreference.setMode(context, ThemeMode.entries[it]) },
+    )
 }

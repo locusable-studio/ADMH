@@ -2,14 +2,8 @@ package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.appText
@@ -51,22 +45,11 @@ internal fun SettingsContent(
                     SettingsDestinationRow(SPEAKERS) { onPage(SPEAKERS.route) }
                 }
                 APPEARANCE -> SettingsGroup {
-                    ThemeModeCard()
+                    ThemeModeSetting()
                     if (android.os.Build.VERSION.SDK_INT >= 31) {
                         val dynamic by ThemePreference.state(context).collectAsState()
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = settingsContainerColor()),
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth().toggleable(value = dynamic, role = Role.Switch,
-                                    onValueChange = { ThemePreference.setDynamic(context, it) }).padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Text(appText(R.string.dynamic_colors), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                                Switch(checked = dynamic, onCheckedChange = null)
-                            }
+                        OptionSwitch(appText(R.string.dynamic_colors), "", dynamic) {
+                            ThemePreference.setDynamic(context, it)
                         }
                     }
                 }

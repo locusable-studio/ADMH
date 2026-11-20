@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.locusable.admh.ui.library.NoteLibraryScreen
+import com.locusable.admh.ui.memory.MemoryTimelineScreen
 import com.locusable.admh.ui.settings.SettingsScaffold
 import com.locusable.admh.ui.components.AppSingleChoice
 import com.locusable.admh.ui.settings.SettingsPage
@@ -62,5 +63,27 @@ class SeparatedBrowseControlsTest {
         compose.onNodeWithContentDescription(appText(R.string.clear_search)).performClick()
         search.assertTextContains("")
         compose.onNodeWithContentDescription(appText(R.string.memory_next_day)).assertIsEnabled()
+    }
+
+    @Test fun memoryTabsPreserveDateAndSearchWhenSwitchingViews() {
+        compose.setContent { MaterialTheme { MemoryTimelineScreen {} } }
+        val overview = compose.onNodeWithText(appText(R.string.memory_view_overview))
+        val original = compose.onNodeWithText(appText(R.string.memory_view_original))
+        val nextDay = compose.onNodeWithContentDescription(appText(R.string.memory_next_day))
+
+        overview.assertIsSelected()
+        nextDay.assertIsNotEnabled()
+        compose.onNodeWithContentDescription(appText(R.string.memory_previous_day)).performClick()
+        compose.onNodeWithContentDescription(appText(R.string.open_search)).performClick()
+        val search = compose.onNodeWithContentDescription(appText(R.string.collection_search_day))
+        search.performTextInput("layout-check")
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+
+        original.performClick().assertIsSelected()
+        search.assertTextContains("layout-check")
+        nextDay.assertIsEnabled()
+        overview.performClick().assertIsSelected()
+        search.assertTextContains("layout-check")
+        nextDay.assertIsEnabled()
     }
 }

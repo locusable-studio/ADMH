@@ -16,6 +16,7 @@ import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.appText
 import com.locusable.admh.speech.*
 import com.locusable.admh.ui.common.AppIcon
+import com.locusable.admh.ui.components.AppDialog
 import kotlinx.coroutines.launch
 
 @Composable
@@ -69,9 +70,9 @@ internal fun MicrophonePermissionRow(allowed: Boolean, onPermissionChanged: (Boo
     PermissionStatusCard(R.drawable.ic_mic, appText(R.string.microphone), appText(R.string.microphone_description), allowed, required = true) {
         requestPermission.launch(permission)
     }
-    if (showSettings) AlertDialog(
+    if (showSettings) AppDialog(
+        title = appText(R.string.allow_microphone),
         onDismissRequest = { showSettings = false },
-        title = { Text(appText(R.string.allow_microphone)) },
         text = { Text(appText(R.string.microphone_settings)) },
         confirmButton = {
             TextButton(onClick = {

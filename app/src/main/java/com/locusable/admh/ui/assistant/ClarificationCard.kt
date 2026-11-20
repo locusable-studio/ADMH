@@ -21,6 +21,7 @@ import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.domain.conversation.ClarificationPrompt
 import com.locusable.admh.domain.conversation.QuestionReply
+import com.locusable.admh.ui.components.AppShapes
 import com.locusable.admh.ui.components.AppTextField
 
 private val replySaver = listSaver<List<QuestionReply>, Bundle>(
@@ -61,8 +62,12 @@ internal fun ClarificationCard(
         val pending = replies.indexOfFirst { !it.skipped && it.selected.isEmpty() && it.custom.isBlank() }
         if (pending >= 0) page = pending else onSubmit(replies)
     }
-    OutlinedCard(modifier.fillMaxWidth().testTag("clarification-card")) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Card(
+        modifier.fillMaxWidth().testTag("clarification-card"),
+        shape = AppShapes.container,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (prompt.questions.size > 1) {
                 Text(appText(R.string.question_position, page + 1, prompt.questions.size), style = MaterialTheme.typography.labelMedium)
             }
@@ -109,6 +114,7 @@ internal fun ClarificationCard(
                     if (last) submit(next) else page++
                 }, enabled = enabled && !answer.skipped) { Text(appText(R.string.question_skip)) }
                 Button(onClick = { if (last) submit(answers) else page++ },
+                    shape = AppShapes.control,
                     enabled = enabled && (answer.skipped || answer.selected.isNotEmpty() || answer.custom.isNotBlank())) {
                     Text(appText(if (last) R.string.question_submit else R.string.question_next))
                 }
@@ -127,7 +133,7 @@ private fun ClarificationOption(text: String, selected: Boolean, multiple: Boole
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
+        shape = AppShapes.control,
         color = if (selected) colors.secondaryContainer else colors.surface,
         contentColor = if (selected) colors.onSecondaryContainer else colors.onSurface,
         border = BorderStroke(1.dp, if (selected) colors.primary else colors.outlineVariant),

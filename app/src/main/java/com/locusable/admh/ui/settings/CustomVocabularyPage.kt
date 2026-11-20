@@ -1,7 +1,6 @@
 package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -17,17 +16,16 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.settings.CustomVocabulary
@@ -37,7 +35,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CustomVocabularyPage(padding: PaddingValues, highlight: Boolean = false) {
     val context = LocalContext.current
@@ -139,7 +136,10 @@ internal fun CustomVocabularyPage(padding: PaddingValues, highlight: Boolean = f
         val title = appText(if (deleting) R.string.custom_vocabulary_delete else if (original.isEmpty())
             R.string.custom_vocabulary_add else R.string.custom_vocabulary_edit)
         val editor: @Composable () -> Unit = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (deleting) Text(original) else {
                     AppTextField(draft, { draft = it }, Modifier.fillMaxWidth(),
                         enabled = !saving, singleLine = true, isError = error != null,
@@ -150,18 +150,18 @@ internal fun CustomVocabularyPage(padding: PaddingValues, highlight: Boolean = f
                         Text(appText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
+                if (showColors) HighlightColorPicker(draftColor, !saving, darkTheme) { draftColor = it }
                 if (saveFailed) Text(appText(R.string.custom_vocabulary_failed), color = MaterialTheme.colorScheme.error)
             }
         }
         val actions: @Composable () -> Unit = {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 if (original.isNotEmpty() && !deleting) {
                     TextButton(enabled = !saving, onClick = { deleting = true },
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                         Text(appText(R.string.custom_vocabulary_delete))
                     }
                 }
-                Spacer(Modifier.weight(1f))
                 TextButton(enabled = !saving, onClick = { if (deleting) deleting = false else editing = null }) {
                     Text(appText(R.string.cancel))
                 }
@@ -172,41 +172,24 @@ internal fun CustomVocabularyPage(padding: PaddingValues, highlight: Boolean = f
                 }
             }
         }
-        if (showColors) {
-            BasicAlertDialog(
-                onDismissRequest = dismiss,
-                modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 408.dp).fillMaxWidth(),
-                properties = DialogProperties(usePlatformDefaultWidth = false),
-            ) {
-                Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(title, Modifier.padding(horizontal = 24.dp).semantics { heading() },
-                            style = MaterialTheme.typography.headlineSmall)
-                        Box(Modifier.padding(horizontal = 24.dp)) { editor() }
-                        HighlightColorRow(draftColor, !saving, darkTheme) { draftColor = it }
-                        Box(Modifier.padding(horizontal = 24.dp)) { actions() }
-                    }
-                }
-            }
-        } else {
-            AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = editor, confirmButton = actions)
-        }
+        AppDialog(title, dismiss, text = editor, confirmButton = actions)
     }
 }
 
 @Composable
-private fun HighlightColorRow(selectedColor: String, enabled: Boolean, darkTheme: Boolean, onSelect: (String) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp).horizontalScroll(rememberScrollState()).selectableGroup(),
+private fun HighlightColorPicker(selectedColor: String, enabled: Boolean, darkTheme: Boolean, onSelect: (String) -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth().selectableGroup(),
         horizontalArrangement = Arrangement.Center,
+        maxItemsInEachRow = 4,
     ) {
         HighlightColor.entries.forEach { option ->
             val selected = selectedColor == option.name
             val label = appText(option.label)
             val color = option.color(darkTheme)
             Box(
-                Modifier.size(48.dp).selectable(selected, enabled = enabled, role = Role.RadioButton) { onSelect(option.name) }
+                Modifier.size(48.dp).clip(CircleShape)
+                    .selectable(selected, enabled = enabled, role = Role.RadioButton) { onSelect(option.name) }
                     .semantics { contentDescription = label },
                 contentAlignment = Alignment.Center,
             ) {
