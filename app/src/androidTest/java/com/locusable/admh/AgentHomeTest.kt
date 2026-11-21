@@ -38,7 +38,17 @@ class AgentHomeTest {
     @Test fun thinkingProcessTogglesSummaryAndInlineToolRowsTogether() {
         val step = ConversationToolStep("search_memory", "预算")
         val steps = mutableStateOf(listOf(step))
-        compose.setContent { AdmhTheme { ConversationProcess(steps.value, "摘要正文", running = false) } }
+        val running = mutableStateOf(true)
+        val expanded = mutableStateOf(false)
+        compose.setContent {
+            AdmhTheme {
+                androidx.compose.runtime.key(running.value) {
+                    ConversationProcess(steps.value, "摘要正文", running.value, expanded.value) {
+                        expanded.value = !expanded.value
+                    }
+                }
+            }
+        }
         val header = compose.onNodeWithText(appText(R.string.chat_thinking_process))
         val summary = compose.onNodeWithText("摘要正文")
         val toolLabel = appText(R.string.chat_tool_search_memory)
@@ -53,6 +63,8 @@ class AgentHomeTest {
         compose.runOnIdle {
             steps.value = listOf(step.copy(status = "completed", resultCount = 3))
         }
+        compose.runOnIdle { running.value = false }
+        summary.assertIsDisplayed()
         val result = appText(R.string.chat_tool_result_count, 3)
         val completed = compose.onNodeWithText("$toolLabel · $result")
         completed.assertIsDisplayed().assertHasNoClickAction()

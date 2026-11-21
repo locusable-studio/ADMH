@@ -286,6 +286,7 @@ internal object SessionStore {
             arrayOf(state.name, root.getInt("revision"), System.currentTimeMillis(), run.id))
         if (message.isNotBlank() || toolSteps.isNotEmpty()) appendLocked(db, run.sessionId, run.id, JSONObject()
             .put("role", "assistant").put("content", message).put("responseCompleted", responseCompleted && message.isNotBlank()).apply {
+                if (reasoningSummary.isNotBlank() || toolSteps.isNotEmpty()) put("processId", "${run.sourceId}:${run.sourceRevision}")
                 if (reasoningSummary.isNotBlank()) put("reasoningSummary", reasoningSummary)
                 if (toolSteps.isNotEmpty()) put("toolSteps", JSONArray(toolSteps.map(ConversationToolStep::json)))
             })

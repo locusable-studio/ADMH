@@ -50,7 +50,7 @@ internal object ConversationCoordinator {
             oldest = oldest.takeIf { session == windowSession })
         val messages = page.messages.mapTo(mutableListOf()) {
             Message(it.text, it.fromUser, key = "event:${it.position}", at = it.at,
-                reasoningSummary = it.reasoningSummary, toolSteps = it.toolSteps)
+                reasoningSummary = it.reasoningSummary, toolSteps = it.toolSteps, processId = it.processId)
         }
         if (current?.agentSessionId == session) {
             val root = metadata(context, current.id)
@@ -75,7 +75,7 @@ internal object ConversationCoordinator {
     internal data class Message(val text: String, val fromUser: Boolean,
         val references: List<com.locusable.admh.domain.conversation.NoteReference> = emptyList(), val key: String = "",
         val at: Long = 0L, val reasoningSummary: String = "",
-        val toolSteps: List<com.locusable.admh.domain.conversation.ConversationToolStep> = emptyList())
+        val toolSteps: List<com.locusable.admh.domain.conversation.ConversationToolStep> = emptyList(), val processId: String = "")
 
     internal fun messages(context: Context): List<Message> {
         val history = history(context)

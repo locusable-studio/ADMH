@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -88,6 +89,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         }
     }
     val scope = rememberCoroutineScope()
+    var expandedProcesses by rememberSaveable(content.historySession) { mutableStateOf(arrayListOf<String>()) }
     val current = content.conversation
     val running = current?.aiState == "pending"
     val approval = content.approval
@@ -111,7 +113,8 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     }
     val messages = content.completedMessages + content.conversationMessages +
         if (status != null && current != null) listOf(ConversationMessage(status, false, key = "status:${current.id}",
-            reasoningSummary = liveReasoning.orEmpty(), toolSteps = liveToolSteps))
+            reasoningSummary = liveReasoning.orEmpty(), toolSteps = liveToolSteps,
+            processId = "${current.id}:${current.revision}"))
         else emptyList()
     val scroll = remember { androidx.compose.foundation.lazy.LazyListState() }
     val showScrollToBottom by remember { derivedStateOf { scroll.canScrollBackward } }
@@ -274,7 +277,13 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                             val processRunning = running && message.key == "status:${current?.id}"
                             val reasoning = message.reasoningSummary.takeIf { showReasoning && !message.fromUser }.orEmpty()
                             if (reasoning.isNotBlank() || message.toolSteps.isNotEmpty()) {
-                                ConversationProcess(message.toolSteps, reasoning, processRunning)
+                                val processId = message.processId.ifBlank { messageKeys[messageKeys.lastIndex - index] }
+                                val expanded = processId in expandedProcesses
+                                ConversationProcess(message.toolSteps, reasoning, processRunning, expanded) {
+                                    expandedProcesses = ArrayList(expandedProcesses).apply {
+                                        if (expanded) remove(processId) else add(processId)
+                                    }
+                                }
                             }
                             if (message.text.isNotBlank()) com.locusable.admh.ui.components.ConversationBubble(message.fromUser) {
                                 ConversationMessageText(message.text, message.fromUser,
@@ -359,7 +368,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                     shape = CircleShape,
                     color = if (actionEnabled) colors.primary else colors.onSurface.copy(alpha = 0.12f),
                     contentColor = if (actionEnabled) colors.onPrimary else colors.onSurface.copy(alpha = 0.38f),
-                    modifier = Modifier.size(52.dp).testTag(if (running) "chat-stop" else "chat-send")
+                    modifier = Modifier.size(52.dp).clip(CircleShape).testTag(if (running) "chat-stop" else "chat-send")
                         .combinedClickable(
                             enabled = actionEnabled,
                             role = Role.Button,

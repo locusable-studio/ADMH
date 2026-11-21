@@ -1,6 +1,5 @@
 package com.locusable.admh.ui.assistant
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,15 +10,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -28,18 +22,20 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
+import com.locusable.admh.ui.components.disclosureClick
 import com.locusable.admh.domain.conversation.ConversationToolStep
 
 @Composable
-internal fun ConversationProcess(steps: List<ConversationToolStep>, reasoning: String, running: Boolean) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+internal fun ConversationProcess(
+    steps: List<ConversationToolStep>, reasoning: String, running: Boolean,
+    expanded: Boolean, onToggle: () -> Unit,
+) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth().clickable(
-                role = Role.Button,
-                onClickLabel = appText(if (expanded) R.string.collapse_content else R.string.expand_content),
-            ) { expanded = !expanded }.heightIn(min = 48.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).disclosureClick(
+                appText(if (expanded) R.string.collapse_content else R.string.expand_content), onToggle,
+            ),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
