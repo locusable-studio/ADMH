@@ -44,9 +44,7 @@ internal object AmbientRecorder {
             } else if (!state.value.recording) mutableState.value = CaptureState(error = prefs(context).getString("error", "").orEmpty())
             if (!state.value.recording) AmbientChunk.finishInterruptedSessions(context)
             if (AmbientChunk.pending(context).isNotEmpty()) {
-                com.locusable.admh.work.WorkQueue.enqueue<AmbientTranscriptionWorker>(
-                    context, "ambient-transcription-recovery", data = androidx.work.workDataOf("recover" to true)
-                )
+                AmbientChunk.enqueueTranscription(context)
             }
         } finally { recoveryCompleted.complete(Unit) }
     }
@@ -76,7 +74,9 @@ class AmbientCaptureService : Service() {
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
-    private var explicitStop = false
+    @Volatile private var explicitStop = false
+    private val recorderLock = Any()
+    private var activeRecorder: AudioRecord? = null
     private var wake: PowerManager.WakeLock? = null
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -88,7 +88,7 @@ class AmbientCaptureService : Service() {
             AmbientRecorder.rememberEnabled(this, false)
             explicitStop = true
             AmbientRecorder.mutableState.value = AmbientRecorder.state.value.copy(stopping = true)
-            job?.cancel() ?: finish("")
+            if (job == null) finish("") else cancelCapture()
             return START_NOT_STICKY
         }
         if (job?.isActive == true) return START_NOT_STICKY
@@ -138,8 +138,15 @@ class AmbientCaptureService : Service() {
             wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:ambient")
                 .apply { setReferenceCounted(false); acquire(30 * 60_000L) }
             var renewed = SystemClock.elapsedRealtime()
-            recorder.startRecording()
-            check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+            val transcriptionInterval = 15 * 60_000L
+            var nextTranscription = renewed + transcriptionInterval
+            val captureContext = currentCoroutineContext()
+            synchronized(recorderLock) {
+                captureContext.ensureActive()
+                recorder.startRecording()
+                check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                activeRecorder = recorder
+            }
             AmbientRecorder.persist(this, true)
             AmbientRecorder.mutableState.value = CaptureState(recording = true, startedAt = System.currentTimeMillis())
             val buffer = ShortArray(1600)
@@ -154,22 +161,21 @@ class AmbientCaptureService : Service() {
                 val boundary = SpeechSegmenter.create(this)
                 var deadline = SystemClock.elapsedRealtime() + AmbientChunk.MAX_DURATION_MILLIS
                 try {
-                while (count < AmbientChunk.MAX_SAMPLES && SystemClock.elapsedRealtime() < deadline) {
+                while (count < AmbientChunk.MAX_SAMPLES && SystemClock.elapsedRealtime() < minOf(deadline, nextTranscription)) {
                     currentCoroutineContext().ensureActive()
-                    val size = recorder.read(buffer, 0, minOf(buffer.size, AmbientChunk.MAX_SAMPLES - count), AudioRecord.READ_NON_BLOCKING)
+                    val size = recorder.read(buffer, 0, minOf(buffer.size, AmbientChunk.MAX_SAMPLES - count), AudioRecord.READ_BLOCKING)
+                    if (size <= 0) currentCoroutineContext().ensureActive()
                     check(size >= 0) { appText(R.string.capture_interrupted) }
                     if (size > 0 && SpeakerEnrollment.route(buffer,size)) {
                         if (!enrolling) {
                             enrolling = true
                             break
                         }
-                        delay(20)
                         continue
                     }
                     if (enrolling && !SpeakerEnrollment.isActive()) {
                         enrolling = false
                         checkNotNull(chunk).close()
-                        AmbientChunk.enqueue(this, checkNotNull(chunk).id)
                         chunk = AmbientChunk.create(this,session,System.currentTimeMillis()-size/16)
                         deadline = SystemClock.elapsedRealtime()+ AmbientChunk.MAX_DURATION_MILLIS
                     }
@@ -184,28 +190,45 @@ class AmbientCaptureService : Service() {
                     if (SystemClock.elapsedRealtime() - renewed >= 15 * 60_000L) {
                         wake?.acquire(30 * 60_000L); renewed = SystemClock.elapsedRealtime()
                     }
-                    delay(20)
                 }
                 } finally { boundary.close() }
+                currentCoroutineContext().ensureActive()
                 check((count > 0 || enrolling) && recorder.activeRecordingConfiguration?.isClientSilenced != true) { appText(R.string.capture_interrupted) }
                 if (!enrolling && !boundary.shouldFinishRecording) checkNotNull(chunk).markContinuation()
                 checkNotNull(chunk).close()
-                AmbientChunk.enqueue(this, checkNotNull(chunk).id)
                 chunk = null
+                val now = SystemClock.elapsedRealtime()
+                if (now >= nextTranscription) {
+                    AmbientChunk.enqueueTranscription(this)
+                    nextTranscription += ((now - nextTranscription) / transcriptionInterval + 1) * transcriptionInterval
+                }
             }
         } finally {
-            try { if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop() }
-            finally {
-                recorder.release()
-                chunk?.let { it.close(); AmbientChunk.enqueue(this, it.id) }
+            try {
+                synchronized(recorderLock) {
+                    activeRecorder = null
+                    try { if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop() }
+                    finally { recorder.release() }
+                }
+            } finally {
+                chunk?.close()
                 val end = AmbientChunk.create(this, session, System.currentTimeMillis())
                 end.close()
-                AmbientChunk.enqueue(this, end.id)
+                AmbientChunk.enqueueTranscription(this)
             }
         }
     }
-    override fun onDestroy() {
+    private fun cancelCapture() {
         job?.cancel()
+        synchronized(recorderLock) {
+            activeRecorder?.let {
+                if (it.recordingState == AudioRecord.RECORDSTATE_RECORDING) it.stop()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        cancelCapture()
         if (job == null) scope.cancel()
         else job?.invokeOnCompletion { scope.cancel() }
         super.onDestroy()
