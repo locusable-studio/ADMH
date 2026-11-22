@@ -1,6 +1,7 @@
 package com.locusable.admh.ai
 
 import com.locusable.admh.agent.ModelCallException
+import com.locusable.admh.agent.ContextTokens
 import com.locusable.admh.tools.JsonSchema
 import java.net.HttpURLConnection
 import java.net.URL
@@ -10,6 +11,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
 
 internal class AiHttpException(val status: Int, message: String, val code: String = "") : ModelCallException(message)
+
+internal class RequestContextLimitException : ModelCallException("请求超过 128,000 tokens 的上下文预算")
 
 object ResponsesClient {
     internal fun testRequest(config: AiConfig): JSONObject = JSONObject()
@@ -78,7 +81,12 @@ object ResponsesClient {
                 connection.setRequestProperty("Accept", if (onText == null) "application/json" else "text/event-stream")
                 val body = requestBody(request)
                 if (onText != null) body.put("stream", true)
-                val bytes = body.toString().toByteArray(Charsets.UTF_8)
+                val serialized = body.toString()
+                val outputBudget = body.optInt("max_output_tokens", ContextTokens.DEFAULT_TASK_OUTPUT_TOKENS)
+                if (ContextTokens.request(body, serialized) + outputBudget > ContextTokens.CONTEXT_WINDOW) {
+                    throw RequestContextLimitException()
+                }
+                val bytes = serialized.toByteArray(Charsets.UTF_8)
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
                 continuation.context.ensureActive()
@@ -128,13 +136,14 @@ object ResponsesClient {
                 ResponseUsage.record(request, response)
                 continuation.resumeWith(Result.success(result))
             } catch (error: Throwable) {
-                ResponseUsage.record(request, response, error)
+                if (error !is RequestContextLimitException) ResponseUsage.record(request, response, error)
                 continuation.resumeWith(Result.failure(error))
             } finally { connection.disconnect() }
         })
     }
 
     fun userMessage(error: Exception): String = when (error) {
+        is RequestContextLimitException, is com.locusable.admh.agent.AgentRequestLimitException -> error.message.orEmpty()
         is java.net.SocketTimeoutException -> "连接超时，请稍后重试"
         is java.io.IOException -> "网络连接失败，请检查服务地址和网络"
         is IllegalStateException, is IllegalArgumentException -> error.message ?: "AI 配置或响应异常"

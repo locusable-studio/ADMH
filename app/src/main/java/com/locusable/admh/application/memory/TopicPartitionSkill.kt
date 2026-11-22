@@ -1,6 +1,7 @@
 package com.locusable.admh.application.memory
 
 
+import com.locusable.admh.domain.memory.MEMORY_REQUESTS_PER_BATCH
 import com.locusable.admh.AppLanguage
 import com.locusable.admh.ai.*
 import com.locusable.admh.ai.AiConfig
@@ -41,6 +42,6 @@ internal object TopicPartitionSkill {
             validateTopicDrafts(batch,drafts)
             drafts
         }
-        return runTaskAgent(config, input, skill, execution = execution, fixedInput = true, request = request)
+        return runTaskAgent(config, input, skill, execution = execution.copy(maxRequests = MEMORY_REQUESTS_PER_BATCH), fixedInput = true, request = request)
     }
 }

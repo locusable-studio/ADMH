@@ -28,7 +28,7 @@ internal object SessionCompaction {
                 require((start..end).all { nodes[it].position == sources.getInt(it - start) })
                 nodes.subList(start, end + 1).clear()
                 nodes.add(start, Node(position, replacement.getJSONObject("message")))
-            } else if (!event.has("compaction") && !event.has("skill_catalog")) {
+            } else if (!event.has("compaction") && !event.has("skill_catalog") && !event.has("model_request_attempt")) {
                 nodes.add(Node(position, event))
             }
         }
@@ -66,7 +66,7 @@ internal object SessionCompaction {
         val initial = body()
         val budget = CONTEXT_WINDOW - initial.getInt("max_output_tokens")
         val threshold = minOf(CONTEXT_WINDOW * 8 / 10, budget - HEADROOM)
-        if (!overflow && requestTokens(initial) < threshold) return initial
+        if (!overflow && ContextTokens.request(initial) < threshold) return initial
         val retained = if (overflow) 0 else budget * 16 / 100
 
         suspend fun append(events: JSONArray) {
@@ -100,7 +100,7 @@ internal object SessionCompaction {
         }
 
         val prunedBody = body()
-        val prunedTokens = requestTokens(prunedBody)
+        val prunedTokens = ContextTokens.request(prunedBody)
         if (!overflow && prunedTokens < threshold) return prunedBody
         val lastEnd = (log.length() - 1 downTo 0).asSequence().map(log::getJSONObject)
             .firstOrNull { it.optString("compaction") == "end" }
@@ -108,7 +108,7 @@ internal object SessionCompaction {
             prunedTokens - lastEnd.optInt("inputTokens", 0) < FAILED_RETRY_GROWTH
         ) return prunedBody
         repeat(if (overflow) 1 else 2) {
-            if (it > 0 && requestTokens(body()) < threshold) return body()
+            if (it > 0 && ContextTokens.request(body()) < threshold) return body()
             var keepFrom = nodes.size
             var tokens = 0
             while (keepFrom > 0 && (keepFrom == nodes.size || tokens < retained)) {
@@ -126,7 +126,7 @@ internal object SessionCompaction {
             val compactionId = log.length()
             append(JSONArray().put(JSONObject().put("compaction", "start").put("id", compactionId)))
             val end = JSONObject().put("compaction", "end").put("id", compactionId)
-                .put("inputTokens", if (it == 0) prunedTokens else requestTokens(body()))
+                .put("inputTokens", if (it == 0) prunedTokens else ContextTokens.request(body()))
             var usage: JSONObject? = null
             val result = try {
                 val response = JSONObject(summarize(summaryRequest))
@@ -149,13 +149,6 @@ internal object SessionCompaction {
             replace(0, keepFrom - 1, result.first, result.second, end)
         }
         return body()
-    }
-
-    private fun requestTokens(request: JSONObject): Int {
-        val input = request.getJSONArray("input")
-        return ContextTokens.count(input.toString()) + input.length() * 8 +
-            ContextTokens.count(request.optString("instructions")) +
-            ContextTokens.count(request.optJSONArray("tools")?.toString().orEmpty())
     }
 
     private const val preamble = "This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint."

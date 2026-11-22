@@ -4,8 +4,8 @@ import java.time.Instant
 import java.time.ZoneId
 
 internal object MemoryCardBatch {
-    const val MAX_ROWS = 100
-    const val MAX_CHARACTERS = 20_000
+    const val MAX_ROWS = SUMMARY_BATCH_MAX_ROWS
+    const val MAX_CHARACTERS = SUMMARY_BATCH_MAX_CHARACTERS
 
     fun day(at: Long, zone: ZoneId = ZoneId.systemDefault()) = MemoryDay(Instant.ofEpochMilli(at).atZone(zone).toLocalDate(), zone)
 

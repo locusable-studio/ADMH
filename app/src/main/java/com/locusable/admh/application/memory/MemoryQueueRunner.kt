@@ -1,5 +1,6 @@
 package com.locusable.admh.application.memory
 
+import com.locusable.admh.domain.memory.MEMORY_BATCHES_PER_RUN
 import com.locusable.admh.data.memory.MemoryProcessingJob
 
 internal fun nextMemoryStage(stage: String): String = when(stage) {
@@ -14,7 +15,7 @@ internal suspend fun drainMemoryQueue(
     head: suspend () -> MemoryProcessingJob?,
     advance: suspend (MemoryProcessingJob) -> Unit,
     process: suspend (MemoryProcessingJob) -> Boolean,
-    maxBatches: Int = 24,
+    maxBatches: Int = MEMORY_BATCHES_PER_RUN,
 ): Boolean {
     require(maxBatches > 0)
     repeat(maxBatches) {
@@ -25,7 +26,7 @@ internal suspend fun drainMemoryQueue(
 }
 
 internal suspend fun drainMemoryBatches(
-    maxBatches: Int = 24,
+    maxBatches: Int = MEMORY_BATCHES_PER_RUN,
     next: suspend () -> Boolean,
 ): Boolean {
     require(maxBatches > 0)

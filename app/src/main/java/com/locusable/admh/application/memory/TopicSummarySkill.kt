@@ -1,6 +1,7 @@
 package com.locusable.admh.application.memory
 
 
+import com.locusable.admh.domain.memory.MEMORY_REQUESTS_PER_BATCH
 import com.locusable.admh.AppLanguage
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiProfile
@@ -27,6 +28,6 @@ internal object TopicSummarySkill {
         val skill = StructuredResultTool("summarize_topic", MemorySkillPrompts.topicSummary(AppLanguage.generationInstructions(), batch.last), schema) { json ->
             TopicText(json.getString("title").trim(),json.getString("summary").trim()).also { it.validate() }
         }
-        return runTaskAgent(config, input, skill, execution = execution, fixedInput = true, request = request)
+        return runTaskAgent(config, input, skill, execution = execution.copy(maxRequests = MEMORY_REQUESTS_PER_BATCH), fixedInput = true, request = request)
     }
 }

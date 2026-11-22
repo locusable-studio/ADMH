@@ -29,6 +29,15 @@ internal suspend fun <T : Any> runTaskAgent(
     var proposal: JSONObject? = null
     var prepared: JSONObject? = null
     val history = execution.history ?: if (fixedInput) JSONArray() else input
+    var requests = (0 until history.length()).count { history.getJSONObject(it).has("model_request_attempt") }
+    val call: suspend (JSONObject) -> String = { body ->
+        execution.maxRequests?.let { limit ->
+            if (requests >= limit) throw AgentRequestLimitException(limit)
+            history.put(JSONObject().put("model_request_attempt", ++requests))
+            execution.checkpoint(history)
+        }
+        request(config, AiProfile.GENERAL, body)
+    }
     val definitions = listOf(skill.skill) + skill.supportingSkills
     val skills = SkillRegistry(definitions)
     val taskRules = commit?.let { skills.instructions() }
@@ -130,7 +139,6 @@ internal suspend fun <T : Any> runTaskAgent(
                 hasLongTermMemory = execution.longTermMemory.isNotBlank()))
             .put("tools", tools.schemas()).put("parallel_tool_calls", false).put("tool_choice", "required")
             .put("include", JSONArray().put("reasoning.encrypted_content")) }
-        val call: suspend (JSONObject) -> String = { request(config, AiProfile.GENERAL, it) }
         val response = if (fixedInput) call(build(history))
         else SessionCompaction.complete(history, build, { events ->
             val snapshot = JSONArray(history.toString())

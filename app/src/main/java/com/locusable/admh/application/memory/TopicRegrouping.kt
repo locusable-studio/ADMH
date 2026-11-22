@@ -40,11 +40,13 @@ internal object TopicRegrouping {
             val evidence = if (previous == null) emptyList() else (priorRows.take(3) + priorRows.takeLast(12)).distinctBy { it.id }
             val intervening = if (previous == null) emptyList() else
                 rows.subList(positions.getValue(priorRows.last().id) + 1, offset)
-            val complete = intervening.size <= 24 && intervening.sumOf { it.text.length.toLong() } <= 12_000
+            val complete = intervening.size <= SUMMARY_BATCH_MAX_ROWS &&
+                intervening.sumOf { it.text.length.toLong() } <= SUMMARY_BATCH_MAX_CHARACTERS
             val interveningContext = if (complete) intervening else
                 (intervening.take(12) + intervening.takeLast(12)).distinctBy { it.id }.map { it.copy(text = it.text.take(500)) }
             val result = TopicPartitionSkill.partition(
-                TopicBatch(batchRows, previous, evidence, interveningContext, complete), config)
+                TopicBatch(batchRows, previous, evidence, interveningContext, complete), config,
+                execution = com.locusable.admh.application.agent.TaskExecution(commit = { _, _ -> }))
             result.forEach { draft ->
                 if (draft.continues) {
                     val last = drafts.removeAt(drafts.lastIndex)

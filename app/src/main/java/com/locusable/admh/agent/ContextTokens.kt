@@ -6,6 +6,7 @@ import com.knuddels.jtokkit.api.IntArrayList
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import org.json.JSONArray
+import org.json.JSONObject
 
 internal object ContextTokens {
     const val CONTEXT_WINDOW = 128_000
@@ -15,6 +16,9 @@ internal object ContextTokens {
     private val encoding by lazy { Encodings.newLazyEncodingRegistry().getEncoding(EncodingType.O200K_BASE) }
 
     fun count(text: String): Int = encoding.countTokensOrdinary(text)
+
+    fun request(body: JSONObject, serialized: String = body.toString()): Long =
+        count(serialized) + (body.optJSONArray("input")?.length() ?: 0) * 8L
 
     fun input(events: JSONArray): Int {
         val input = AgentTranscript.modelInput(events)

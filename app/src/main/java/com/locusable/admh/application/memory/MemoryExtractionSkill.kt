@@ -1,5 +1,6 @@
 package com.locusable.admh.application.memory
 
+import com.locusable.admh.domain.memory.MEMORY_REQUESTS_PER_BATCH
 import android.content.Context
 import androidx.work.*
 import com.locusable.admh.ai.*
@@ -69,6 +70,6 @@ internal object MemoryExtractionSkill {
             DraftPreparer.prepare(context, CardRecord("source", File("unused"), text, startedAt), draft)
         }
         return runTaskAgent(config, input, skill, context = mapOf("sources" to memories,
-            "existing_cards" to JSONArray(existing.map { (id, root) -> JSONObject(root.toString()).put("id", id) })), execution = execution, request = request)
+            "existing_cards" to JSONArray(existing.map { (id, root) -> JSONObject(root.toString()).put("id", id) })), execution = execution.copy(maxRequests = MEMORY_REQUESTS_PER_BATCH), request = request)
     }
 }

@@ -1,6 +1,7 @@
 package com.locusable.admh.application.memory
 
 
+import com.locusable.admh.domain.memory.MEMORY_REQUESTS_PER_BATCH
 import com.locusable.admh.AppLanguage
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiProfile
@@ -36,6 +37,6 @@ internal object DailySummarySkill {
             result.also { com.locusable.admh.domain.memory.DailySummaryValidation.validate(batch, it) }
         }
         return runTaskAgent(config, input, skill,
-            fixedInput = true, execution = execution.copy(maxSteps = execution.maxSteps ?: 3), request = request)
+            fixedInput = true, execution = execution.copy(maxRequests = MEMORY_REQUESTS_PER_BATCH), request = request)
     }
 }

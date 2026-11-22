@@ -1,5 +1,6 @@
 package com.locusable.admh.application.memory
 
+import com.locusable.admh.domain.memory.MEMORY_BATCHES_PER_RUN
 import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
@@ -33,7 +34,7 @@ class NightlyDailySummaryWorker(context: Context, params: WorkerParameters) : Co
         val configRevision = AiSettings.changes.value
         val config = AiSettings.load(context)
         DailyMemoryStore.enqueueNightly(context, scheduledDay, cutoff)
-        repeat(64) {
+        repeat(MEMORY_BATCHES_PER_RUN) {
             val batch = DailyMemoryStore.next(context, cutoff) ?: return Result.success()
             val journal = ProcessingCheckpoint(context, "daily-narrative:${batch.day}:${batch.revision}:${batch.cursorAt}:${batch.cursorId}")
             try {

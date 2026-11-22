@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import androidx.work.ListenableWorker.Result
 import com.locusable.admh.agent.AgentPausedException
+import com.locusable.admh.agent.AgentRequestLimitException
+import com.locusable.admh.ai.RequestContextLimitException
 import com.locusable.admh.agent.AgentTurnLimitException
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiSettings
@@ -30,6 +32,12 @@ internal suspend fun runMemoryAgentWork(
         Result.success()
     } catch (error: CancellationException) {
         throw error
+    } catch (error: AgentRequestLimitException) {
+        Log.w(tag, error.message.orEmpty())
+        Result.failure()
+    } catch (error: RequestContextLimitException) {
+        Log.w(tag, error.message.orEmpty())
+        Result.failure()
     } catch (_: AgentTurnLimitException) {
         Log.w(tag, "Agent reached turn limit")
         Result.failure()

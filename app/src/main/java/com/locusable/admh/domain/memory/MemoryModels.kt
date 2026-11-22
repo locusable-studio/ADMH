@@ -13,6 +13,8 @@ internal data class SummaryStatus(val pending: Boolean = false, val error: Strin
 
 internal const val SUMMARY_BATCH_MAX_ROWS = 250
 internal const val SUMMARY_BATCH_MAX_CHARACTERS = 32_000
+internal const val MEMORY_BATCHES_PER_RUN = 64
+internal const val MEMORY_REQUESTS_PER_BATCH = 3
 internal const val TOPIC_SILENCE_MILLIS = 15 * 60_000L
 internal data class MemoryTopic(val id: String, val title: String, val summary: String, val startedAt: Long, val endedAt: Long, val revision: Int, val closed: Boolean = false, val provisionalTitle: String = "") { val displayTitle: String get() = title.ifBlank { provisionalTitle } }
 internal data class MemoryTimelineEntry(val id: String, val startedAt: Long, val memory: MemorySegment? = null, val topic: MemoryTopic? = null, val hiddenByShortFilter: Boolean = false, val transcriptParts: List<MemorySegment> = emptyList(), val hasContent: Boolean = true)

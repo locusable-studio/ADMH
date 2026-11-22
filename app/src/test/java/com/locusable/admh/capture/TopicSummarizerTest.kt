@@ -2,6 +2,8 @@ package com.locusable.admh.capture
 
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.application.memory.TopicPartitionSkill
+import com.locusable.admh.application.agent.TaskExecution
+import com.locusable.admh.agent.AgentRequestLimitException
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.TopicBatch
 import kotlinx.coroutines.runBlocking
@@ -23,11 +25,21 @@ class TopicSummarizerTest {
         return toolResponse("partition_topics", json)
     }
     @Test fun invalidOutputNeverReturnsPartiallyAcceptedTopics() = runBlocking {
-        var calls=0
-        try {
-            TopicPartitionSkill.partition(batch,config, execution = com.locusable.admh.application.agent.TaskExecution(maxSteps = 12)) { _,_,body -> calls++; response(body, listOf("invented")) }
-            fail("Invalid evidence must not be accepted")
-        } catch(_: com.locusable.admh.agent.AgentPausedException) { }
-        assertEquals(12,calls)
+        var calls = 0
+        var saved = JSONArray()
+        val request: suspend (AiConfig, com.locusable.admh.ai.AiProfile, JSONObject) -> String = { _, _, body ->
+            calls++
+            assertFalse(body.toString().contains("model_request_attempt"))
+            response(body, listOf("invented"))
+        }
+        repeat(2) {
+            try {
+                TopicPartitionSkill.partition(batch, config, execution = TaskExecution(
+                    history = JSONArray(saved.toString()), checkpoint = { saved = JSONArray(it.toString()) },
+                ), request = request)
+                fail("Invalid evidence must not be accepted")
+            } catch (_: AgentRequestLimitException) { }
+            assertEquals(3, calls)
+        }
     }
 }
