@@ -8,6 +8,8 @@ import com.locusable.admh.domain.memory.DailyMemoryBatch
 import com.locusable.admh.domain.memory.DailyMemorySummary
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_ROWS
+import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_CHARACTERS
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,7 +27,6 @@ internal fun SQLiteDatabase.createDailyMemorySummaries() {
 }
 
 internal object DailyMemoryStore {
-    private const val BATCH_SIZE = 500
     val changes = MutableStateFlow(0L)
     suspend fun read(context: Context, day: MemoryDay): DailyMemorySummary? = SessionStore.read(context) { db ->
         db.rawQuery("SELECT cutoff,state,result,error FROM memory_day_summary WHERE day=? AND zone=?",arrayOf(day.date.toString(),day.zone.id)).use {
@@ -69,14 +70,14 @@ internal object DailyMemoryStore {
             val cutoff=c.getLong(2); val maxRowId=c.getLong(3); val at=c.getLong(5); val id=c.getString(6)
             val candidates=db.rawQuery("""SELECT id FROM ambient_memory WHERE started_at>=? AND started_at<? AND ended_at<=? AND rowid<=?
                 AND (started_at>? OR (started_at=? AND id>?)) ORDER BY started_at,id LIMIT ?""",
-                arrayOf(day.start.toString(),day.end.toString(),cutoff.toString(),maxRowId.toString(),at.toString(),at.toString(),id,(BATCH_SIZE + 1).toString())).use { rows ->
+                arrayOf(day.start.toString(),day.end.toString(),cutoff.toString(),maxRowId.toString(),at.toString(),at.toString(),id,(SUMMARY_BATCH_MAX_ROWS + 1).toString())).use { rows ->
                 buildList { while(rows.moveToNext()) add(checkNotNull(MemoryStore.read(db,rows.getString(0)))) }
             }
             check(candidates.isNotEmpty())
             val selected=mutableListOf<MemorySegment>()
             var characters=0
-            for(row in candidates.take(BATCH_SIZE)) {
-                if(selected.isNotEmpty() && characters+row.text.length>20_000) break
+            for(row in candidates.take(SUMMARY_BATCH_MAX_ROWS)) {
+                if(selected.isNotEmpty() && characters + row.text.length > SUMMARY_BATCH_MAX_CHARACTERS) break
                 selected+=row; characters+=row.text.length
             }
             DailyMemoryBatch(day,c.getLong(8),cutoff,maxRowId,c.getInt(4),at,id,

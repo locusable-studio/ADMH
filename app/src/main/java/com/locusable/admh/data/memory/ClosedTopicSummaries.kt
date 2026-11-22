@@ -6,6 +6,8 @@ import com.locusable.admh.data.inTransaction
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.ClosedTopicBatch
 import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_ROWS
+import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_CHARACTERS
 import com.locusable.admh.domain.memory.TopicText
 import com.locusable.admh.domain.memory.topicSummarySource
 import org.json.JSONObject
@@ -30,36 +32,22 @@ internal object ClosedTopicSummaries {
             SELECT m.id FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id
             WHERE s.topic_id=? AND (m.started_at>? OR (m.started_at=? AND m.id>?))
             ORDER BY m.started_at,m.id LIMIT ?
-        """.trimIndent(), arrayOf(topic.id,at.toString(),at.toString(),id,if (previous == null) "-1" else "61")).use { c ->
+        """.trimIndent(), arrayOf(topic.id, at.toString(), at.toString(), id, (SUMMARY_BATCH_MAX_ROWS + 1).toString())).use { cursor ->
             buildList {
-                var tokens = 0L
-                while (c.moveToNext()) {
-                    val row = checkNotNull(MemoryStore.read(db,c.getString(0)))
-                    add(row)
-                    if (previous == null) {
-                        tokens += ContextTokens.count(JSONObject.quote(row.topicSummarySource(topic.startedAt).toString())) + 1L
-                        if (tokens > SOURCE_TOKEN_BUDGET) {
-                            // Keep only enough rows to choose the fallback batch and detect continuation.
-                            while (size < 61 && c.moveToNext()) {
-                                add(checkNotNull(MemoryStore.read(db,c.getString(0))))
-                            }
-                            return@buildList
-                        }
-                    }
-                }
-                if (previous == null && isNotEmpty()) {
-                    return@locked ClosedTopicBatch(topic, toList(), null, at, id, last = true)
-                }
+                while (cursor.moveToNext()) add(checkNotNull(MemoryStore.read(db, cursor.getString(0))))
             }
         }
         check(candidates.isNotEmpty())
         val rows = mutableListOf<MemorySegment>()
         var tokens = 0
-        for (row in candidates.take(60)) {
+        var characters = 0
+        for (row in candidates.take(SUMMARY_BATCH_MAX_ROWS)) {
             val size = ContextTokens.count(JSONObject.quote(row.topicSummarySource(topic.startedAt).toString())) + 1
-            if (rows.isNotEmpty() && tokens + size > SOURCE_TOKEN_BUDGET) break
+            if (rows.isNotEmpty() && (tokens + size > SOURCE_TOKEN_BUDGET ||
+                        characters + row.text.length > SUMMARY_BATCH_MAX_CHARACTERS)) break
             rows += row
             tokens += size
+            characters += row.text.length
         }
         ClosedTopicBatch(topic,rows,previous,at,id,rows.size == candidates.size)
     }

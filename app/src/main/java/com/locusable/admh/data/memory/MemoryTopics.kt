@@ -8,7 +8,8 @@ import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.MemoryTimelineEntry
 import com.locusable.admh.domain.memory.MemoryTopic
-import com.locusable.admh.domain.memory.TOPIC_BATCH_SIZE
+import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_ROWS
+import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_CHARACTERS
 import com.locusable.admh.domain.memory.TOPIC_SILENCE_MILLIS
 import com.locusable.admh.domain.memory.TopicBatch
 import com.locusable.admh.domain.memory.TopicDraft
@@ -100,7 +101,7 @@ internal object MemoryTopics {
     }
 
     suspend fun next(context: Context, cutoff: Long): TopicBatch? = SessionStore.locked(context) { db ->
-        val rows = db.rawQuery("SELECT m.id FROM ambient_memory m WHERE m.ended_at<=? AND NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id) AND NOT EXISTS (SELECT 1 FROM memory_topic_standalone u WHERE u.memory_id=m.id) ORDER BY m.started_at,m.rowid LIMIT ?", arrayOf(cutoff.toString(), (TOPIC_BATCH_SIZE + 1).toString())).use { c ->
+        val rows = db.rawQuery("SELECT m.id FROM ambient_memory m WHERE m.ended_at<=? AND NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id) AND NOT EXISTS (SELECT 1 FROM memory_topic_standalone u WHERE u.memory_id=m.id) ORDER BY m.started_at,m.rowid LIMIT ?", arrayOf(cutoff.toString(), (SUMMARY_BATCH_MAX_ROWS + 1).toString())).use { c ->
             buildList { while(c.moveToNext()) add(checkNotNull(MemoryStore.read(db,c.getString(0)))) }
         }
         if (rows.isEmpty()) return@locked null
@@ -115,9 +116,9 @@ internal object MemoryTopics {
             if (selected.isNotEmpty()) {
                 endsAtSilence = row.startedAt - coveredThrough >= TOPIC_SILENCE_MILLIS &&
                     row.startedAt - (db.latestDialogueEnd(row.startedAt) ?: coveredThrough) >= TOPIC_SILENCE_MILLIS
-                if (endsAtSilence || selected.size == TOPIC_BATCH_SIZE ||
+                if (endsAtSilence || selected.size == SUMMARY_BATCH_MAX_ROWS ||
                     java.time.Instant.ofEpochMilli(row.startedAt).atZone(zone).toLocalDate() != firstDay ||
-                    length + row.text.length > 20_000) break
+                    length + row.text.length > SUMMARY_BATCH_MAX_CHARACTERS) break
             }
             selected += row
             length += row.text.length

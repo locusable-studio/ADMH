@@ -5,7 +5,8 @@ import androidx.work.ExistingWorkPolicy
 import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.data.memory.MemoryTopics
 import com.locusable.admh.domain.memory.MemoryTopic
-import com.locusable.admh.domain.memory.TOPIC_BATCH_SIZE
+import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_ROWS
+import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_CHARACTERS
 import com.locusable.admh.domain.memory.TOPIC_SILENCE_MILLIS
 import com.locusable.admh.domain.memory.TopicBatch
 import com.locusable.admh.domain.memory.TopicDraft
@@ -23,8 +24,8 @@ internal object TopicRegrouping {
         while (offset < rows.size) {
             check(settingsRevision == AiSettings.changes.value)
             var characters = 0L
-            val batchRows = rows.subList(offset, minOf(rows.size, offset + TOPIC_BATCH_SIZE)).takeWhile { row ->
-                val fits = characters == 0L || characters + row.text.length <= 20_000
+            val batchRows = rows.subList(offset, minOf(rows.size, offset + SUMMARY_BATCH_MAX_ROWS)).takeWhile { row ->
+                val fits = characters == 0L || characters + row.text.length <= SUMMARY_BATCH_MAX_CHARACTERS
                 if (fits) characters += row.text.length
                 fits
             }
