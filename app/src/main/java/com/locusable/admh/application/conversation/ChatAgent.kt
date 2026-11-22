@@ -213,7 +213,8 @@ internal class ChatAgent(
                 "rename_topic" -> "title"
                 else -> "query"
             }
-            ConversationToolStep(call.name, call.arguments.optString(detailField).trim().take(120))
+            ConversationToolStep(call.name, call.arguments.optString(detailField).trim().take(120),
+                reasoningOffset = reasoningSummary.length)
         }
         if (step != null) previewStream().publish("", reasoningSummary, toolSteps + step)
         val result = try {

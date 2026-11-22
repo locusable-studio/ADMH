@@ -2,7 +2,11 @@ package com.locusable.admh
 
 import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -35,6 +39,23 @@ class SettingsRouteHeaderTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun heading(title: String) = compose.onNode(hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+
+    @Test fun tappingTokenUsageDateDoesNotReachHome() {
+        var homeTaps = 0
+        compose.setContent {
+            AdmhTheme {
+                AppContent(true, emptyList(), {}, {}, initialSettings = true,
+                    home = { _, _, _, _ -> Box(Modifier.fillMaxSize().clickable { homeTaps++ }) })
+            }
+        }
+        val title = appText(R.string.token_usage)
+        compose.onNodeWithText(title).performScrollTo().performClick()
+        val date = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+            .withLocale(AppLanguage.locale()).format(LocalDate.now())
+        compose.onNodeWithText(date).performTouchInput { click() }
+        heading(title).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, homeTaps) }
+    }
 
     @Test fun tokenUsageImportsOlderRecordsAndFiltersByPeriod() {
         val root = kotlin.io.path.createTempDirectory(compose.activity.cacheDir.toPath(), "token-usage-").toFile()

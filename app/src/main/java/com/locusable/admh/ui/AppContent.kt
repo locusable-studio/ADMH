@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -92,7 +93,8 @@ key(settings, profile, settingsPage) {
 val displaySettings = settings
 val displayProfile = profile
 val displayPage = settingsPage
-Box(Modifier.fillMaxSize().graphicsLayer {
+// Keep taps on the detail surface from reaching the home content behind it.
+Box(Modifier.fillMaxSize().pointerInput(Unit) { kotlinx.coroutines.awaitCancellation() }.graphicsLayer {
     val progress = backProgress.value
     scaleX = 1f - 0.08f * progress
     scaleY = scaleX

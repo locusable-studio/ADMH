@@ -41,7 +41,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                         TopicSummaryWorker.enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
                         true
                     } else {
-                        val journal = ProcessingCheckpoint(applicationContext, "partition-v3:${batch.previous?.id}:${batch.previous?.revision}:${batch.endsAtSilence}:${batch.memories.map { it.id }}")
+                        val journal = ProcessingCheckpoint(applicationContext, "partition-v4:${batch.previous?.id}:${batch.previous?.revision}:${batch.endsAtSilence}:${batch.memories.map { it.id }}")
                         val diagnostics = TopicPartitionDiagnostics(applicationContext, journal.id, job.id, batch.memories.size)
                         var validated = false
                         val topics = TopicPartitionSkill.partition(batch, config, request = { ai, profile, request ->
@@ -97,6 +97,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
             WorkQueue.enqueue<MemoryProcessingWorker>(context, "memory-processing-recovery", policy, network = true)
         }
         fun schedule(context: Context) {
+            NightlyDailySummaryWorker.schedule(context)
             val work = WorkManager.getInstance(context)
             work.enqueueUniquePeriodicWork("memory-processing-queue",ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<MemoryProcessingWorker>(MEMORY_PROCESSING_INTERVAL_MINUTES,TimeUnit.MINUTES)

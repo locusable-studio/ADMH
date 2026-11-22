@@ -24,14 +24,9 @@ class DailyMemorySummarizerTest {
     @Test fun summaryIncludesRawEvidenceEvenWhenTopicHasNotClosed() = runBlocking {
         var calls=0
         val config=AiConfig("https://example.test/v1","test","scripted",true)
-        val output=DailySummarySkill.summarize(batch,config) { _,_,body ->
+        val output=DailySummarySkill.summarize(batch, config, execution = com.locusable.admh.application.agent.TaskExecution(commit = { _, _ -> })) { _,_,body ->
             calls++
-if (calls == 1) return@summarize toolResponse("skill", JSONObject().put("name", "summarize_day"))
-val messages = body.getJSONArray("input")
-val loaded = (0 until messages.length()).map { messages.getJSONObject(it) }
-    .filter { it.optString("type") == "function_call_output" }
-    .map { JSONObject(it.getString("output")) }.first { it.has("name") }
-val instructions = loaded.getString("content")
+            val instructions = body.getString("instructions")
 
             assertTrue(instructions.contains("body 只使用连贯的自然段"))
             assertTrue(instructions.contains("没有固定章节数量和最低字数"))
@@ -46,9 +41,9 @@ val instructions = loaded.getString("content")
             assertEquals("2026-11-16",input.getString("date"))
             assertEquals("Asia/Shanghai",input.getString("timezone"))
             assertEquals("source",input.getJSONArray("sources").getJSONObject(0).getString("id"))
-            if (validated(body)) toolResponse("finish", JSONObject()) else response(if(calls==2) result("invented") else result("source"))
+            response(if (calls == 1) result("invented") else result("source"))
         }
-        assertEquals(4,calls)
+        assertEquals(2,calls)
         assertEquals("source",output.getJSONArray("highlights").getJSONObject(0).getJSONArray("sources").getString(0))
     }
 

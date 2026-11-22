@@ -139,7 +139,10 @@ internal object MemoryTopics {
             }
         }
         val recent = evidenceRows("DESC", 12).reversed()
-        val previous = candidate?.takeIf { first.startedAt >= (recent.lastOrNull()?.startedAt ?: it.endedAt) }
+                val previous = candidate?.takeIf {
+            first.startedAt >= (recent.lastOrNull()?.startedAt ?: it.endedAt) &&
+                first.startedAt - it.endedAt < TOPIC_SILENCE_MILLIS
+        }
         fun interveningRows(newestFirst: Boolean, limit: Int): List<MemorySegment> {
             if (previous == null || recent.isEmpty()) return emptyList()
             val order = if (newestFirst) "DESC" else "ASC"

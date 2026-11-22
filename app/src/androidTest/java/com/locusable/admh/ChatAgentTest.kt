@@ -149,6 +149,8 @@ class ChatAgentTest {
             }
             assertEquals("先查当前设置\n\n已核对设置", history.messages.last().reasoningSummary)
             assertEquals(listOf("completed", "completed"), history.messages.last().toolSteps.map { it.status })
+            assertEquals(listOf("先查当前设置".length, "先查当前设置\n\n已核对设置".length),
+                history.messages.last().toolSteps.map { it.reasoningOffset })
             assertEquals("${source.id}:${source.revision}", history.messages.last().processId)
         }
     }

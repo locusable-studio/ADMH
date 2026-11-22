@@ -48,9 +48,13 @@ internal fun ConversationProcess(
             )
         }
         if (!expanded) return@Column
-        if (reasoning.isNotBlank()) ReasoningSummaryRow(reasoning, running, color)
+        var reasoningCursor = 0
         val toolNameColor = MaterialTheme.colorScheme.primary
         steps.forEach { step ->
+            val end = (step.reasoningOffset ?: reasoning.length).coerceIn(reasoningCursor, reasoning.length)
+            val preceding = reasoning.substring(reasoningCursor, end).trim()
+            if (preceding.isNotEmpty()) ReasoningSummaryRow(preceding, running = false, color = color)
+            reasoningCursor = end
             val result = when (step.status) {
                 "" -> appText(R.string.chat_tool_in_progress)
                 "error" -> appText(R.string.chat_tool_failed)
@@ -71,6 +75,8 @@ internal fun ConversationProcess(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        val remaining = reasoning.substring(reasoningCursor).trim()
+        if (remaining.isNotEmpty()) ReasoningSummaryRow(remaining, running, color)
     }
 }
 

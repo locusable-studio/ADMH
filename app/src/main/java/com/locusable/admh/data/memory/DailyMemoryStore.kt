@@ -8,7 +8,6 @@ import com.locusable.admh.domain.memory.DailyMemoryBatch
 import com.locusable.admh.domain.memory.DailyMemorySummary
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemorySegment
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +25,7 @@ internal fun SQLiteDatabase.createDailyMemorySummaries() {
 }
 
 internal object DailyMemoryStore {
+    private const val BATCH_SIZE = 500
     val changes = MutableStateFlow(0L)
     suspend fun read(context: Context, day: MemoryDay): DailyMemorySummary? = SessionStore.read(context) { db ->
         db.rawQuery("SELECT cutoff,state,result,error FROM memory_day_summary WHERE day=? AND zone=?",arrayOf(day.date.toString(),day.zone.id)).use {
@@ -34,66 +34,52 @@ internal object DailyMemoryStore {
         }
     }
 
-    private fun request(db: SQLiteDatabase, day: MemoryDay, cutoff: Long, queueId: () -> Long): Boolean {
-        require(cutoff >= day.end)
+    private fun request(db: SQLiteDatabase, day: MemoryDay, cutoff: Long): Boolean {
+        require(cutoff >= day.start)
         var revision=0
         var count=-1L
         var maxRow=-1L
-        db.rawQuery("SELECT revision,source_count,max_rowid,state FROM memory_day_summary WHERE day=? AND zone=?",arrayOf(day.date.toString(),day.zone.id)).use {
+        var state = ""
+        db.rawQuery("SELECT revision,source_count,max_rowid,state,cutoff FROM memory_day_summary WHERE day=? AND zone=?",arrayOf(day.date.toString(),day.zone.id)).use {
             if(it.moveToFirst()) {
-                if(it.getString(3)=="pending") return false
+                state = it.getString(3)
+                if (it.getLong(4) == cutoff) return false
                 revision=it.getInt(0); count=it.getLong(1); maxRow=it.getLong(2)
             }
         }
         val snapshot=db.rawQuery("SELECT COUNT(*),COALESCE(MAX(rowid),0) FROM ambient_memory WHERE started_at>=? AND started_at<? AND ended_at<=?",
             arrayOf(day.start.toString(),day.end.toString(),cutoff.toString())).use { it.moveToFirst(); it.getLong(0) to it.getLong(1) }
-        if(snapshot.first==0L || (snapshot.first==count && snapshot.second==maxRow)) return false
+        if(snapshot.first==0L || (state == "ready" && snapshot.first==count && snapshot.second==maxRow)) return false
         db.execSQL("""INSERT INTO memory_day_summary(day,zone,queue_id,cutoff,source_count,max_rowid,revision,state)
             VALUES (?,?,?,?,?,?,?,'pending') ON CONFLICT(day,zone) DO UPDATE SET queue_id=excluded.queue_id,
             cutoff=excluded.cutoff,source_count=excluded.source_count,max_rowid=excluded.max_rowid,
             revision=excluded.revision,state='pending',cursor_at=-1,cursor_id='',draft=NULL,error=''
-        """.trimIndent(),arrayOf(day.date.toString(),day.zone.id,queueId(),cutoff,snapshot.first,snapshot.second,revision+1))
+        """.trimIndent(),arrayOf(day.date.toString(),day.zone.id,cutoff,cutoff,snapshot.first,snapshot.second,revision+1))
         return true
     }
 
-    suspend fun enqueueCompletedDays(context: Context, job: MemoryProcessingJob) = SessionStore.locked(context) { db ->
-        val zone=ZoneId.systemDefault()
-        val today=Instant.ofEpochMilli(job.cutoff).atZone(zone).toLocalDate()
-        val bounds=db.rawQuery("SELECT MIN(started_at),MAX(started_at) FROM ambient_memory WHERE ended_at<=?",arrayOf(job.cutoff.toString())).use {
-            it.moveToFirst()
-            if(it.isNull(0)) return@locked
-            Instant.ofEpochMilli(it.getLong(0)).atZone(zone).toLocalDate() to Instant.ofEpochMilli(it.getLong(1)).atZone(zone).toLocalDate()
-        }
-        var date=bounds.first
-        val last=minOf(bounds.second,today.minusDays(1))
-        var changed=false
-        db.inTransaction {
-            while(date<=last) {
-                changed=request(this,MemoryDay(date,zone),job.cutoff,{job.id}) || changed
-                date=date.plusDays(1)
-            }
-        }
-        if(changed) changes.value++
+    suspend fun enqueueNightly(context: Context, day: MemoryDay, cutoff: Long) = SessionStore.locked(context) { db ->
+        if (db.inTransaction { request(this, day, cutoff) }) changes.value++
     }
 
-    suspend fun next(context: Context, job: MemoryProcessingJob): DailyMemoryBatch? = SessionStore.locked(context) { db ->
-        db.rawQuery("SELECT day,zone,cutoff,max_rowid,revision,cursor_at,cursor_id,draft FROM memory_day_summary WHERE queue_id=? AND state='pending' ORDER BY day,zone LIMIT 1",arrayOf(job.id.toString())).use { c ->
+    suspend fun next(context: Context, scheduledCutoff: Long): DailyMemoryBatch? = SessionStore.locked(context) { db ->
+        db.rawQuery("SELECT day,zone,cutoff,max_rowid,revision,cursor_at,cursor_id,draft,queue_id FROM memory_day_summary WHERE queue_id<=? AND cutoff<=? AND state='pending' ORDER BY queue_id DESC,day DESC,zone DESC LIMIT 1",arrayOf(scheduledCutoff.toString(),scheduledCutoff.toString())).use { c ->
             if(!c.moveToFirst()) return@locked null
             val day=MemoryDay(LocalDate.parse(c.getString(0)),ZoneId.of(c.getString(1)))
             val cutoff=c.getLong(2); val maxRowId=c.getLong(3); val at=c.getLong(5); val id=c.getString(6)
             val candidates=db.rawQuery("""SELECT id FROM ambient_memory WHERE started_at>=? AND started_at<? AND ended_at<=? AND rowid<=?
-                AND (started_at>? OR (started_at=? AND id>?)) ORDER BY started_at,id LIMIT 61""",
-                arrayOf(day.start.toString(),day.end.toString(),cutoff.toString(),maxRowId.toString(),at.toString(),at.toString(),id)).use { rows ->
+                AND (started_at>? OR (started_at=? AND id>?)) ORDER BY started_at,id LIMIT ?""",
+                arrayOf(day.start.toString(),day.end.toString(),cutoff.toString(),maxRowId.toString(),at.toString(),at.toString(),id,(BATCH_SIZE + 1).toString())).use { rows ->
                 buildList { while(rows.moveToNext()) add(checkNotNull(MemoryStore.read(db,rows.getString(0)))) }
             }
             check(candidates.isNotEmpty())
             val selected=mutableListOf<MemorySegment>()
             var characters=0
-            for(row in candidates.take(60)) {
+            for(row in candidates.take(BATCH_SIZE)) {
                 if(selected.isNotEmpty() && characters+row.text.length>20_000) break
                 selected+=row; characters+=row.text.length
             }
-            DailyMemoryBatch(day,job.id,cutoff,maxRowId,c.getInt(4),at,id,
+            DailyMemoryBatch(day,c.getLong(8),cutoff,maxRowId,c.getInt(4),at,id,
                 if(c.isNull(7)) null else JSONObject(c.getString(7)),selected,selected.size==candidates.size)
         }
     }
@@ -124,7 +110,7 @@ internal object DailyMemoryStore {
     }.also { changes.value++ } }
 
     suspend fun failed(context: Context, batch: DailyMemoryBatch, message: String) = SessionStore.locked(context) { db ->
-        db.execSQL("UPDATE memory_day_summary SET error=? WHERE day=? AND zone=? AND revision=? AND state='pending'",
+        db.execSQL("UPDATE memory_day_summary SET state='failed',error=? WHERE day=? AND zone=? AND revision=? AND state='pending'",
             arrayOf(message.take(500),batch.day.date.toString(),batch.day.zone.id,batch.revision))
         changes.value++
     }

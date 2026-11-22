@@ -34,23 +34,14 @@ class GenerationLanguageTest {
             fun reply(name: String, arguments: JSONObject): String = JSONObject().put("status","completed")
                 .put("output", JSONArray().put(JSONObject().put("type","function_call").put("name",name)
                     .put("call_id",UUID.randomUUID().toString()).put("arguments",arguments.toString()))).toString()
-            val result = DailySummarySkill.summarize(batch, AiConfig("https://example.test/v1","test","scripted",true)) { _, _, request ->
+            val result = DailySummarySkill.summarize(batch, AiConfig("https://example.test/v1","test","scripted",true),
+                execution = com.locusable.admh.application.agent.TaskExecution(commit = { _, _ -> })) { _, _, request ->
                 assertTrue(request.getString("instructions").contains("Output language: en"))
-                when (++calls) {
-                    1 -> reply("skill",JSONObject().put("name","summarize_day"))
-                    2 -> {
-                        val input = request.getJSONArray("input")
-                        val loaded = (0 until input.length()).map { input.getJSONObject(it) }
-                            .filter { it.optString("type") == "function_call_output" }
-                            .map { JSONObject(it.getString("output")) }.first { it.has("name") }
-                        assertTrue(loaded.getString("content").contains("Output language: en"))
-                        reply("summarize_day",JSONObject().put("title","Database recovery")
-                            .put("body","Early morning discussion covered database recovery.").put("highlights",JSONArray()))
-                    }
-                    else -> reply("finish",JSONObject())
-                }
+                calls++
+                reply("summarize_day", JSONObject().put("title", "Database recovery")
+                    .put("body", "Early morning discussion covered database recovery.").put("highlights", JSONArray()))
             }
-            assertEquals(3,calls)
+            assertEquals(1,calls)
             assertEquals("Database recovery",result.getString("title"))
         } finally { manager.applicationLocales = previous }
     }
