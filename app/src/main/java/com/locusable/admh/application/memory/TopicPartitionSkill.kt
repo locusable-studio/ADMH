@@ -23,8 +23,10 @@ internal object TopicPartitionSkill {
     suspend fun partition(batch: TopicBatch, config: AiConfig,
         execution: TaskExecution<TopicPartition> = TaskExecution(),
         request: suspend (AiConfig, AiProfile, JSONObject) -> String = ResponsesClient::request): TopicPartition {
+        val evidence = JsonSchema.obj("id" to JsonSchema.string(), "quote" to JsonSchema.string())
         val schema = JsonSchema.obj("pending_from" to JsonSchema.string(), "topics" to JsonSchema.array(JsonSchema.obj(
             "sources" to JsonSchema.array(JsonSchema.string()),
+            "opening" to evidence, "response" to evidence,
             "title" to JsonSchema.string(),
             "continues_previous" to JSONObject().put("type", "boolean"))))
         val previous = batch.previous?.let { JSONObject()
@@ -40,7 +42,28 @@ internal object TopicPartitionSkill {
             val drafts=(0 until topics.length()).map { i ->
                 val t=topics.getJSONObject(i)
                 val ids=t.getJSONArray("sources")
-                TopicDraft((0 until ids.length()).map { ids.getString(it) },t.getBoolean("continues_previous"),t.getString("title").trim().also { require(it.isNotBlank()) { "Empty topic title" } })
+                val sources = (0 until ids.length()).map { ids.getString(it) }
+                val continues = t.getBoolean("continues_previous")
+                val opening = t.getJSONObject("opening")
+                val response = t.getJSONObject("response")
+                val openingId = opening.getString("id")
+                val responseId = response.getString("id")
+                val openingRows = if (continues) batch.context else batch.memories
+                val openingText = openingRows.firstOrNull { it.id == openingId }?.text
+                val responseText = batch.memories.firstOrNull { it.id == responseId }?.text
+                val firstQuote = opening.getString("quote").trim()
+                val nextQuote = response.getString("quote").trim()
+                require(continues || openingId in sources) { "Opening must belong to the topic" }
+                require(responseId in sources && (continues || sources.indexOf(openingId) <= sources.indexOf(responseId))) {
+                    "Response must follow the opening within the topic"
+                }
+                val start = openingText?.indexOf(firstQuote) ?: -1
+                val offset = if (openingId == responseId) start + firstQuote.length else 0
+                require(firstQuote.isNotEmpty() && nextQuote.isNotEmpty() && start >= 0 &&
+                    responseText != null && responseText.indexOf(nextQuote, offset) >= 0) {
+                    "Quote the opening and its subsequent response verbatim from their sources"
+                }
+                TopicDraft(sources,continues,t.getString("title").trim().also { require(it.isNotBlank()) { "Empty topic title" } })
             }
             validateTopicDrafts(batch, drafts)
             val pendingFrom = json.getString("pending_from").ifEmpty { null }

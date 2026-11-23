@@ -47,7 +47,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                         }
                         tailReuse == MemoryTopics.TailReuse.WAITING
                     } else {
-                        val journal = ProcessingCheckpoint(applicationContext, "partition-v5:${batch.previous?.id}:${batch.previous?.revision}:${batch.endsAtSilence}:${batch.memories.map { it.id }}")
+                        val journal = ProcessingCheckpoint(applicationContext, "partition-v6:${batch.previous?.id}:${batch.previous?.revision}:${batch.endsAtSilence}:${batch.memories.map { it.id }}")
                         val diagnostics = TopicPartitionDiagnostics(applicationContext, journal.id, job.id, batch.memories.size)
                         var validated = false
                         val partition = TopicPartitionSkill.partition(batch, config, request = { ai, profile, request ->

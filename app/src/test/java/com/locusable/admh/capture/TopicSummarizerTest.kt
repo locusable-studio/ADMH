@@ -20,6 +20,8 @@ class TopicSummarizerTest {
         if (validated(body)) return toolResponse("finish", JSONObject())
         val json=JSONObject().put("pending_from", "").put("topics",JSONArray(sources.map {
             JSONObject()
+                .put("opening", JSONObject().put("id", it.first()).put("quote", "今天能确认预算吗"))
+                .put("response", JSONObject().put("id", it.last()).put("quote", "下午先核对工期"))
                 .put("title","数据库讨论").put("sources",JSONArray(it)).put("continues_previous",false)
         }))
         return toolResponse("partition_topics", json)
