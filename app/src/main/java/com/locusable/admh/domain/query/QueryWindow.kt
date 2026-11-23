@@ -20,7 +20,7 @@ internal data class QueryWindow(val after: Long, val before: Long, val zone: Str
 
         fun resolve(args: JSONObject, now: Long, zone: String, current: QueryWindow? = null, previous: QueryWindow? = null): QueryWindow {
             val mode = args.optString("time_scope", if (args.has("after") || args.has("before")) "explicit" else "current")
-            val relative = mode in setOf("recent_days", "recent_weeks", "this_week", "last_week")
+            val relative = mode in setOf("today", "recent_days", "recent_weeks", "this_week", "last_week")
             require(!args.has("count") || mode in setOf("recent_days", "recent_weeks")) { "count仅用于recent_days/recent_weeks" }
             if (relative) {
                 require(!args.has("after") && !args.has("before")) { "相对时间不能同时指定after/before" }
@@ -28,6 +28,7 @@ internal data class QueryWindow(val after: Long, val before: Long, val zone: Str
                 val today = Instant.ofEpochMilli(now).atZone(timezone).toLocalDate()
                 val monday = today.minusDays(today.dayOfWeek.value.toLong() - 1)
                 val start = when (mode) {
+                    "today" -> today
                     "this_week" -> monday
                     "last_week" -> monday.minusWeeks(1)
                     else -> {

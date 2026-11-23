@@ -120,7 +120,7 @@ internal object ChatAgentProtocol {
             "finish" to JsonSchema.obj("message" to JsonSchema.string()),
             "cancel_task" to JsonSchema.obj("message" to JsonSchema.string())).onEach { (name, schema) ->
                 if (name in com.locusable.admh.domain.query.QueryWindow.searchTools) schema.getJSONObject("properties")
-                    .put("time_scope", JsonSchema.string("default", "explicit", "inherit", "all", "recent_days", "recent_weeks", "this_week", "last_week"))
+                    .put("time_scope", JsonSchema.string("default", "today", "explicit", "inherit", "all", "recent_days", "recent_weeks", "this_week", "last_week"))
                     .put("after", integer()).put("before", integer()).put("count", integer())
             }.filterKeys { includeInternal || it !in internalTools }
     }
@@ -139,7 +139,7 @@ internal object ChatAgentProtocol {
         .put("max_output_tokens", com.locusable.admh.agent.ContextTokens.CHAT_OUTPUT_TOKENS)
         .put("tools", advertisedTools)
         .put("tool_choice", "auto").put("parallel_tool_calls", false).put("include", JSONArray().put("reasoning.encrypted_content"))
-        .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), queryContext.toString(), skills(now, zone, queryContext).catalog()))
+        .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), JSONObject(queryContext.toString()).put("turn_local_time", java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString()).toString(), skills(now, zone, queryContext).catalog()))
         .put("input", AgentTranscript.withLongTermMemory(ResponsesCompatibility(config).input(history), longTermMemory))
 
     fun skills(now: Long, zone: String, queryContext: JSONObject = JSONObject()): SkillRegistry {

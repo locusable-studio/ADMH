@@ -11,6 +11,14 @@ class QueryWindowTest {
     private val now = at("2026-11-16T15:59:59Z")
     private val zone = "Asia/Shanghai"
 
+    @Test fun todayAfterMidnightUsesNewTurnInsteadOfPreviousSearch() {
+        val midnight = at("2026-11-16T16:00:00Z")
+        val previous = QueryWindow.default(midnight - 1, zone)
+        val today = QueryWindow.resolve(JSONObject().put("time_scope", "today"), midnight, zone, previous, previous)
+        assertEquals(midnight, today.after)
+        assertEquals(midnight + 1, today.before)
+    }
+
     @Test fun paginationAndFollowupPreserveWindowButNewQuestionResets() {
         val explicit = QueryWindow.resolve(JSONObject().put("after", 100).put("before", 200), now, zone)
         assertEquals(explicit, QueryWindow.resolve(JSONObject(), now + 60_000, zone, explicit))
