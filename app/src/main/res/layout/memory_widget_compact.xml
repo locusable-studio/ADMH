@@ -6,7 +6,8 @@
     android:clipToOutline="true"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="6dp">
+    android:paddingHorizontal="6dp"
+    android:paddingVertical="11dp">
 
     <FrameLayout
         android:id="@id/widget_heading"

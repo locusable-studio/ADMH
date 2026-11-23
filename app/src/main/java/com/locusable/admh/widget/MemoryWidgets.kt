@@ -20,14 +20,16 @@ import com.locusable.admh.appText
 import com.locusable.admh.data.AppStorage
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.domain.memory.MemoryDay
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.runBlocking
 
 internal enum class WidgetList(val title: Int, val empty: Int, val action: String, val icon: Int) {
-    TOPICS(R.string.widget_topics, R.string.memory_topics_empty, MainActivity.ACTION_OPEN_MEMORY, R.drawable.ic_mic),
-    RECOLLECTIONS(R.string.widget_recollections, R.string.collection_empty, MainActivity.ACTION_OPEN_NOTES, R.drawable.ic_note);
+    TOPICS(R.string.widget_topics, R.string.widget_topics_empty, MainActivity.ACTION_OPEN_MEMORY, R.drawable.ic_mic),
+    RECOLLECTIONS(R.string.widget_recollections, R.string.widget_recollections_empty, MainActivity.ACTION_OPEN_NOTES, R.drawable.ic_note);
 
     val provider: Class<out AppWidgetProvider>
         get() = when (this) {
@@ -74,6 +76,7 @@ private enum class WidgetSize(val titleLines: Int) {
 
 @Suppress("DEPRECATION")
 private fun updateWidgets(context: Context, manager: AppWidgetManager, ids: IntArray, list: WidgetList) {
+    if (ids.isNotEmpty()) WidgetDayRefreshWorker.schedule(context)
     for (id in ids) {
         val open = Intent(context, MainActivity::class.java).setAction(list.action)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -137,20 +140,22 @@ private class MemoryWidgetRows(private val context: Context, private val list: W
     override fun onDataSetChanged() {
         rows = if (!AppStorage.available()) emptyList() else runCatching {
             runBlocking {
+                val zone = ZoneId.systemDefault()
+                val day = MemoryDay(LocalDate.now(zone), zone)
                 when (list) {
                     WidgetList.TOPICS -> SessionStore.read(context) { db ->
                         db.rawQuery("""
-                            SELECT id,title,started_at FROM memory_topic
-                            WHERE closed=1 AND title!='' AND summary!=''
+                            SELECT id,COALESCE(NULLIF(title,''),provisional_title),started_at FROM memory_topic
+                            WHERE started_at>=? AND started_at<? AND (title!='' OR provisional_title!='')
                             ORDER BY started_at DESC,id DESC LIMIT 25
-                        """.trimIndent(), null).use { cursor ->
+                        """.trimIndent(), arrayOf(day.start.toString(), day.end.toString())).use { cursor ->
                             buildList {
                                 while (cursor.moveToNext()) add(WidgetRow(cursor.getString(0), cursor.getString(1), cursor.getLong(2)))
                             }
                         }
                     }
                     WidgetList.RECOLLECTIONS -> CardRepository.list(context).asSequence()
-                        .filter { it.intakeComplete && !it.archived }
+                        .filter { it.intakeComplete && !it.archived && day.contains(it.createdAt) }
                         .sortedWith(compareByDescending<com.locusable.admh.domain.card.CardRecord> { it.createdAt }.thenByDescending { it.id })
                         .take(25)
                         .map { WidgetRow(it.id, it.title.ifBlank { it.text }, it.createdAt) }.toList()

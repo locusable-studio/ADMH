@@ -5,7 +5,8 @@
     android:background="@drawable/widget_panel"
     android:clipToOutline="true"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="17dp">
 
     <LinearLayout
         android:id="@+id/widget_heading"

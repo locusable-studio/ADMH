@@ -3,14 +3,15 @@
     <color name="widget_row_surface">#F0EBF4</color>
     <color name="widget_foreground">#211B2D</color>
     <color name="widget_secondary">#514A5C</color>
-    <string name="widget_topics">Topics</string>
-    <string name="widget_recollections">Recollections</string>
-    <string name="widget_topics_description">Browse recent topics and open their details.</string>
-    <string name="widget_recollections_description">Browse recently saved recollections and open their cards.</string>
+    <string name="widget_topics">ADMH Topics</string>
+    <string name="widget_recollections">ADMH Recollections</string>
+    <string name="widget_topics_description">Browse today’s generated topics and open their details.</string>
+    <string name="widget_recollections_description">Browse today’s saved recollections and open their cards.</string>
     <string name="widget_topics_sample_one">Weekend plans</string>
     <string name="widget_topics_sample_two">Project discussion</string>
     <string name="widget_recollections_sample_one">Books to return</string>
     <string name="widget_recollections_sample_two">Ideas for the next trip</string>
+    <dimen name="widget_vertical_inset">5dp</dimen>
     <dimen name="widget_outer_radius">24dp</dimen>
     <dimen name="widget_inner_radius">12dp</dimen>
     <color name="widget_accent">#694D85</color>
@@ -24,4 +25,6 @@
         <item name="android:textColor">@color/widget_foreground</item>
         <item name="android:textSize">14sp</item>
     </style>
+    <string name="widget_topics_empty">No topics today</string>
+    <string name="widget_recollections_empty">No recollections today</string>
 </resources>
