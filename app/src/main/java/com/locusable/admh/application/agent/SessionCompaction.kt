@@ -40,15 +40,16 @@ internal object SessionCompaction {
         request: (JSONArray) -> JSONObject,
         persist: suspend (JSONArray) -> Unit,
         summarize: suspend (JSONObject) -> String,
+        preserveActiveTurn: Boolean = false,
         call: suspend (JSONObject) -> String,
     ): String {
-        val body = prepare(log, request, persist, summarize)
+        val body = prepare(log, request, persist, summarize, preserveActiveTurn)
         return try {
             call(body)
         } catch (error: AiHttpException) {
             if (error.code != "context_length_exceeded") throw error
             val before = log.length()
-            val retry = prepare(log, request, persist, summarize, overflow = true)
+            val retry = prepare(log, request, persist, summarize, preserveActiveTurn, overflow = true)
             if ((before until log.length()).none { log.getJSONObject(it).has("surface_replace") }) throw error
             call(retry)
         }
@@ -59,6 +60,7 @@ internal object SessionCompaction {
         request: (JSONArray) -> JSONObject,
         persist: suspend (JSONArray) -> Unit,
         summarize: suspend (JSONObject) -> String,
+        preserveActiveTurn: Boolean,
         overflow: Boolean = false,
     ): JSONObject {
         val nodes = surface(log)
@@ -66,7 +68,7 @@ internal object SessionCompaction {
         val initial = body()
         val budget = CONTEXT_WINDOW - initial.getInt("max_output_tokens")
         val threshold = minOf(CONTEXT_WINDOW * 8 / 10, budget - HEADROOM)
-        if (!overflow && ContextTokens.request(initial) < threshold) return initial
+        if (!preserveActiveTurn && !overflow && ContextTokens.request(initial) < threshold) return initial
         val retained = if (overflow) 0 else budget * 16 / 100
 
         suspend fun append(events: JSONArray) {
@@ -86,16 +88,26 @@ internal object SessionCompaction {
             nodes.add(start, Node(position, message))
         }
 
-        for (index in nodes.indices) {
+        fun historicalEnd(): Int {
+            if (!preserveActiveTurn) return nodes.size
+            val activeUser = nodes.indexOfLast { it.message.optString("role") == "user" &&
+                !log.getJSONObject(it.position).has("surface_replace") }
+            return nodes.take(if (activeUser >= 0) activeUser else nodes.size)
+                .indexOfLast { it.message.optBoolean("responseCompleted") } + 1
+        }
+
+        for (index in 0 until historicalEnd()) {
             val message = nodes[index].message
             if (message.optString("role") != "tool") continue
             val text = message.getString("content")
             val length = text.codePointCount(0, text.length)
-            if (length <= 8192) continue
+            val keepHead = if (preserveActiveTurn) 640 else 4096
+            val keepTail = if (preserveActiveTurn) 256 else 1024
+            if (length <= if (preserveActiveTurn) 1_024 else 8_192) continue
             val pruned = JSONObject(message.toString()).put("content",
-                text.substring(0, text.offsetByCodePoints(0, 4096)) +
+                text.substring(0, text.offsetByCodePoints(0, keepHead)) +
                     "\n\n[... tool result middle pruned ...]\n\n" +
-                    text.substring(text.offsetByCodePoints(0, length - 1024)))
+                    text.substring(text.offsetByCodePoints(0, length - keepTail)))
             replace(index, index, pruned, JSONObject().put("compaction", "prune"))
         }
 
@@ -117,6 +129,7 @@ internal object SessionCompaction {
                 while (keepFrom > 0 && nodes[keepFrom].message.optString("role") == "tool") keepFrom--
                 tokens += ContextTokens.input(JSONArray(nodes.subList(keepFrom, end).map(Node::message)))
             }
+            keepFrom = minOf(keepFrom, historicalEnd())
             if (keepFrom == 0) return body()
             val selected = JSONArray(nodes.take(keepFrom).map(Node::message))
             val summaryRequest = request(selected)

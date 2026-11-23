@@ -111,7 +111,7 @@ internal class ChatAgent(
                     val call = request ?: ResponsesClient::request
                     val persist: suspend (JSONArray) -> Unit = { SessionStore.appendCompaction(context, run, history.length(), it) }
                     val summarize: suspend (JSONObject) -> String = { call(config, AiProfile.GENERAL, it) }
-                    val response = com.locusable.admh.application.agent.SessionCompaction.complete(history, build, persist, summarize) { body ->
+                    val response = com.locusable.admh.application.agent.SessionCompaction.complete(history, build, persist, summarize, preserveActiveTurn = true) { body ->
                         requestWithOptionalReasoning(body)
                     }
                     ChatAgentProtocol.decode(response, tools::isModelVisible).also { turn ->

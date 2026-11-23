@@ -24,7 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun MemoryTimelineScreen(initialTopicId: String? = null, onBack: () -> Unit) {
+internal fun MemoryTimelineScreen(initialTopicId: String? = null, onTopicDismissed: () -> Unit = {}, onBack: () -> Unit) {
     val context = LocalContext.current
     var today by remember { mutableStateOf(java.time.LocalDate.now()) }
     var zone by remember { mutableStateOf(java.time.ZoneId.systemDefault()) }
@@ -162,7 +162,10 @@ if (selectedDaily != null) {
         memoryTime(selectedTopic.endedAt, if (sameDay) "HH:mm" else "MM-dd HH:mm")
     CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
         TopicTranscriptScreen(selectedTopic, hideShort, day,
-            selectedTopic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }, time) { selectedTopicId = null }
+            selectedTopic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }, time) {
+                selectedTopicId = null
+                onTopicDismissed()
+            }
     }
 } else {
     val dateAndView: @Composable ColumnScope.() -> Unit = {

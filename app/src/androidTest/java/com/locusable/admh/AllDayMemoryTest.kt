@@ -336,9 +336,10 @@ private fun output(request: JSONObject, json: JSONObject): String {
             assertEquals(1, MemoryStore.nextBatch(context, 10000)?.ids?.size)
         }
     }
-    @Test fun invalidSourcesAreRejectedAndRepairDoesNotLoseTheOriginalBatch() = runBlocking {
+    @Test fun failedExtractionCanReleaseQueueWithoutDeletingSources() = runBlocking {
         isolated { context ->
-            MemoryStore.save(context, memory("原始资料"))
+            val original = memory("原始资料")
+            MemoryStore.save(context, original)
             val batch = checkNotNull(MemoryStore.nextBatch(context, 5000))
             var requests = 0
             assertTrue(runCatching { MemoryExtractionSkill.summarize(context, batch, config) { _, _, request ->
@@ -346,9 +347,14 @@ private fun output(request: JSONObject, json: JSONObject): String {
                 output(request, JSONObject().put("cards", JSONArray().put(JSONObject().put("title", "错误").put("content", "无依据的内容")
                     .put("sources", JSONArray(listOf("unknown"))))))
             } }.isFailure)
-            assertEquals(50, requests)
+            assertEquals(3, requests)
             assertTrue(CardRepository.list(context).isEmpty())
             assertEquals(batch.id, MemoryStore.nextBatch(context, 6000)?.id)
+            val next = memory("后续资料", 7000)
+            MemoryStore.save(context, next)
+            MemoryStore.failed(context, batch, "请求次数已用尽", terminal = true)
+            assertEquals(listOf(next.id), MemoryStore.nextBatch(context, 9000)?.ids)
+            assertTrue(MemoryStore.exists(context, original.id))
         }
     }
     @Test fun implicitSourceDayTimeSurvivesExtractionAndAutomaticReminderCommit() = runBlocking {

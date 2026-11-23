@@ -144,7 +144,7 @@ internal suspend fun <T : Any> runTaskAgent(
             val snapshot = JSONArray(history.toString())
             for (index in 0 until events.length()) snapshot.put(events.getJSONObject(index))
             execution.checkpoint(snapshot)
-        }, call, call)
+        }, call, call = call)
         JSONObject(com.locusable.admh.ai.ResponsesOutput.readCommand(response))
             .put("_responseRoute", compatibility.route).toString()
     }, maxSteps = execution.maxSteps, onToolError = {

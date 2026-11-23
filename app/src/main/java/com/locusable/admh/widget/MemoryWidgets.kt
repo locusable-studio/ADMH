@@ -174,7 +174,7 @@ private class MemoryWidgetRows(private val context: Context, private val list: W
     override fun getViewAt(position: Int): RemoteViews? {
         val row = rows.getOrNull(position) ?: return null
         val time = Instant.ofEpochMilli(row.at).atZone(ZoneId.systemDefault())
-        val date = DateTimeFormatter.ofPattern("MM-dd HH:mm", AppLanguage.locale()).format(time)
+        val date = DateTimeFormatter.ofPattern("HH:mm", AppLanguage.locale()).format(time)
         val uri = Uri.Builder().scheme("admh")
             .authority(if (list == WidgetList.TOPICS) "topic" else "record").appendPath(row.id).build()
         return RemoteViews(context.packageName, R.layout.memory_widget_row).apply {

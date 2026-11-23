@@ -1,6 +1,6 @@
 <resources>
     <color name="widget_surface">#FAF7FC</color>
-    <color name="widget_row_surface">#F0EBF4</color>
+    <color name="widget_row_surface">#F4F0F6</color>
     <color name="widget_foreground">#211B2D</color>
     <color name="widget_secondary">#514A5C</color>
     <string name="widget_topics">ADMH Topics</string>
@@ -24,6 +24,7 @@
         <item name="android:paddingHorizontal">10dp</item>
         <item name="android:textColor">@color/widget_foreground</item>
         <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
     </style>
     <string name="widget_topics_empty">No topics today</string>
     <string name="widget_recollections_empty">No recollections today</string>

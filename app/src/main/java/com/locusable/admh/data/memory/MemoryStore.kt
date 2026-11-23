@@ -35,8 +35,10 @@ internal object MemoryStore {
         val pending = db.rawQuery("SELECT 1 FROM ambient_memory WHERE summary_id IS NULL LIMIT 1", null).use { it.moveToFirst() }
         SummaryStatus(pending || error != null, error.orEmpty())
     }
-    suspend fun failed(context: Context, batch: SummaryBatch, message: String) = SessionStore.locked(context) { db ->
-        db.execSQL("UPDATE memory_summary SET error = ? WHERE id = ? AND completed_at IS NULL", arrayOf(message.take(500), batch.id))
+    suspend fun failed(context: Context, batch: SummaryBatch, message: String, terminal: Boolean = false) = SessionStore.locked(context) { db ->
+        val completedAt = System.currentTimeMillis().takeIf { terminal }
+        db.execSQL("UPDATE memory_summary SET error = ?, completed_at = ? WHERE id = ? AND completed_at IS NULL",
+            arrayOf(message.take(500), completedAt, batch.id))
         changes.value++
     }
     suspend fun exists(context: Context, id: String) = SessionStore.locked(context) { db -> read(db, id) != null }

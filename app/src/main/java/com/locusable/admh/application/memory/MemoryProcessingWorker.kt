@@ -23,7 +23,6 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
             enqueueContinuation = { enqueueRecovery(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE) },
             beforeModelCheck = { MemoryProcessingQueue.enqueue(applicationContext, System.currentTimeMillis()) },
         ) { config, checkConfig ->
-            MemoryExtractionWorker.enqueue(applicationContext)
             DailySummaryWorker.enqueue(applicationContext)
             TopicSummaryWorker.enqueue(applicationContext)
             drainMemoryQueue(
@@ -87,7 +86,6 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
         suspend fun recover(context: Context) {
             TopicSummaryWorker.enqueue(context)
             DailySummaryWorker.enqueue(context)
-            MemoryExtractionWorker.enqueue(context)
             MemoryProcessingQueue.enqueue(context, System.currentTimeMillis())
             val pending = MemoryProcessingQueue.head(context, partition = true) ?: return
             Log.i("MemoryProcessing", "recover job=${pending.id} stage=${pending.stage}")
@@ -98,6 +96,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
         }
         fun schedule(context: Context) {
             NightlyDailySummaryWorker.schedule(context)
+            MemoryExtractionWorker.schedule(context)
             val work = WorkManager.getInstance(context)
             work.enqueueUniquePeriodicWork("memory-processing-queue",ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<MemoryProcessingWorker>(MEMORY_PROCESSING_INTERVAL_MINUTES,TimeUnit.MINUTES)

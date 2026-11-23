@@ -21,8 +21,7 @@ class DailySummaryWorker(context: Context, params: WorkerParameters) : Coroutine
                 Log.i("DailySummary", "job=${job.id} stage=${job.stage} start")
                 when (job.stage) {
                     "titles" -> TopicSummaryWorker.next(applicationContext, config, checkConfig)
-                    "cards" -> MemoryCardProcessing.next(applicationContext, job.cutoff, config, checkConfig)
-                    "daily" -> true
+                    "cards", "daily" -> true
                     else -> error("Invalid review stage")
                 }
             },

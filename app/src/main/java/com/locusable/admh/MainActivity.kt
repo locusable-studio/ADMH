@@ -53,6 +53,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     private val voice by lazy { ViewModelProvider(this)[ConversationViewModel::class.java] }
     private var generation by mutableIntStateOf(0)
     private var memoryOpen by mutableStateOf(false)
+    private var memoryTopicId by mutableStateOf<String?>(null)
     private var showSpeech by mutableStateOf(false)
     private var records by mutableStateOf<List<CardRecord>>(emptyList())
     override fun onResume() {
@@ -76,10 +77,28 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent); setIntent(intent)
-        memoryOpen = intent.action in setOf(ACTION_OPEN_MEMORY, ACTION_OPEN_TOPIC)
+        if (intent.action in setOf(ACTION_OPEN_MEMORY, ACTION_OPEN_TOPIC)) openMemory(topicId(intent))
+        else closeMemory()
         showSpeech = false
         generation++
     }
+    private fun openMemory(topicId: String? = null) {
+        memoryTopicId = topicId
+        memoryOpen = true
+    }
+
+    private fun closeMemory() {
+        memoryOpen = false
+        memoryTopicId = null
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("navigationGeneration", generation)
+        outState.putBoolean("memoryOpen", memoryOpen)
+        outState.putString("memoryTopicId", memoryTopicId)
+    }
+
     private fun startCapture() {
         try { AmbientRecorder.start(this) }
         catch (error: Exception) { AmbientRecorder.mutableState.value = CaptureState(error = error.message ?: appText(R.string.capture_interrupted)) }
@@ -102,6 +121,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        generation = savedInstanceState?.getInt("navigationGeneration") ?: 0
         if (!com.locusable.admh.data.AppStorage.available()) {
             awaitingStorage = true
             setContent { AdmhTheme {
@@ -120,7 +140,11 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
             return
         }
         (application as AdmhApplication).initializeStorage()
-        if (intent.action in setOf(ACTION_OPEN_MEMORY, ACTION_OPEN_TOPIC)) memoryOpen = true
+        if (savedInstanceState?.containsKey("memoryOpen") == true) {
+            if (savedInstanceState.getBoolean("memoryOpen")) openMemory(savedInstanceState.getString("memoryTopicId"))
+        } else if (intent.action in setOf(ACTION_OPEN_MEMORY, ACTION_OPEN_TOPIC)) {
+            openMemory(topicId(intent))
+        }
 
         enableEdgeToEdge()
         lifecycleScope.launch { voice.recordings.collect { records = it } }
@@ -136,13 +160,16 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                     initialNoteId = reminderRecordId(intent),
                     initialLibrary = intent.action in setOf(ACTION_OPEN_NOTES, ACTION_OPEN_RECOLLECTION),
                     home = { padding, settings, notes, prerequisites ->
-                        AgentHomeScreen(voice, padding, settings, notes, { memoryOpen = true }, ::toggleCapture, prerequisites)
+                        AgentHomeScreen(voice, padding, settings, notes, { openMemory() }, ::toggleCapture, prerequisites)
                     })
             }
             }
             if (memoryOpen) {
-                androidx.activity.compose.BackHandler { memoryOpen = false }
-                key(generation) { MemoryTimelineScreen(initialTopicId = topicId(intent)) { memoryOpen = false } }
+                androidx.activity.compose.BackHandler { closeMemory() }
+                key(generation) {
+                    MemoryTimelineScreen(initialTopicId = memoryTopicId, onTopicDismissed = { memoryTopicId = null },
+                        onBack = ::closeMemory)
+                }
             }
             val speechState by SpeechModelStore.get(this@MainActivity).state.collectAsState()
             if (showSpeech) AlertDialog(onDismissRequest = { showSpeech = false },

@@ -40,6 +40,7 @@ class AdmhApplication : Application() {
         super.onCreate()
         ResponseUsage.initialize(this)
         AppLanguage.initialize(this)
+        if (getProcessName() == packageName) com.locusable.admh.widget.WidgetDateReceiver.register(this)
         initializeStorage()
     }
 

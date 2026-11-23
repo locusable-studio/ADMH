@@ -1,8 +1,7 @@
 <resources>
     <item type="dimen" name="widget_outer_radius">@android:dimen/system_app_widget_background_radius</item>
-    <item type="dimen" name="widget_inner_radius">@android:dimen/system_app_widget_inner_radius</item>
     <item type="color" name="widget_surface">@android:color/system_neutral1_50</item>
-    <item type="color" name="widget_row_surface">@android:color/system_neutral2_100</item>
+    <item type="color" name="widget_row_surface">@android:color/system_neutral1_100</item>
     <item type="color" name="widget_foreground">@android:color/system_neutral1_900</item>
     <item type="color" name="widget_secondary">@android:color/system_neutral2_700</item>
     <item type="color" name="widget_accent">@android:color/system_accent1_600</item>

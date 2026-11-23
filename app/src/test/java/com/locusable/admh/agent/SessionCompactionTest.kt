@@ -59,6 +59,24 @@ class SessionCompactionTest {
         assertEquals(2, summaryCalls)
     }
 
+    @Test fun onlyFinishedTurnToolResultsArePruned() = runBlocking {
+        val large = "detail ".repeat(1_600)
+        val history = JSONArray()
+            .put(text("user", "older"))
+            .put(AgentTranscript.toolResult("old", "search_memory", JSONObject().put("rows", large)))
+            .put(text("assistant", "done").put("responseCompleted", true))
+            .put(text("user", "current"))
+            .put(AgentTranscript.toolResult("current", "search_memory", JSONObject().put("rows", large)))
+        val result = SessionCompaction.complete(history, ::request, {}, { error("local pruning is enough") },
+            preserveActiveTurn = true) { it.getJSONArray("input").toString() }
+        val outputs = JSONArray(result)
+        val byId = (0 until outputs.length()).map(outputs::getJSONObject)
+            .filter { it.optString("type") == "function_call_output" }.associateBy { it.getString("call_id") }
+        assertTrue(byId.getValue("old").getString("output").contains("pruned"))
+        assertEquals(large, JSONObject(byId.getValue("current").getString("output")).getString("rows"))
+        assertEquals(large, JSONObject(history.getJSONObject(1).getString("content")).getString("rows"))
+    }
+
     @Test fun failedCompactionRecordsUsageAndWaitsForMeaningfulGrowth() = runBlocking {
         val history = JSONArray()
         val long = " abc".repeat(ContextTokens.CONTEXT_WINDOW / 6)
