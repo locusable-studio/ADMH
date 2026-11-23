@@ -38,8 +38,8 @@ internal object ChatAgentProtocol {
         "search_notes" to "查找笔记或事项，返回可用于后续读取的卡片。",
         "read_note" to "按 ID 分页读取卡片及其当前版本。",
         "read_long_term_memory" to "读取设置中的完整长期记忆及其版本。",
-        "search_vocabulary" to "查询设置里的自定义词汇或高亮词汇。空 query 可分页列出词条，高亮词汇同时返回颜色。",
-        "change_vocabulary" to "添加或修改单个词条，或提交同一词表的批量删除。多项删除用 terms 一次提交，由应用决定是否需要确认。",
+        "search_vocabulary" to "查询设置里的词表。custom 是用于后续转写纠错的自定义词汇，highlight 是用于页面高亮的词汇，查询时会返回颜色。空 query 可分页列出词条。",
+        "change_vocabulary" to "按用户明确请求新增、修改或删除设置里的词条。custom 用于后续转写纠错，已保存的转写原文保持原样；highlight 用于页面高亮。新增用 create，修改用 edit，单项或批量删除用 delete。修改或删除前先用 search_vocabulary 查到准确词条。多项删除用 terms 一次提交，由应用决定是否需要确认。",
         "remember_preference" to "用合并、去重和压缩后的完整文本替换长期记忆。先读取最新版本，全文最多500字。",
         "apply_changes" to "提交卡片变更，删除卡片须确认。",
         "set_reminder" to "按卡片 ID 和版本提交提醒变更。",
@@ -85,15 +85,22 @@ internal object ChatAgentProtocol {
             "read_note" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to integer(), required = listOf("id")),
             "read_long_term_memory" to JsonSchema.obj(),
             "search_vocabulary" to JsonSchema.obj(
-                "vocabulary" to JsonSchema.string("custom", "highlight"),
+                "vocabulary" to JsonSchema.string("custom", "highlight")
+                    .put("description", "custom：后续转写纠错词表。highlight：页面高亮词表。"),
                 "query" to JsonSchema.string(), "offset" to integer(), "limit" to pageLimit(),
                 required = listOf("vocabulary")),
             "change_vocabulary" to JsonSchema.obj(
-                "vocabulary" to JsonSchema.string("custom", "highlight"),
+                "vocabulary" to JsonSchema.string("custom", "highlight")
+                    .put("description", "custom：后续转写纠错词表。highlight：页面高亮词表。"),
                 "operation" to JsonSchema.string("create", "edit", "delete"),
-                "term" to JsonSchema.string(), "new_term" to JsonSchema.string(),
-                "terms" to strings().put("minItems", 1).put("maxItems", 500),
-                "color" to JsonSchema.string("RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "INDIGO", "PURPLE"),
+                "term" to JsonSchema.string()
+                    .put("description", "create 必填。custom 只填希望后续转写输出的正确写法，例如希望把“嘉祥”识别为“家祥”时，term 填“家祥”。词表只存正确写法。edit 必填，传入已有词条。单项 delete 可传入已有词条，和 terms 二选一。"),
+                "new_term" to JsonSchema.string()
+                    .put("description", "仅 edit 可用。用于重命名已存在的词条，原词填在 term。"),
+                "terms" to strings().put("minItems", 1).put("maxItems", 500)
+                    .put("description", "仅 delete 可用。一次提交同一词表内要删除的准确词条，和 term 二选一。"),
+                "color" to JsonSchema.string("RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "INDIGO", "PURPLE")
+                    .put("description", "仅 highlight 的 create 或 edit 可用。新增时省略则为红色，修改时省略则保留现有颜色。"),
                 required = listOf("vocabulary", "operation")),
             "remember_preference" to JsonSchema.obj(
                 "revision" to integer(),
