@@ -104,8 +104,8 @@ class LiveSpeakerTest {
                 for ((label, enrolled) in listOf("single" to reference, "combined" to combined)) {
                     val targetScores = target.map { SpeakerMath.cosine(it, enrolled) }
                     val impostorScores = impostor.map { SpeakerMath.cosine(it, enrolled) }
-                    val rejected = targetScores.count { it < SpeakerMath.MATCH }
-                    val accepted = impostorScores.count { it >= SpeakerMath.MATCH }
+                    val rejected = targetScores.count { it <= SpeakerMath.MATCH }
+                    val accepted = impostorScores.count { it > SpeakerMath.MATCH }
                     android.util.Log.i("SpeakerFixture",
                         "$model ${size / 16}ms $label misses=$rejected/${target.size} " +
                             "falseAccepts=$accepted/${impostor.size} elapsedMs=$elapsed " +

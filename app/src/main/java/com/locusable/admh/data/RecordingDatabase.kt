@@ -17,6 +17,7 @@ import com.locusable.admh.data.session.createConversationVectors
 import com.locusable.admh.data.session.createSessionTables
 import com.locusable.admh.data.session.createTaskSessions
 import com.locusable.admh.speaker.createSpeakerTables
+import com.locusable.admh.speaker.addSpeakerCoverageColumn
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -106,6 +107,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         }
         if (oldVersion < 23) db.createTokenUsageTables()
         if (oldVersion < 24) db.createDeferredTopicTail()
+        if (oldVersion < 26) db.addSpeakerCoverageColumn()
         db.createConversationMemory()
     }
 
@@ -228,7 +230,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     companion object {
-        const val VERSION = 25
+        const val VERSION = 26
         private val booleanFields = setOf("archived", "automaticColor", "vectorEligible", "deleted")
         private val cardFields = setOf("text", "category", "aiState", "aiError", "reminderText", "reminderAt",
             "reminderState", "revision", "zoneId", "colorIndex") + booleanFields

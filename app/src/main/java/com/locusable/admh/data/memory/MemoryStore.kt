@@ -56,8 +56,8 @@ internal object MemoryStore {
         val before = android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null)
         content.forEach { segment ->
         require(segment.text.isNotBlank() && segment.endedAt >= segment.startedAt)
-        db.execSQL("INSERT OR IGNORE INTO ambient_memory(id, session_id, started_at, ended_at, text, speaker_id, speaker_status, speaker_score, audio_tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            arrayOf(segment.id, segment.sessionId, segment.startedAt, segment.endedAt, segment.text, segment.speaker.id?.takeIf { id -> db.rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(id)).use { it.moveToFirst() } }, segment.speaker.status, segment.speaker.score, segment.audioTags?.json()?.toString()))
+        db.execSQL("INSERT OR IGNORE INTO ambient_memory(id, session_id, started_at, ended_at, text, speaker_id, speaker_status, speaker_score, audio_tags, speaker_self_coverage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            arrayOf(segment.id, segment.sessionId, segment.startedAt, segment.endedAt, segment.text, segment.speaker.id?.takeIf { id -> db.rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(id)).use { it.moveToFirst() } }, segment.speaker.status, segment.speaker.score, segment.audioTags?.json()?.toString(), segment.speaker.selfCoverage))
         }
         android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null) > before
     } }
@@ -67,7 +67,7 @@ internal object MemoryStore {
         db: SQLiteDatabase, after: Long, until: Long, before: Long, beforeId: String, query: String,
     ): List<MemorySegment> = db.rawQuery("""
         SELECT m.id, m.session_id, m.started_at, m.ended_at, m.text,
-               m.speaker_id, m.speaker_status, m.speaker_score, p.name, p.is_self, m.audio_tags
+               m.speaker_id, m.speaker_status, m.speaker_score, p.name, p.is_self, m.audio_tags, m.speaker_self_coverage
         FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id = m.speaker_id AND p.id = '${SpeakerStore.SELF_ID}' AND p.model_version = '${SpeakerModelStore.VERSION}'
         WHERE m.started_at >= ? AND m.started_at < ?
           AND (m.started_at, m.id) < (CAST(? AS INTEGER), ?)
@@ -86,7 +86,10 @@ internal object MemoryStore {
         val name = cursor.getString(offset + 3)
         val status = cursor.getString(offset + 1).let { if (it == "matched" && name == null) "unidentified" else it }
         return copy(
-            speaker = com.locusable.admh.speaker.SpeakerMatch(cursor.getString(offset), status, cursor.getFloat(offset + 2)),
+            speaker = com.locusable.admh.speaker.SpeakerMatch(
+                cursor.getString(offset), status, cursor.getFloat(offset + 2),
+                selfCoverage = if (cursor.isNull(offset + 6)) null else cursor.getFloat(offset + 6),
+            ),
             speakerName = name,
             speakerIsSelf = cursor.getInt(offset + 4) == 1,
             audioTags = cursor.getString(offset + 5)?.let { com.locusable.admh.domain.memory.AudioTags.fromJson(JSONObject(it)) },
@@ -94,7 +97,7 @@ internal object MemoryStore {
     }
 
     fun withSpeaker(db: SQLiteDatabase, row: MemorySegment): MemorySegment = db.rawQuery(
-        "SELECT m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self,m.audio_tags FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id=m.speaker_id AND p.id='${SpeakerStore.SELF_ID}' AND p.model_version='${SpeakerModelStore.VERSION}' WHERE m.id=?", arrayOf(row.id)).use { c ->
+        "SELECT m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self,m.audio_tags,m.speaker_self_coverage FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id=m.speaker_id AND p.id='${SpeakerStore.SELF_ID}' AND p.model_version='${SpeakerModelStore.VERSION}' WHERE m.id=?", arrayOf(row.id)).use { c ->
         if (c.moveToFirst()) row.withSpeakerColumns(c, 0) else row
     }
     fun read(db: SQLiteDatabase, id: String): MemorySegment? = db.rawQuery(

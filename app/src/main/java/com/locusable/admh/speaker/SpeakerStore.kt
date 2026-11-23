@@ -14,21 +14,31 @@ internal fun SQLiteDatabase.createSpeakerTables() {
     execSQL("ALTER TABLE ambient_memory ADD COLUMN speaker_id TEXT REFERENCES speaker_profile(id) ON DELETE SET NULL")
     execSQL("ALTER TABLE ambient_memory ADD COLUMN speaker_status TEXT NOT NULL DEFAULT 'disabled'")
     execSQL("ALTER TABLE ambient_memory ADD COLUMN speaker_score REAL NOT NULL DEFAULT 0")
+    addSpeakerCoverageColumn()
     execSQL("CREATE INDEX ambient_memory_speaker_time ON ambient_memory(speaker_id,started_at,id)")
     execSQL("CREATE INDEX ambient_memory_session_time ON ambient_memory(session_id,started_at,id)")
 }
 
 internal data class SpeakerProfile(val id: String, val name: String, val embedding: FloatArray, val isSelf: Boolean, val createdAt: Long)
+internal fun SQLiteDatabase.addSpeakerCoverageColumn() {
+    execSQL("ALTER TABLE ambient_memory ADD COLUMN speaker_self_coverage REAL")
+}
+
 internal data class SpeakerMatch(
     val id: String? = null,
     val status: String = "disabled",
     val score: Float = 0f,
     val isSelf: Boolean = false,
+    val selfCoverage: Float? = null,
 ) {
     fun json() = JSONObject().put("id", id ?: JSONObject.NULL).put("status", status).put("score", score)
+        .put("self_coverage", selfCoverage)
     companion object {
         fun from(json: JSONObject?) = if (json == null) SpeakerMatch() else SpeakerMatch(
-            json.optString("id").takeUnless { it.isBlank() || it == "null" }, json.optString("status", "disabled"), json.optDouble("score", 0.0).toFloat())
+            json.optString("id").takeUnless { it.isBlank() || it == "null" }, json.optString("status", "disabled"),
+            json.optDouble("score", 0.0).toFloat(),
+            selfCoverage = json.optDouble("self_coverage").takeIf { it.isFinite() }?.toFloat(),
+        )
     }
 }
 
@@ -106,7 +116,7 @@ internal object SpeakerStore {
     suspend fun deleteSelf(context: Context) = delete(context, SELF_ID)
     suspend fun delete(context: Context, id: String) {
         SessionStore.locked(context) { db -> db.inTransaction {
-            execSQL("UPDATE ambient_memory SET speaker_id=NULL,speaker_status='unidentified',speaker_score=0 WHERE speaker_id=?", arrayOf(id))
+            execSQL("UPDATE ambient_memory SET speaker_id=NULL,speaker_status='unidentified',speaker_score=0,speaker_self_coverage=NULL WHERE speaker_id=?", arrayOf(id))
             execSQL("DELETE FROM speaker_profile WHERE id=?", arrayOf(id))
         } }
         changes.value++

@@ -153,8 +153,8 @@ internal object MemorySpeakerJobs {
             if (SpeakerRecognitionPreferences.enabledSince(context) != enabledSince) return@locked
             val valid = match.id?.takeIf { key -> db.rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(key)).use { it.moveToFirst() } }
             val status=if (match.status=="matched" && valid==null) "unidentified" else match.status
-            db.execSQL("UPDATE ambient_memory SET speaker_id=?,speaker_status=?,speaker_score=? WHERE id=? AND speaker_status='disabled'",
-                arrayOf<Any?>(valid,status,match.score,id))
+            db.execSQL("UPDATE ambient_memory SET speaker_id=?,speaker_status=?,speaker_score=?,speaker_self_coverage=? WHERE id=? AND speaker_status='disabled'",
+                arrayOf<Any?>(valid,status,match.score,match.selfCoverage,id))
         }
         MemoryStore.changes.value++
     }

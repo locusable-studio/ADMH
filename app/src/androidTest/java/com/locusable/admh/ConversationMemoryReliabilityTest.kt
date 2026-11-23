@@ -65,6 +65,7 @@ class ConversationMemoryReliabilityTest {
                 .putString("text", "升级前的偏好").putLong("revision", 7).commit()
             // v24 has the existing schema but no conversation_memory table.
             db.execSQL("DROP TABLE conversation_memory")
+            db.execSQL("ALTER TABLE ambient_memory DROP COLUMN speaker_self_coverage")
             db.version = 24
             RecordingDatabase.get(context).close()
 
