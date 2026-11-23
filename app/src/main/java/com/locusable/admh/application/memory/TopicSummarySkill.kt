@@ -25,8 +25,9 @@ internal object TopicSummarySkill {
         val schema = JsonSchema.obj("action" to action, "title" to JsonSchema.string(),"summary" to JsonSchema.string())
         val input = JSONArray().put(JSONObject().put("role","user").put("content",JSONObject()
             .put("previous_summary",batch.previous?.let { JSONObject().put("title",it.title).put("summary",it.summary) } ?: JSONObject.NULL)
-            .put("sources",JSONArray(batch.rows.map { it.topicSummarySource(batch.topic.startedAt) })).toString()))
-        val skill = StructuredResultTool("summarize_topic", MemorySkillPrompts.topicSummary(batch.last), schema) { json ->
+            .put("sources",JSONArray(batch.rows.map { it.topicSummarySource(batch.topic.startedAt) }))
+            .put("last_batch", batch.last).toString()))
+        val skill = StructuredResultTool("summarize_topic", MemorySkillPrompts.topicSummary(), schema) { json ->
             if (json.getString("action") == "dissolve") {
                 require(batch.last)
                 TopicReview.Dissolve

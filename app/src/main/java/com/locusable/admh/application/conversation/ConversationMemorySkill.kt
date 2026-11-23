@@ -15,15 +15,15 @@ internal object ConversationMemorySkill {
         base: ConversationMemory.Snapshot, batch: ConversationMemory.Batch, config: AiConfig,
         request: suspend (AiConfig, AiProfile, JSONObject) -> String,
     ): String? {
-        val input = JSONObject().put("existingMemory", base.text).put("transcript", batch.transcript)
-            .put("externalContext", batch.externalContext)
+        val input = JSONObject().put("transcript", batch.transcript)
+            .put("externalContext", batch.externalContext).put("existingMemory", base.text)
         val entries = if (batch.transcript.isBlank()) emptyList() else runTaskAgent(
             config, modelInput(input), resultTool(batch.externalContext), fixedInput = true, request = request,
             execution = TaskExecution(maxSteps = 1, maxOutputTokens = 2048, commit = { _, _ -> }),
         )
         if (entries.isEmpty()) return null
-        return runTaskAgent(config, modelInput(JSONObject().put("existingMemory", base.text)
-            .put("newMemories", JSONArray(entries)).put("today", java.time.LocalDate.now().toString())),
+        return runTaskAgent(config, modelInput(JSONObject().put("newMemories", JSONArray(entries))
+            .put("today", java.time.LocalDate.now().toString()).put("existingMemory", base.text)),
             consolidationTool(), fixedInput = true, request = request,
             execution = TaskExecution(maxSteps = 1, maxOutputTokens = 2048, commit = { _, _ -> }))
     }

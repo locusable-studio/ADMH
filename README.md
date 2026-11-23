@@ -61,7 +61,7 @@ The shared `ADMH/` directory holds the memory database (`memory/admh.db`), downl
 Install Android SDK 37, NDK 28.2.13676358, and CMake 3.22.1. From the repository root, run:
 
 ```sh
-./gradlew :app:testDebugUnitTest :app:assembleDebug
+./gradlew :app:assembleDebug
 ```
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.

@@ -97,16 +97,13 @@ internal class ChatAgent(
                     val memory = com.locusable.admh.data.session.ConversationMemory.read(context)
                     val historyTailIsTool = (history.length() - 1 downTo 0).asSequence().map(history::getJSONObject)
                         .map { it.optString("role") }.firstOrNull { it.isNotBlank() } == "tool"
+                    val queryContext = JSONObject().put("default", QueryWindow.default(turnAt, queryZone).json())
+                        .put("current", currentWindow?.json() ?: JSONObject.NULL)
+                        .put("previous", previousWindow?.json() ?: JSONObject.NULL)
                     val build = { messages: JSONArray -> ChatAgentProtocol.request(config,
-                        JSONArray().put(JSONObject().put("role", "system").put("content",
-                            "【任务状态】\n当前任务工作状态（可用 update_task 更新）：$task")).apply {
-                            for (index in 0 until messages.length()) put(messages.getJSONObject(index))
-                        }, turnAt, queryZone,
-                        JSONObject().put("default", QueryWindow.default(turnAt, queryZone).json())
-                            .put("current", currentWindow?.json() ?: JSONObject.NULL)
-                            .put("previous", previousWindow?.json() ?: JSONObject.NULL),
+                        messages, turnAt, queryZone, queryContext,
                         advertisedTools = tools.schemas(),
-                        longTermMemory = memory.text).put("_usage_purpose",
+                        longTermMemory = memory.text, task = task).put("_usage_purpose",
                             if (historyTailIsTool) "conversation_tool_step" else "conversation") }
                     val call = request ?: ResponsesClient::request
                     val persist: suspend (JSONArray) -> Unit = { SessionStore.appendCompaction(context, run, history.length(), it) }
@@ -115,9 +112,10 @@ internal class ChatAgent(
                     val response = com.locusable.admh.application.agent.SessionCompaction.complete(history, build, persist, summarize, preserveActiveTurn = true) { body ->
                         // Record the changing request-side facts alongside the accepted decision, not just current settings.
                         // The history itself remains in the append-only event/compaction log. Never persist credentials.
-                        requestContext = JSONObject().put("version", 1).put("model", config.model.trim())
+                        requestContext = JSONObject().put("version", 2).put("model", config.model.trim())
                             .put("route", ResponsesCompatibility(config).route).put("instructions", body.getString("instructions"))
                             .put("tools", JSONArray(body.getJSONArray("tools").toString()))
+                            .put("queryContext", queryContext).put("turnAt", turnAt).put("zone", queryZone)
                             .put("task", JSONObject(task.toString())).put("longTermMemory", JSONObject()
                                 .put("text", memory.text).put("revision", memory.revision).put("through", memory.through).put("offset", memory.offset))
                             .put("max_output_tokens", body.getInt("max_output_tokens"))
@@ -275,10 +273,7 @@ internal class ChatAgent(
                             ToolResult(JSONObject().put("status", if (saved) "saved" else "conflict")
                                 .put("destination", "long_term_memory"))
                         }
-                        "skill" -> ToolResult(SkillTool.load(ChatAgentProtocol.skills(turnAt, queryZone, JSONObject()
-                            .put("default", QueryWindow.default(turnAt, queryZone).json())
-                            .put("current", currentWindow?.json() ?: JSONObject.NULL)
-                            .put("previous", previousWindow?.json() ?: JSONObject.NULL)), call.arguments))
+                        "skill" -> ToolResult(SkillTool.load(ChatAgentProtocol.skills, call.arguments))
                         "search_topics" -> {
                             val args = call.arguments
                             ToolResult(com.locusable.admh.application.memory.MemoryTopicTools.search(db,

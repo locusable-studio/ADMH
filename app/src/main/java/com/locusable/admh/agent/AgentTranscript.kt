@@ -5,12 +5,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object AgentTranscript {
-    fun withLongTermMemory(input: JSONArray, memory: String): JSONArray {
-        if (memory.isBlank()) return input
-        return JSONArray().put(JSONObject().put("role", "user").put("content",
-            JSONObject().put("longTermMemory", memory).toString())).apply {
-            for (index in 0 until input.length()) put(input.getJSONObject(index))
-        }
+    fun appendLongTermMemory(input: JSONArray, memory: String): JSONArray {
+        if (memory.isNotBlank()) input.put(JSONObject().put("role", "user").put("content",
+            JSONObject().put("longTermMemory", memory).toString()))
+        return input
     }
 
     fun toolResult(callId: String, tool: String, result: JSONObject): JSONObject {

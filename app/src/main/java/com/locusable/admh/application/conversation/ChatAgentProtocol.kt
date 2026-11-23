@@ -135,23 +135,26 @@ internal object ChatAgentProtocol {
         queryContext: JSONObject = JSONObject(),
         advertisedTools: JSONArray = JSONArray(tools().filter(ToolSpec::modelVisible).map(ToolSpec::responsesSchema)),
         longTermMemory: String = "",
+        task: JSONObject = JSONObject(),
     ): JSONObject = JSONObject()
         .put("model", config.model.trim()).put("store", false)
         .put("max_output_tokens", com.locusable.admh.agent.ContextTokens.CHAT_OUTPUT_TOKENS)
         .put("tools", advertisedTools)
         .put("tool_choice", "auto").put("parallel_tool_calls", false).put("include", JSONArray().put("reasoning.encrypted_content"))
-        .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), JSONObject(queryContext.toString()).put("turn_local_time", java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString()).toString(), skills(now, zone, queryContext).catalog()))
-        .put("input", AgentTranscript.withLongTermMemory(ResponsesCompatibility(config).input(history), longTermMemory))
+        .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), skills.catalog()))
+        .put("input", AgentTranscript.appendLongTermMemory(ResponsesCompatibility(config).input(history).apply {
+            val timing = JSONObject(queryContext.toString())
+                .put("turn_local_time", java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString())
+            put(JSONObject().put("role", "system").put("content",
+                "【检索时间上下文】\n$timing\n【任务状态】\n当前任务工作状态（可用 update_task 更新）：$task"))
+        }, longTermMemory))
 
-    fun skills(now: Long, zone: String, queryContext: JSONObject = JSONObject()): SkillRegistry {
-        val initialTime = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString()
-        return SkillRegistry(listOf(
+    val skills = SkillRegistry(listOf(
             SkillDefinition("memory-assistant", "检索记忆、管理回忆卡片、来源核实与变更撤销",
-                ConversationSkillPrompts.memoryAssistant(initialTime)),
-            SearchDateRangeSkill.definition(initialTime, queryContext.toString()),
+                ConversationSkillPrompts.memoryAssistant()),
+            SearchDateRangeSkill.definition,
             DateTimeSkill.definition,
-        ))
-    }
+    ))
 
     fun decode(body: String, isModelVisible: (String) -> Boolean = schemas().keys::contains): JSONObject {
         val (items, toolCalls) = ResponsesOutput.readTurn(body)

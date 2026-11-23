@@ -40,7 +40,7 @@ internal suspend fun <T : Any> runTaskAgent(
     }
     val definitions = listOf(skill.skill) + skill.supportingSkills
     val skills = SkillRegistry(definitions)
-    val taskRules = commit?.let { skills.instructions() }
+    val taskRules = if (commit != null) skills.instructions() else skills.catalog()
     if (commit == null && !fixedInput) skills.publish(history)
     for (index in 0 until history.length()) {
         val event = history.getJSONObject(index)
@@ -114,7 +114,6 @@ internal suspend fun <T : Any> runTaskAgent(
         val pages = if (fixedInput) emptyList() else observations.filter { it.optString("tool") == "read_context" }.takeLast(16)
             .mapNotNull { runCatching { JSONObject(it.getString("content")) }.getOrNull() }
             .filter { it.has("section") }.map { "${it.getString("section")}:${it.optInt("offset")}..${it.optInt("next_offset")}" }
-        val state = "validated=${staged != null}, loaded_skills=$loaded, context_pages=$pages"
         val fixedModelInput = if (fixedInput) {
             // The batch is mandatory evidence, so only execution feedback can fall out of context.
             val feedback = observations.lastOrNull { it.optString("tool") in schemas }
@@ -125,18 +124,23 @@ internal suspend fun <T : Any> runTaskAgent(
                 }
             }
         } else null
-        val skillInstructions = taskRules ?: buildString {
-            append(skills.catalog())
-            if (fixedInput && loaded.isNotEmpty()) append("\n\n").append(skills.instructions(loaded))
+        val taskContext = buildString {
+            if (commit == null) {
+                append("【当前执行状态】\nvalidated=${staged != null}, loaded_skills=$loaded, context_pages=$pages")
+                if (fixedInput && loaded.isNotEmpty()) append("\n\n").append(skills.instructions(loaded))
+            }
+            if (!fixedInput && context.isNotEmpty()) append("\n可读取的上下文：").append(context.keys.joinToString())
         }
         val build = { messages: JSONArray -> JSONObject()
             .put("_usage_purpose", "background:${skill.id}")
             .put("model", config.model).put("store", false)
             .put("max_output_tokens", execution.maxOutputTokens)
-            .put("input", AgentTranscript.withLongTermMemory(
-                fixedModelInput ?: compatibility.input(messages), execution.longTermMemory))
-            .put("instructions", AppPrompts.Agents.background(com.locusable.admh.AppLanguage.generationInstructions(), commit != null, skill.id, state, fixedInput, context.keys.joinToString(), execution.tools.keys.joinToString(), skillInstructions,
-                hasLongTermMemory = execution.longTermMemory.isNotBlank()))
+            .put("input", AgentTranscript.appendLongTermMemory(
+                (fixedModelInput ?: compatibility.input(messages)).apply {
+                    if (taskContext.isNotBlank()) put(JSONObject().put("role", "system").put("content", taskContext.trim()))
+                }, execution.longTermMemory))
+            .put("instructions", AppPrompts.Agents.background(com.locusable.admh.AppLanguage.generationInstructions(),
+                commit != null, skill.id, fixedInput, execution.tools.keys.joinToString(), taskRules))
             .put("tools", tools.schemas()).put("parallel_tool_calls", false).put("tool_choice", "required")
             .put("include", JSONArray().put("reasoning.encrypted_content")) }
         val response = if (fixedInput) call(build(history))
