@@ -166,7 +166,6 @@ internal object ConversationCoordinator {
         }
         operationNotice.value = null
         RecordStorage.invalidate()
-        ConversationMemoryWorker.enqueue(context)
     }
 
     internal suspend fun prepareNextTurn(context: Context, current: CardRecord?, beforeTurnAt: Long? = null): CardRecord? {

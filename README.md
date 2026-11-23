@@ -1,32 +1,46 @@
 # ADMH
 
-ADMH (All-Day-Memory Harness) is an Android app that transcribes conversations, groups related exchanges into topics, and writes a daily summary. It also extracts cards for notes, tasks, item locations, expenses and income, and measurements.
+ADMH (All-Day-Memory Harness) is an Android app that turns everyday conversations into searchable transcripts, topics, daily summaries, and reusable cards. Ask the assistant what was said, what was decided, or where a detail was saved.
+
+- **Memory** shows timestamped transcripts, conversation topics, and daily summaries.
+- **Recall** keeps reusable information in cards for notes, tasks, item locations, income and expenses, and measurements.
+- **Chat** can look up past information in transcripts, topics, cards, and earlier chats. It can also manage cards and save preferences when asked.
 
 ## Architecture
 
+### Capture and organization
+
 ```mermaid
 flowchart TD
-    Mic[Microphone] --> VAD[Voice detection and segmentation]
-    VAD --> Audio[Pending audio on device]
+    Mic[Microphone] --> VAD[Local voice activity detection]
+    VAD --> Audio[(Pending audio on device)]
     Audio --> ASR[Local transcription and time alignment]
+    Audio --> Speaker[Optional local speaker matching]
     ASR --> Raw[(Timestamped transcripts)]
-    ASR --> Speaker[Optional asynchronous speaker matching]
-    Speaker -->|Update speaker labels| Raw
+    Speaker -->|Align or backfill labels| Raw
 
-    Raw --> Queue[Persistent processing queue]
-    Queue -->|Group exchanges and summarize closed topics| Topics[(Memory topics)]
-    Queue -->|Extract cards| Cards[(Recall cards)]
-    Queue -->|Review completed days| Review[Daily summary skill]
-    Topics --> Review
-    Cards --> Review
-    Raw -->|Source details| Review
+    Raw --> Queue[Persistent topic grouping queue]
+    Queue --> Topics[(Conversation topics)]
+    Topics -->|When closed| TopicSummary[Topic review and summary]
+    TopicSummary -->|Save title and summary| Topics
+    Raw --> Extract[Card extraction worker]
+    Extract --> Cards[(Recall cards)]
+    Topics -->|Day overview| Review[Daily summary worker]
+    Cards -->|Day overview| Review
+    Raw -->|Source transcripts| Review
     Review --> Daily[(Daily summaries)]
 ```
+
+Recorded audio is queued before transcription so interrupted work can resume. Optional speaker matching compares speech with the device owner's enrolled voiceprint and aligns the result with transcript sentences. Separate workers group continuous discussions, review closed topics, extract cards, and write daily summaries from the recorded sources.
+
+### Chat and retrieval
 
 ```mermaid
 flowchart LR
     Home[Home chat] --> Agent[Agent tool loop]
-    Agent -->|All-day memories| Memory[Search transcripts and topics]
+    Preferences[(User Preferences)] -->|Request context| Agent
+    Agent -->|Read or update preferences| Preferences
+    Agent -->|All-day memory| Memory[Search transcripts and topics]
     Agent -->|Saved cards| Recall[Search cards]
     Agent -->|Earlier chats| Chat[Search chat history]
 
@@ -40,21 +54,19 @@ flowchart LR
     Write --> Cards
 ```
 
-**Capture and organization.** The app saves audio segments before transcription so interrupted work can resume. A topic follows a continuous discussion or event. Once it ends, the agent writes its title and summary. For each completed day, the daily summary skill reviews the day's cards and topics together, then checks details against the source material.
+Chat selects tools for the requested source. Search combines keyword matches with on-device embeddings, and tools can open matching records for more detail. Background jobs record progress and commit receipts in SQLite to support recovery after a restart.
 
-**Agent execution.** Chat and background tasks share a tool loop. Skills provide task instructions, and tools read sources, validate changes, and save results. SQLite records task progress and commit receipts so workers can resume after a restart. Topic grouping has its own worker, allowing new conversations to be organized while an earlier daily summary is still running.
-
-**Retrieval.** Asking about all-day memories searches transcripts and topics. Asking about saved cards searches across all five card types. Chat history has its own search tool for questions about earlier exchanges with the assistant. Transcript, card, and chat searches combine keyword and vector matches; topic search combines title and summary embeddings with keyword matches in titles, summaries, and source transcripts.
+**User Preferences** is an editable text field of up to 500 characters for instructions such as “Give the conclusion first, then the details.” Edit it directly or explicitly ask the assistant to remember a preference. The app appends the saved text after the conversation history in chat requests.
 
 ## Setup
 
-Use an ARM64 device running Android 11 or later. During onboarding, grant the required permissions, download the speech and embedding models, and configure a provider that supports the OpenAI Responses API with function calling.
+Use an ARM64 device running Android 11 or later. During onboarding, grant the requested permissions, download the speech and embedding models, and configure a provider that supports the OpenAI Responses API with function calling. To identify your speech in transcripts, enable speaker recognition and enroll your voice.
 
 ## Data and privacy
 
-Transcription, speaker recognition, and embeddings run on the device. Chat and background skills send relevant text to your configured model provider.
+Audio transcription, speaker recognition, and embedding generation run on the device. Chat and background skills send the text they need to the configured model provider. Depending on the task, that can include transcript excerpts, cards, chat history, or user preferences.
 
-The shared `ADMH/` directory holds the memory database (`memory/admh.db`), downloaded models (`models/`), and pending audio (`recordings/`). API credentials are stored privately and encrypted with Android Keystore.
+The shared `ADMH/` directory holds the SQLite database (`memory/admh.db`), downloaded models (`models/`), and pending or retained recordings (`recordings/`). API credentials are encrypted with Android Keystore and stored privately.
 
 ## Build
 

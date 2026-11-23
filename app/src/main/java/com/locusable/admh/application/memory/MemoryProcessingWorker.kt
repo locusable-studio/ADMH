@@ -63,7 +63,6 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                                 diagnostics.requestFinished(runCatching { JSONObject(response) }.getOrNull())
                                 response
                             }, execution = TaskExecution(
-                                longTermMemory = com.locusable.admh.data.session.ConversationMemory.read(applicationContext).text,
                                 history = journal.read(), checkpoint = journal::write,
                                 onToolFailure = { error -> if (!validated) diagnostics.toolRejected(error) },
                                 commit = { value, receipt ->

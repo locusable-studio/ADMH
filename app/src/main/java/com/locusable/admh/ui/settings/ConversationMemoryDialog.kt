@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -73,12 +74,16 @@ internal fun ConversationMemoryDialog(onDismiss: () -> Unit) {
                     enabled = saved != null && !saving,
                     isError = !fits,
                 )
+                Text(
+                    appText(R.string.long_term_memory_limit, text.codePointCount(0, text.length), ConversationMemory.MAX_LENGTH),
+                    modifier = Modifier.align(Alignment.End),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (fits) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                )
                 val message = when {
                     loadFailed -> appText(R.string.read_failed)
                     saveFailed -> appText(R.string.save_failed)
                     conflict -> appText(R.string.long_term_memory_conflict)
-                    !fits ->
-                        appText(R.string.long_term_memory_limit, ConversationMemory.MAX_LENGTH)
                     else -> null
                 }
                 if (message != null) Text(message, color = MaterialTheme.colorScheme.error)

@@ -29,7 +29,6 @@ class TopicSummaryWorker(context: Context, params: WorkerParameters) : Coroutine
             val batch = ClosedTopicSummaries.next(context) ?: return@withLock true
             val journal = ProcessingCheckpoint(context, "topic-v3:${batch.topic.id}:${batch.topic.revision}:${batch.cursorAt}:${batch.cursorId}")
             TopicSummarySkill.summarize(batch, config, execution = TaskExecution(
-                longTermMemory = com.locusable.admh.data.session.ConversationMemory.read(context).text,
                 history = journal.read(),
                 checkpoint = journal::write,
                 commit = { value, receipt ->

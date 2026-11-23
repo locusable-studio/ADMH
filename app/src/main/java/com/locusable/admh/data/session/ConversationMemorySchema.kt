@@ -3,7 +3,7 @@ package com.locusable.admh.data.session
 import android.database.sqlite.SQLiteDatabase
 
 internal fun SQLiteDatabase.createConversationMemory() {
-    execSQL("""CREATE TABLE conversation_memory (
+    execSQL("""CREATE TABLE IF NOT EXISTS conversation_memory (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         text TEXT NOT NULL, through_position INTEGER NOT NULL, revision INTEGER NOT NULL,
         content_offset INTEGER NOT NULL DEFAULT 0,

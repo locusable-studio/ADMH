@@ -135,10 +135,9 @@ internal suspend fun <T : Any> runTaskAgent(
             .put("_usage_purpose", "background:${skill.id}")
             .put("model", config.model).put("store", false)
             .put("max_output_tokens", execution.maxOutputTokens)
-            .put("input", AgentTranscript.appendLongTermMemory(
-                (fixedModelInput ?: compatibility.input(messages)).apply {
-                    if (taskContext.isNotBlank()) put(JSONObject().put("role", "system").put("content", taskContext.trim()))
-                }, execution.longTermMemory))
+            .put("input", (fixedModelInput ?: compatibility.input(messages)).apply {
+                if (taskContext.isNotBlank()) put(JSONObject().put("role", "system").put("content", taskContext.trim()))
+            })
             .put("instructions", AppPrompts.Agents.background(com.locusable.admh.AppLanguage.generationInstructions(),
                 commit != null, skill.id, fixedInput, execution.tools.keys.joinToString(), taskRules))
             .put("tools", tools.schemas()).put("parallel_tool_calls", false).put("tool_choice", "required")

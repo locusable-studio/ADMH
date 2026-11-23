@@ -99,7 +99,7 @@ internal object ChatAgentProtocol {
                 "revision" to integer(),
                 "text" to JsonSchema.string(),
                 "evidence" to JsonSchema.string().put("minLength", 1).put("maxLength", 400)
-                    .put("description", "只复制一条用户消息中的连续原话。不要添加引号、说话人、解释或拼接多条消息。")),
+                    .put("description", "只复制本轮用户明确要求保存或更新偏好的连续原话。不要添加引号、说话人或解释。")),
             "apply_changes" to JsonSchema.obj("key" to JsonSchema.string(), "changes" to JsonSchema.array(change)),
             "set_reminder" to JsonSchema.obj("key" to JsonSchema.string(), "id" to JsonSchema.string(),
                 "revision" to integer(), "reminderTime" to JsonSchema.string()),

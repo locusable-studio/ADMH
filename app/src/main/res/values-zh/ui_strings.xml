@@ -264,7 +264,7 @@
     <string name="chat_tool_read_note">读取回忆卡片</string>
     <string name="chat_tool_memory_overview">读取记忆概览</string>
     <string name="chat_tool_recall_conversation">查找历史对话</string>
-    <string name="chat_tool_read_long_term_memory">读取长期记忆</string>
+    <string name="chat_tool_read_long_term_memory">读取用户偏好</string>
     <string name="chat_tool_search_vocabulary">查找词汇</string>
     <string name="chat_tool_change_vocabulary">更新词汇</string>
     <string name="chat_tool_apply_changes">变更回忆卡片</string>
@@ -403,10 +403,10 @@
     <string name="capture_on_status">持续录音中</string>
     <string name="capture_off_status">录音已关闭</string>
     <string name="chat_voice_finish">结束语音输入</string>
-    <string name="long_term_memory">长期记忆</string>
-    <string name="long_term_memory_description">助手会在之后的对话中参考这些内容。</string>
-    <string name="long_term_memory_limit">最多可保存 %1$d 个字符。</string>
-    <string name="long_term_memory_conflict">编辑期间记忆已更新。再次保存会用当前草稿替换最新版本。</string>
+    <string name="long_term_memory">用户偏好</string>
+    <string name="long_term_memory_description">填写你希望助手在今后的对话中遵守的约定，例如：先说结论，再给细节。</string>
+    <string name="long_term_memory_limit">%1$d / %2$d 字符</string>
+    <string name="long_term_memory_conflict">编辑期间偏好已更新。再次保存会用当前草稿替换最新版本。</string>
     <string name="open_search">打开搜索</string>
     <string name="close_search">关闭搜索</string>
     <string name="calendar_summary_marker">全天总结</string>

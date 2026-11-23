@@ -263,7 +263,7 @@
     <string name="chat_tool_read_note">Read card</string>
     <string name="chat_tool_memory_overview">Read memory overview</string>
     <string name="chat_tool_recall_conversation">Search conversation history</string>
-    <string name="chat_tool_read_long_term_memory">Read long-term memory</string>
+    <string name="chat_tool_read_long_term_memory">Read user preferences</string>
     <string name="chat_tool_search_vocabulary">Search vocabulary</string>
     <string name="chat_tool_change_vocabulary">Change vocabulary</string>
     <string name="chat_tool_apply_changes">Change cards</string>
@@ -402,10 +402,10 @@
     <string name="capture_on_status">Continuous recording</string>
     <string name="capture_off_status">Recording is off</string>
     <string name="chat_voice_finish">Finish voice input</string>
-    <string name="long_term_memory">Long-term memory</string>
-    <string name="long_term_memory_description">The assistant will refer to this in future conversations.</string>
-    <string name="long_term_memory_limit">Use at most %1$d characters.</string>
-    <string name="long_term_memory_conflict">Memory changed while you were editing. Save again to replace the latest version with your draft.</string>
+    <string name="long_term_memory">User Preferences</string>
+    <string name="long_term_memory_description">Describe how you want the assistant to respond in future chats. For example, give the conclusion first, then the details.</string>
+    <string name="long_term_memory_limit">%1$d / %2$d characters</string>
+    <string name="long_term_memory_conflict">Preferences changed while you were editing. Save again to replace the latest version with your draft.</string>
     <string name="open_search">Open search</string>
     <string name="close_search">Close search</string>
     <string name="calendar_summary_marker">Daily summary</string>

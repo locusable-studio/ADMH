@@ -263,10 +263,11 @@ internal class ChatAgent(
                             }
                             require(read) { "请先调用 read_long_term_memory 读取最新版本" }
                             val events = SessionStore.eventsLocked(db, active.sessionId)
-                            require(evidence.isNotBlank() && (0 until events.length()).any {
-                                val event = events.getJSONObject(it)
-                                event.optString("role") == "user" && event.optString("content").contains(evidence)
-                            }) { "evidence 必须逐字匹配当前会话中的一段用户原话；只传原文，去掉前缀、外加引号和上下文解释，不必重读长期记忆。" }
+                            val currentUserMessage = (events.length() - 1 downTo 0).asSequence().map(events::getJSONObject)
+                                .firstOrNull { it.optString("role") == "user" && it.optString("journal_run_id") == active.id }
+                            require(evidence.isNotBlank() && currentUserMessage?.optString("content")?.contains(evidence) == true) {
+                                "evidence 必须逐字匹配本轮用户发言，引用明确要求保存或更新偏好的原话。"
+                            }
                             val storage = com.locusable.admh.data.session.ConversationMemory
                             require(storage.fits(memory)) { "长期记忆全文不能超过500字，请压缩后重试" }
                             val saved = storage.replace(context, revision, memory)
