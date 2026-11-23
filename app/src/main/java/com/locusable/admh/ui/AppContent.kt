@@ -34,9 +34,10 @@ internal fun AppContent(
     onSetAssistant: () -> Unit,
     initialSettings: Boolean = false,
     initialNoteId: String? = null,
+    initialLibrary: Boolean = false,
     home: (@Composable (PaddingValues, () -> Unit, () -> Unit, (String) -> Unit) -> Unit)? = null,
 ) {
-    var libraryRequested by rememberSaveable { mutableStateOf(initialNoteId != null) }
+    var libraryRequested by rememberSaveable { mutableStateOf(initialLibrary || initialNoteId != null) }
     var requestedNoteId by rememberSaveable { mutableStateOf(initialNoteId) }
     var settings by rememberSaveable { mutableStateOf(initialSettings) }
 

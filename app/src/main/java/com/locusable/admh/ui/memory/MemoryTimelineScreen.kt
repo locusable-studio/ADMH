@@ -24,7 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun MemoryTimelineScreen(onBack: () -> Unit) {
+internal fun MemoryTimelineScreen(initialTopicId: String? = null, onBack: () -> Unit) {
     val context = LocalContext.current
     var today by remember { mutableStateOf(java.time.LocalDate.now()) }
     var zone by remember { mutableStateOf(java.time.ZoneId.systemDefault()) }
@@ -52,7 +52,7 @@ internal fun MemoryTimelineScreen(onBack: () -> Unit) {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    var selectedTopicId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedTopicId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initialTopicId) }
     var selectedDaily by androidx.compose.runtime.saveable.rememberSaveable(day) { mutableStateOf<String?>(null) }
     val hideShort = HIDE_SHORT_MEMORIES
     val speakerRecognition = com.locusable.admh.ui.settings.rememberSpeakerRecognitionEnabled()
@@ -140,7 +140,20 @@ internal fun MemoryTimelineScreen(onBack: () -> Unit) {
     }
     MaterialTheme {
 
+val linkedTopic by produceState<com.locusable.admh.domain.memory.MemoryTopic?>(null, initialTopicId, topicRevision) {
+    value = initialTopicId?.let { id ->
+        try { com.locusable.admh.data.session.SessionStore.read(context) { db -> MemoryTopics.topic(db, id) } }
+        catch (error: CancellationException) { throw error }
+        catch (_: Exception) { null }
+    }
+}
+LaunchedEffect(linkedTopic) {
+    linkedTopic?.takeIf { it.id == selectedTopicId }?.let {
+        selectedDate = java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate().toString()
+    }
+}
 val selectedTopic = memories.firstOrNull { it.topic?.id == selectedTopicId }?.topic
+    ?: linkedTopic?.takeIf { it.id == selectedTopicId }
 if (selectedDaily != null) {
     DailyMemoryDetail(com.locusable.admh.domain.memory.DailySummaryContent.decode(selectedDaily!!), day) { selectedDaily = null }
 } else if (selectedTopic != null) {

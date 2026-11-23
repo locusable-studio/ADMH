@@ -1,0 +1,8 @@
+<resources>
+    <color name="widget_surface">#FAF7FC</color>
+    <color name="widget_row_surface">#F0EBF4</color>
+    <color name="widget_foreground">#211B2D</color>
+    <color name="widget_secondary">#514A5C</color>
+    <string name="widget_topics">Topics</string>
+    <string name="widget_recollections">Recollections</string>
+</resources>

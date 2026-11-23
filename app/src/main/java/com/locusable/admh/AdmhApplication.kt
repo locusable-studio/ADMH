@@ -56,6 +56,16 @@ class AdmhApplication : Application() {
             com.locusable.admh.application.memory.MemoryProcessingWorker.schedule(this@AdmhApplication)
         }
         scope.launch {
+            com.locusable.admh.data.memory.MemoryTopics.changes.debounce(500).collect {
+                com.locusable.admh.widget.refreshMemoryWidgets(this@AdmhApplication, com.locusable.admh.widget.WidgetList.TOPICS)
+            }
+        }
+        scope.launch {
+            CardRepository.changes.debounce(500).collect {
+                com.locusable.admh.widget.refreshMemoryWidgets(this@AdmhApplication, com.locusable.admh.widget.WidgetList.RECOLLECTIONS)
+            }
+        }
+        scope.launch {
             var recovering = true
             combine(com.locusable.admh.data.session.ConversationVectors.changes,
                 EmbeddingModelStore.get(this@AdmhApplication).state) { _, model -> model }

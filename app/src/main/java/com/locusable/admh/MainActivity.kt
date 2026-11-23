@@ -38,9 +38,15 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         internal const val ACTION_OPEN_SETTINGS = "com.locusable.admh.OPEN_SETTINGS"
         internal const val ACTION_OPEN_NOTES = "com.locusable.admh.OPEN_NOTES"
         internal const val ACTION_OPEN_MEMORY = "com.locusable.admh.OPEN_MEMORY"
+        internal const val ACTION_OPEN_TOPIC = "$ACTION_OPEN_MEMORY.ITEM"
+        internal const val ACTION_OPEN_RECOLLECTION = "$ACTION_OPEN_NOTES.ITEM"
     }
     private fun reminderRecordId(intent: Intent): String? =
         intent.data?.takeIf { it.scheme == "admh" && it.host == "record" }
+            ?.pathSegments?.singleOrNull()
+
+    private fun topicId(intent: Intent): String? =
+        intent.data?.takeIf { intent.action == ACTION_OPEN_TOPIC && it.scheme == "admh" && it.host == "topic" }
             ?.pathSegments?.singleOrNull()
 
     private var awaitingStorage = false
@@ -70,7 +76,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent); setIntent(intent)
-        memoryOpen = intent.action == ACTION_OPEN_MEMORY
+        memoryOpen = intent.action in setOf(ACTION_OPEN_MEMORY, ACTION_OPEN_TOPIC)
         showSpeech = false
         generation++
     }
@@ -114,7 +120,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
             return
         }
         (application as AdmhApplication).initializeStorage()
-        if (intent.action == ACTION_OPEN_MEMORY) memoryOpen = true
+        if (intent.action in setOf(ACTION_OPEN_MEMORY, ACTION_OPEN_TOPIC)) memoryOpen = true
 
         enableEdgeToEdge()
         lifecycleScope.launch { voice.recordings.collect { records = it } }
@@ -128,6 +134,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                     onArchive = {}, onSetAssistant = {},
                     initialSettings = intent.action == ACTION_OPEN_SETTINGS,
                     initialNoteId = reminderRecordId(intent),
+                    initialLibrary = intent.action in setOf(ACTION_OPEN_NOTES, ACTION_OPEN_RECOLLECTION),
                     home = { padding, settings, notes, prerequisites ->
                         AgentHomeScreen(voice, padding, settings, notes, { memoryOpen = true }, ::toggleCapture, prerequisites)
                     })
@@ -135,7 +142,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
             }
             if (memoryOpen) {
                 androidx.activity.compose.BackHandler { memoryOpen = false }
-                MemoryTimelineScreen { memoryOpen = false }
+                key(generation) { MemoryTimelineScreen(initialTopicId = topicId(intent)) { memoryOpen = false } }
             }
             val speechState by SpeechModelStore.get(this@MainActivity).state.collectAsState()
             if (showSpeech) AlertDialog(onDismissRequest = { showSpeech = false },
