@@ -7,6 +7,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.util.SizeF
+import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import com.locusable.admh.AppLanguage
@@ -21,9 +25,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.runBlocking
 
-internal enum class WidgetList(val title: Int, val empty: Int, val action: String) {
-    TOPICS(R.string.widget_topics, R.string.memory_topics_empty, MainActivity.ACTION_OPEN_MEMORY),
-    RECOLLECTIONS(R.string.widget_recollections, R.string.collection_empty, MainActivity.ACTION_OPEN_NOTES);
+internal enum class WidgetList(val title: Int, val empty: Int, val action: String, val icon: Int) {
+    TOPICS(R.string.widget_topics, R.string.memory_topics_empty, MainActivity.ACTION_OPEN_MEMORY, R.drawable.ic_mic),
+    RECOLLECTIONS(R.string.widget_recollections, R.string.collection_empty, MainActivity.ACTION_OPEN_NOTES, R.drawable.ic_note);
 
     val provider: Class<out AppWidgetProvider>
         get() = when (this) {
@@ -35,11 +39,17 @@ internal enum class WidgetList(val title: Int, val empty: Int, val action: Strin
 class TopicsWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
         updateWidgets(context, manager, ids, WidgetList.TOPICS)
+
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
+        updateWidgets(context, manager, intArrayOf(id), WidgetList.TOPICS)
 }
 
 class RecollectionsWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
         updateWidgets(context, manager, ids, WidgetList.RECOLLECTIONS)
+
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
+        updateWidgets(context, manager, intArrayOf(id), WidgetList.RECOLLECTIONS)
 }
 
 @Suppress("DEPRECATION")
@@ -50,24 +60,57 @@ internal fun refreshMemoryWidgets(context: Context, list: WidgetList) {
     manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_list)
 }
 
+private enum class WidgetSize(val titleLines: Int) {
+    COMPACT(1), STANDARD(2), EXPANDED(3);
+
+    companion object {
+        fun forBounds(width: Int, height: Int): WidgetSize = when {
+            width < 140 || height < 120 -> COMPACT
+            width >= 200 && height >= 176 -> EXPANDED
+            else -> STANDARD
+        }
+    }
+}
+
 @Suppress("DEPRECATION")
 private fun updateWidgets(context: Context, manager: AppWidgetManager, ids: IntArray, list: WidgetList) {
     for (id in ids) {
         val open = Intent(context, MainActivity::class.java).setAction(list.action)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val adapter = Intent(context, MemoryWidgetListService::class.java)
-            .setData(Uri.parse("admh-widget://list/${list.name}/$id"))
-        val view = RemoteViews(context.packageName, R.layout.memory_widget).apply {
-            setTextViewText(R.id.widget_title, appText(list.title))
-            setTextViewText(R.id.widget_empty, appText(list.empty))
-            setEmptyView(R.id.widget_list, R.id.widget_empty)
-            setRemoteAdapter(R.id.widget_list, adapter)
-            setOnClickPendingIntent(R.id.widget_title, PendingIntent.getActivity(context, id, open,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            setOnClickPendingIntent(R.id.widget_empty, PendingIntent.getActivity(context, id, open,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            setPendingIntentTemplate(R.id.widget_list, PendingIntent.getActivity(context, id, Intent(open)
-                .setAction("${list.action}.ITEM"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE))
+        val openList = PendingIntent.getActivity(context, id, open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val openItem = PendingIntent.getActivity(context, id, Intent(open).setAction("${list.action}.ITEM"),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+        fun layout(size: WidgetSize): RemoteViews {
+            val adapter = Intent(context, MemoryWidgetListService::class.java)
+                .setData(Uri.parse("admh-widget://list/${list.name}/$id/${size.name}"))
+            val resource = if (size == WidgetSize.COMPACT) R.layout.memory_widget_compact else R.layout.memory_widget
+            return RemoteViews(context.packageName, resource).apply {
+                val title = appText(list.title)
+                if (size != WidgetSize.COMPACT) setTextViewText(R.id.widget_title, title)
+                setImageViewResource(R.id.widget_icon, list.icon)
+                setContentDescription(R.id.widget_heading, title)
+                setTextViewText(R.id.widget_empty, appText(list.empty))
+                setEmptyView(R.id.widget_list, R.id.widget_empty)
+                setRemoteAdapter(R.id.widget_list, adapter)
+                setOnClickPendingIntent(R.id.widget_heading, openList)
+                setOnClickPendingIntent(R.id.widget_empty, openList)
+                setPendingIntentTemplate(R.id.widget_list, openItem)
+            }
+        }
+        val view = if (Build.VERSION.SDK_INT >= 31) {
+            RemoteViews(linkedMapOf(
+                SizeF(110f, 54f) to layout(WidgetSize.COMPACT),
+                SizeF(140f, 120f) to layout(WidgetSize.STANDARD),
+                SizeF(200f, 176f) to layout(WidgetSize.EXPANDED),
+            ))
+        } else {
+            val options = manager.getAppWidgetOptions(id)
+            val portrait = WidgetSize.forBounds(options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 180),
+                options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 148))
+            val landscape = WidgetSize.forBounds(options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 180),
+                options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 148))
+            if (portrait == landscape) layout(portrait) else RemoteViews(layout(landscape), layout(portrait))
         }
         manager.updateAppWidget(id, view)
     }
@@ -76,13 +119,15 @@ private fun updateWidgets(context: Context, manager: AppWidgetManager, ids: IntA
 class MemoryWidgetListService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
         val list = WidgetList.entries.firstOrNull { it.name == intent.data?.pathSegments?.firstOrNull() }
-        return MemoryWidgetRows(applicationContext, list)
+        val size = WidgetSize.entries.firstOrNull { it.name == intent.data?.pathSegments?.getOrNull(2) }
+            ?: WidgetSize.STANDARD
+        return MemoryWidgetRows(applicationContext, list, size)
     }
 }
 
 private data class WidgetRow(val id: String, val title: String, val at: Long)
 
-private class MemoryWidgetRows(private val context: Context, private val list: WidgetList?) :
+private class MemoryWidgetRows(private val context: Context, private val list: WidgetList?, private val size: WidgetSize) :
     RemoteViewsService.RemoteViewsFactory {
     @Volatile private var rows = emptyList<WidgetRow>()
 
@@ -129,6 +174,8 @@ private class MemoryWidgetRows(private val context: Context, private val list: W
             .authority(if (list == WidgetList.TOPICS) "topic" else "record").appendPath(row.id).build()
         return RemoteViews(context.packageName, R.layout.memory_widget_row).apply {
             setTextViewText(R.id.widget_item_title, row.title.take(200))
+            setInt(R.id.widget_item_title, "setMaxLines", size.titleLines)
+            setViewVisibility(R.id.widget_item_date, if (size == WidgetSize.COMPACT) View.GONE else View.VISIBLE)
             setTextViewText(R.id.widget_item_date, date)
             setOnClickFillInIntent(R.id.widget_item, Intent().setData(uri))
         }

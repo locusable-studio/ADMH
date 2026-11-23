@@ -1,0 +1,20 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/widget_panel"
+    android:padding="12dp">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="48dp"
+        android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="8dp">
+        <ImageView android:layout_width="20dp" android:layout_height="20dp" android:importantForAccessibility="no"
+            android:src="@drawable/ic_mic" android:tint="@color/widget_accent" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="8dp" android:text="@string/widget_topics"
+            android:textColor="@color/widget_foreground" android:textSize="16sp" android:textStyle="bold" />
+    </LinearLayout>
+
+    <TextView style="@style/WidgetPreviewRow" android:text="@string/widget_topics_sample_one" />
+    <TextView style="@style/WidgetPreviewRow" android:text="@string/widget_topics_sample_two" />
+</LinearLayout>

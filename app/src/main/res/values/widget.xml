@@ -5,4 +5,23 @@
     <color name="widget_secondary">#514A5C</color>
     <string name="widget_topics">Topics</string>
     <string name="widget_recollections">Recollections</string>
+    <string name="widget_topics_description">Browse recent topics and open their details.</string>
+    <string name="widget_recollections_description">Browse recently saved recollections and open their cards.</string>
+    <string name="widget_topics_sample_one">Weekend plans</string>
+    <string name="widget_topics_sample_two">Project discussion</string>
+    <string name="widget_recollections_sample_one">Books to return</string>
+    <string name="widget_recollections_sample_two">Ideas for the next trip</string>
+    <dimen name="widget_outer_radius">24dp</dimen>
+    <dimen name="widget_inner_radius">12dp</dimen>
+    <color name="widget_accent">#694D85</color>
+    <style name="WidgetPreviewRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:layout_marginBottom">4dp</item>
+        <item name="android:background">@drawable/widget_row_panel</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingHorizontal">10dp</item>
+        <item name="android:textColor">@color/widget_foreground</item>
+        <item name="android:textSize">14sp</item>
+    </style>
 </resources>

@@ -3,4 +3,5 @@
     <color name="widget_row_surface">#2D2735</color>
     <color name="widget_foreground">#F3EDF7</color>
     <color name="widget_secondary">#CCC2D4</color>
+    <color name="widget_accent">#D6B6F2</color>
 </resources>
