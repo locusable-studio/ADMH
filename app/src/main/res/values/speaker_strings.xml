@@ -20,7 +20,7 @@
     <string name="speaker_inconsistent">The voice differs across the three recordings. Have the same person read all three stories again in a quiet place.</string>
     <string name="speaker_interrupted">Recording interrupted. Please try again.</string>
     <string name="speaker_busy">Voiceprint recording is in progress</string>
-    <string name="speaker_download_failed">Download failed. Check your connection and free storage, then retry.</string>
+    <string name="speaker_download_low_space">Free at least 52 MB of storage, then retry.</string>
     <string name="speaker_model_required">Download the model in Settings → Models → Speaker model before enrolling a voiceprint.</string>
     <string name="speaker_permission">Allow microphone access to record a voiceprint</string>
     <string name="speaker_passage">Little Red Riding Hood took a basket to visit her grandmother. Sunlight fell through the trees, and wildflowers grew beside the path. She picked a few flowers and laid them beside the cake. When she reached the cottage, she knocked gently and called, “Grandma, it’s me. I brought you some cake and a few flowers from the woods.”\n\nHer grandmother invited her inside and poured two cups of tea. Little Red Riding Hood put the flowers in a glass vase and helped slice the cake. They sat by the window and talked about the birds and squirrels she had seen. Before leaving, she promised to come back the following weekend.</string>

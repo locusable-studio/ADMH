@@ -7,11 +7,13 @@ import java.io.File
 internal object AppStorage {
     fun available() = Environment.isExternalStorageManager()
 
-    fun directory(context: Context, category: String): File {
+    fun path(context: Context, category: String): File {
         val root = if (context.filesDir != context.applicationContext.filesDir) File(context.filesDir, "ADMH")
             else File(Environment.getExternalStorageDirectory(), "ADMH")
-        return File(root, category).apply {
-            check(isDirectory || mkdirs()) { "无法访问 ADMH 数据目录，请授予所有文件访问权限" }
-        }
+        return File(root, category)
+    }
+
+    fun directory(context: Context, category: String): File = path(context, category).apply {
+        check(isDirectory || mkdirs()) { "无法访问 ADMH 数据目录，请授予所有文件访问权限" }
     }
 }

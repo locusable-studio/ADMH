@@ -10,8 +10,6 @@ import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
@@ -125,17 +123,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         if (!com.locusable.admh.data.AppStorage.available()) {
             awaitingStorage = true
             setContent { AdmhTheme {
-                val requiredPermissions = com.locusable.admh.ui.settings.rememberCapturePermissions()
-                var permissionPage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-                androidx.activity.compose.BackHandler(permissionPage) { permissionPage = false }
-                com.locusable.admh.ui.settings.SettingsScaffold(onBack = if (permissionPage) ({ permissionPage = false }) else null) { padding ->
-                    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(padding),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        com.locusable.admh.ui.settings.SettingsPageTitle(appText(if (permissionPage) R.string.permissions else R.string.app_name))
-                        if (permissionPage) com.locusable.admh.ui.settings.SetupPermissionsPage()
-                        else com.locusable.admh.ui.settings.CapturePrerequisites(false, requiredPermissions) { permissionPage = true }
-                    }
-                }
+                com.locusable.admh.ui.settings.AiSetupScreen(storageAvailable = false, onFinish = {})
             } }
             return
         }

@@ -8,6 +8,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -40,9 +41,10 @@ internal fun PermissionStatusCard(icon: Int, title: String, description: String,
 }
 
 @Composable
-internal fun SettingsRow(title: String, subtitle: String? = null, icon: Int? = null, enabled: Boolean = true, titleColor: Color = Color.Unspecified, onClick: () -> Unit) {
+internal fun SettingsRow(title: String, subtitle: String? = null, icon: Int? = null, enabled: Boolean = true,
+    titleColor: Color = Color.Unspecified, shape: Shape = RoundedCornerShape(4.dp), onClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
-    Card(onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() }, enabled = enabled, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp),
+    Card(onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() }, enabled = enabled, modifier = Modifier.fillMaxWidth(), shape = shape,
         colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
         SettingsRowContent(title, subtitle, icon, titleColor) { SettingsChevron() }
     }

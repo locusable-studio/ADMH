@@ -20,7 +20,7 @@
     <string name="speaker_inconsistent">三篇录音的声音不够一致，请由同一个人在安静环境中重新朗读三篇。</string>
     <string name="speaker_interrupted">录音已中断，请重新录入。</string>
     <string name="speaker_busy">正在录入声纹</string>
-    <string name="speaker_download_failed">下载失败，请检查网络和剩余空间后重试。</string>
+    <string name="speaker_download_low_space">请预留至少 52 MB 存储空间后重试。</string>
     <string name="speaker_model_required">请先在“设置 → 模型 → 声纹模型”中下载模型，再录入声纹。</string>
     <string name="speaker_permission">请允许麦克风权限后录入声纹</string>
     <string name="speaker_passage">小红帽提着篮子去看外婆。经过树林时，阳光从树叶间洒下来，路旁开满了野花。她挑了几朵放进篮子，继续沿着小路往前走。到了外婆家，她轻轻敲了敲门，说：“外婆，我来看你了。我带了蛋糕，还给你摘了几朵花。”\n\n外婆请她进屋，倒了两杯热茶。小红帽把花插进窗边的玻璃瓶，又帮外婆把蛋糕切好。她们坐在桌边，聊起路上遇见的小鸟和松鼠。吃完蛋糕，小红帽收好篮子，答应下个周末再来看外婆。</string>

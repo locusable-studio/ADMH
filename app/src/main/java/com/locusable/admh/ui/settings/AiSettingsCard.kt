@@ -20,6 +20,7 @@ import com.locusable.admh.R
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.ai.AiProvider
 import com.locusable.admh.appText
+import com.locusable.admh.ui.components.AppShapes
 
 @Composable
 internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabel: String? = null, onContinue: (() -> Unit)? = null, showAction: Boolean = true) {
@@ -35,6 +36,7 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabe
             selectedIndex = current?.ordinal ?: providers.size,
             icon = R.drawable.ic_ai,
             enabled = enabled,
+            shape = AppShapes.container,
             onSelect = {
                 focus.clearFocus()
                 providers.getOrNull(it)?.let(editor::selectProvider)

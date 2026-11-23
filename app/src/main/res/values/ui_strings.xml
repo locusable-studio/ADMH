@@ -227,6 +227,9 @@
     <string name="model_directory_error">Could not create the model folder</string>
     <string name="embedding_space_error">At least 140 MB of storage is required.</string>
     <string name="model_download_error">Model download failed. Try again later.</string>
+    <string name="model_download_http_error">The model server returned HTTP %1$d. Try again later.</string>
+    <string name="model_download_timeout">The model download timed out. Check your connection and try again.</string>
+    <string name="model_download_save_error">Could not save the model on this device. Check storage access and try again.</string>
     <string name="model_size_error">Unexpected model file size</string>
     <string name="model_checksum_error">Model verification failed. Try again.</string>
     <string name="model_incomplete">Model download incomplete. Check your network and storage.</string>

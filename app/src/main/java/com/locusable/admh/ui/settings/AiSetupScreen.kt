@@ -33,57 +33,58 @@ internal fun AiSetupGate(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun AiSetupScreen(initialStep: Int = 0, onFinish: () -> Unit) {
+internal fun AiSetupScreen(storageAvailable: Boolean = true, onFinish: () -> Unit) {
     val context = LocalContext.current
-    val speech = remember(context) { SpeechModelStore.get(context) }
-    val speechState by speech.state.collectAsState()
-    val embeddingState by EmbeddingModelStore.get(context).state.collectAsState()
-    val speakerState by SpeakerModelStore.get(context).state.collectAsState()
-    var step by rememberSaveable { mutableIntStateOf(initialStep.coerceIn(0, 4)) }
+    var savedStep by rememberSaveable { mutableIntStateOf(0) }
     val permissions = rememberCapturePermissions()
-    val titles = listOf(R.string.speech_model, R.string.embedding_model, R.string.speaker_model,
-        R.string.general_model, R.string.permissions)
+    val step = if (storageAvailable && permissions.ready) savedStep else 0
+    val titles = listOf(R.string.permissions, R.string.speech_model, R.string.embedding_model,
+        R.string.speaker_model, R.string.general_model)
+    val speech = if (step > 0) remember(context) { SpeechModelStore.get(context) } else null
+    val speechState = speech?.state?.collectAsState()?.value
+    val embeddingState = if (step >= 2) EmbeddingModelStore.get(context).state.collectAsState().value else null
+    val speakerState = if (step >= 3) SpeakerModelStore.get(context).state.collectAsState().value else null
     val modelsReady = speechState == ModelState.Ready && embeddingState == EmbeddingModelState.Ready &&
         speakerState == SpeakerModelState.Ready
-    val revision by AiSettings.changes.collectAsState()
     var aiReady by remember { mutableStateOf(false) }
-    LaunchedEffect(revision) {
-        aiReady = try { AiSettings.ready(context) }
-        catch (error: CancellationException) { throw error }
-        catch (_: Exception) { false }
+    if (step == 4) {
+        val revision by AiSettings.changes.collectAsState()
+        LaunchedEffect(revision) {
+            aiReady = try { AiSettings.ready(context) }
+            catch (error: CancellationException) { throw error }
+            catch (_: Exception) { false }
+        }
     }
-    BackHandler { if (step > 0) step-- }
+    BackHandler { if (step > 0) savedStep = step - 1 }
     MaterialTheme {
-        SettingsScaffold(onBack = if (step > 0) ({ step-- }) else null) { padding ->
+        SettingsScaffold(onBack = if (step > 0) ({ savedStep = step - 1 }) else null) { padding ->
             SettingsPage(appText(titles[step]), padding, scroll = key(step) { rememberScrollState() }) {
                     Text(appText(R.string.setup_step, step + 1, titles.size),
                         Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     when (step) {
-                        0 -> {
+                        0 -> SetupPermissionsPage()
+                        1 -> {
                             Surface(shape = com.locusable.admh.ui.components.AppShapes.container, color = settingsContainerColor()) {
-                                Column(Modifier.padding(16.dp)) { ModelDownloadCard(speech, standalone = true) }
+                                Column(Modifier.padding(16.dp)) { ModelDownloadCard(checkNotNull(speech), standalone = true) }
                             }
                         }
-                        1 -> {
-                            EmbeddingModelCard()
-                        }
-                        2 -> SpeakerModelCard()
-                        3 -> AiSettingsCard(AiProfile.GENERAL, showAction = false)
-                        4 -> SetupPermissionsPage()
+                        2 -> EmbeddingModelCard()
+                        3 -> SpeakerModelCard()
+                        4 -> AiSettingsCard(AiProfile.GENERAL, showAction = false)
                     }
                     when (step) {
-                        3 -> AiSettingsAction(continueLabel = appText(R.string.next),
-                            onContinue = if (aiReady && modelsReady) ({ step++ }) else null)
+                        4 -> AiSettingsAction(continueLabel = appText(R.string.finish_setup),
+                            onContinue = if (permissions.ready && aiReady && modelsReady) onFinish else null)
                         else -> com.locusable.admh.ui.components.AppPrimaryButton(
-                            text = appText(if (step == 4) R.string.finish_setup else R.string.next),
+                            text = appText(R.string.next),
                             enabled = when (step) {
-                                0 -> speechState == ModelState.Ready
-                                1 -> embeddingState == EmbeddingModelState.Ready
-                                2 -> speakerState == SpeakerModelState.Ready
-                                else -> permissions.ready && aiReady && modelsReady
+                                0 -> storageAvailable && permissions.ready
+                                1 -> speechState == ModelState.Ready
+                                2 -> embeddingState == EmbeddingModelState.Ready
+                                else -> speakerState == SpeakerModelState.Ready
                             },
-                            onClick = { if (step == 4) onFinish() else step++ })
+                            onClick = { savedStep = step + 1 })
                     }
 
             }

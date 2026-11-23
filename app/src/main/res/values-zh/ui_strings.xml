@@ -228,6 +228,9 @@
     <string name="model_directory_error">无法创建模型目录</string>
     <string name="embedding_space_error">请预留至少 140 MB 存储空间</string>
     <string name="model_download_error">模型下载失败，请稍后重试</string>
+    <string name="model_download_http_error">模型服务器返回 HTTP %1$d，请稍后重试</string>
+    <string name="model_download_timeout">模型下载超时，请检查网络后重试</string>
+    <string name="model_download_save_error">无法保存模型，请检查存储访问权限后重试</string>
     <string name="model_size_error">模型文件大小不符</string>
     <string name="model_checksum_error">模型校验失败，请重试</string>
     <string name="model_incomplete">未能下载完整模型，请检查网络和剩余空间后重试</string>
