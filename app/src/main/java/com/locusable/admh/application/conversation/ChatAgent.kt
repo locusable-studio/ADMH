@@ -94,7 +94,7 @@ internal class ChatAgent(
                 AgentLoop.create(this@ChatAgent, next = { history ->
                     checkSettings()
                     val task = SessionStore.modelTask(context, run)
-                    val memory = com.locusable.admh.data.session.ConversationMemory.read(context).text
+                    val memory = com.locusable.admh.data.session.ConversationMemory.read(context)
                     val historyTailIsTool = (history.length() - 1 downTo 0).asSequence().map(history::getJSONObject)
                         .map { it.optString("role") }.firstOrNull { it.isNotBlank() } == "tool"
                     val build = { messages: JSONArray -> ChatAgentProtocol.request(config,
@@ -106,15 +106,25 @@ internal class ChatAgent(
                             .put("current", currentWindow?.json() ?: JSONObject.NULL)
                             .put("previous", previousWindow?.json() ?: JSONObject.NULL),
                         advertisedTools = tools.schemas(),
-                        longTermMemory = memory).put("_usage_purpose",
+                        longTermMemory = memory.text).put("_usage_purpose",
                             if (historyTailIsTool) "conversation_tool_step" else "conversation") }
                     val call = request ?: ResponsesClient::request
                     val persist: suspend (JSONArray) -> Unit = { SessionStore.appendCompaction(context, run, history.length(), it) }
                     val summarize: suspend (JSONObject) -> String = { call(config, AiProfile.GENERAL, it) }
+                    var requestContext: JSONObject? = null
                     val response = com.locusable.admh.application.agent.SessionCompaction.complete(history, build, persist, summarize, preserveActiveTurn = true) { body ->
+                        // Record the changing request-side facts alongside the accepted decision, not just current settings.
+                        // The history itself remains in the append-only event/compaction log. Never persist credentials.
+                        requestContext = JSONObject().put("version", 1).put("model", config.model.trim())
+                            .put("route", ResponsesCompatibility(config).route).put("instructions", body.getString("instructions"))
+                            .put("tools", JSONArray(body.getJSONArray("tools").toString()))
+                            .put("task", JSONObject(task.toString())).put("longTermMemory", JSONObject()
+                                .put("text", memory.text).put("revision", memory.revision).put("through", memory.through).put("offset", memory.offset))
+                            .put("max_output_tokens", body.getInt("max_output_tokens"))
                         requestWithOptionalReasoning(body)
                     }
                     ChatAgentProtocol.decode(response, tools::isModelVisible).also { turn ->
+                        turn.put("requestContext", checkNotNull(requestContext))
                         if (request != null && ChatReasoningPreferences.enabled(context)) {
                             reasoningSummary = joinReasoning(ResponsesOutput.reasoningSummary(turn.getJSONArray("items")))
                         }
@@ -258,7 +268,7 @@ internal class ChatAgent(
                             require(evidence.isNotBlank() && (0 until events.length()).any {
                                 val event = events.getJSONObject(it)
                                 event.optString("role") == "user" && event.optString("content").contains(evidence)
-                            }) { "长期记忆必须有当前会话中的用户原话依据" }
+                            }) { "evidence 必须逐字匹配当前会话中的一段用户原话；只传原文，去掉前缀、外加引号和上下文解释，不必重读长期记忆。" }
                             val storage = com.locusable.admh.data.session.ConversationMemory
                             require(storage.fits(memory)) { "长期记忆全文不能超过500字，请压缩后重试" }
                             val saved = storage.replace(context, revision, memory)

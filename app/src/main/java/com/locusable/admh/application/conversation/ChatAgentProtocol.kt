@@ -24,7 +24,7 @@ internal object ChatAgentProtocol {
     private fun pageLimit() = integer().put("minimum", 1).put("maximum", 100)
     private fun boolean() = JSONObject().put("type", "boolean")
     private fun strings() = JsonSchema.array(JsonSchema.string())
-    private val internalTools = setOf("finish", "cancel_task", "update_task")
+    private val internalTools = setOf("finish", "cancel_task")
     private val descriptions = mapOf(
         "search_topics" to "按关键词和时间范围查找「记忆 → 概览」中展示的对话主题。",
         "read_topic" to "按 ID 分页读取对话主题。",
@@ -98,7 +98,8 @@ internal object ChatAgentProtocol {
             "remember_preference" to JsonSchema.obj(
                 "revision" to integer(),
                 "text" to JsonSchema.string(),
-                "evidence" to JsonSchema.string().put("minLength", 1).put("maxLength", 400)),
+                "evidence" to JsonSchema.string().put("minLength", 1).put("maxLength", 400)
+                    .put("description", "只复制一条用户消息中的连续原话。不要添加引号、说话人、解释或拼接多条消息。")),
             "apply_changes" to JsonSchema.obj("key" to JsonSchema.string(), "changes" to JsonSchema.array(change)),
             "set_reminder" to JsonSchema.obj("key" to JsonSchema.string(), "id" to JsonSchema.string(),
                 "revision" to integer(), "reminderTime" to JsonSchema.string()),

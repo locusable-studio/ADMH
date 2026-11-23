@@ -201,8 +201,19 @@ internal object SessionStore {
                     val item = items.getJSONObject(index)
                     if (item.optString("type") != "function_call" || item.optString("call_id") in inserted) fresh.put(item)
                 }
-                appendLocked(db, run.sessionId, run.id, JSONObject().put("role", "assistant").put("content", "")
-                    .put("responseItems", fresh).put("responseRoute", response.optString("responseRoute").takeIf(String::isNotBlank)))
+                val event = JSONObject().put("role", "assistant").put("content", "")
+                    .put("responseItems", fresh).put("responseRoute", response.optString("responseRoute").takeIf(String::isNotBlank))
+                response.optJSONObject("requestContext")?.let { snapshot ->
+                    // Reuse unchanged context, but keep the referenced snapshot in the original journal forever.
+                    val previous = db.rawQuery("SELECT position, payload FROM harness_event WHERE session_id = ? AND json_type(payload, '$.requestContext') = 'object' ORDER BY position DESC LIMIT 1",
+                        arrayOf(run.sessionId)).use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getLong(0) to JSONObject(cursor.getString(1)).getJSONObject("requestContext") else null
+                    }
+                    if (previous != null && canonicalJson(previous.second) == canonicalJson(snapshot)) {
+                        event.put("requestContextPosition", previous.first)
+                    } else event.put("requestContext", JSONObject(snapshot.toString()))
+                }
+                appendLocked(db, run.sessionId, run.id, event)
             }
             ToolCall.fromJson(calls.getJSONObject(0))
         }

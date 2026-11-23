@@ -30,12 +30,12 @@ class RecordScaleTest {
         val context = object : ContextWrapper(app) { override fun getFilesDir() = root }
         try {
             val coldAndWarm = runBlocking(Dispatchers.IO) {
-                val folder = File(root, "recordings").apply { mkdirs() }
-                repeat(10000) { index ->
-                    val id = "${1700000000000L + index}-abc"
-                    File(folder, "$id.wav").writeBytes(ByteArray(76))
-                    File(folder, "$id.json").writeText(JSONObject().put("text", "性能记录 $index").put("category", "note").toString())
-                }
+                val database = com.locusable.admh.data.RecordingDatabase.get(context)
+                val today = java.time.LocalDate.now().atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                database.saveAll((0 until 10000).associate { index ->
+                    "${today + index}-abc" to JSONObject().put("text", "性能记录 $index")
+                        .put("category", "note").put("aiState", "ready").put("durationMillis", 1)
+                })
                 val begin = SystemClock.elapsedRealtimeNanos()
                 val records = CardRepository.list(context)
                 val cold = (SystemClock.elapsedRealtimeNanos() - begin) / 1_000_000.0
@@ -56,7 +56,7 @@ class RecordScaleTest {
             }
             compose.onNodeWithText("性能记录 9999").assertIsDisplayed()
             val list = compose.onNode(hasScrollToIndexAction())
-            list.performScrollToIndex(10002)
+            list.performScrollToIndex(libraryRecords.lastIndex)
             compose.waitForIdle()
             compose.onRoot().captureToImage().asAndroidBitmap().let { bitmap ->
                 File(app.cacheDir, "scale-end.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
@@ -73,6 +73,7 @@ class RecordScaleTest {
             compose.onNodeWithTag("note-library").assertIsDisplayed()
             Log.i("AdmhScale", "records=10000 coldMs=${coldAndWarm.first} changedRecordRefreshMs=${coldAndWarm.second}")
         } finally {
+            com.locusable.admh.data.RecordingDatabase.get(context).close()
             root.deleteRecursively()
         }
     }

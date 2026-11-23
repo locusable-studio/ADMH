@@ -46,6 +46,21 @@ class AgentLoopTest {
         assertTrue(runCatching { AgentLoop.create(journal, next = { JSONObject() }).run() }.isFailure)
     }
 
+    @Test fun advertisedTaskProgressToolCanBeDecodedAndDispatched() = runBlocking {
+        val service = com.locusable.admh.tools.ToolsService<JSONObject>()
+        service.registerAll(ChatAgentProtocol.tools()) { it.arguments }
+        val advertised = service.schemas()
+        assertTrue((0 until advertised.length()).any { advertised.getJSONObject(it).getString("name") == "update_task" })
+        val args = JSONObject().put("goal", "整理笔记").put("progress", JSONArray().put("读取原文"))
+            .put("remaining", JSONArray().put("整理摘要")).put("note_ids", JSONArray())
+        val output = JSONArray().put(JSONObject().put("type", "function_call").put("call_id", "progress")
+            .put("name", "update_task").put("arguments", args.toString()))
+        val decoded = ChatAgentProtocol.decode(JSONObject().put("status", "completed").put("output", output).toString())
+        val call = ToolCall.fromJson(decoded.getJSONArray("calls").getJSONObject(0))
+        assertFalse(call.arguments.has("_argumentError"))
+        assertEquals(args.toString(), service.execute(call).toString())
+    }
+
     @Test fun providerCannotInvokeInternalChatToolsButPlainReplyCanFinish() {
         val output = JSONArray().put(JSONObject().put("type", "function_call").put("call_id", "internal")
             .put("name", "finish").put("arguments", "{}"))

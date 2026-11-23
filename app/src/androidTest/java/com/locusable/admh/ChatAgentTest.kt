@@ -61,6 +61,44 @@ class ChatAgentTest {
     private fun runner(context: Context, source: CardRecord, request: suspend (AiConfig, AiProfile, JSONObject) -> String) =
         ChatAgent(context, source, config, request = request, ready = { true })
 
+    @Test fun taskProgressIsCallableAndAcceptedDecisionsRetainDeduplicatedContext() = runBlocking {
+        isolated { context, source ->
+            val initial = ConversationMemory.read(context)
+            assertTrue(ConversationMemory.replace(context, initial.revision, "偏好先给结论"))
+            val progress = JSONObject().put("goal", "整理项目笔记").put("progress", JSONArray().put("已读偏好"))
+                .put("remaining", JSONArray().put("给出结论")).put("note_ids", JSONArray())
+            var step = 0
+            assertEquals(RunState.COMPLETED, runner(context, source) { _, _, body ->
+                when (step++) {
+                    0 -> {
+                        assertTrue(body.getJSONArray("tools").toString().contains("update_task"))
+                        response("read_long_term_memory", JSONObject())
+                    }
+                    1 -> response("update_task", progress)
+                    2 -> {
+                        assertEquals("ok", lastOutput(body).getString("status"))
+                        assertTrue(body.getJSONArray("input").toString().contains("已读偏好"))
+                        chatTextResponse("整理完成")
+                    }
+                    else -> error("Unexpected model request")
+                }
+            }.run())
+            val events = SessionStore.locked(context) { db -> SessionStore.eventsLocked(db, source.agentSessionId) }
+            val decisions = (0 until events.length()).map(events::getJSONObject).filter { it.has("responseItems") }
+            assertEquals(3, decisions.size)
+            val first = decisions[0].getJSONObject("requestContext")
+            assertEquals("偏好先给结论", first.getJSONObject("longTermMemory").getString("text"))
+            assertEquals(config.model, first.getString("model"))
+            assertTrue(first.getString("instructions").isNotBlank())
+            assertFalse(first.has("apiKey"))
+            assertFalse(decisions[1].has("requestContext"))
+            assertEquals(decisions[0].getLong("journal_position"), decisions[1].getLong("requestContextPosition"))
+            assertEquals("已读偏好", decisions[2].getJSONObject("requestContext").getJSONObject("task")
+                .getJSONArray("progress").getString(0))
+            assertFalse(ResponsesCompatibility(config).input(events).toString().contains("requestContextPosition"))
+        }
+    }
+
     @Test fun typedQuestionMarkCanStartAndContinueChat() = runBlocking {
         isolated { context, source ->
             assertNull(CardRepository.save(context, floatArrayOf(0f), "？", harness = true))
@@ -201,7 +239,7 @@ class ChatAgentTest {
         }
     }
 
-    @Test fun rejectedLongTermMemoryBatchDoesNotBlockLaterSessions() = runBlocking {
+    @Test fun rejectedLongTermMemoryBatchKeepsCursorUntilExplicitRetry() = runBlocking {
         isolated { context, source ->
             suspend fun close(record: CardRecord) {
                 assertEquals(RunState.COMPLETED, runner(context, record) { _, _, _ ->
@@ -224,16 +262,23 @@ class ChatAgentTest {
             assertEquals(base, ConversationMemory.read(context))
 
             var requests = 0
-            ConversationMemoryWorker.extract(context, through, config) { _, _, request ->
+            ConversationMemoryWorker.extract(context, through, config) { _, _, _ ->
                 requests++
-                val data = JSONObject(request.getJSONArray("input").getJSONObject(0).getString("content"))
-                if (data.getString("transcript").contains(source.text)) """{"status":"incomplete","output":[]}"""
-                else {
-                    assertTrue(data.getString("transcript").contains("后续会话"))
-                    response("extract_conversation_memory", JSONObject().put("entries", JSONArray()))
-                }
+                """{"status":"incomplete","output":[]}"""
             }
-            assertEquals(2, requests)
+            assertEquals(1, requests)
+            assertTrue(ConversationMemory.blocked(context))
+            assertEquals(base, ConversationMemory.read(context))
+            ConversationMemoryWorker.extract(context, through, config) { _, _, _ ->
+                error("A blocked checkpoint must not repeatedly call the model")
+            }
+            ConversationMemory.resetRejections(context)
+            ConversationMemoryWorker.extract(context, through, config) { _, _, request ->
+                val data = JSONObject(request.getJSONArray("input").getJSONObject(0).getString("content"))
+                assertTrue(data.getString("transcript").contains(source.text))
+                assertTrue(data.getString("transcript").contains("后续会话"))
+                response("extract_conversation_memory", JSONObject().put("entries", JSONArray()))
+            }
             assertEquals(through, ConversationMemory.read(context).through)
         }
     }

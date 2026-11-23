@@ -36,7 +36,8 @@ internal object MemoryCardProcessing {
         } catch (e: CancellationException) { throw e }
         catch (e: com.locusable.admh.agent.AgentPausedException) { throw e }
         catch (e: Exception) {
-            val terminal = e is AgentRequestLimitException || e is RequestContextLimitException
+            val terminal = e is AgentRequestLimitException || e is RequestContextLimitException ||
+                e is com.locusable.admh.agent.AgentTurnLimitException
             MemoryStore.failed(context, batch, ResponsesClient.userMessage(e), terminal)
             if (terminal) false else throw e
         }

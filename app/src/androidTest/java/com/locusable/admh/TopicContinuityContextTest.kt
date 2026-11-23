@@ -210,18 +210,19 @@ class TopicContinuityContextTest {
 
     @Test fun limitsInterveningEvidenceWithoutForcingANewTopic() = runBlocking {
         withContext { context ->
-            val rows = (0..102).map {
+            val next = SUMMARY_BATCH_MAX_ROWS + 2
+            val rows = (0..next).map {
                 MemorySegment("m$it", "session", 1000L + it, 2000L + it, "原文$it")
             }
             rows.forEach { MemoryStore.save(context, it) }
-            MemoryTopics.commit(context, TopicBatch(rows.take(102), null, emptyList()),
+            MemoryTopics.commit(context, TopicBatch(rows.dropLast(1), null, emptyList()),
                 listOf(TopicDraft(listOf("m0"), false, "A")))
             val batch = checkNotNull(MemoryTopics.next(context, 4000))
             assertEquals("m0", batch.previous?.id)
             assertFalse(batch.interveningComplete)
             assertEquals("m1", batch.interveningContext.first().id)
-            assertEquals("m101", batch.interveningContext.last().id)
-            assertEquals(listOf("m102"), batch.memories.map { it.id })
+            assertEquals("m${next - 1}", batch.interveningContext.last().id)
+            assertEquals(listOf("m$next"), batch.memories.map { it.id })
         }
     }
 }

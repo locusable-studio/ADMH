@@ -105,7 +105,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     val liveReasoning = draft?.reasoningSummary.orEmpty().takeIf { showReasoning && it.isNotBlank() }
     val liveToolSteps = draft?.toolSteps.orEmpty()
     val status = when (current?.aiState) {
-        "pending" -> preview ?: if (liveReasoning == null && liveToolSteps.isEmpty()) appText(R.string.conversation_processing) else ""
+        "pending" -> preview.orEmpty()
         "needs_confirmation" -> if (approval == null && questionnaire == null) clarificationQuestion(content.issue) else null
         "awaiting_model" -> appText(R.string.conversation_model_required)
         "error" -> current.aiError.takeIf { it.isNotBlank() }
@@ -276,6 +276,9 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                             }
                             val processRunning = running && message.key == "status:${current?.id}"
                             val reasoning = message.reasoningSummary.takeIf { showReasoning && !message.fromUser }.orEmpty()
+                            if (processRunning && message.text.isBlank() && reasoning.isBlank() && message.toolSteps.isEmpty()) {
+                                ConversationThinking()
+                            }
                             if (reasoning.isNotBlank() || message.toolSteps.isNotEmpty()) {
                                 val processId = message.processId.ifBlank { messageKeys[messageKeys.lastIndex - index] }
                                 val expanded = processId in expandedProcesses

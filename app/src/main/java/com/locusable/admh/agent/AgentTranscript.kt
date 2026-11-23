@@ -22,6 +22,19 @@ internal object AgentTranscript {
             }
     }
 
+    private fun command(event: JSONObject): JSONObject? =
+        if (event.optString("role") == "assistant" && event.has("callId"))
+            runCatching { JSONObject(event.getString("content")) }.getOrNull()?.takeIf { it.has("tool") }
+        else null
+
+    fun toolCallIds(event: JSONObject): List<String> {
+        val command = command(event)
+        val items = event.optJSONArray("responseItems") ?: command?.optJSONArray("_responseItems")
+        if (items == null) return if (command == null) emptyList() else listOf(event.getString("callId"))
+        return (0 until items.length()).map(items::getJSONObject)
+            .filter { it.optString("type") == "function_call" }.map { it.getString("call_id") }
+    }
+
     fun modelInput(events: JSONArray, projectItem: (JSONObject, JSONObject) -> JSONObject? = { _, item -> item }): JSONArray = JSONArray().apply {
         val calls = mutableSetOf<String>()
         fun appendCall(item: JSONObject, index: Int) {
@@ -41,8 +54,7 @@ internal object AgentTranscript {
             // The current Skill catalog is supplied in the request instructions.
             if (event.has("skill_catalog") || event.has("model_request_attempt")) continue
             if (event.has("toolSteps") && event.optString("content").isBlank()) continue
-            val command = if (event.optString("role") == "assistant" && event.has("callId"))
-                runCatching { JSONObject(event.getString("content")) }.getOrNull()?.takeIf { it.has("tool") } else null
+            val command = command(event)
             val responseItems = event.optJSONArray("responseItems") ?: command?.optJSONArray("_responseItems")
             if (responseItems != null) {
                 for (itemIndex in 0 until responseItems.length()) {

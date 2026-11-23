@@ -9,6 +9,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object ContextTokens {
+    // Conservative local ceiling, not a claim about the selected provider/model's actual window.
+    // Keep budgeting and compaction on this same ceiling until model capabilities are available.
     const val CONTEXT_WINDOW = 128_000
     const val CHAT_OUTPUT_TOKENS = 4096
     const val DEFAULT_TASK_OUTPUT_TOKENS = 8192
@@ -19,6 +21,12 @@ internal object ContextTokens {
 
     fun request(body: JSONObject, serialized: String = body.toString()): Long =
         count(serialized) + (body.optJSONArray("input")?.length() ?: 0) * 8L
+
+    fun inputBudget(body: JSONObject): Int =
+        CONTEXT_WINDOW - body.optInt("max_output_tokens", DEFAULT_TASK_OUTPUT_TOKENS)
+
+    fun exceedsBudget(body: JSONObject, serialized: String = body.toString()): Boolean =
+        request(body, serialized) > inputBudget(body)
 
     fun input(events: JSONArray): Int {
         val input = AgentTranscript.modelInput(events)

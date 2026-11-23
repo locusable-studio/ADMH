@@ -672,7 +672,7 @@ class SessionStorageTest {
                 db.version = version
             }
             val db = helper.writableDatabase
-            assertEquals(23, db.version)
+            assertEquals(com.locusable.admh.data.RecordingDatabase.VERSION, db.version)
             db.rawQuery("SELECT count(*) FROM token_usage", null).use {
                 assertTrue(it.moveToFirst())
                 assertEquals(0, it.getInt(0))

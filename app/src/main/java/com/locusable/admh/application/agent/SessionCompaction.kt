@@ -1,8 +1,10 @@
 package com.locusable.admh.application.agent
 
 import com.locusable.admh.ai.ResponsesOutput
+import com.locusable.admh.agent.AgentTranscript
 import com.locusable.admh.agent.ContextTokens
 import com.locusable.admh.ai.AiHttpException
+import com.locusable.admh.ai.RequestContextLimitException
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -13,6 +15,24 @@ internal object SessionCompaction {
     private const val FAILED_RETRY_GROWTH = 8_192
 
     private data class Node(val position: Int, val message: JSONObject)
+
+    private fun balancedCut(nodes: List<Node>, proposed: Int): Int {
+        val calls = mutableMapOf<String, Int>()
+        val earliestCallAtResult = IntArray(nodes.size) { it }
+        nodes.forEachIndexed { index, node ->
+            val event = node.message
+            AgentTranscript.toolCallIds(event).forEach { calls[it] = index }
+            if (event.optString("role") == "tool") {
+                earliestCallAtResult[index] = calls[event.optString("callId")] ?: index
+            }
+        }
+        var cut = proposed
+        for (index in nodes.lastIndex downTo 0) {
+            if (index < cut) break
+            cut = minOf(cut, earliestCallAtResult[index])
+        }
+        return cut
+    }
 
     private fun surface(log: JSONArray): MutableList<Node> {
         val nodes = mutableListOf<Node>()
@@ -46,8 +66,9 @@ internal object SessionCompaction {
         val body = prepare(log, request, persist, summarize, preserveActiveTurn)
         return try {
             call(body)
-        } catch (error: AiHttpException) {
-            if (error.code != "context_length_exceeded") throw error
+        } catch (error: Exception) {
+            if (error !is RequestContextLimitException &&
+                (error !is AiHttpException || error.code != "context_length_exceeded")) throw error
             val before = log.length()
             val retry = prepare(log, request, persist, summarize, preserveActiveTurn, overflow = true)
             if ((before until log.length()).none { log.getJSONObject(it).has("surface_replace") }) throw error
@@ -64,9 +85,18 @@ internal object SessionCompaction {
         overflow: Boolean = false,
     ): JSONObject {
         val nodes = surface(log)
+        if (preserveActiveTurn) {
+            val user = nodes.indexOfLast { it.message.optString("role") == "user" &&
+                !log.getJSONObject(it.position).has("surface_replace") }
+            for (index in user + 1 until nodes.size) {
+                val node = nodes[index]
+                val original = node.message.optJSONObject("contextPruned")?.getInt("event") ?: continue
+                nodes[index] = node.copy(message = log.getJSONObject(original))
+            }
+        }
         fun body() = request(JSONArray(nodes.map(Node::message)))
         val initial = body()
-        val budget = CONTEXT_WINDOW - initial.getInt("max_output_tokens")
+        val budget = ContextTokens.inputBudget(initial)
         val threshold = minOf(CONTEXT_WINDOW * 8 / 10, budget - HEADROOM)
         if (!preserveActiveTurn && !overflow && ContextTokens.request(initial) < threshold) return initial
         val retained = if (overflow) 0 else budget * 16 / 100
@@ -96,19 +126,42 @@ internal object SessionCompaction {
                 .indexOfLast { it.message.optBoolean("responseCompleted") } + 1
         }
 
-        for (index in 0 until historicalEnd()) {
-            val message = nodes[index].message
-            if (message.optString("role") != "tool") continue
-            val text = message.getString("content")
+        suspend fun prune(index: Int, keepHead: Int, keepTail: Int, minimum: Int) {
+            val node = nodes[index]
+            val message = node.message
+            if (message.optString("role") != "tool") return
+            val previous = message.optJSONObject("contextPruned")
+            if (previous != null && previous.getInt("head") <= keepHead && previous.getInt("tail") <= keepTail) return
+            var originalEvent = previous?.getInt("event") ?: node.position
+            // Older checkpoints did not carry pruning metadata. Follow their single-result lineage.
+            while (true) {
+                val replaced = log.getJSONObject(originalEvent).optJSONObject("surface_replace") ?: break
+                val sources = replaced.getJSONArray("sources")
+                if (sources.length() != 1) return
+                originalEvent = sources.getInt(0)
+            }
+            val original = log.getJSONObject(originalEvent)
+            val text = original.getString("content")
             val length = text.codePointCount(0, text.length)
-            val keepHead = if (preserveActiveTurn) 640 else 4096
-            val keepTail = if (preserveActiveTurn) 256 else 1024
-            if (length <= if (preserveActiveTurn) 1_024 else 8_192) continue
-            val pruned = JSONObject(message.toString()).put("content",
+            if (length <= minimum) return
+            val journalPosition = original.optLong("journal_position", 0)
+            val read = if (journalPosition > 0)
+                "Use recall_conversation with event_position=$journalPosition and character_offset=0, then page with next_offset."
+            else "Use read_session with event=$originalEvent and offset=0, then page with next_offset."
+            val pruned = JSONObject(message.toString()).put("contextPruned", JSONObject()
+                .put("event", originalEvent).put("head", keepHead).put("tail", keepTail)).put("content",
                 text.substring(0, text.offsetByCodePoints(0, keepHead)) +
-                    "\n\n[... tool result middle pruned ...]\n\n" +
+                    "\n\n[... tool result middle pruned; the complete original result remains in the immutable session log. " +
+                    "$read Do not guess omitted details or repeat the original tool action. ...]\n\n" +
                     text.substring(text.offsetByCodePoints(0, length - keepTail)))
+            // Short outputs can grow after adding a recovery hint. Never spend context on a non-reduction.
+            if (ContextTokens.input(JSONArray().put(pruned)) >= ContextTokens.input(JSONArray().put(message))) return
             replace(index, index, pruned, JSONObject().put("compaction", "prune"))
+        }
+
+        for (index in 0 until historicalEnd()) {
+            prune(index, if (preserveActiveTurn) 640 else 4096, if (preserveActiveTurn) 256 else 1024,
+                if (preserveActiveTurn) 1_024 else 8_192)
         }
 
         val prunedBody = body()
@@ -129,7 +182,7 @@ internal object SessionCompaction {
                 while (keepFrom > 0 && nodes[keepFrom].message.optString("role") == "tool") keepFrom--
                 tokens += ContextTokens.input(JSONArray(nodes.subList(keepFrom, end).map(Node::message)))
             }
-            keepFrom = minOf(keepFrom, historicalEnd())
+            keepFrom = balancedCut(nodes, minOf(keepFrom, historicalEnd()))
             if (keepFrom == 0) return body()
             val selected = JSONArray(nodes.take(keepFrom).map(Node::message))
             val summaryRequest = request(selected)

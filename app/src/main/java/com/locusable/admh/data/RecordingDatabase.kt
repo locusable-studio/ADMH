@@ -12,6 +12,7 @@ import com.locusable.admh.data.memory.createMemoryTopics
 import com.locusable.admh.data.memory.createDeferredTopicTail
 import com.locusable.admh.data.memory.createMemoryVectors
 import com.locusable.admh.data.memory.createStandaloneMemories
+import com.locusable.admh.data.session.createConversationMemory
 import com.locusable.admh.data.session.createConversationVectors
 import com.locusable.admh.data.session.createSessionTables
 import com.locusable.admh.data.session.createTaskSessions
@@ -22,7 +23,7 @@ import org.json.JSONObject
 
 /** The recording store serializes access. Only one database handle is needed per app process. */
 internal class RecordingDatabase private constructor(context: Context, path: String) :
-    SQLiteOpenHelper(context, path, null, 24) {
+    SQLiteOpenHelper(context, path, null, VERSION) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -85,6 +86,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         db.createSessionTables()
         db.createTaskSessions()
         db.createConversationVectors()
+        db.createConversationMemory()
         db.createMemoryTables()
         db.createMemoryTopics()
         db.createDeferredTopicTail()
@@ -98,12 +100,13 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion in 21..23 && newVersion == 24) { "数据库版本不匹配：$oldVersion，当前版本：$newVersion" }
+        require(oldVersion in 21 until VERSION && newVersion == VERSION) { "数据库版本不匹配：$oldVersion，当前版本：$newVersion" }
         if (oldVersion == 21) {
             check(db.rawQuery("SELECT clarification_answer FROM conversation_turn LIMIT 0", null).use { it.columnCount == 1 })
         }
         if (oldVersion < 23) db.createTokenUsageTables()
-        db.createDeferredTopicTail()
+        if (oldVersion < 24) db.createDeferredTopicTail()
+        db.createConversationMemory()
     }
 
     fun sourceIds(): List<String> = readableDatabase.rawQuery(
@@ -225,6 +228,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     companion object {
+        const val VERSION = 25
         private val booleanFields = setOf("archived", "automaticColor", "vectorEligible", "deleted")
         private val cardFields = setOf("text", "category", "aiState", "aiError", "reminderText", "reminderAt",
             "reminderState", "revision", "zoneId", "colorIndex") + booleanFields

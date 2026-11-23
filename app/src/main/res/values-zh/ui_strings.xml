@@ -250,7 +250,7 @@
     <string name="indexing_retry">重试</string>
     <string name="conversation_title">当前对话</string>
     <string name="conversation_listening">正在听</string>
-    <string name="conversation_processing">思考中…</string>
+    <string name="conversation_processing">思考中</string>
     <string name="chat_tool_in_progress">执行中</string>
     <string name="chat_tool_failed">执行失败</string>
     <string name="chat_tool_awaiting_user">等待你的回应</string>

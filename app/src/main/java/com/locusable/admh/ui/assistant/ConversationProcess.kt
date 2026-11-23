@@ -1,5 +1,11 @@
 package com.locusable.admh.ui.assistant
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,6 +32,24 @@ import com.locusable.admh.ui.components.disclosureClick
 import com.locusable.admh.domain.conversation.ConversationToolStep
 
 @Composable
+private fun ProcessLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier = modifier, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+        style = MaterialTheme.typography.labelMedium)
+}
+
+@Composable
+internal fun ConversationThinking() {
+    val opacity = rememberInfiniteTransition(label = "thinking").animateFloat(
+        initialValue = 0.25f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "ellipsis",
+    )
+    Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        ProcessLabel(appText(R.string.conversation_processing))
+        ProcessLabel("…", Modifier.graphicsLayer { alpha = opacity.value })
+    }
+}
+
+@Composable
 internal fun ConversationProcess(
     steps: List<ConversationToolStep>, reasoning: String, running: Boolean,
     expanded: Boolean, onToggle: () -> Unit,
@@ -39,7 +63,7 @@ internal fun ConversationProcess(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(appText(R.string.chat_thinking_process), color = color, style = MaterialTheme.typography.labelMedium)
+            ProcessLabel(appText(R.string.chat_thinking_process))
             Icon(
                 painterResource(R.drawable.ic_chevron),
                 contentDescription = null,

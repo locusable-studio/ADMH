@@ -1,6 +1,7 @@
 package com.locusable.admh.application.memory
 
 
+import com.locusable.admh.agent.ModelCallException
 import com.locusable.admh.domain.memory.MEMORY_REQUESTS_PER_BATCH
 import com.locusable.admh.ai.*
 import com.locusable.admh.ai.AiConfig
@@ -17,6 +18,32 @@ import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.application.agent.StructuredResultTool
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal suspend fun <T> partitionWithContextFallback(
+    original: TopicBatch,
+    partition: suspend (TopicBatch) -> T,
+): T {
+    var batch = original
+    while (true) {
+        try {
+            return partition(batch)
+        } catch (error: ModelCallException) {
+            if (error !is RequestContextLimitException &&
+                (error !is AiHttpException || error.code != "context_length_exceeded")) throw error
+            batch = when {
+                batch.memories.size > 1 -> batch.copy(
+                    memories = batch.memories.take(batch.memories.size / 2),
+                    endsAtSilence = false, canDeferTail = false, overflow = null,
+                )
+                batch.previous != null -> batch.copy(
+                    previous = null, context = emptyList(), interveningContext = emptyList(),
+                    interveningComplete = false,
+                )
+                else -> throw error
+            }
+        }
+    }
+}
 
 internal object TopicPartitionSkill {
     suspend fun partition(batch: TopicBatch, config: AiConfig,

@@ -38,8 +38,11 @@ class ContentVectorsTest {
             assertTrue(CardRepository.saveVector(context, updated, vector))
             LegacyCardFixtures.archive(context, id)
             assertNotNull(ContentVectors.read(CardRepository.get(context, id)!!))
+            val vectorFile = File(updated.audio.parentFile, "$id.vector")
+            assertTrue("The current vector must exist before deletion", vectorFile.exists())
             CardRepository.delete(context, id)
-            assertFalse(File(root, "recordings/$id.vector").exists())
+            assertNull(CardRepository.get(context, id))
+            assertFalse(vectorFile.exists())
             assertFalse(CardRepository.saveVector(context, updated, vector))
         } finally { root.deleteRecursively() }
     }

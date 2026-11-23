@@ -47,43 +47,46 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                         }
                         tailReuse == MemoryTopics.TailReuse.WAITING
                     } else {
-                        val journal = ProcessingCheckpoint(applicationContext, "partition-v6:${batch.previous?.id}:${batch.previous?.revision}:${batch.endsAtSilence}:${batch.memories.map { it.id }}")
-                        val diagnostics = TopicPartitionDiagnostics(applicationContext, journal.id, job.id, batch.memories.size)
-                        var validated = false
-                        val partition = TopicPartitionSkill.partition(batch, config, request = { ai, profile, request ->
-                            validated = false
-                            diagnostics.requestStarted()
-                            val response = try {
-                                ResponsesClient.request(ai, profile, request)
-                            } catch (error: Exception) {
-                                diagnostics.requestFinished(null, error)
-                                throw error
-                            }
-                            diagnostics.requestFinished(runCatching { JSONObject(response) }.getOrNull())
-                            response
-                        }, execution = TaskExecution(
-                            longTermMemory = com.locusable.admh.data.session.ConversationMemory.read(applicationContext).text,
-                            history = journal.read(), checkpoint = journal::write,
-                            onToolFailure = { error -> if (!validated) diagnostics.toolRejected(error) },
-                            commit = { value, receipt ->
-                                validated = true
-                                diagnostics.validated()
-                                try {
-                                    checkConfig()
-                                    receipt.put("groups", value.topics.size)
-                                    MemoryTopics.commit(applicationContext, batch, value.topics, value.pendingFrom) { journal.committed(this, receipt) }
+                        partitionWithContextFallback(batch) { candidate ->
+                            val journal = ProcessingCheckpoint(applicationContext, "partition-v6:${candidate.previous?.id}:${candidate.previous?.revision}:${candidate.endsAtSilence}:${candidate.memories.map { it.id }}")
+                            val diagnostics = TopicPartitionDiagnostics(applicationContext, journal.id, job.id, candidate.memories.size)
+                            var validated = false
+                            val partition = TopicPartitionSkill.partition(candidate, config, request = { ai, profile, request ->
+                                validated = false
+                                diagnostics.requestStarted()
+                                val response = try {
+                                    ResponsesClient.request(ai, profile, request)
                                 } catch (error: Exception) {
-                                    diagnostics.writeFailed(error)
+                                    diagnostics.requestFinished(null, error)
                                     throw error
                                 }
-                                diagnostics.committed(value.topics.size)
-                            },
-                        ))
-                        val topics = partition.topics
-                        journal.complete()
-                        TopicSummaryWorker.enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
-                        Log.i("MemoryProcessing", "partition sources=${batch.memories.size} groups=${topics.size} continues=${topics.firstOrNull()?.continues == true} endsAtSilence=${batch.endsAtSilence}")
-                        partition.pendingFrom != null && batch.overflow == null
+                                diagnostics.requestFinished(runCatching { JSONObject(response) }.getOrNull())
+                                response
+                            }, execution = TaskExecution(
+                                longTermMemory = com.locusable.admh.data.session.ConversationMemory.read(applicationContext).text,
+                                history = journal.read(), checkpoint = journal::write,
+                                onToolFailure = { error -> if (!validated) diagnostics.toolRejected(error) },
+                                commit = { value, receipt ->
+                                    validated = true
+                                    diagnostics.validated()
+                                    try {
+                                        checkConfig()
+                                        receipt.put("groups", value.topics.size)
+                                        MemoryTopics.commit(applicationContext, candidate, value.topics, value.pendingFrom) { journal.committed(this, receipt) }
+                                    } catch (error: Exception) {
+                                        diagnostics.writeFailed(error)
+                                        throw error
+                                    }
+                                    diagnostics.committed(value.topics.size)
+                                },
+                            ))
+                            val topics = partition.topics
+                            journal.complete()
+                            TopicSummaryWorker.enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
+                            Log.i("MemoryProcessing", "partition sources=${candidate.memories.size} groups=${topics.size} continues=${topics.firstOrNull()?.continues == true} endsAtSilence=${candidate.endsAtSilence}")
+                            candidate.memories.size == batch.memories.size &&
+                                partition.pendingFrom != null && candidate.overflow == null
+                        }
                     }
                 },
             )

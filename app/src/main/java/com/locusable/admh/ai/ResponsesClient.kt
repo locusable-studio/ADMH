@@ -12,7 +12,7 @@ import org.json.JSONObject
 
 internal class AiHttpException(val status: Int, message: String, val code: String = "") : ModelCallException(message)
 
-internal class RequestContextLimitException : ModelCallException("请求超过 128,000 tokens 的上下文预算")
+internal class RequestContextLimitException : ModelCallException("请求超过本地上下文预算（${ContextTokens.CONTEXT_WINDOW} tokens）")
 
 object ResponsesClient {
     internal fun testRequest(config: AiConfig): JSONObject = JSONObject()
@@ -47,7 +47,8 @@ object ResponsesClient {
         JSONObject(request.toString()).apply {
             remove("_usage_purpose")
             val reasoning = optJSONObject("reasoning") ?: JSONObject()
-            put("reasoning", reasoning.put("effort", "low"))
+            if (!reasoning.has("effort")) reasoning.put("effort", "low")
+            put("reasoning", reasoning)
         }
 
     internal suspend fun request(config: AiConfig, profile: AiProfile, request: JSONObject): String =
@@ -82,8 +83,7 @@ object ResponsesClient {
                 val body = requestBody(request)
                 if (onText != null) body.put("stream", true)
                 val serialized = body.toString()
-                val outputBudget = body.optInt("max_output_tokens", ContextTokens.DEFAULT_TASK_OUTPUT_TOKENS)
-                if (ContextTokens.request(body, serialized) + outputBudget > ContextTokens.CONTEXT_WINDOW) {
+                if (ContextTokens.exceedsBudget(body, serialized)) {
                     throw RequestContextLimitException()
                 }
                 val bytes = serialized.toByteArray(Charsets.UTF_8)

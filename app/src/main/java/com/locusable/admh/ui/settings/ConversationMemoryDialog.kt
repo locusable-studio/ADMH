@@ -29,7 +29,6 @@ import com.locusable.admh.ui.components.AppDialog
 import com.locusable.admh.ui.components.AppTextField
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -45,7 +44,13 @@ internal fun ConversationMemoryDialog(onDismiss: () -> Unit) {
     var conflict by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     LaunchedEffect(context) {
-        ConversationMemory.observe(context).catch { loadFailed = true }.collect { saved = it }
+        try {
+            saved = withContext(Dispatchers.IO) { ConversationMemory.read(context) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            loadFailed = true
+        }
     }
     val text = draft ?: saved?.text.orEmpty()
     val fits = ConversationMemory.fits(text)
