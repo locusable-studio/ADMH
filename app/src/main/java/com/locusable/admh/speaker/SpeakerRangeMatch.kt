@@ -13,7 +13,7 @@ internal fun matchForRange(start: Int, end: Int, spans: List<SpeakerSpan>): Spea
     val selfSamples = self.sumOf { it.second }
     val duration = end - start
     val selfCoverage = selfSamples.toFloat() / duration
-    if (selfSamples * 5L > duration * 2L)
+    if (selfSamples * 100L > duration * 35L)
         return self.minBy { it.first.score }.first.copy(selfCoverage = selfCoverage)
     val best=identified.filterKeys { it != null }.maxByOrNull { (_,parts) -> parts.sumOf { it.second } }
     if (best!=null && best.value.sumOf { it.second } >= duration*0.8)
