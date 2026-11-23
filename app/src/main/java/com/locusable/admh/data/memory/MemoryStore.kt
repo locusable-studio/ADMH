@@ -41,6 +41,12 @@ internal object MemoryStore {
             arrayOf(message.take(500), completedAt, batch.id))
         changes.value++
     }
+    suspend fun hasOverdueExtraction(context: Context, cutoff: Long): Boolean = SessionStore.locked(context) { db ->
+        db.rawQuery("""SELECT 1 FROM ambient_memory WHERE summary_id IS NULL AND ended_at<=?
+            UNION ALL SELECT 1 FROM memory_summary WHERE completed_at IS NULL AND created_at<=? LIMIT 1""",
+            arrayOf(cutoff.toString(), cutoff.toString())).use { it.moveToFirst() }
+    }
+
     suspend fun exists(context: Context, id: String) = SessionStore.locked(context) { db -> read(db, id) != null }
     suspend fun save(context: Context, segment: MemorySegment) = saveSegments(context, listOf(segment))
     suspend fun saveSegments(context: Context, segments: List<MemorySegment>) {

@@ -27,7 +27,7 @@ class TopicSummaryWorker(context: Context, params: WorkerParameters) : Coroutine
 
         internal suspend fun next(context: Context, config: AiConfig, checkConfig: suspend () -> Unit): Boolean = lock.withLock {
             val batch = ClosedTopicSummaries.next(context) ?: return@withLock true
-            val journal = ProcessingCheckpoint(context, "topic-v2:${batch.topic.id}:${batch.topic.revision}:${batch.cursorAt}:${batch.cursorId}")
+            val journal = ProcessingCheckpoint(context, "topic-v3:${batch.topic.id}:${batch.topic.revision}:${batch.cursorAt}:${batch.cursorId}")
             TopicSummarySkill.summarize(batch, config, execution = TaskExecution(
                 longTermMemory = com.locusable.admh.data.session.ConversationMemory.read(context).text,
                 history = journal.read(),

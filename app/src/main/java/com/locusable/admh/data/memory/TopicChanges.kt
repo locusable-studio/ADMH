@@ -58,6 +58,14 @@ internal object TopicChanges {
         }
     }
 
+    fun dissolve(db: SQLiteDatabase, id: String, token: String? = null) {
+        db.execSQL("""
+            INSERT INTO memory_topic_standalone(memory_id,dissolve_token)
+            SELECT memory_id,? FROM memory_topic_source WHERE topic_id=?
+        """.trimIndent(), arrayOf(token, id))
+        db.execSQL("DELETE FROM memory_topic WHERE id=?", arrayOf(id))
+    }
+
     fun apply(db: SQLiteDatabase, change: JSONObject): JSONObject {
         val id = change.getString("id")
         val before = change.getJSONObject("before")
@@ -66,11 +74,7 @@ internal object TopicChanges {
         if (!present) {
             val token = after.optString("dissolve_token")
             require(token.isNotBlank()) { "解散提案需要重新生成，请重新提出解散" }
-            db.execSQL("""
-                INSERT INTO memory_topic_standalone(memory_id,dissolve_token)
-                SELECT memory_id,? FROM memory_topic_source WHERE topic_id=?
-            """.trimIndent(), arrayOf(token, id))
-            db.execSQL("DELETE FROM memory_topic WHERE id=?", arrayOf(id))
+            dissolve(db, id, token)
         } else if (before.getBoolean("present")) {
             db.execSQL("UPDATE memory_topic SET title=?,summary=?,revision=? WHERE id=?",
                 arrayOf<Any>(after.getString("title"), after.getString("summary"), after.getInt("revision"), id))

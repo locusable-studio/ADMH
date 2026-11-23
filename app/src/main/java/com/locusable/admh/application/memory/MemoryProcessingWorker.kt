@@ -92,6 +92,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
     companion object {
         private val lock = Mutex()
         suspend fun recover(context: Context) {
+            MemoryExtractionWorker.recover(context)
             TopicSummaryWorker.enqueue(context)
             DailySummaryWorker.enqueue(context)
             MemoryProcessingQueue.enqueue(context, System.currentTimeMillis())

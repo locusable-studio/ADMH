@@ -8,6 +8,7 @@ import com.locusable.admh.domain.memory.ClosedTopicBatch
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_ROWS
 import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_CHARACTERS
+import com.locusable.admh.domain.memory.TopicReview
 import com.locusable.admh.domain.memory.TopicText
 import com.locusable.admh.domain.memory.topicSummarySource
 import org.json.JSONObject
@@ -52,8 +53,8 @@ internal object ClosedTopicSummaries {
         ClosedTopicBatch(topic,rows,previous,at,id,rows.size == candidates.size)
     }
 
-    suspend fun commit(context: Context, batch: ClosedTopicBatch, text: TopicText, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db ->
-        text.validate()
+    suspend fun commit(context: Context, batch: ClosedTopicBatch, review: TopicReview, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db ->
+        if (review is TopicText) review.validate() else require(batch.last)
         db.inTransaction {
             val current = MemoryTopics.topic(db, batch.topic.id)
             if (current == null || current.summary.isNotBlank() || current.revision != batch.topic.revision) {
@@ -65,14 +66,17 @@ internal object ClosedTopicSummaries {
                 if (it.moveToFirst()) check(it.getLong(0) == batch.cursorAt && it.getString(1) == batch.cursorId)
                 else check(batch.cursorAt == -1L && batch.cursorId.isEmpty())
             }
-            if (batch.last) {
-                execSQL("UPDATE memory_topic SET title=CASE WHEN title='' THEN ? ELSE title END,summary=? WHERE id=? AND closed=1 AND revision=?",
-                    arrayOf(text.title,text.summary,current.id,current.revision))
-                execSQL("DELETE FROM memory_topic_draft WHERE topic_id=?",arrayOf(current.id))
-            } else {
-                val last = batch.rows.last()
-                execSQL("INSERT INTO memory_topic_draft(topic_id,cursor_at,cursor_id,title,summary) VALUES (?,?,?,?,?) ON CONFLICT(topic_id) DO UPDATE SET cursor_at=excluded.cursor_at,cursor_id=excluded.cursor_id,title=excluded.title,summary=excluded.summary",
-                    arrayOf(current.id,last.startedAt,last.id,text.title,text.summary))
+            when (review) {
+                TopicReview.Dissolve -> TopicChanges.dissolve(this, current.id)
+                is TopicText -> if (batch.last) {
+                    execSQL("UPDATE memory_topic SET title=CASE WHEN title='' THEN ? ELSE title END,summary=? WHERE id=? AND closed=1 AND revision=?",
+                        arrayOf(review.title,review.summary,current.id,current.revision))
+                    execSQL("DELETE FROM memory_topic_draft WHERE topic_id=?",arrayOf(current.id))
+                } else {
+                    val last = batch.rows.last()
+                    execSQL("INSERT INTO memory_topic_draft(topic_id,cursor_at,cursor_id,title,summary) VALUES (?,?,?,?,?) ON CONFLICT(topic_id) DO UPDATE SET cursor_at=excluded.cursor_at,cursor_id=excluded.cursor_id,title=excluded.title,summary=excluded.summary",
+                        arrayOf(current.id,last.startedAt,last.id,review.title,review.summary))
+                }
             }
             onCommitted()
         }

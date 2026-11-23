@@ -18,7 +18,7 @@ internal class MemoryExtractionTool(
     private val prepare: suspend (String, JSONObject, Long) -> JSONObject,
 ) : ResultTool<JSONObject, List<JSONObject>> {
     override val skill = SkillDefinition("extract_memories",
-        "从环境对话中提取有来源的记忆并合并相关事实", MemorySkillPrompts.memoryExtraction(com.locusable.admh.AppLanguage.generationInstructions(), java.time.ZoneId.systemDefault().id))
+        "从环境对话中提取有来源的记忆并合并相关事实", MemorySkillPrompts.memoryExtraction(java.time.ZoneId.systemDefault().id))
     override val id = skill.name
     override val supportingSkills = listOf(com.locusable.admh.application.time.DateTimeSkill.definition)
     override fun snapshot(result: List<JSONObject>): JSONObject = JSONObject()

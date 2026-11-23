@@ -8,7 +8,11 @@ internal data class DailyMemoryBatch(val day: MemoryDay, val queueId: Long, val 
     val revision: Int, val cursorAt: Long, val cursorId: String, val previous: JSONObject?, val rows: List<MemorySegment>, val last: Boolean,
     val overview: JSONObject = JSONObject())
 
-internal data class TopicText(val title: String, val summary: String) {
+internal sealed interface TopicReview {
+    data object Dissolve : TopicReview
+}
+
+internal data class TopicText(val title: String, val summary: String) : TopicReview {
     fun validate() {
         require(title.isNotBlank() && title.length <= 100)
         require(summary.isNotBlank() && summary.length <= 2000)

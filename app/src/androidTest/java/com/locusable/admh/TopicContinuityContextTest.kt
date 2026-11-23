@@ -43,6 +43,20 @@ class TopicContinuityContextTest {
         }
     }
 
+    @Test fun dissolvedReviewPreservesOriginalsAndSkipsRegroupingOnRetry() = runBlocking {
+        withContext { context ->
+            val row = MemorySegment("fragment", "session", 1000, 2000, "原文")
+            MemoryStore.save(context, row)
+            MemoryTopics.commit(context, TopicBatch(listOf(row), null, emptyList(), endsAtSilence = true),
+                listOf(TopicDraft(listOf(row.id), false, "主题")))
+            val batch = checkNotNull(ClosedTopicSummaries.next(context))
+            repeat(2) { ClosedTopicSummaries.commit(context, batch, TopicReview.Dissolve) }
+            assertNull(ClosedTopicSummaries.next(context))
+            assertNull(MemoryTopics.next(context, 3000))
+            assertEquals(listOf(row.id), MemoryTopics.timeline(context).map { it.memory?.id })
+        }
+    }
+
     @Test fun ungroupedTailJoinsNextBatchUntilSilenceClosesIt() = runBlocking {
         withContext { context ->
             val first = MemorySegment("first", "session", 1000, 1500, "先前讨论")

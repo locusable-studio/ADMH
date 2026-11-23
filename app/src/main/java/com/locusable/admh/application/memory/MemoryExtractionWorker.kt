@@ -8,6 +8,7 @@ import com.locusable.admh.agent.AgentRequestLimitException
 import com.locusable.admh.application.agent.TaskExecution
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.session.ProcessingCheckpoint
+import com.locusable.admh.work.WorkQueue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -45,18 +46,29 @@ internal object MemoryCardProcessing {
 class MemoryExtractionWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         if (!inputData.getBoolean(SCHEDULED, false)) return Result.success()
-        runMemoryAgentWork(
-            applicationContext, "MemoryExtraction", enqueueContinuation = {},
+        return runMemoryAgentWork(
+            applicationContext, "MemoryExtraction", enqueueContinuation = { enqueueContinuation(applicationContext) },
         ) { config, checkConfig ->
             val cutoff = System.currentTimeMillis()
             drainMemoryBatches { MemoryCardProcessing.next(applicationContext, cutoff, config, checkConfig) }
         }
-        return Result.success()
     }
 
     companion object {
         private const val SCHEDULED = "scheduled"
         private const val INTERVAL_MINUTES = 30L
+
+        internal suspend fun recover(context: Context) {
+            val cutoff = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(INTERVAL_MINUTES)
+            if (MemoryStore.hasOverdueExtraction(context, cutoff)) enqueueContinuation(context, ExistingWorkPolicy.KEEP)
+        }
+
+        private fun enqueueContinuation(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.APPEND_OR_REPLACE) {
+            WorkQueue.enqueue<MemoryExtractionWorker>(
+                context, "memory-card-extraction-continuation", policy,
+                data = workDataOf(SCHEDULED to true), network = true,
+            )
+        }
 
         internal fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<MemoryExtractionWorker>(INTERVAL_MINUTES, TimeUnit.MINUTES)
