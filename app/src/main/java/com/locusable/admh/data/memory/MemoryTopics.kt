@@ -12,6 +12,7 @@ import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_ROWS
 import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_CHARACTERS
 import com.locusable.admh.domain.memory.TOPIC_SILENCE_MILLIS
 import com.locusable.admh.domain.memory.TopicBatch
+import com.locusable.admh.domain.memory.deferredTailStart
 import com.locusable.admh.domain.memory.TopicDraft
 import com.locusable.admh.domain.memory.isSingleCharacterMemory
 import com.locusable.admh.domain.memory.validateTopicDrafts
@@ -39,6 +40,10 @@ internal fun SQLiteDatabase.createStandaloneRegroupProtection() {
             UPDATE memory_topic_standalone SET dissolve_token=NULL WHERE memory_id=NEW.memory_id;
         END
     """.trimIndent())
+}
+
+internal fun SQLiteDatabase.createDeferredTopicTail() {
+    execSQL("CREATE TABLE memory_topic_deferred_tail (id INTEGER PRIMARY KEY CHECK(id=1), sources TEXT NOT NULL)")
 }
 
 internal fun SQLiteDatabase.createMemoryTopics() {
@@ -165,10 +170,62 @@ internal object MemoryTopics {
         }
         val evidence = if (previous == null) emptyList()
             else (evidenceRows("ASC", 3) + recent).distinctBy { it.id }
-        TopicBatch(selected, previous, evidence, intervening, complete, endsAtSilence, startsAfterSilence)
+        val cutoffDay = java.time.Instant.ofEpochMilli(cutoff).atZone(zone).toLocalDate()
+        TopicBatch(selected, previous, evidence, intervening, complete, endsAtSilence, startsAfterSilence,
+            canDeferTail = selected.size == rows.size && cutoffDay == firstDay,
+            overflow = rows.getOrNull(selected.size)?.takeIf {
+                !endsAtSilence && java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() == firstDay
+            })
     }
 
-    suspend fun commit(context: Context, batch: TopicBatch, drafts: List<TopicDraft>, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db ->
+    enum class TailReuse { WAITING, FINALIZED, MADE_ROOM }
+
+    suspend fun reuseDeferredTail(context: Context, batch: TopicBatch): TailReuse? = SessionStore.locked(context) { db ->
+        val result = db.inTransaction {
+            val saved = deferredTail()
+            if (saved.isEmpty() || saved != batch.memories.map { it.id }) return@inTransaction null
+            if (!batch.endsAtSilence && batch.canDeferTail) return@inTransaction TailReuse.WAITING
+
+            val overflow = batch.overflow
+            if (overflow != null) {
+                var chars = batch.memories.sumOf { it.text.length.toLong() } + overflow.text.length
+                var released = 0
+                while (released < saved.size && (saved.size - released >= SUMMARY_BATCH_MAX_ROWS ||
+                        chars > SUMMARY_BATCH_MAX_CHARACTERS)) {
+                    chars -= batch.memories[released].text.length
+                    markStandalone(saved[released++])
+                }
+                writeDeferredTail(saved.drop(released))
+                return@inTransaction TailReuse.MADE_ROOM
+            }
+            saved.forEach { markStandalone(it) }
+            writeDeferredTail(emptyList())
+            if (batch.endsAtSilence) closeThrough(batch.memories.maxOf { it.endedAt })
+            TailReuse.FINALIZED
+        }
+        if (result == TailReuse.FINALIZED || result == TailReuse.MADE_ROOM) changes.value++
+        result
+    }
+
+    private fun SQLiteDatabase.deferredTail(): List<String> =
+        rawQuery("SELECT sources FROM memory_topic_deferred_tail WHERE id=1", null).use {
+            if (!it.moveToFirst()) emptyList()
+            else org.json.JSONArray(it.getString(0)).let { ids -> List(ids.length(), ids::getString) }
+        }
+
+    private fun SQLiteDatabase.writeDeferredTail(ids: List<String>) {
+        if (ids.isEmpty()) execSQL("DELETE FROM memory_topic_deferred_tail WHERE id=1")
+        else execSQL("INSERT OR REPLACE INTO memory_topic_deferred_tail(id,sources) VALUES(1,?)",
+            arrayOf(org.json.JSONArray(ids).toString()))
+    }
+
+    private fun SQLiteDatabase.markStandalone(id: String) {
+        execSQL("""INSERT OR IGNORE INTO memory_topic_standalone(memory_id)
+            SELECT id FROM ambient_memory WHERE id=?
+            AND NOT EXISTS (SELECT 1 FROM memory_topic_source WHERE memory_id=?)""".trimIndent(), arrayOf(id, id))
+    }
+
+    suspend fun commit(context: Context, batch: TopicBatch, drafts: List<TopicDraft>, pendingFrom: String? = null, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db ->
         validateTopicDrafts(batch, drafts)
         db.inTransaction {
             val assigned = batch.memories.any { row -> rawQuery("SELECT 1 FROM memory_topic_source WHERE memory_id=? UNION ALL SELECT 1 FROM memory_topic_standalone WHERE memory_id=?", arrayOf(row.id, row.id)).use { it.moveToFirst() } }
@@ -193,8 +250,14 @@ internal object MemoryTopics {
                 rows.forEach { execSQL("INSERT INTO memory_topic_source(memory_id,topic_id) VALUES (?,?)", arrayOf(it.id,id)) }
             }
             val included = drafts.flatMap { it.sources }.toSet()
-            batch.memories.filter { it.id !in included }.forEach {
-                execSQL("INSERT INTO memory_topic_standalone(memory_id) VALUES (?)", arrayOf(it.id))
+            val tailStart = batch.deferredTailStart(drafts, pendingFrom)
+            batch.memories.take(tailStart).filter { it.id !in included }.forEach { markStandalone(it.id) }
+            val tail = batch.memories.drop(tailStart).map { it.id }
+            if (tail.isNotEmpty()) writeDeferredTail(tail)
+            else {
+                val priorTail = deferredTail()
+                val pending = priorTail.filterNot(sources::containsKey)
+                if (pending.size != priorTail.size) writeDeferredTail(pending)
             }
             execSQL("UPDATE memory_topic SET closed=1 WHERE closed=0 AND id != (SELECT id FROM memory_topic ORDER BY started_at DESC,id DESC LIMIT 1)")
             if (batch.endsAtSilence) closeThrough(batch.memories.maxOf { it.endedAt })

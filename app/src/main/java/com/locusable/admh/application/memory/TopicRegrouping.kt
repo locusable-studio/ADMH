@@ -47,7 +47,7 @@ internal object TopicRegrouping {
             val result = TopicPartitionSkill.partition(
                 TopicBatch(batchRows, previous, evidence, interveningContext, complete), config,
                 execution = com.locusable.admh.application.agent.TaskExecution(commit = { _, _ -> }))
-            result.forEach { draft ->
+            result.topics.forEach { draft ->
                 if (draft.continues) {
                     val last = drafts.removeAt(drafts.lastIndex)
                     drafts.add(draft.copy(sources = last.sources + draft.sources, continues = false))

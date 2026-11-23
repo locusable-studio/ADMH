@@ -35,15 +35,22 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                     Log.i("MemoryProcessing", "job=${job.id} stage=${job.stage} cutoff=${job.cutoff} start")
                     val cutoff = AmbientChunk.transcriptionCutoff(applicationContext, job.cutoff)
                     val batch = MemoryTopics.next(applicationContext, cutoff)
+                    val tailReuse = batch?.let { MemoryTopics.reuseDeferredTail(applicationContext, it) }
                     if (batch == null) {
                         MemoryTopics.closeIdleTopics(applicationContext, cutoff)
                         TopicSummaryWorker.enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
                         true
+                    } else if (tailReuse != null) {
+                        Log.i("MemoryProcessing", "partition deferred tail sources=${batch.memories.size} result=$tailReuse")
+                        if (tailReuse == MemoryTopics.TailReuse.FINALIZED) {
+                            TopicSummaryWorker.enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
+                        }
+                        tailReuse == MemoryTopics.TailReuse.WAITING
                     } else {
-                        val journal = ProcessingCheckpoint(applicationContext, "partition-v4:${batch.previous?.id}:${batch.previous?.revision}:${batch.endsAtSilence}:${batch.memories.map { it.id }}")
+                        val journal = ProcessingCheckpoint(applicationContext, "partition-v5:${batch.previous?.id}:${batch.previous?.revision}:${batch.endsAtSilence}:${batch.memories.map { it.id }}")
                         val diagnostics = TopicPartitionDiagnostics(applicationContext, journal.id, job.id, batch.memories.size)
                         var validated = false
-                        val topics = TopicPartitionSkill.partition(batch, config, request = { ai, profile, request ->
+                        val partition = TopicPartitionSkill.partition(batch, config, request = { ai, profile, request ->
                             validated = false
                             diagnostics.requestStarted()
                             val response = try {
@@ -63,19 +70,20 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                                 diagnostics.validated()
                                 try {
                                     checkConfig()
-                                    receipt.put("groups", value.size)
-                                    MemoryTopics.commit(applicationContext, batch, value) { journal.committed(this, receipt) }
+                                    receipt.put("groups", value.topics.size)
+                                    MemoryTopics.commit(applicationContext, batch, value.topics, value.pendingFrom) { journal.committed(this, receipt) }
                                 } catch (error: Exception) {
                                     diagnostics.writeFailed(error)
                                     throw error
                                 }
-                                diagnostics.committed(value.size)
+                                diagnostics.committed(value.topics.size)
                             },
                         ))
+                        val topics = partition.topics
                         journal.complete()
                         TopicSummaryWorker.enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
                         Log.i("MemoryProcessing", "partition sources=${batch.memories.size} groups=${topics.size} continues=${topics.firstOrNull()?.continues == true} endsAtSilence=${batch.endsAtSilence}")
-                        false
+                        partition.pendingFrom != null && batch.overflow == null
                     }
                 },
             )

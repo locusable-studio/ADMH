@@ -9,6 +9,7 @@ import com.locusable.admh.data.memory.createDailyMemorySummaries
 import com.locusable.admh.data.memory.createMemoryProcessingQueue
 import com.locusable.admh.data.memory.createMemoryTables
 import com.locusable.admh.data.memory.createMemoryTopics
+import com.locusable.admh.data.memory.createDeferredTopicTail
 import com.locusable.admh.data.memory.createMemoryVectors
 import com.locusable.admh.data.memory.createStandaloneMemories
 import com.locusable.admh.data.session.createConversationVectors
@@ -21,7 +22,7 @@ import org.json.JSONObject
 
 /** The recording store serializes access. Only one database handle is needed per app process. */
 internal class RecordingDatabase private constructor(context: Context, path: String) :
-    SQLiteOpenHelper(context, path, null, 23) {
+    SQLiteOpenHelper(context, path, null, 24) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -86,6 +87,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         db.createConversationVectors()
         db.createMemoryTables()
         db.createMemoryTopics()
+        db.createDeferredTopicTail()
         com.locusable.admh.data.memory.TopicVectors.createTable(db)
         db.createStandaloneMemories()
         db.createMemoryProcessingQueue()
@@ -96,11 +98,12 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion in 21..22 && newVersion == 23) { "数据库版本不匹配：$oldVersion，当前版本：$newVersion" }
+        require(oldVersion in 21..23 && newVersion == 24) { "数据库版本不匹配：$oldVersion，当前版本：$newVersion" }
         if (oldVersion == 21) {
             check(db.rawQuery("SELECT clarification_answer FROM conversation_turn LIMIT 0", null).use { it.columnCount == 1 })
         }
-        db.createTokenUsageTables()
+        if (oldVersion < 23) db.createTokenUsageTables()
+        db.createDeferredTopicTail()
     }
 
     fun sourceIds(): List<String> = readableDatabase.rawQuery(

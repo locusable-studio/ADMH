@@ -20,8 +20,22 @@ internal data class MemoryTopic(val id: String, val title: String, val summary: 
 internal data class MemoryTimelineEntry(val id: String, val startedAt: Long, val memory: MemorySegment? = null, val topic: MemoryTopic? = null, val hiddenByShortFilter: Boolean = false, val transcriptParts: List<MemorySegment> = emptyList(), val hasContent: Boolean = true)
 internal data class TopicBatch(val memories: List<MemorySegment>, val previous: MemoryTopic?, val context: List<MemorySegment>,
     val interveningContext: List<MemorySegment> = emptyList(), val interveningComplete: Boolean = true,
-    val endsAtSilence: Boolean = false, val startsAfterSilence: Boolean = false)
+    val endsAtSilence: Boolean = false, val startsAfterSilence: Boolean = false,
+    val canDeferTail: Boolean = false, val overflow: MemorySegment? = null)
 internal data class TopicDraft(val sources: List<String>, val continues: Boolean, val provisionalTitle: String = "")
+
+internal data class TopicPartition(val topics: List<TopicDraft>, val pendingFrom: String?)
+
+internal fun TopicBatch.deferredTailStart(drafts: List<TopicDraft>, pendingFrom: String?): Int {
+    if (pendingFrom == null) return memories.size
+    require(!endsAtSilence && (canDeferTail || overflow != null)) { "Batch cannot defer sources" }
+    val start = memories.indexOfFirst { it.id == pendingFrom }
+    val lastGrouped = drafts.lastOrNull()?.sources?.lastOrNull()
+    require(start >= 0 && (lastGrouped == null || start > memories.indexOfLast { it.id == lastGrouped })) {
+        "pending_from must identify an ungrouped suffix after all topics"
+    }
+    return start
+}
 
 internal fun validateTopicDrafts(batch: TopicBatch, drafts: List<TopicDraft>) {
     require(drafts.size <= batch.memories.size) { "Too many topics" }

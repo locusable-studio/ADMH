@@ -43,6 +43,87 @@ class TopicContinuityContextTest {
         }
     }
 
+    @Test fun ungroupedTailJoinsNextBatchUntilSilenceClosesIt() = runBlocking {
+        withContext { context ->
+            val first = MemorySegment("first", "session", 1000, 1500, "先前讨论")
+            val tail = MemorySegment("tail", "session", 2000, 2500, "新的问题")
+            val next = MemorySegment("next", "session", 4000, 4500, "后续回应")
+            MemoryStore.saveSegments(context, listOf(first, tail))
+            val initial = checkNotNull(MemoryTopics.next(context, 3000))
+            MemoryTopics.commit(context, initial, listOf(TopicDraft(listOf(first.id), false, "先前讨论")), tail.id)
+
+            val unchanged = checkNotNull(MemoryTopics.next(context, 3500))
+            assertEquals(MemoryTopics.TailReuse.WAITING, MemoryTopics.reuseDeferredTail(context, unchanged))
+
+            MemoryStore.save(context, next)
+            val followup = checkNotNull(MemoryTopics.next(context, 5000))
+            assertEquals(listOf(tail.id, next.id), followup.memories.map { it.id })
+            assertNull(MemoryTopics.reuseDeferredTail(context, followup))
+            MemoryTopics.commit(context, followup, emptyList(), tail.id)
+
+            val silentCutoff = next.endedAt + TOPIC_SILENCE_MILLIS
+            val silent = checkNotNull(MemoryTopics.next(context, silentCutoff))
+            assertTrue(silent.endsAtSilence)
+            assertEquals(MemoryTopics.TailReuse.FINALIZED, MemoryTopics.reuseDeferredTail(context, silent))
+            assertNull(MemoryTopics.next(context, silentCutoff))
+        }
+    }
+
+    @Test fun deferredTailFinalizesAtMidnightBeforeSilence() = runBlocking {
+        withContext { context ->
+            val day = MemoryCardBatch.day(System.currentTimeMillis())
+            val midnight = day.end
+            val raw = MemorySegment("tail", "session", midnight - 2000, midnight - 1000, "零散原文")
+            MemoryStore.save(context, raw)
+            val first = checkNotNull(MemoryTopics.next(context, raw.endedAt))
+            MemoryTopics.commit(context, first, emptyList(), raw.id)
+
+            val crossed = checkNotNull(MemoryTopics.next(context, midnight))
+            assertFalse(crossed.endsAtSilence)
+            assertEquals(MemoryTopics.TailReuse.FINALIZED, MemoryTopics.reuseDeferredTail(context, crossed))
+            assertNull(MemoryTopics.next(context, midnight))
+        }
+    }
+
+    @Test fun firstFullBatchCarriesOnlyTheUnfinishedQuestion() = runBlocking {
+        withContext { context ->
+            val start = MemoryCardBatch.day(System.currentTimeMillis()).start
+            val rows = (0..250).map { i ->
+                MemorySegment("m$i", "session", start + i * 1000, start + i * 1000 + 500, "原文")
+            }
+            MemoryStore.saveSegments(context, rows)
+            val cutoff = rows.last().endedAt
+            val first = checkNotNull(MemoryTopics.next(context, cutoff))
+            assertEquals(250, first.memories.size)
+            MemoryTopics.commit(context, first, emptyList(), rows[249].id)
+            val next = checkNotNull(MemoryTopics.next(context, cutoff))
+            assertEquals(rows.takeLast(2).map { it.id }, next.memories.map { it.id })
+            MemoryTopics.commit(context, next, emptyList())
+            assertNull(MemoryTopics.next(context, cutoff))
+        }
+    }
+
+    @Test fun fullDeferredTailMakesRoomForNewInput() = runBlocking {
+        withContext { context ->
+            val start = MemoryCardBatch.day(System.currentTimeMillis()).start + 3_600_000L
+            val rows = (0..250).map { index ->
+                val time = start + index * 1000L
+                MemorySegment("m$index", "session", time, time + 1000, "原文")
+            }
+            MemoryStore.saveSegments(context, rows.dropLast(1))
+            val first = checkNotNull(MemoryTopics.next(context, rows[249].endedAt))
+            MemoryTopics.commit(context, first, emptyList(), rows.first().id)
+            MemoryStore.save(context, rows.last())
+
+            val cutoff = rows.last().endedAt
+            val full = checkNotNull(MemoryTopics.next(context, cutoff))
+            assertEquals(MemoryTopics.TailReuse.MADE_ROOM, MemoryTopics.reuseDeferredTail(context, full))
+            val followup = checkNotNull(MemoryTopics.next(context, cutoff))
+            assertEquals(rows.drop(1).map { it.id }, followup.memories.map { it.id })
+            assertNull(MemoryTopics.reuseDeferredTail(context, followup))
+        }
+    }
+
     @Test fun closesAtSilenceAfterFullBatchAndKeepsTheNextDialogue() = runBlocking {
         withContext { context ->
             val start = MemoryCardBatch.day(System.currentTimeMillis()).start + 3_600_000L
