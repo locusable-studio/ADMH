@@ -188,6 +188,10 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                 end.close()
             }
         }
+        fun enqueue(context: Context, id: String) {
+            WorkQueue.enqueue<AmbientTranscriptionWorker>(context, "ambient-$id", data = workDataOf("chunk" to id))
+        }
+
         fun enqueueTranscription(context: Context) {
             WorkQueue.enqueue<AmbientTranscriptionWorker>(
                 context, "ambient-transcription-recovery", ExistingWorkPolicy.APPEND_OR_REPLACE,

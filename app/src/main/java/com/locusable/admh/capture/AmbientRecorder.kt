@@ -141,8 +141,6 @@ class AmbientCaptureService : Service() {
             wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:ambient")
                 .apply { setReferenceCounted(false); acquire(30 * 60_000L) }
             var renewed = SystemClock.elapsedRealtime()
-            val transcriptionInterval = 15 * 60_000L
-            var nextTranscription = renewed + transcriptionInterval
             val captureContext = currentCoroutineContext()
             synchronized(recorderLock) {
                 captureContext.ensureActive()
@@ -182,6 +180,7 @@ class AmbientCaptureService : Service() {
                     if (enrolling && !SpeakerEnrollment.isActive()) {
                         enrolling = false
                         checkNotNull(chunk).close()
+                        AmbientChunk.enqueue(this, checkNotNull(chunk).id)
                         chunk = AmbientChunk.create(this,session,System.currentTimeMillis()-size/16)
                         deadline = SystemClock.elapsedRealtime()+ AmbientChunk.MAX_DURATION_MILLIS
                     }
@@ -209,12 +208,8 @@ class AmbientCaptureService : Service() {
                 }
                 if (!enrolling && !boundary.shouldFinishRecording) checkNotNull(chunk).markContinuation()
                 checkNotNull(chunk).close()
+                AmbientChunk.enqueue(this, checkNotNull(chunk).id)
                 chunk = null
-                val now = SystemClock.elapsedRealtime()
-                if (now >= nextTranscription) {
-                    AmbientChunk.enqueueTranscription(this)
-                    nextTranscription += ((now - nextTranscription) / transcriptionInterval + 1) * transcriptionInterval
-                }
             }
         } finally {
             try {
