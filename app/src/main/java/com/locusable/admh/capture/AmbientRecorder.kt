@@ -110,7 +110,10 @@ class AmbientCaptureService : Service() {
                 var failure = ""
                 try { MicrophoneAccess.mutex.withLock { check(!SpeakerEnrollment.isActive()) { appText(R.string.speaker_busy) }; capture(UUID.randomUUID().toString()) } }
                 catch (error: CancellationException) { if (!explicitStop) failure = appText(R.string.capture_interrupted) }
-                catch (error: Exception) { failure = error.message ?: appText(R.string.capture_interrupted) }
+                catch (error: Exception) {
+                    android.util.Log.e("MemoryCapture", "Continuous recording failed", error)
+                    failure = error.message ?: appText(R.string.capture_interrupted)
+                }
                 catch (_: LinkageError) { failure = appText(R.string.capture_model_required) }
                 finally { withContext(NonCancellable + Dispatchers.Main) { finish(failure) } }
             }
@@ -161,11 +164,14 @@ class AmbientCaptureService : Service() {
                 val boundary = SpeechSegmenter.create(this)
                 var deadline = SystemClock.elapsedRealtime() + AmbientChunk.MAX_DURATION_MILLIS
                 try {
-                while (count < AmbientChunk.MAX_SAMPLES && SystemClock.elapsedRealtime() < minOf(deadline, nextTranscription)) {
+                while (count < AmbientChunk.MAX_SAMPLES && SystemClock.elapsedRealtime() < deadline) {
                     currentCoroutineContext().ensureActive()
                     val size = recorder.read(buffer, 0, minOf(buffer.size, AmbientChunk.MAX_SAMPLES - count), AudioRecord.READ_BLOCKING)
                     if (size <= 0) currentCoroutineContext().ensureActive()
-                    check(size >= 0) { appText(R.string.capture_interrupted) }
+                    if (size < 0) {
+                        android.util.Log.e("MemoryCapture", "AudioRecord.read returned $size")
+                        error(appText(R.string.capture_interrupted))
+                    }
                     if (size > 0 && SpeakerEnrollment.route(buffer,size)) {
                         if (!enrolling) {
                             enrolling = true
@@ -193,7 +199,14 @@ class AmbientCaptureService : Service() {
                 }
                 } finally { boundary.close() }
                 currentCoroutineContext().ensureActive()
-                check((count > 0 || enrolling) && recorder.activeRecordingConfiguration?.isClientSilenced != true) { appText(R.string.capture_interrupted) }
+                if (count == 0 && !enrolling) {
+                    android.util.Log.e("MemoryCapture", "No samples received during the capture window")
+                    error(appText(R.string.capture_interrupted))
+                }
+                if (recorder.activeRecordingConfiguration?.isClientSilenced == true) {
+                    android.util.Log.e("MemoryCapture", "Microphone client silenced by system")
+                    error(appText(R.string.capture_interrupted))
+                }
                 if (!enrolling && !boundary.shouldFinishRecording) checkNotNull(chunk).markContinuation()
                 checkNotNull(chunk).close()
                 chunk = null

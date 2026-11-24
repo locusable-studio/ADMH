@@ -36,7 +36,16 @@ internal suspend fun <T : Any> runTaskAgent(
             history.put(JSONObject().put("model_request_attempt", ++requests))
             execution.checkpoint(history)
         }
-        request(config, AiProfile.GENERAL, body)
+        try {
+            request(config, AiProfile.GENERAL, body)
+        } catch (error: java.io.IOException) {
+            if (execution.maxRequests != null) {
+                history.remove(history.length() - 1)
+                requests--
+                execution.checkpoint(history)
+            }
+            throw error
+        }
     }
     val definitions = listOf(skill.skill) + skill.supportingSkills
     val skills = SkillRegistry(definitions)

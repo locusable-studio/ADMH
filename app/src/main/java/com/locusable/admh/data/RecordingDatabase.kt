@@ -108,7 +108,33 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         if (oldVersion < 23) db.createTokenUsageTables()
         if (oldVersion < 24) db.createDeferredTopicTail()
         if (oldVersion < 26) db.addSpeakerCoverageColumn()
+        if (oldVersion < 27) recoverUnansweredExtractions(db)
         db.createConversationMemory()
+    }
+
+    private fun recoverUnansweredExtractions(db: SQLiteDatabase) {
+        val batchIds = db.rawQuery(
+            "SELECT id FROM memory_summary WHERE completed_at IS NOT NULL AND error=?",
+            arrayOf("已达到每批 3 次模型请求上限")
+        ).use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0)) } }
+        for (batchId in batchIds) {
+            val checkpoint = java.util.UUID.nameUUIDFromBytes("cards:$batchId".toByteArray(Charsets.UTF_8)).toString()
+            // Keep user inputs. Only reopen batches whose journal contains no model response or tool action.
+            val changed = db.compileStatement("""
+                UPDATE agent_task_session SET history=(
+                    SELECT json_group_array(json(value)) FROM json_each(history)
+                    WHERE json_type(value,'$.model_request_attempt') IS NULL
+                ) WHERE id=? AND receipt IS NULL
+                AND (SELECT count(*) FROM json_each(history) WHERE json_type(value,'$.model_request_attempt')='integer')=3
+                AND NOT EXISTS (SELECT 1 FROM json_each(history)
+                    WHERE json_type(value,'$.model_request_attempt') IS NULL
+                    AND coalesce(json_extract(value,'$.role'),'') != 'user')
+            """.trimIndent()).use { statement ->
+                statement.bindString(1, checkpoint)
+                statement.executeUpdateDelete()
+            }
+            if (changed == 1) db.execSQL("UPDATE memory_summary SET error='', completed_at=NULL WHERE id=?", arrayOf(batchId))
+        }
     }
 
     fun sourceIds(): List<String> = readableDatabase.rawQuery(
@@ -230,7 +256,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     companion object {
-        const val VERSION = 26
+        const val VERSION = 27
         private val booleanFields = setOf("archived", "automaticColor", "vectorEligible", "deleted")
         private val cardFields = setOf("text", "category", "aiState", "aiError", "reminderText", "reminderAt",
             "reminderState", "revision", "zoneId", "colorIndex") + booleanFields
