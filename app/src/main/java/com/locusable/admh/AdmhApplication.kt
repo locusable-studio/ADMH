@@ -79,6 +79,24 @@ class AdmhApplication : Application() {
                     }
                 }
         }
+        val connectivity = getSystemService(android.net.ConnectivityManager::class.java)
+        connectivity.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+            private var offline = connectivity.activeNetwork == null
+
+            override fun onLost(network: android.net.Network) {
+                offline = true
+            }
+
+            override fun onAvailable(network: android.net.Network) {
+                if (!offline) return
+                offline = false
+                scope.launch {
+                    if (AiSettings.ready(this@AdmhApplication)) {
+                        MemoryProcessingWorker.recover(this@AdmhApplication, reconnected = true)
+                    }
+                }
+            }
+        })
         scope.launch {
             AiSettings.changes.collect {
                 val ready = AiSettings.ready(this@AdmhApplication)

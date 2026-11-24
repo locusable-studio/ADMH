@@ -93,14 +93,15 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
     }
     companion object {
         private val lock = Mutex()
-        suspend fun recover(context: Context) {
-            MemoryExtractionWorker.recover(context)
+        suspend fun recover(context: Context, reconnected: Boolean = false) {
+            val policy = if (reconnected) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
+            MemoryExtractionWorker.recover(context, policy)
             TopicSummaryWorker.enqueue(context)
             DailySummaryWorker.enqueue(context)
             MemoryProcessingQueue.enqueue(context, System.currentTimeMillis())
             val pending = MemoryProcessingQueue.head(context, partition = true) ?: return
             Log.i("MemoryProcessing", "recover job=${pending.id} stage=${pending.stage}")
-            enqueueRecovery(context, ExistingWorkPolicy.KEEP)
+            enqueueRecovery(context, policy)
         }
         private fun enqueueRecovery(context: Context, policy: ExistingWorkPolicy) {
             WorkQueue.enqueue<MemoryProcessingWorker>(context, "memory-processing-recovery", policy, network = true)

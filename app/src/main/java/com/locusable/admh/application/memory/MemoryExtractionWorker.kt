@@ -58,9 +58,9 @@ class MemoryExtractionWorker(context: Context, params: WorkerParameters) : Corou
         private const val SCHEDULED = "scheduled"
         private const val INTERVAL_MINUTES = 30L
 
-        internal suspend fun recover(context: Context) {
+        internal suspend fun recover(context: Context, policy: ExistingWorkPolicy) {
             val cutoff = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(INTERVAL_MINUTES)
-            if (MemoryStore.hasOverdueExtraction(context, cutoff)) enqueueContinuation(context, ExistingWorkPolicy.KEEP)
+            if (policy == ExistingWorkPolicy.REPLACE || MemoryStore.hasOverdueExtraction(context, cutoff)) enqueueContinuation(context, policy)
         }
 
         private fun enqueueContinuation(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.APPEND_OR_REPLACE) {

@@ -14,6 +14,11 @@ internal class AiHttpException(val status: Int, message: String, val code: Strin
 
 internal class RequestContextLimitException : ModelCallException("请求超过本地上下文预算（${ContextTokens.CONTEXT_WINDOW} tokens）")
 
+internal class BackgroundNetwork(val connectivity: android.net.ConnectivityManager) :
+    kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<BackgroundNetwork>
+}
+
 object ResponsesClient {
     internal fun testRequest(config: AiConfig): JSONObject = JSONObject()
         .put("_usage_purpose", "connection_test")
@@ -63,6 +68,10 @@ object ResponsesClient {
         config: AiConfig, profile: AiProfile, request: JSONObject, onText: ((String) -> Unit)? = null,
         onReasoning: ((JSONObject) -> Unit)? = null,
     ): String = suspendCancellableCoroutine { continuation ->
+        val background = continuation.context[BackgroundNetwork]
+        if (background != null && background.connectivity.activeNetwork == null) {
+            throw java.net.UnknownHostException("设备离线")
+        }
         config.validate(profile)
         val connection = URL(config.endpoint(profile)).openConnection() as HttpURLConnection
         continuation.invokeOnCancellation {

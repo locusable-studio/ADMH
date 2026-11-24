@@ -28,7 +28,12 @@ internal suspend fun runMemoryAgentWork(
         suspend fun checkConfig() {
             check(revision == AiSettings.changes.value && AiSettings.ready(context))
         }
-        if (!process(config, ::checkConfig)) enqueueContinuation()
+        val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+        if (connectivity.activeNetwork == null) return Result.retry()
+        val finished = kotlinx.coroutines.withContext(com.locusable.admh.ai.BackgroundNetwork(connectivity)) {
+            process(config, ::checkConfig)
+        }
+        if (!finished) enqueueContinuation()
         Result.success()
     } catch (error: CancellationException) {
         throw error
