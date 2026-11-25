@@ -78,7 +78,13 @@ internal fun SpeakersScreen(padding: PaddingValues) {
 
 @Composable
 private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
-    val passages = remember { listOf(R.string.speaker_passage, R.string.speaker_passage_three_pigs, R.string.speaker_passage_ugly_duckling) }
+    val passages = remember {
+        listOf(
+            R.string.speaker_passage_1_source to R.string.speaker_passage_1,
+            R.string.speaker_passage_2_source to R.string.speaker_passage_2,
+            R.string.speaker_passage_3_source to R.string.speaker_passage_3,
+        )
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val owner = LocalLifecycleOwner.current
@@ -133,7 +139,9 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
         Surface(shape = AppShapes.container, color = settingsContainerColor()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 VoiceprintWaveform(session.takeIf { recording })
-                Text(appText(passages[recordings.size]))
+                val (source, passage) = passages[recordings.size]
+                AppDescription(appText(source))
+                Text(appText(passage))
             }
         }
         if (!permission) SettingsGroup { MicrophonePermissionRow(permission) { permission = it } }
