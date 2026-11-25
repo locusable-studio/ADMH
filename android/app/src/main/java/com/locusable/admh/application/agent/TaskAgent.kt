@@ -28,11 +28,15 @@ internal suspend fun <T : Any> runTaskAgent(
     val commit = execution.commit
     var proposal: JSONObject? = null
     var prepared: JSONObject? = null
-    val history = execution.history ?: if (fixedInput) JSONArray() else input
+    val initialHistory = if (fixedInput) JSONArray() else input
+    val history = execution.history ?: JSONArray(initialHistory.toString())
     var requests = (0 until history.length()).count { history.getJSONObject(it).has("model_request_attempt") }
     val call: suspend (JSONObject) -> String = { body ->
         execution.maxRequests?.let { limit ->
-            if (requests >= limit) throw AgentRequestLimitException(limit)
+            if (requests >= limit) {
+                execution.checkpoint(initialHistory)
+                throw AgentRequestLimitException(limit)
+            }
             history.put(JSONObject().put("model_request_attempt", ++requests))
             execution.checkpoint(history)
         }
@@ -128,7 +132,12 @@ internal suspend fun <T : Any> runTaskAgent(
             val feedback = observations.lastOrNull { it.optString("tool") in schemas }
             compatibility.input(input).apply {
                 if (feedback != null) {
-                    val items = AgentTranscript.modelInput(JSONArray().put(feedback))
+                    val callId = feedback.optString("callId")
+                    val command = (history.length() - 1 downTo 0).asSequence()
+                        .map(history::getJSONObject).firstOrNull { callId in AgentTranscript.toolCallIds(it) }
+                    val pair = JSONArray()
+                    if (command != null) pair.put(command)
+                    val items = compatibility.input(pair.put(feedback))
                     for (index in 0 until items.length()) put(items.getJSONObject(index))
                 }
             }

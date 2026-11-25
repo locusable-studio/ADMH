@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.work.*
 import java.util.concurrent.TimeUnit
 import com.locusable.admh.ai.*
-import com.locusable.admh.agent.AgentRequestLimitException
 import com.locusable.admh.application.agent.TaskExecution
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.session.ProcessingCheckpoint
@@ -35,10 +34,9 @@ internal object MemoryCardProcessing {
         } catch (e: CancellationException) { throw e }
         catch (e: com.locusable.admh.agent.AgentPausedException) { throw e }
         catch (e: Exception) {
-            val terminal = e is AgentRequestLimitException || e is RequestContextLimitException ||
-                e is com.locusable.admh.agent.AgentTurnLimitException
-            MemoryStore.failed(context, batch, ResponsesClient.userMessage(e), terminal)
-            if (terminal) false else throw e
+            val shrink = e.canReduceMemoryBatch()
+            MemoryStore.failed(context, batch, ResponsesClient.userMessage(e), shrink)
+            throw e
         }
     }
 }

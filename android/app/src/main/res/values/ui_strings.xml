@@ -452,4 +452,5 @@
     <string name="token_usage_other">Other</string>
     <string name="token_usage_empty">No usage recorded for this period.</string>
     <string name="token_usage_error">Could not load token usage.</string>
+    <string name="memory_queue_retry">Batch %1$d is waiting to retry: %2$s</string>
 </resources>

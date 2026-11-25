@@ -109,6 +109,11 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         if (oldVersion < 24) db.createDeferredTopicTail()
         if (oldVersion < 26) db.addSpeakerCoverageColumn()
         if (oldVersion < 27) recoverUnansweredExtractions(db)
+        if (oldVersion < 28) {
+            db.execSQL("ALTER TABLE memory_processing_queue ADD COLUMN last_error TEXT NOT NULL DEFAULT ''")
+            db.execSQL("UPDATE memory_day_summary SET state='pending' WHERE state='failed'")
+            db.execSQL("UPDATE memory_summary SET completed_at=NULL WHERE completed_at IS NOT NULL AND error!=''")
+        }
         db.createConversationMemory()
     }
 
@@ -256,7 +261,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     companion object {
-        const val VERSION = 27
+        const val VERSION = 28
         private val booleanFields = setOf("archived", "automaticColor", "vectorEligible", "deleted")
         private val cardFields = setOf("text", "category", "aiState", "aiError", "reminderText", "reminderAt",
             "reminderState", "revision", "zoneId", "colorIndex") + booleanFields

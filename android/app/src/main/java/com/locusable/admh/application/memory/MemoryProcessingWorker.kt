@@ -29,7 +29,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
         ) { config, checkConfig ->
             DailySummaryWorker.enqueue(applicationContext)
             TopicSummaryWorker.enqueue(applicationContext)
-            drainMemoryQueue(
+            drainMemoryQueue(applicationContext,
                 head = { MemoryProcessingQueue.head(applicationContext, partition = true) },
                 advance = { job ->
                     MemoryProcessingQueue.advance(applicationContext, job)
@@ -39,20 +39,17 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                     Log.i("MemoryProcessing", "job=${job.id} stage=${job.stage} cutoff=${job.cutoff} start")
                     val cutoff = AmbientChunk.transcriptionCutoff(applicationContext, job.cutoff)
                     val batch = MemoryTopics.next(applicationContext, cutoff)
-                    val tailReuse = batch?.let { MemoryTopics.reuseDeferredTail(applicationContext, it) }
+                    val deferred = batch != null && MemoryTopics.isDeferredTail(applicationContext, batch)
                     if (batch == null) {
                         MemoryTopics.closeIdleTopics(applicationContext, cutoff)
                         TopicSummaryWorker.enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
                         true
-                    } else if (tailReuse != null) {
-                        Log.i("MemoryProcessing", "partition deferred tail sources=${batch.memories.size} result=$tailReuse")
-                        if (tailReuse == MemoryTopics.TailReuse.FINALIZED) {
-                            TopicSummaryWorker.enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
-                        }
-                        tailReuse == MemoryTopics.TailReuse.WAITING
+                    } else if (deferred && batch.canDeferTail && !batch.endsAtSilence && batch.overflow == null) {
+                        true
                     } else {
-                        partitionWithContextFallback(batch) { candidate ->
-                            val journal = ProcessingCheckpoint(applicationContext, "partition-v6:${candidate.previous?.id}:${candidate.previous?.revision}:${candidate.endsAtSilence}:${candidate.memories.map { it.id }}")
+                        val input = if (deferred) batch.copy(canDeferTail = false, overflow = null) else batch
+                        partitionWithContextFallback(input) { candidate ->
+                            val journal = ProcessingCheckpoint(applicationContext, "partition-v7:${candidate.previous?.id}:${candidate.previous?.revision}:${candidate.endsAtSilence}:${candidate.memories.map { it.id }}")
                             val diagnostics = TopicPartitionDiagnostics(applicationContext, journal.id, job.id, candidate.memories.size)
                             var validated = false
                             val partition = TopicPartitionSkill.partition(candidate, config, request = { ai, profile, request ->
@@ -98,6 +95,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
     companion object {
         private val lock = Mutex()
         suspend fun recover(context: Context, reconnected: Boolean = false) {
+            NightlyDailySummaryWorker.recover(context)
             val policy = if (reconnected) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
             TopicSummaryWorker.enqueue(context)
             DailySummaryWorker.enqueue(context, policy)

@@ -44,13 +44,13 @@ internal suspend fun runMemoryAgentWork(
         Result.success()
     } catch (error: AgentRequestLimitException) {
         Log.w(tag, error.message.orEmpty())
-        Result.failure()
+        Result.retry()
     } catch (error: RequestContextLimitException) {
         Log.w(tag, error.message.orEmpty())
-        Result.failure()
+        Result.retry()
     } catch (_: AgentTurnLimitException) {
         Log.w(tag, "Agent reached turn limit")
-        Result.failure()
+        Result.retry()
     } catch (_: AgentPausedException) {
         enqueueContinuation()
         Result.success()

@@ -35,10 +35,24 @@ internal object MemoryStore {
         val pending = db.rawQuery("SELECT 1 FROM ambient_memory WHERE summary_id IS NULL LIMIT 1", null).use { it.moveToFirst() }
         SummaryStatus(pending || error != null, error.orEmpty())
     }
-    suspend fun failed(context: Context, batch: SummaryBatch, message: String, terminal: Boolean = false) = SessionStore.locked(context) { db ->
-        val completedAt = System.currentTimeMillis().takeIf { terminal }
-        db.execSQL("UPDATE memory_summary SET error = ?, completed_at = ? WHERE id = ? AND completed_at IS NULL",
-            arrayOf(message.take(500), completedAt, batch.id))
+    suspend fun failed(context: Context, batch: SummaryBatch, message: String, shrink: Boolean) = SessionStore.locked(context) { db ->
+        db.inTransaction {
+            val changed = db.compileStatement("UPDATE memory_summary SET error=? WHERE id=? AND completed_at IS NULL").use {
+                it.bindString(1, message.take(500))
+                it.bindString(2, batch.id)
+                it.executeUpdateDelete()
+            }
+            if (changed == 0 || !shrink) return@inTransaction
+            val checkpoint = UUID.nameUUIDFromBytes(("cards:" + batch.id).toByteArray()).toString()
+            execSQL("DELETE FROM agent_task_session WHERE id=? AND receipt IS NULL", arrayOf(checkpoint))
+            if (batch.ids.size < 2) return@inTransaction
+            val keep = batch.ids.take(batch.ids.size / 2)
+            val input = JSONArray(keep.map { checkNotNull(read(this, it)).json() })
+            execSQL("UPDATE memory_summary SET memory_ids=?,input=? WHERE id=?", arrayOf(JSONArray(keep).toString(), input.toString(), batch.id))
+            batch.ids.drop(keep.size).forEach {
+                execSQL("UPDATE ambient_memory SET summary_id=NULL WHERE id=? AND summary_id=?", arrayOf(it, batch.id))
+            }
+        }
         changes.value++
     }
     suspend fun hasOverdueExtraction(context: Context, cutoff: Long): Boolean = SessionStore.locked(context) { db ->

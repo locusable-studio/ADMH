@@ -178,33 +178,8 @@ internal object MemoryTopics {
             })
     }
 
-    enum class TailReuse { WAITING, FINALIZED, MADE_ROOM }
-
-    suspend fun reuseDeferredTail(context: Context, batch: TopicBatch): TailReuse? = SessionStore.locked(context) { db ->
-        val result = db.inTransaction {
-            val saved = deferredTail()
-            if (saved.isEmpty() || saved != batch.memories.map { it.id }) return@inTransaction null
-            if (!batch.endsAtSilence && batch.canDeferTail) return@inTransaction TailReuse.WAITING
-
-            val overflow = batch.overflow
-            if (overflow != null) {
-                var chars = batch.memories.sumOf { it.text.length.toLong() } + overflow.text.length
-                var released = 0
-                while (released < saved.size && (saved.size - released >= SUMMARY_BATCH_MAX_ROWS ||
-                        chars > SUMMARY_BATCH_MAX_CHARACTERS)) {
-                    chars -= batch.memories[released].text.length
-                    markStandalone(saved[released++])
-                }
-                writeDeferredTail(saved.drop(released))
-                return@inTransaction TailReuse.MADE_ROOM
-            }
-            saved.forEach { markStandalone(it) }
-            writeDeferredTail(emptyList())
-            if (batch.endsAtSilence) closeThrough(batch.memories.maxOf { it.endedAt })
-            TailReuse.FINALIZED
-        }
-        if (result == TailReuse.FINALIZED || result == TailReuse.MADE_ROOM) changes.value++
-        result
+    suspend fun isDeferredTail(context: Context, batch: TopicBatch): Boolean = SessionStore.locked(context) { db ->
+        db.deferredTail() == batch.memories.map { it.id }
     }
 
     private fun SQLiteDatabase.deferredTail(): List<String> =
@@ -229,7 +204,7 @@ internal object MemoryTopics {
         validateTopicDrafts(batch, drafts)
         db.inTransaction {
             val assigned = batch.memories.any { row -> rawQuery("SELECT 1 FROM memory_topic_source WHERE memory_id=? UNION ALL SELECT 1 FROM memory_topic_standalone WHERE memory_id=?", arrayOf(row.id, row.id)).use { it.moveToFirst() } }
-            if (assigned) { onCommitted(); return@inTransaction }
+            check(!assigned) { "Topic sources changed before commit" }
             if (batch.startsAfterSilence) closeThrough(batch.memories.first().startedAt)
             if(drafts.firstOrNull()?.continues == true) {
                 val previous = checkNotNull(batch.previous)

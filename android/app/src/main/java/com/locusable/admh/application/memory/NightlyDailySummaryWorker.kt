@@ -28,39 +28,50 @@ class NightlyDailySummaryWorker(context: Context, params: WorkerParameters) : Co
         val cutoff = inputData.getLong("cutoff", -1)
         if (cutoff < 0) return Result.failure()
         schedule(context)
-        if (!AppStorage.available() || !AiSettings.ready(context)) return Result.success()
+        if (!AppStorage.available()) return Result.retry()
         val instant = java.time.Instant.ofEpochMilli(cutoff)
         val scheduledDay = MemoryDay(instant.atZone(zone).toLocalDate(), zone)
+        if (!inputData.getBoolean("recovery", false)) DailyMemoryStore.enqueueNightly(context, scheduledDay, cutoff)
+        if (!AiSettings.ready(context)) return Result.retry()
         val configRevision = AiSettings.changes.value
         val config = AiSettings.load(context)
-        DailyMemoryStore.enqueueNightly(context, scheduledDay, cutoff)
         repeat(MEMORY_BATCHES_PER_RUN) {
-            val batch = DailyMemoryStore.next(context, cutoff) ?: return Result.success()
-            val journal = ProcessingCheckpoint(context, "daily-narrative:${batch.day}:${batch.revision}:${batch.cursorAt}:${batch.cursorId}")
+            val original = DailyMemoryStore.next(context, cutoff) ?: return Result.success()
             try {
-                val overview = if (batch.previous == null) dailyReviewOverview(context, batch) else batch.overview
-                DailySummarySkill.summarize(batch.copy(overview = overview), config, execution = TaskExecution(
-                    history = journal.read(), checkpoint = journal::write,
-                    commit = { value, receipt ->
-                        check(configRevision == AiSettings.changes.value && AiSettings.ready(context))
-                        receipt.put("date", batch.day.date.toString())
-                        DailyMemoryStore.commit(context, batch, value) { journal.committed(this, receipt) }
-                    },
-                ))
-                journal.complete()
+                processSummaryPrefix(original.rows.size) { size ->
+                    val batch = if (size == original.rows.size) original else original.copy(rows = original.rows.take(size), last = false)
+                    val journal = ProcessingCheckpoint(context, "daily-v2:$size:${batch.day}:${batch.revision}:${batch.cursorAt}:${batch.cursorId}")
+                    val overview = if (batch.previous == null) dailyReviewOverview(context, batch) else batch.overview
+                    DailySummarySkill.summarize(batch.copy(overview = overview), config, execution = TaskExecution(
+                        history = journal.read(), checkpoint = journal::write,
+                        commit = { value, receipt ->
+                            check(configRevision == AiSettings.changes.value && AiSettings.ready(context))
+                            receipt.put("date", batch.day.date.toString())
+                            DailyMemoryStore.commit(context, batch, value) { journal.committed(this, receipt) }
+                        },
+                    ))
+                    journal.complete()
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                DailyMemoryStore.failed(context, batch, ResponsesClient.userMessage(error))
-                Log.w("DailySummary", "Nightly summary stopped for ${batch.day.date}: ${error.javaClass.simpleName}")
+                DailyMemoryStore.failed(context, original, ResponsesClient.userMessage(error))
+                Log.w("DailySummary", "Nightly summary stopped for ${original.day.date}: ${error.javaClass.simpleName}")
+                return Result.retry()
             }
         }
-        Result.success()
+        Result.retry()
     }
 
     companion object {
         private val lock = Mutex()
         private val summaryTime = LocalTime.of(23, 30)
+
+        internal suspend fun recover(context: Context) {
+            val cutoff = DailyMemoryStore.pendingCutoff(context) ?: return
+            WorkQueue.enqueue<NightlyDailySummaryWorker>(context, "memory-nightly-recovery-$cutoff",
+                data = workDataOf("recovery" to true, "zone" to ZoneId.systemDefault().id, "cutoff" to cutoff), network = true)
+        }
 
         internal fun schedule(context: Context) {
             val now = ZonedDateTime.now()

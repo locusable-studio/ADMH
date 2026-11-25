@@ -26,18 +26,21 @@ class TopicSummaryWorker(context: Context, params: WorkerParameters) : Coroutine
         private val lock = Mutex()
 
         internal suspend fun next(context: Context, config: AiConfig, checkConfig: suspend () -> Unit): Boolean = lock.withLock {
-            val batch = ClosedTopicSummaries.next(context) ?: return@withLock true
-            val journal = ProcessingCheckpoint(context, "topic-v3:${batch.topic.id}:${batch.topic.revision}:${batch.cursorAt}:${batch.cursorId}")
-            TopicSummarySkill.summarize(batch, config, execution = TaskExecution(
-                history = journal.read(),
-                checkpoint = journal::write,
-                commit = { value, receipt ->
-                    checkConfig()
-                    ClosedTopicSummaries.commit(context, batch, value) { journal.committed(this, receipt) }
-                },
-            ))
-            journal.complete()
-            Log.i("TopicSummary", "sources=${batch.rows.size} finalized=${batch.last}")
+            val original = ClosedTopicSummaries.next(context) ?: return@withLock true
+            processSummaryPrefix(original.rows.size) { size ->
+                val batch = if (size == original.rows.size) original else original.copy(rows = original.rows.take(size), last = false)
+                val journal = ProcessingCheckpoint(context, "topic-v4:$size:${batch.topic.id}:${batch.topic.revision}:${batch.cursorAt}:${batch.cursorId}")
+                TopicSummarySkill.summarize(batch, config, execution = TaskExecution(
+                    history = journal.read(),
+                    checkpoint = journal::write,
+                    commit = { value, receipt ->
+                        checkConfig()
+                        ClosedTopicSummaries.commit(context, batch, value) { journal.committed(this, receipt) }
+                    },
+                ))
+                journal.complete()
+                Log.i("TopicSummary", "sources=${batch.rows.size} finalized=${batch.last}")
+            }
             false
         }
 

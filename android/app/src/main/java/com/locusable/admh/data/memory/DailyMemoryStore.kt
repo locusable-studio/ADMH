@@ -59,12 +59,17 @@ internal object DailyMemoryStore {
         return true
     }
 
+    suspend fun pendingCutoff(context: Context): Long? = SessionStore.locked(context) { db ->
+        db.rawQuery("SELECT MAX(cutoff) FROM memory_day_summary WHERE state='pending'", null).use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+        }
+    }
     suspend fun enqueueNightly(context: Context, day: MemoryDay, cutoff: Long) = SessionStore.locked(context) { db ->
         if (db.inTransaction { request(this, day, cutoff) }) changes.value++
     }
 
     suspend fun next(context: Context, scheduledCutoff: Long): DailyMemoryBatch? = SessionStore.locked(context) { db ->
-        db.rawQuery("SELECT day,zone,cutoff,max_rowid,revision,cursor_at,cursor_id,draft,queue_id FROM memory_day_summary WHERE queue_id<=? AND cutoff<=? AND state='pending' ORDER BY queue_id DESC,day DESC,zone DESC LIMIT 1",arrayOf(scheduledCutoff.toString(),scheduledCutoff.toString())).use { c ->
+        db.rawQuery("SELECT day,zone,cutoff,max_rowid,revision,cursor_at,cursor_id,draft,queue_id FROM memory_day_summary WHERE queue_id<=? AND cutoff<=? AND state='pending' ORDER BY queue_id,day,zone LIMIT 1",arrayOf(scheduledCutoff.toString(),scheduledCutoff.toString())).use { c ->
             if(!c.moveToFirst()) return@locked null
             val day=MemoryDay(LocalDate.parse(c.getString(0)),ZoneId.of(c.getString(1)))
             val cutoff=c.getLong(2); val maxRowId=c.getLong(3); val at=c.getLong(5); val id=c.getString(6)
@@ -111,7 +116,7 @@ internal object DailyMemoryStore {
     }.also { changes.value++ } }
 
     suspend fun failed(context: Context, batch: DailyMemoryBatch, message: String) = SessionStore.locked(context) { db ->
-        db.execSQL("UPDATE memory_day_summary SET state='failed',error=? WHERE day=? AND zone=? AND revision=? AND state='pending'",
+        db.execSQL("UPDATE memory_day_summary SET error=? WHERE day=? AND zone=? AND revision=? AND state='pending'",
             arrayOf(message.take(500),batch.day.date.toString(),batch.day.zone.id,batch.revision))
         changes.value++
     }

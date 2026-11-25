@@ -74,8 +74,8 @@ internal object MemorySkillPrompts {
         每组给一个能准确概括共同讨论对象的简短主题名，最多100字符。最终主题名和详情在收尾时生成。
         speaker 为识别证据，只有 matched 且有 name 才能归属到具体人；other、unidentified 不代表确定的人，不猜测身份。
         【输出】
-        分组粒度是一次活动。对于工作例会或站会，连续的各项目汇报、进度同步、讨论阻塞和下一步计划构成一场会议。用“团队进展同步会”等具体活动名统领议程。每个主题填写 activity_boundary（id、quote）：首组留空字符串；第二组起必须摘录两组交界处显示前一场活动结束或新场景开始的原话。任务名称变化、换汇报人、“还有一个”、询问下一项、转向另一个产品都属于同场会议的正常推进，不能作为活动分界证据。若交界处找不到独立活动转换的证据，就把这些相邻汇报合并在同一主题。
-        调用 partition_topics 提交 topics 和 pending_from。先确定整段主线和分界，再为每组填写 sources、title、continues_previous，以及 opening 和 response（各含 id 和逐字 quote）。引文用来核实组内的实质承接；同组可有多轮问答，不必每对问答各建一组。新组的两处引文均来自本组，可依次出现在同一条转写内；续接时 opening 来自旧主题代表原文，response 来自本组。
+        分组粒度是一次活动。对于工作例会或站会，连续的各项目汇报、进度同步、讨论阻塞和下一步计划构成一场会议。用“团队进展同步会”等具体活动名统领议程。只有交界处的原文支持活动转换时才拆分。任务名称变化、换汇报人、“还有一个”、询问下一项、转向另一个产品都属于同场会议的正常推进，不能作为活动分界证据。若交界处找不到独立活动转换的证据，就把这些相邻汇报合并在同一主题。
+        调用 partition_topics 提交 topics 和 pending_from。按原文顺序填写每组的 sources（new_sources 的编号）、title 和 continues_previous。
         仅在 can_defer_tail=true 且批尾有具体、尚待回应的交流时，pending_from 填该段未成组原文的首条 ID；其余填空字符串。
     """.trimIndent()
 
