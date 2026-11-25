@@ -46,12 +46,8 @@ internal object MemoryCardProcessing {
 class MemoryExtractionWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         if (!inputData.getBoolean(SCHEDULED, false)) return Result.success()
-        return runMemoryAgentWork(
-            applicationContext, "MemoryExtraction", enqueueContinuation = { enqueueContinuation(applicationContext) },
-        ) { config, checkConfig ->
-            val cutoff = System.currentTimeMillis()
-            drainMemoryBatches { MemoryCardProcessing.next(applicationContext, cutoff, config, checkConfig) }
-        }
+        MemoryProcessingWorker.recover(applicationContext)
+        return Result.success()
     }
 
     companion object {

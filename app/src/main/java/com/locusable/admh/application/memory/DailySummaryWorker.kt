@@ -16,12 +16,16 @@ class DailySummaryWorker(context: Context, params: WorkerParameters) : Coroutine
     ) { config, checkConfig ->
         drainMemoryQueue(
             head = { MemoryProcessingQueue.head(applicationContext, partition = false) },
-            advance = { MemoryProcessingQueue.advance(applicationContext, it) },
+            advance = { job ->
+                MemoryProcessingQueue.advance(applicationContext, job)
+                if (job.stage == "daily") MemoryProcessingWorker.resumeHead(applicationContext)
+            },
             process = { job ->
                 Log.i("DailySummary", "job=${job.id} stage=${job.stage} start")
                 when (job.stage) {
                     "titles" -> TopicSummaryWorker.next(applicationContext, config, checkConfig)
-                    "cards", "daily" -> true
+                    "cards" -> MemoryCardProcessing.next(applicationContext, job.cutoff, config, checkConfig)
+                    "daily" -> true
                     else -> error("Invalid review stage")
                 }
             },

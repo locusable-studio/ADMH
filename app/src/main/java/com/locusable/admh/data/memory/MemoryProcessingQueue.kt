@@ -20,12 +20,11 @@ internal object MemoryProcessingQueue {
         db.execSQL("INSERT OR IGNORE INTO memory_processing_queue(slot,cutoff) VALUES (?,?)",arrayOf(now/INTERVAL,now))
     }
     suspend fun head(context: Context, partition: Boolean): MemoryProcessingJob? = SessionStore.locked(context) { db ->
-        val stage = if (partition) "stage='partition'" else "stage!='partition'"
         db.rawQuery(
-            "SELECT id,cutoff,stage FROM memory_processing_queue WHERE stage!='done' AND $stage ORDER BY id LIMIT 1",
+            "SELECT id,cutoff,stage FROM memory_processing_queue WHERE stage!='done' ORDER BY id LIMIT 1",
             null,
         ).use {
-            if (it.moveToFirst()) MemoryProcessingJob(it.getLong(0),it.getLong(1),it.getString(2)) else null
+            if (it.moveToFirst()) MemoryProcessingJob(it.getLong(0),it.getLong(1),it.getString(2)).takeIf { job -> (job.stage == "partition") == partition } else null
         }
     }
     suspend fun advance(context: Context, job: MemoryProcessingJob) = SessionStore.locked(context) { db ->

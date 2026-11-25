@@ -21,7 +21,11 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
         runMemoryAgentWork(
             applicationContext, "MemoryProcessing",
             enqueueContinuation = { enqueueRecovery(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE) },
-            beforeModelCheck = { MemoryProcessingQueue.enqueue(applicationContext, System.currentTimeMillis()) },
+            beforeModelCheck = {
+                if ("memory-processing-periodic" in tags) {
+                    MemoryProcessingQueue.enqueue(applicationContext, System.currentTimeMillis())
+                }
+            },
         ) { config, checkConfig ->
             DailySummaryWorker.enqueue(applicationContext)
             TopicSummaryWorker.enqueue(applicationContext)
@@ -95,13 +99,17 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
         private val lock = Mutex()
         suspend fun recover(context: Context, reconnected: Boolean = false) {
             val policy = if (reconnected) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
-            MemoryExtractionWorker.recover(context, policy)
             TopicSummaryWorker.enqueue(context)
-            DailySummaryWorker.enqueue(context)
+            DailySummaryWorker.enqueue(context, policy)
             MemoryProcessingQueue.enqueue(context, System.currentTimeMillis())
             val pending = MemoryProcessingQueue.head(context, partition = true) ?: return
             Log.i("MemoryProcessing", "recover job=${pending.id} stage=${pending.stage}")
             enqueueRecovery(context, policy)
+        }
+        internal suspend fun resumeHead(context: Context) {
+            if (MemoryProcessingQueue.head(context, partition = true) != null) {
+                enqueueRecovery(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
+            }
         }
         private fun enqueueRecovery(context: Context, policy: ExistingWorkPolicy) {
             WorkQueue.enqueue<MemoryProcessingWorker>(context, "memory-processing-recovery", policy, network = true)
@@ -112,6 +120,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
             val work = WorkManager.getInstance(context)
             work.enqueueUniquePeriodicWork("memory-processing-queue",ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<MemoryProcessingWorker>(MEMORY_PROCESSING_INTERVAL_MINUTES,TimeUnit.MINUTES)
+                    .addTag("memory-processing-periodic")
                     .setInitialDelay(MEMORY_PROCESSING_INTERVAL_MINUTES,TimeUnit.MINUTES)
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build())
