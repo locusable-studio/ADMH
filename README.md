@@ -1,6 +1,6 @@
 # ADMH
 
-ADMH (All-Day-Memory Harness) is an Android and iOS app that turns everyday conversations into searchable transcripts, topics, daily summaries, and reusable cards. Ask the assistant what was said, what was decided, or where a detail was saved.
+ADMH (All-Day-Memory Harness) is an Android app that turns everyday conversations into searchable transcripts, topics, daily summaries, and reusable cards. Ask the assistant what was said, what was decided, or where a detail was saved.
 
 - **Memory** shows timestamped transcripts, conversation topics, and daily summaries.
 - **Recall** keeps reusable information in cards for notes, tasks, item locations, income and expenses, and measurements.
@@ -62,8 +62,6 @@ Chat selects tools for the requested source. Search combines keyword matches wit
 
 On Android, use an ARM64 device running Android 11 or later. During onboarding, grant the requested permissions, download the speech and embedding models, and configure a provider that supports the OpenAI Responses API with function calling. To identify your speech in transcripts, enable speaker recognition and enroll your voice.
 
-On iOS 26 or later, allow microphone and speech recognition access during onboarding. ADMH uses Apple Speech for transcription. Configure a Responses API provider for chat and memory organization.
-
 ## Data and privacy
 
 Audio transcription, speaker recognition, and embedding generation run on the device. Chat and background skills send the text they need to the configured model provider. Depending on the task, that can include transcript excerpts, cards, chat history, or user preferences.
@@ -72,21 +70,14 @@ On Android, the shared `ADMH/` directory holds the SQLite database (`memory/admh
 
 ## Build
 
-### Android
-
-Open [android/](android/) in Android Studio. Install Android SDK 37, NDK 28.2.13676358, and CMake 3.22.1. From the repository root, run:
+Open the repository root in Android Studio. Install Android SDK 37, NDK 28.2.13676358, and CMake 3.22.1. From the repository root, run:
 
 ```sh
-cd android
 ./gradlew :app:assembleDebug
 ```
 
-The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
-
-### iOS
-
-Open [ios/ADMH.xcodeproj](ios/ADMH.xcodeproj) in Xcode, select the `ADMH` scheme, and run on an iOS 26 or later destination.
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## License
 
-ADMH is licensed under the [Apache License, Version 2.0](LICENSE). Third-party components are covered by their [respective licenses](android/third_party/README.md).
+ADMH is licensed under the [Apache License, Version 2.0](LICENSE). Third-party components are covered by their [respective licenses](third_party/README.md).

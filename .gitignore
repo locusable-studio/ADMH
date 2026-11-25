@@ -39,7 +39,7 @@ secrets.properties
 signing/
 
 # Android Studio native profiling and device captures
-/android/**/.cxx-debug/
-/android/**/*.perfetto-trace
-/android/**/*.heapsnapshot
-/android/**/out/
+**/.cxx-debug/
+**/*.perfetto-trace
+**/*.heapsnapshot
+**/out/
