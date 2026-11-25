@@ -1,7 +1,8 @@
 ---
-description: Admh 提交前递增构建号
+description: ADMH 提交前同步递增 Android 和 iOS 构建号
 alwaysApply: true
 ---
 
-- 每次提交前增加 `app/build.gradle.kts` 中的 `versionCode`，确保高于上一提交的构建号；若本次改动已递增则不重复增加。
+- 每次提交前将两端的构建号同步递增一次。以 Android 的 `android/app/build.gradle.kts` 中的 `versionCode` 为准，将 iOS 的 `ios/ADMH.xcodeproj/project.pbxproj` 中所有构建配置的 `CURRENT_PROJECT_VERSION` 设为同一值。若本次 Android 构建号已递增，则同步 iOS，不重复递增。
+- 两端发布版本保持一致。以 Android 的 `versionName` 为准，同步 iOS 各构建配置的 `MARKETING_VERSION`。
 - 仅在用户要求时提交或推送。
