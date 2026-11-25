@@ -2,3 +2,16 @@
 xcuserdata/
 .build/
 DerivedData/
+
+# Xcode build, archive and test products
+*.xcarchive/
+*.xcresult/
+*.dSYM/
+*.dSYM.zip
+*.ipa
+
+# Personal signing and provisioning files
+*.p12
+*.p8
+*.mobileprovision
+*.provisionprofile

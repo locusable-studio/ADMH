@@ -37,3 +37,9 @@ secrets.properties
 
 # Local release signing identity
 signing/
+
+# Android Studio native profiling and device captures
+/android/**/.cxx-debug/
+/android/**/*.perfetto-trace
+/android/**/*.heapsnapshot
+/android/**/out/
