@@ -339,16 +339,10 @@
     <string name="chat_show_reasoning_hint">在对话中显示模型提供的思考摘要。</string>
     <string name="chat_thinking_process">思考过程</string>
     <string name="chat_haptics_hint">发送消息和助手回复完成时震动。</string>
-    <string name="todo_set_reminder">设置提醒</string>
-    <string name="todo_date">日期</string>
-    <string name="todo_time">时间</string>
     <string name="todo_confirm_reminder">确认提醒</string>
     <string name="todo_future_time">请选择未来的时间。</string>
     <string name="todo_reminder_save_failed">保存失败，请重试；若回忆已变更，请重新打开。</string>
     <string name="todo_notification_required">请开启提醒通知后再确认。</string>
-    <string name="todo_cancel_reminder">取消提醒</string>
-    <string name="todo_choose_date">选择日期</string>
-    <string name="todo_choose_time">选择时间</string>
     <string name="settings_usage_preferences">使用偏好</string>
     <string name="vocabulary_settings">词汇（Beta）</string>
     <string name="vocabulary_settings_summary">转写纠错与文字高亮</string>
@@ -389,7 +383,6 @@
     <string name="memory_topics_empty">暂无主题</string>
     <string name="warm_embedding_model">提前加载向量模型</string>
     <string name="collection_close_search">退出搜索</string>
-    <string name="confirm_selection">确定</string>
     <string name="permission_required">必需</string>
     <string name="custom_vocabulary_add">添加词汇</string>
     <string name="custom_vocabulary_edit">编辑词汇</string>

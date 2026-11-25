@@ -338,16 +338,10 @@
     <string name="chat_show_reasoning_hint">Show a reasoning summary when the model provides one.</string>
     <string name="chat_thinking_process">Thinking process</string>
     <string name="chat_haptics_hint">Vibrate when you send a message and when the assistant finishes replying.</string>
-    <string name="todo_set_reminder">Set reminder</string>
-    <string name="todo_date">Date</string>
-    <string name="todo_time">Time</string>
     <string name="todo_confirm_reminder">Confirm reminder</string>
     <string name="todo_future_time">Choose a time in the future.</string>
     <string name="todo_reminder_save_failed">Could not save. Retry, or reopen if the recollection has changed.</string>
     <string name="todo_notification_required">Enable reminder notifications before confirming.</string>
-    <string name="todo_cancel_reminder">Cancel reminder</string>
-    <string name="todo_choose_date">Choose date</string>
-    <string name="todo_choose_time">Choose time</string>
     <string name="settings_usage_preferences">Usage preferences</string>
     <string name="vocabulary_settings">Vocabulary (Beta)</string>
     <string name="vocabulary_settings_summary">Transcription corrections and text highlighting</string>
@@ -388,7 +382,6 @@
     <string name="memory_topics_empty">No topics yet</string>
     <string name="warm_embedding_model">Preload embedding model</string>
     <string name="collection_close_search">Close search</string>
-    <string name="confirm_selection">OK</string>
     <string name="permission_required">Required</string>
     <string name="custom_vocabulary_add">Add term</string>
     <string name="custom_vocabulary_edit">Edit term</string>

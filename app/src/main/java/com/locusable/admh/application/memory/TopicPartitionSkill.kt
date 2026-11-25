@@ -53,6 +53,7 @@ internal object TopicPartitionSkill {
         val schema = JsonSchema.obj("pending_from" to JsonSchema.string(), "topics" to JsonSchema.array(JsonSchema.obj(
             "sources" to JsonSchema.array(JsonSchema.string()),
             "opening" to evidence, "response" to evidence,
+            "activity_boundary" to evidence,
             "title" to JsonSchema.string(),
             "continues_previous" to JSONObject().put("type", "boolean"))))
         val previous = batch.previous?.let { JSONObject()
@@ -70,6 +71,17 @@ internal object TopicPartitionSkill {
                 val ids=t.getJSONArray("sources")
                 val sources = (0 until ids.length()).map { ids.getString(it) }
                 val continues = t.getBoolean("continues_previous")
+                if (i > 0) {
+                    val boundary = t.getJSONObject("activity_boundary")
+                    val quote = boundary.getString("quote").trim()
+                    val before = topics.getJSONObject(i - 1).getJSONArray("sources")
+                    val left = batch.memories.indexOfFirst { it.id == before.getString(before.length() - 1) }
+                    val right = batch.memories.indexOfFirst { it.id == sources.firstOrNull() }
+                    require(left >= 0 && right > left && quote.isNotEmpty() &&
+                        batch.memories.subList(left, right + 1).any { it.id == boundary.getString("id") && quote in it.text }) {
+                        "Provide verbatim evidence at the boundary that the activity changed, or merge the groups"
+                    }
+                }
                 val opening = t.getJSONObject("opening")
                 val response = t.getJSONObject("response")
                 val openingId = opening.getString("id")
