@@ -3,7 +3,7 @@ package com.locusable.admh.speaker
 import kotlin.math.sqrt
 
 internal object SpeakerMath {
-    const val MATCH = 0.35f
+    const val MATCH = 0.38f
     const val MARGIN = 0.10f
     fun normalize(vector: FloatArray): FloatArray? {
         if (vector.isEmpty() || vector.any { !it.isFinite() }) return null
