@@ -6,6 +6,7 @@ import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.ai.ResponseUsage
 import com.locusable.admh.application.intake.IntakeWorker
 import com.locusable.admh.application.memory.MemoryProcessingWorker
+import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.capture.MemoryVectorWorker
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.index.VectorIndexWorker
@@ -51,10 +52,13 @@ class AdmhApplication : Application() {
         AppLanguage.initialize(this)
         if (getProcessName() != packageName) return
         scope.launch {
-            com.locusable.admh.capture.AmbientRecorder.recover(this@AdmhApplication)
+            AmbientRecorder.recover(this@AdmhApplication)
             RecordingDraft.recoverPending(this@AdmhApplication)
             com.locusable.admh.speaker.MemorySpeakerJobs.kick(this@AdmhApplication, ExistingWorkPolicy.KEEP)
-            com.locusable.admh.application.memory.MemoryProcessingWorker.schedule(this@AdmhApplication)
+            MemoryProcessingWorker.schedule(this@AdmhApplication)
+        }
+        scope.launch {
+            AmbientRecorder.observeTranscriptionModel(this@AdmhApplication)
         }
         scope.launch {
             com.locusable.admh.data.memory.MemoryTopics.changes.debounce(500).collect {

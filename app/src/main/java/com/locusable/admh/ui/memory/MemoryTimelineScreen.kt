@@ -187,7 +187,10 @@ if (selectedDaily != null) {
         }, scrollingHeader = dateAndView.takeIf { searchOpen }) {
             if (topicsOnly && query.isBlank() && visibleMemories.isEmpty()) item(key = "daily-summary") { DailyMemoryCard(day) { json -> selectedDaily = json } }
             if (topicsOnly && query.isBlank()) blockedHead?.let { (id, reason) ->
-                item(key = "queue-error") { Text(appText(R.string.memory_queue_retry, id, reason), style = MaterialTheme.typography.bodySmall) }
+                item(key = "queue-error") {
+                    Text(appText(R.string.memory_queue_retry, id, com.locusable.admh.localizedMessage(reason)),
+                        style = MaterialTheme.typography.bodySmall)
+                }
             }
             if (error) item { com.locusable.admh.ui.components.AppRetryButton { retry++ } }
             if (!loading && !preparingRows && !error && !more && visibleMemories.isEmpty()) item { com.locusable.admh.ui.components.AppEmptyState(appText(if (query.isNotBlank() || memories.isNotEmpty()) R.string.no_results else if (topicsOnly) R.string.memory_topics_empty else R.string.collection_empty), onClear = if (query.isNotBlank()) ({ query = "" }) else null) }

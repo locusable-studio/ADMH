@@ -42,8 +42,10 @@ internal suspend fun <T : Any> runTaskAgent(
         }
         try {
             request(config, AiProfile.GENERAL, body)
-        } catch (error: java.io.IOException) {
-            if (execution.maxRequests != null) {
+        } catch (error: Exception) {
+            // Transport errors and provider rejections did not produce a usable model turn.
+            val rejected = error is AiHttpException && (error.status in setOf(401, 403, 404, 429) || error.status in 500..599)
+            if (execution.maxRequests != null && (error is java.io.IOException || rejected)) {
                 history.remove(history.length() - 1)
                 requests--
                 execution.checkpoint(history)

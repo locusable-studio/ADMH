@@ -14,8 +14,9 @@ class DailySummaryWorker(context: Context, params: WorkerParameters) : Coroutine
         applicationContext, "DailySummary",
         enqueueContinuation = { enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE) },
     ) { config, checkConfig ->
-        drainMemoryQueue(applicationContext,
+        drainMemoryQueue(
             head = { MemoryProcessingQueue.head(applicationContext, partition = false) },
+            report = { job, error -> MemoryProcessingQueue.report(applicationContext, job, error) },
             advance = { job ->
                 MemoryProcessingQueue.advance(applicationContext, job)
                 if (job.stage == "daily") MemoryProcessingWorker.resumeHead(applicationContext)

@@ -17,11 +17,19 @@ import com.locusable.admh.speech.*
 import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 internal data class CaptureState(val recording: Boolean = false, val stopping: Boolean = false,
     val startedAt: Long = 0, val error: String = "")
+
+internal suspend fun recoverTranscriptionOnModelReady(model: Flow<ModelState>, recover: suspend () -> Unit) {
+    model.map { it == ModelState.Ready }.distinctUntilChanged().filter { it }.collect { recover() }
+}
 
 internal object AmbientRecorder {
     internal val mutableState = MutableStateFlow(CaptureState())
@@ -43,10 +51,21 @@ internal object AmbientRecorder {
                 persist(context, false, appText(R.string.capture_interrupted))
             } else if (!state.value.recording) mutableState.value = CaptureState(error = prefs(context).getString("error", "").orEmpty())
             if (!state.value.recording) AmbientChunk.finishInterruptedSessions(context)
-            if (AmbientChunk.pending(context).isNotEmpty()) {
-                AmbientChunk.enqueueTranscription(context)
-            }
         } finally { recoveryCompleted.complete(Unit) }
+    }
+    suspend fun observeTranscriptionModel(context: Context) {
+        recoveryCompleted.await()
+        recoverTranscriptionOnModelReady(SpeechModelStore.get(context).state) {
+            try {
+                if (com.locusable.admh.data.AppStorage.available() && AmbientChunk.pending(context).isNotEmpty()) {
+                    AmbientChunk.enqueueTranscription(context)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                android.util.Log.w("AmbientTranscription", "Could not enqueue recovery: ${error.javaClass.simpleName}")
+            }
+        }
     }
     fun start(context: Context) {
         check(hasMemoryCapturePermissions(context)) { appText(R.string.capture_permission_required) }
@@ -135,7 +154,7 @@ class AmbientCaptureService : Service() {
         check(minimum > 0)
         val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16_000,
             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum * 2, 6400))
-        var chunk: AmbientChunk? = null
+        var window: AmbientCaptureWindow? = null
         try {
             check(recorder.state == AudioRecord.STATE_INITIALIZED)
             wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:ambient")
@@ -151,65 +170,66 @@ class AmbientCaptureService : Service() {
             AmbientRecorder.persist(this, true)
             AmbientRecorder.mutableState.value = CaptureState(recording = true, startedAt = System.currentTimeMillis())
             val buffer = ShortArray(1600)
-            val samples = FloatArray(AmbientChunk.MAX_SAMPLES)
-            var enrolling = false
-            while (true) {
-                currentCoroutineContext().ensureActive()
+            val samples = AmbientCaptureWindow(
+                SpeechSegmenter.create(this),
+                create = { startedAt ->
+                    check((AmbientChunk.pendingBytes(this) + com.locusable.admh.speaker.MemorySpeakerJobs.pendingBytes(this)) < 128L * 1024 * 1024 &&
+                        com.locusable.admh.data.AppStorage.directory(this, "recordings/ambient").usableSpace > 64L * 1024 * 1024) {
+                        appText(R.string.capture_storage_full)
+                    }
+                    AmbientChunk.create(this, session, startedAt)
+                },
+                enqueue = { id -> AmbientChunk.enqueue(this, id) },
+            ).also { window = it }
+            fun checkCaptureHealth() {
                 check(SpeechModelStore.get(this).state.value == ModelState.Ready) { appText(R.string.capture_model_required) }
-                check((AmbientChunk.pendingBytes(this) + com.locusable.admh.speaker.MemorySpeakerJobs.pendingBytes(this)) < 128L * 1024 * 1024 && com.locusable.admh.data.AppStorage.directory(this, "recordings/ambient").usableSpace > 64L * 1024 * 1024) { appText(R.string.capture_storage_full) }
-                chunk = AmbientChunk.create(this, session, System.currentTimeMillis())
-                var count = 0
-                val boundary = SpeechSegmenter.create(this)
-                var deadline = SystemClock.elapsedRealtime() + AmbientChunk.MAX_DURATION_MILLIS
-                try {
-                while (count < AmbientChunk.MAX_SAMPLES && SystemClock.elapsedRealtime() < deadline) {
-                    currentCoroutineContext().ensureActive()
-                    val size = recorder.read(buffer, 0, minOf(buffer.size, AmbientChunk.MAX_SAMPLES - count), AudioRecord.READ_BLOCKING)
-                    if (size <= 0) currentCoroutineContext().ensureActive()
-                    if (size < 0) {
-                        android.util.Log.e("MemoryCapture", "AudioRecord.read returned $size")
-                        error(appText(R.string.capture_interrupted))
-                    }
-                    if (size > 0 && SpeakerEnrollment.route(buffer,size)) {
-                        if (!enrolling) {
-                            enrolling = true
-                            break
-                        }
-                        continue
-                    }
-                    if (enrolling && !SpeakerEnrollment.isActive()) {
-                        enrolling = false
-                        checkNotNull(chunk).close()
-                        AmbientChunk.enqueue(this, checkNotNull(chunk).id)
-                        chunk = AmbientChunk.create(this,session,System.currentTimeMillis()-size/16)
-                        deadline = SystemClock.elapsedRealtime()+ AmbientChunk.MAX_DURATION_MILLIS
-                    }
-                    if (size > 0) {
-
-                        checkNotNull(chunk).append(buffer, size)
-                        repeat(size) { samples[count + it] = buffer[it] / 32768f }
-                        count += size
-                        boundary.accept(samples, count)
-                        if (boundary.shouldFinishRecording) break
-                    }
-                    if (SystemClock.elapsedRealtime() - renewed >= 15 * 60_000L) {
-                        wake?.acquire(30 * 60_000L); renewed = SystemClock.elapsedRealtime()
-                    }
-                }
-                } finally { boundary.close() }
-                currentCoroutineContext().ensureActive()
-                if (count == 0 && !enrolling) {
-                    android.util.Log.e("MemoryCapture", "No samples received during the capture window")
-                    error(appText(R.string.capture_interrupted))
-                }
                 if (recorder.activeRecordingConfiguration?.isClientSilenced == true) {
                     android.util.Log.e("MemoryCapture", "Microphone client silenced by system")
                     error(appText(R.string.capture_interrupted))
                 }
-                if (!enrolling && !boundary.shouldFinishRecording) checkNotNull(chunk).markContinuation()
-                checkNotNull(chunk).close()
-                AmbientChunk.enqueue(this, checkNotNull(chunk).id)
-                chunk = null
+            }
+
+            var enrolling = false
+            var deadline = SystemClock.elapsedRealtime() + AmbientChunk.MAX_DURATION_MILLIS
+            while (true) {
+                captureContext.ensureActive()
+                val size = recorder.read(buffer, 0, minOf(buffer.size, samples.remaining), AudioRecord.READ_BLOCKING)
+                if (size <= 0) captureContext.ensureActive()
+                if (size < 0) {
+                    android.util.Log.e("MemoryCapture", "AudioRecord.read returned $size")
+                    error(appText(R.string.capture_interrupted))
+                }
+                val now = SystemClock.elapsedRealtime()
+                if (now - renewed >= 15 * 60_000L) {
+                    wake?.acquire(30 * 60_000L)
+                    renewed = now
+                }
+                if (size > 0 && SpeakerEnrollment.route(buffer, size)) {
+                    if (!enrolling) {
+                        // Keep enrollment audio out of ambient PCM and do not join across it.
+                        samples.finish(System.currentTimeMillis(), keepQuietPreRoll = false)
+                        enrolling = true
+                        deadline = now + AmbientChunk.MAX_DURATION_MILLIS
+                    } else if (now >= deadline) {
+                        checkCaptureHealth()
+                        deadline = now + AmbientChunk.MAX_DURATION_MILLIS
+                    }
+                    continue
+                }
+                if (enrolling && size > 0) {
+                    enrolling = false
+                    deadline = now + AmbientChunk.MAX_DURATION_MILLIS
+                }
+                if (size > 0) samples.accept(buffer, size, System.currentTimeMillis() - size / 16)
+                val naturalBoundary = samples.shouldFinish
+                if (naturalBoundary || samples.remaining == 0 || now >= deadline) {
+                    check(samples.hasNewAudio) { appText(R.string.capture_interrupted) }
+                    checkCaptureHealth()
+                    samples.finish(System.currentTimeMillis(), split = !naturalBoundary)
+                    deadline = SystemClock.elapsedRealtime() + AmbientChunk.MAX_DURATION_MILLIS
+                } else if (size == 0) {
+                    delay(10)
+                }
             }
         } finally {
             try {
@@ -219,10 +239,16 @@ class AmbientCaptureService : Service() {
                     finally { recorder.release() }
                 }
             } finally {
-                chunk?.close()
-                val end = AmbientChunk.create(this, session, System.currentTimeMillis())
-                end.close()
-                AmbientChunk.enqueueTranscription(this)
+                try {
+                    if (explicitStop) window?.finish(System.currentTimeMillis(), keepQuietPreRoll = false)
+                } finally {
+                    try { window?.close() } finally {
+                        if (window?.awaitingContinuation == true) {
+                            AmbientChunk.create(this, session, System.currentTimeMillis()).close()
+                        }
+                        if (AmbientChunk.pending(this).isNotEmpty()) AmbientChunk.enqueueTranscription(this)
+                    }
+                }
             }
         }
     }

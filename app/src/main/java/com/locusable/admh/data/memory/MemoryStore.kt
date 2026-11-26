@@ -13,8 +13,10 @@ import com.locusable.admh.domain.memory.SummaryStatus
 import com.locusable.admh.domain.text.hasTranscriptContent
 import com.locusable.admh.speaker.SpeakerModelStore
 import com.locusable.admh.speaker.SpeakerStore
+import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -62,20 +64,29 @@ internal object MemoryStore {
     }
 
     suspend fun exists(context: Context, id: String) = SessionStore.locked(context) { db -> read(db, id) != null }
-    suspend fun save(context: Context, segment: MemorySegment) = saveSegments(context, listOf(segment))
-    suspend fun saveSegments(context: Context, segments: List<MemorySegment>) {
+    suspend fun save(context: Context, segment: MemorySegment) { saveSegments(context, listOf(segment)) }
+
+    /** Returns true if the insert queued a refreshed daily summary. */
+    suspend fun saveSegments(context: Context, segments: List<MemorySegment>): Boolean {
         val content = segments.filter { hasTranscriptContent(it.text) }
-        if (content.isEmpty()) return
-        val changed = SessionStore.locked(context) { db -> db.inTransaction {
-        val before = android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null)
-        content.forEach { segment ->
-        require(segment.text.isNotBlank() && segment.endedAt >= segment.startedAt)
-        db.execSQL("INSERT OR IGNORE INTO ambient_memory(id, session_id, started_at, ended_at, text, speaker_id, speaker_status, speaker_score, audio_tags, speaker_self_coverage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            arrayOf(segment.id, segment.sessionId, segment.startedAt, segment.endedAt, segment.text, segment.speaker.id?.takeIf { id -> db.rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(id)).use { it.moveToFirst() } }, segment.speaker.status, segment.speaker.score, segment.audioTags?.json()?.toString(), segment.speaker.selfCoverage))
-        }
-        android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null) > before
-    } }
-        if (changed) changes.value++
+        if (content.isEmpty()) return false
+        val (changed, summariesChanged) = SessionStore.locked(context) { db -> db.inTransaction {
+            val before = android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null)
+            content.forEach { segment ->
+                require(segment.text.isNotBlank() && segment.endedAt >= segment.startedAt)
+                val speakerId = segment.speaker.id?.takeIf { id ->
+                    rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(id)).use { it.moveToFirst() }
+                }
+                execSQL("INSERT OR IGNORE INTO ambient_memory(id, session_id, started_at, ended_at, text, speaker_id, speaker_status, speaker_score, audio_tags, speaker_self_coverage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    arrayOf(segment.id, segment.sessionId, segment.startedAt, segment.endedAt, segment.text, speakerId,
+                        segment.speaker.status, segment.speaker.score, segment.audioTags?.json()?.toString(), segment.speaker.selfCoverage))
+            }
+            val inserted = android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null) > before
+            inserted to (inserted && DailyMemoryStore.refreshAfterTranscription(this, content, System.currentTimeMillis(), ZoneId.systemDefault()))
+        } }
+        if (changed) changes.update { it + 1 }
+        if (summariesChanged) DailyMemoryStore.changes.update { it + 1 }
+        return summariesChanged
     }
     internal fun timelineOriginals(
         db: SQLiteDatabase, after: Long, until: Long, before: Long, beforeId: String, query: String,

@@ -1,5 +1,6 @@
 package com.locusable.admh.capture
 
+import com.locusable.admh.application.memory.NightlyDailySummaryWorker
 import com.locusable.admh.domain.memory.MemoryTextSegments
 import com.locusable.admh.domain.memory.MemoryTranscriptQuality
 import com.locusable.admh.domain.memory.MemorySegment
@@ -38,9 +39,11 @@ internal suspend fun drainAmbientChunks(
     ids: List<String>,
     process: suspend (String) -> Boolean,
     onFailure: (String, Exception) -> Unit = { _, _ -> },
+    through: String? = null,
 ): Boolean {
     var done = true
     for (id in ids) {
+        if (through != null && id > through) break // Pending IDs are in chronological order.
         try {
             if (!process(id)) done = false
         } catch (error: CancellationException) {
@@ -56,31 +59,57 @@ internal suspend fun drainAmbientChunks(
 internal fun shouldRetryAmbientTranscription(attempt: Int, previouslyCapped: Boolean): Boolean =
     attempt < 3 && !previouslyCapped
 
+private fun JSONObject.withSpeech(samples: Int, speech: SpeechSegment?) = apply {
+    if (speech != null && speech.start >= 0 && speech.end > speech.start && speech.end <= samples) {
+        put("speech_bounds", JSONObject().put("samples", samples).put("start", speech.start).put("end", speech.end))
+    }
+}
+
+private fun JSONObject.savedSpeech(samples: Int): SpeechSegment? {
+    val bounds = optJSONObject("speech_bounds") ?: return null
+    val start = bounds.optInt("start", -1)
+    val end = bounds.optInt("end", -1)
+    if (bounds.optInt("samples", -1) != samples || start < 0 || end <= start || end > samples) return null
+    return SpeechSegment(start, end)
+}
+
 internal class AmbientChunk private constructor(private val folder: File, val id: String) : java.io.Closeable {
     val pcm = File(folder, "$id.pcm")
     private val metadata = AtomicFile(File(folder, "$id.json"))
     private var stream: FileOutputStream? = null
     private var syncedAt = 0L
     private var encodingBuffer = ByteBuffer.allocate(3200).order(ByteOrder.LITTLE_ENDIAN)
-    fun append(samples: ShortArray, count: Int) {
-        require(count in 0..samples.size)
+    fun append(samples: ShortArray, count: Int, offset: Int = 0) {
+        require(offset in 0..samples.size && count in 0..samples.size - offset)
+        if (count == 0) return
         if (encodingBuffer.capacity() < count * 2)
             encodingBuffer = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
         val bytes = encodingBuffer
         bytes.clear()
-        repeat(count) { bytes.putShort(samples[it]) }
+        repeat(count) { bytes.putShort(samples[offset + it]) }
         val output = stream ?: FileOutputStream(pcm, true).also { stream = it }
         output.write(bytes.array(), 0, count * 2)
         if (System.currentTimeMillis() - syncedAt >= 1000) { output.fd.sync(); syncedAt = System.currentTimeMillis() }
     }
-    fun markContinuation() {
-        val json = JSONObject(String(metadata.readFully(), Charsets.UTF_8)).put("continuation", true)
+
+    fun seal(samples: Int, speech: SpeechSegment?, continuation: Boolean) {
+        // Never publish cached bounds before the corresponding PCM is durable.
+        closeStream()
+        val json = JSONObject(String(metadata.readFully(), Charsets.UTF_8))
+            .put("continuation", continuation).withSpeech(samples, speech)
         val output = metadata.startWrite()
         try { output.write(json.toString().toByteArray()); metadata.finishWrite(output) }
         catch (error: Throwable) { metadata.failWrite(output); throw error }
     }
+
+    private fun closeStream() {
+        val output = stream ?: return
+        stream = null
+        output.use { it.fd.sync() }
+    }
+
     override fun close() {
-        try { stream?.let { try { it.fd.sync() } finally { it.close() } }; stream = null }
+        try { closeStream() }
         finally { active.remove(id) }
     }
     private fun quarantine(error: InvalidAmbientChunk) {
@@ -235,7 +264,22 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                         val input=ByteBuffer.wrap(prefix+bytes).order(ByteOrder.LITTLE_ENDIAN)
                         val samples=FloatArray(input.remaining()/2) { input.short/32768f }
                         val started=if(prefix.isNotEmpty()) tail.getLong("started_at") else meta.getLong("started_at")
-                        val voice=if(samples.isEmpty()) null else segment(samples)
+                        val voice = when {
+                            samples.isEmpty() -> null
+                            prefix.isEmpty() -> meta.savedSpeech(samples.size) ?: segment(samples)
+                            bytes.isEmpty() -> tail.savedSpeech(samples.size) ?: segment(samples)
+                            else -> {
+                                val detected = segment(samples)
+                                // A short, known tail can fall below the VAD minimum once split off.
+                                // Preserve it even if the join detects only later speech or none at all.
+                                val retained = tail.savedSpeech(prefix.size / 2)
+                                when {
+                                    retained == null -> detected
+                                    detected == null -> retained
+                                    else -> SpeechSegment(minOf(detected.start, retained.start), maxOf(detected.end, retained.end))
+                                }
+                            }
+                        }
                         val rows=org.json.JSONArray()
                         var nextTail=JSONObject().put("session",session).put("through", id)
                         var audio=FloatArray(0)
@@ -279,6 +323,8 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                                 nextTail = nextTail.put("started_at", started + retainFrom / 16)
                                     .put("skip_samples", voice.start + from - retainFrom)
                                     .put("pcm", android.util.Base64.encodeToString(buffer.array(), android.util.Base64.NO_WRAP))
+                                    .withSpeech(samples.size - retainFrom,
+                                        SpeechSegment((voice.start - retainFrom).coerceAtLeast(0), voice.end - retainFrom))
                             }
                         }
                         val speakerBytes=ByteBuffer.allocate(audio.size*2).order(ByteOrder.LITTLE_ENDIAN)
@@ -319,7 +365,10 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                                 audioTags = AudioTags.fromJson(row.optJSONObject("audio_tags")))
                         }.filter { hasTranscriptContent(it.text) }
                     }
-                    MemoryStore.saveSegments(context,rows)
+                    if (MemoryStore.saveSegments(context, rows)) {
+                        // A running summary worker may already be exiting; leave it a successor.
+                        NightlyDailySummaryWorker.recover(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
+                    }
                     val buffer=ByteBuffer.wrap(speakerBytes).order(ByteOrder.LITTLE_ENDIAN)
                     enqueueSpeakers(id,FloatArray(speakerBytes.size/2) { buffer.short/32768f },
                         preparedAudioStart,session,preparedEnabledSince,rows.filter { it.speaker.status == "disabled" })
@@ -350,8 +399,9 @@ class AmbientTranscriptionWorker(context: Context, params: WorkerParameters) : C
             val model = SpeechModelStore.get(applicationContext)
             if (model.state.value != ModelState.Ready) return retryTranscription()
             val done = withContext(Dispatchers.IO) {
-                val pending = if (recovering) AmbientChunk.pending(applicationContext) else listOf(checkNotNull(id))
-                drainAmbientChunks(pending,
+                // Each new chunk also gives older, retained chunks another chance to finish.
+                drainAmbientChunks(AmbientChunk.pending(applicationContext),
+                    through = if (recovering) null else id,
                     process = { chunk -> AmbientChunk.processAligned(applicationContext, chunk) },
                     onFailure = { chunk, error ->
                         android.util.Log.w("AmbientTranscription", "Failed to transcribe $chunk; recording retained", error)
