@@ -1,7 +1,9 @@
 package com.locusable.admh.application.conversation
 
+import com.locusable.admh.R
+import com.locusable.admh.appText
+import com.locusable.admh.application.agent.SessionCompaction
 import com.locusable.admh.application.agent.SkillTool
-
 
 import android.content.Context
 import com.locusable.admh.agent.AgentLoop
@@ -17,7 +19,6 @@ import com.locusable.admh.ai.ResponsesClient
 import com.locusable.admh.ai.ResponsesOutput
 import com.locusable.admh.ai.ResponsesCompatibility
 import com.locusable.admh.data.settings.ChatReasoningPreferences
-import com.locusable.admh.application.authorization.AuthorizationSkill
 import com.locusable.admh.application.card.CardQueryMetadata
 import com.locusable.admh.application.card.CardWorkspace
 import com.locusable.admh.data.CardRepository
@@ -63,6 +64,7 @@ internal class ChatAgent(
         private val sessions = Array(32) { Mutex() }
     }
     private lateinit var run: AgentRun
+    private lateinit var policy: ChatToolPolicy
     private val queryZone = java.time.ZoneId.systemDefault().id
     private var turnAt = source.createdAt
     private var currentWindow: QueryWindow? = null
@@ -83,6 +85,8 @@ internal class ChatAgent(
 
     private suspend fun runLocked(): RunState {
         run = SessionStore.attach(context, source)
+        policy = ChatToolPolicy(SessionStore.allowsWrites(context, run))
+        val advertisedTools = tools.schemas(policy::permits)
         val timing = SessionStore.locked(context) { db -> QueryWindow.history(SessionStore.eventsLocked(db, run.sessionId), source.createdAt) }
         turnAt = timing.first
         currentWindow = timing.second
@@ -100,47 +104,59 @@ internal class ChatAgent(
                     val queryContext = JSONObject().put("default", QueryWindow.default(turnAt, queryZone).json())
                         .put("current", currentWindow?.json() ?: JSONObject.NULL)
                         .put("previous", previousWindow?.json() ?: JSONObject.NULL)
+                    val finalAnswer = ChatTurnBudget.exhausted(history)
+                    if (finalAnswer && policy.allowWrites) return@create budgetPause()
                     val build = { messages: JSONArray -> ChatAgentProtocol.request(config,
-                        messages, turnAt, queryZone, queryContext,
-                        advertisedTools = tools.schemas(),
+                        messages, turnAt, queryZone, queryContext = queryContext,
+                        advertisedTools = advertisedTools, allowWrites = policy.allowWrites, finalAnswer = finalAnswer,
                         longTermMemory = memory.text, task = task).put("_usage_purpose",
                             if (historyTailIsTool) "conversation_tool_step" else "conversation") }
                     val call = request ?: ResponsesClient::request
                     val persist: suspend (JSONArray) -> Unit = { SessionStore.appendCompaction(context, run, history.length(), it) }
                     val summarize: suspend (JSONObject) -> String = { call(config, AiProfile.GENERAL, it) }
                     var requestContext: JSONObject? = null
-                    val response = com.locusable.admh.application.agent.SessionCompaction.complete(history, build, persist, summarize, preserveActiveTurn = true) { body ->
-                        // Record the changing request-side facts alongside the accepted decision, not just current settings.
-                        // The history itself remains in the append-only event/compaction log. Never persist credentials.
-                        requestContext = JSONObject().put("version", 2).put("model", config.model.trim())
-                            .put("route", ResponsesCompatibility(config).route).put("instructions", body.getString("instructions"))
-                            .put("tools", JSONArray(body.getJSONArray("tools").toString()))
-                            .put("queryContext", queryContext).put("turnAt", turnAt).put("zone", queryZone)
-                            .put("task", JSONObject(task.toString())).put("longTermMemory", JSONObject()
-                                .put("text", memory.text).put("revision", memory.revision).put("through", memory.through).put("offset", memory.offset))
-                            .put("max_output_tokens", body.getInt("max_output_tokens"))
-                        requestWithOptionalReasoning(body)
-                    }
-                    ChatAgentProtocol.decode(response, tools::isModelVisible).also { turn ->
-                        turn.put("requestContext", checkNotNull(requestContext))
-                        if (request != null && ChatReasoningPreferences.enabled(context)) {
-                            reasoningSummary = joinReasoning(ResponsesOutput.reasoningSummary(turn.getJSONArray("items")))
+                    try {
+                        val response = SessionCompaction.complete(history, build, persist, summarize,
+                            preserveActiveTurn = true, pruneOnOverflow = policy::mayPruneActiveResult) { body ->
+                            // Keep the request-side facts with the accepted decision; never persist credentials.
+                            requestContext = JSONObject().put("version", 2).put("model", config.model.trim())
+                                .put("route", ResponsesCompatibility(config).route).put("instructions", body.getString("instructions"))
+                                .put("tools", JSONArray(body.getJSONArray("tools").toString()))
+                                .put("allowWrites", policy.allowWrites).put("finalAnswer", finalAnswer)
+                                .put("queryContext", queryContext).put("turnAt", turnAt).put("zone", queryZone)
+                                .put("task", JSONObject(task.toString())).put("longTermMemory", JSONObject()
+                                    .put("text", memory.text).put("revision", memory.revision).put("through", memory.through).put("offset", memory.offset))
+                                .put("max_output_tokens", body.getInt("max_output_tokens"))
+                            requestWithOptionalReasoning(body)
                         }
+                        ChatAgentProtocol.decode(response, { name -> tools.isModelVisible(name) && policy.permits(name) }, finalAnswer).also { turn ->
+                            turn.put("requestContext", checkNotNull(requestContext))
+                            if (request != null && ChatReasoningPreferences.enabled(context)) {
+                                reasoningSummary = joinReasoning(ResponsesOutput.reasoningSummary(turn.getJSONArray("items")))
+                            }
+                        }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        if (!finalAnswer) throw error
+                        // A failed optional summary must not discard the ability to resume.
+                        budgetPause()
                     }
                 }).run()
 
         } catch (error: CancellationException) { throw error }
         catch (error: Exception) {
             withContext(NonCancellable) {
-                SessionStore.fail(context, run, if (!ready()) com.locusable.admh.appText(com.locusable.admh.R.string.chat_ai_setup_required)
-                    else com.locusable.admh.appText(com.locusable.admh.R.string.chat_request_failed, ResponsesClient.userMessage(error)))
+                SessionStore.fail(context, run, if (!ready()) appText(R.string.chat_ai_setup_required)
+                    else appText(R.string.chat_request_failed, ResponsesClient.userMessage(error)))
             }
-            RunState.FAILED
         } finally {
             stream?.close()
             stream = null
         }
     }
+
+    private fun budgetPause(): JSONObject = ChatAgentProtocol.budgetPause(appText(R.string.chat_budget_paused))
 
     private fun joinReasoning(text: String): String =
         listOf(reasoningSummary, text).filter(String::isNotBlank).joinToString("\n\n").take(12_000)
@@ -206,6 +222,12 @@ internal class ChatAgent(
     override suspend fun pause(reason: String) = SessionStore.pause(context, run, reason)
 
     override suspend fun execute(call: ToolCall): RunState {
+        // Also covers persisted pending calls, which do not pass through response decoding again.
+        if (!policy.permits(call.name)) return SessionStore.execute(context, run, call) { _, _ ->
+            val readOnly = ChatToolPolicy.isWrite(call.name)
+            ToolResult(JSONObject().put("status", "denied").put("reason", if (readOnly) "read_only" else "unavailable")
+                .put("message", if (readOnly) appText(R.string.chat_write_not_allowed) else "当前工具不可用"))
+        }.state
         return try { tools.execute(call) }
         catch (error: CancellationException) { throw error }
         catch (error: Exception) {
@@ -215,7 +237,7 @@ internal class ChatAgent(
 
     private suspend fun executeRegistered(call: ToolCall): RunState {
         checkSettings()
-        val step = if (call.name in setOf("finish", "cancel_task", "update_task")) null else {
+        val step = if (call.name in setOf("finish", "cancel_task", "update_task", "pause_for_budget")) null else {
             val detailField = when (call.name) {
                 "skill" -> "name"
                 "rename_topic" -> "title"
@@ -237,7 +259,8 @@ internal class ChatAgent(
                 com.locusable.admh.data.memory.MemoryVectors.search(context, args.getString("query"),
                     queryWindow.after, queryWindow.before, args.optInt("offset", 0), limit + 1, speaker = args.optString("speaker"))
             } else null
-            val queryVector = if (call.name == "recall_conversation" || call.name == "search_topics")
+            val queryVector = if (call.name == "search_topics" ||
+                (call.name == "recall_conversation" && call.arguments.optLong("event_position") <= 0))
                 com.locusable.admh.data.session.ConversationVectors.embedQuery(context, call.arguments) else null
             val search = if (call.name == "search_notes") search(call.arguments, queryWindow) else null
             currentCoroutineContext().ensureActive()
@@ -329,8 +352,9 @@ internal class ChatAgent(
                         "list_changes" -> {
                             val offset = call.arguments.optInt("offset", 0)
                             require(offset in 0..100_000)
+                            val limit = ChatTurnBudget.PAGE_SIZE
                             val changes = JSONArray()
-                            db.rawQuery("SELECT id, run_id, snapshots, created_at, undone FROM harness_change WHERE created_at>=? AND created_at<? ORDER BY created_at DESC, rowid DESC LIMIT 101 OFFSET ?", arrayOf(queryWindow.after.toString(), queryWindow.before.toString(), offset.toString())).use { cursor ->
+                            db.rawQuery("SELECT id, run_id, snapshots, created_at, undone FROM harness_change WHERE created_at>=? AND created_at<? ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?", arrayOf(queryWindow.after.toString(), queryWindow.before.toString(), (limit + 1).toString(), offset.toString())).use { cursor ->
                                 while (cursor.moveToNext()) {
                                     val notes = JSONArray()
                                     val topics = JSONArray()
@@ -349,8 +373,8 @@ internal class ChatAgent(
                                         .put("notes", notes).put("topics", topics).put("at", cursor.getLong(3)).put("undone", cursor.getInt(4) != 0))
                                 }
                             }
-                            val more = changes.length() > 100
-                            if (more) changes.remove(100)
+                            val more = changes.length() > limit
+                            if (more) changes.remove(limit)
                             ToolResult(JSONObject().put("status", "ok").put("changes", changes).put("has_more", more).put("next_offset", offset + changes.length()))
                         }
                         "recall_conversation" -> ToolResult(ConversationRecall.query(db, active.sessionId, call.arguments, queryWindow, queryVector))
@@ -387,15 +411,18 @@ internal class ChatAgent(
                                 ToolResult(JSONObject().put("status", "awaiting_user"), RunState.WAITING_USER, question, options)
                             }
                         }
-                        "finish", "cancel_task" -> {
+                        "finish", "cancel_task", "pause_for_budget" -> {
                             require(active.proposal == null) { "仍有未解决授权提案，请先等待用户处理" }
                             val message = call.arguments.getString("message").trim()
                             require(message.isNotBlank() && message.length <= 12_000)
                             val outstanding = db.rawQuery("SELECT count(*) FROM harness_call WHERE run_id = ? AND call_id <> ? AND result IS NULL", arrayOf(active.id, call.id)).use { it.moveToFirst(); it.getInt(0) }
                             require(outstanding == 0) { "还有未执行工具，不能提前结束" }
-                            val cancelled = call.name == "cancel_task"
-                            ToolResult(JSONObject().put("status", if (cancelled) "cancelled" else "completed"),
-                                if (cancelled) RunState.CANCELLED else RunState.COMPLETED, message)
+                            when (call.name) {
+                                "pause_for_budget" -> ToolResult(JSONObject().put("status", "paused"), RunState.PAUSED,
+                                    message, canResume = true)
+                                "cancel_task" -> ToolResult(JSONObject().put("status", "cancelled"), RunState.CANCELLED, message)
+                                else -> ToolResult(JSONObject().put("status", "completed"), RunState.COMPLETED, message)
+                            }
                         }
                         else -> error("未知工具")
                     }.also { result ->
@@ -420,7 +447,7 @@ internal class ChatAgent(
             // The failed transaction has rolled back before the error itself is journaled.
             SessionStore.execute(context, run, call) { _, _ -> ToolResult(toolFailure(error)) }
         }
-        reconcileReminders(result.output)
+        if (result.output.optString("status") == "committed" && ChatToolPolicy.isWrite(call.name)) reconcileReminders(result.output)
         if (step != null) {
             toolSteps += completeToolStep(step, result.output)
             stream?.publish("", reasoningSummary, toolSteps.toList())
@@ -475,31 +502,21 @@ internal class ChatAgent(
             return RunState.WAITING_USER
         }
         val stillValid = proposal.optString("session") == ConfirmationSession.current && proposal.optLong("expires_at") > System.currentTimeMillis()
-        val pending = pending()?.takeIf { it.name == "authorized_changes" }
+        val answer = SessionStore.locked(context) { db ->
+            SessionStore.requireActiveLocked(context, db, run)
+            RecordStorage.metadata(context, run.sourceId)?.optJSONArray("conversationTurns")
+                ?.optJSONObject(run.inputCount - 1)?.optJSONObject("clarificationAnswer")
+                ?.takeIf { it.optString("questionId") == "${run.sourceId}:${proposal.getString("call_id")}" && it.has("approval") }
+                ?.getBoolean("approval")
+        }
         val decision = when {
-            pending != null && stillValid -> AuthorizationOutcome.valueOf(pending.arguments.getString("outcome"))
-            else -> {
-                val answer = SessionStore.locked(context) { db ->
-                    SessionStore.requireActiveLocked(context, db, run)
-                    RecordStorage.metadata(context, run.sourceId)?.optJSONArray("conversationTurns")
-                        ?.optJSONObject(run.inputCount - 1)?.optJSONObject("clarificationAnswer")
-                        ?.takeIf { it.optString("questionId") == "${run.sourceId}:${proposal.getString("call_id")}" && it.has("approval") }
-                        ?.getBoolean("approval")
-                }
-                when {
-                    answer == false -> AuthorizationOutcome.CANCEL
-                    !stillValid -> AuthorizationOutcome.REVISE
-                    answer == true -> AuthorizationOutcome.APPROVE
-                    proposal.optBoolean("explicit_approval") -> AuthorizationOutcome.REVISE
-                    else -> {
-                        checkSettings()
-                        AuthorizationSkill.decide(config, proposal, SessionStore.context(context, run), request ?: ResponsesClient::request)
-                    }
-                }
-            }
+            answer == false -> AuthorizationOutcome.CANCEL
+            stillValid && policy.allowWrites && answer == true -> AuthorizationOutcome.APPROVE
+            else -> AuthorizationOutcome.REVISE
         }
         checkSettings()
         val id = "authorization:${proposal.getString("call_id")}:${run.inputCount}"
+        val pending = pending()?.takeIf { it.name == "authorized_changes" && it.id == id }
         val call = pending ?: ToolCall(id, "authorized_changes", JSONObject().put("outcome", decision.name)).also { call ->
             SessionStore.accept(context, run, JSONObject().put("calls", JSONArray().put(call.toJson())).put("items", JSONArray().put(
                 JSONObject().put("type", "function_call").put("call_id", id).put("name", call.name).put("arguments", call.arguments.toString()))))
@@ -518,7 +535,11 @@ internal class ChatAgent(
                         val plan = current.getJSONObject("plan")
                         if (plan.has("vocabulary")) VocabularyTools(context).deleteApproved(plan)
                         else workspace.apply(db, active, call, plan, approved = true)
-                    } else ToolResult(JSONObject().put("status", "proposal_cancelled").put("reason", if (!stillValid) "授权已过期" else decision.name),
+                    } else ToolResult(JSONObject().put("status", "proposal_cancelled").put("reason", when {
+                            !stillValid -> "授权已过期"
+                            !policy.allowWrites && answer == true -> appText(R.string.chat_write_not_allowed)
+                            else -> decision.name
+                        }),
                         if (decision == AuthorizationOutcome.CANCEL) RunState.CANCELLED else RunState.RUNNING,
                         if (decision == AuthorizationOutcome.CANCEL) "已取消尚未执行的提案，之前完成的修改保留。" else "")
                 }

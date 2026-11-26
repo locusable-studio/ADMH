@@ -61,16 +61,17 @@ internal object SessionCompaction {
         persist: suspend (JSONArray) -> Unit,
         summarize: suspend (JSONObject) -> String,
         preserveActiveTurn: Boolean = false,
+        pruneOnOverflow: (tool: String) -> Boolean = { false },
         call: suspend (JSONObject) -> String,
     ): String {
-        val body = prepare(log, request, persist, summarize, preserveActiveTurn)
+        val body = prepare(log, request, persist, summarize, preserveActiveTurn, pruneOnOverflow)
         return try {
             call(body)
         } catch (error: Exception) {
             if (error !is RequestContextLimitException &&
                 (error !is AiHttpException || error.code != "context_length_exceeded")) throw error
             val before = log.length()
-            val retry = prepare(log, request, persist, summarize, preserveActiveTurn, overflow = true)
+            val retry = prepare(log, request, persist, summarize, preserveActiveTurn, pruneOnOverflow, overflow = true)
             if ((before until log.length()).none { log.getJSONObject(it).has("surface_replace") }) throw error
             call(retry)
         }
@@ -82,18 +83,10 @@ internal object SessionCompaction {
         persist: suspend (JSONArray) -> Unit,
         summarize: suspend (JSONObject) -> String,
         preserveActiveTurn: Boolean,
+        pruneOnOverflow: (tool: String) -> Boolean,
         overflow: Boolean = false,
     ): JSONObject {
         val nodes = surface(log)
-        if (preserveActiveTurn) {
-            val user = nodes.indexOfLast { it.message.optString("role") == "user" &&
-                !log.getJSONObject(it.position).has("surface_replace") }
-            for (index in user + 1 until nodes.size) {
-                val node = nodes[index]
-                val original = node.message.optJSONObject("contextPruned")?.getInt("event") ?: continue
-                nodes[index] = node.copy(message = log.getJSONObject(original))
-            }
-        }
         fun body() = request(JSONArray(nodes.map(Node::message)))
         val initial = body()
         val budget = ContextTokens.inputBudget(initial)
@@ -118,10 +111,12 @@ internal object SessionCompaction {
             nodes.add(start, Node(position, message))
         }
 
+        fun activeUser(): Int = nodes.indexOfLast { it.message.optString("role") == "user" &&
+            !log.getJSONObject(it.position).has("surface_replace") }
+
         fun historicalEnd(): Int {
             if (!preserveActiveTurn) return nodes.size
-            val activeUser = nodes.indexOfLast { it.message.optString("role") == "user" &&
-                !log.getJSONObject(it.position).has("surface_replace") }
+            val activeUser = activeUser()
             return nodes.take(if (activeUser >= 0) activeUser else nodes.size)
                 .indexOfLast { it.message.optBoolean("responseCompleted") } + 1
         }
@@ -164,8 +159,22 @@ internal object SessionCompaction {
                 if (preserveActiveTurn) 1_024 else 8_192)
         }
 
-        val prunedBody = body()
-        val prunedTokens = ContextTokens.request(prunedBody)
+        var prunedBody = body()
+        var prunedTokens = ContextTokens.request(prunedBody)
+        if (preserveActiveTurn && (overflow || prunedTokens > ContextTokens.inputBudget(prunedBody))) {
+            // Preserve the user input and every tool call/receipt. Only shorten eligible read results
+            // in the model's view; the journal still serves the original via paginated recall.
+            val before = log.length()
+            // A clarification with no visible assistant text can leave earlier results between
+            // the last completed turn and the latest user reply. They are part of this task too.
+            for (index in historicalEnd() until nodes.size) {
+                if (pruneOnOverflow(nodes[index].message.optString("tool"))) prune(index, 640, 256, 1_024)
+            }
+            if (log.length() != before) {
+                prunedBody = body()
+                prunedTokens = ContextTokens.request(prunedBody)
+            }
+        }
         if (!overflow && prunedTokens < threshold) return prunedBody
         val lastEnd = (log.length() - 1 downTo 0).asSequence().map(log::getJSONObject)
             .firstOrNull { it.optString("compaction") == "end" }

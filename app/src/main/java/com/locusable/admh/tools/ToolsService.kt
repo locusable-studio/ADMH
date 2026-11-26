@@ -39,8 +39,8 @@ internal class ToolsService<T : Any> {
         definitions[spec.name] = spec.copy(schema = JSONObject(spec.schema.toString())) to execute
     }
 
-    fun schemas(): JSONArray = JSONArray(definitions.values.map { it.first }
-        .filter(ToolSpec::modelVisible).map(ToolSpec::responsesSchema))
+    fun schemas(allowed: (String) -> Boolean = { true }): JSONArray = JSONArray(definitions.values.map { it.first }
+        .filter { it.modelVisible && allowed(it.name) }.map(ToolSpec::responsesSchema))
 
     fun isModelVisible(name: String): Boolean = definitions[name]?.first?.modelVisible == true
 

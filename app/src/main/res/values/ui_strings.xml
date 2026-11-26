@@ -25,7 +25,7 @@
     <string name="memory_topic_summary">Summary</string>
     <string name="settings_danger_zone">Danger zone</string>
     <string name="full_access">Full access</string>
-    <string name="full_access_hint">Updates, deletions, and other changes made in chat will be applied without an approval card.</string>
+    <string name="full_access_hint">Skip approval cards for updates, deletions, and other changes. Chat still requires “Allow changes for this message” before it can modify anything.</string>
     <string name="full_access_confirm_title">Enable full access?</string>
     <string name="full_access_confirm_action">Enable full access</string>
     <string name="speech_remove_recording">Stop all-day recording before removing the speech recognition model.</string>
@@ -326,6 +326,13 @@
     <string name="note_cards">Recollections</string>
     <string name="memory_chat_title">Conversation</string>
     <string name="memory_chat_placeholder">Ask about your memories…</string>
+    <string name="chat_allow_changes">Allow changes for this message</string>
+    <string name="chat_budget_paused">Task paused at the tool limit. Progress is saved. You can continue when ready.</string>
+    <string name="chat_resume_task">Continue task</string>
+    <string name="chat_end_task">End current task</string>
+    <string name="chat_resume_failed">Could not continue. Check your model settings and try again.</string>
+    <string name="chat_end_failed">Could not end the task. Try again.</string>
+    <string name="chat_write_not_allowed">This task is read-only. To make changes, enable “Allow changes for this message” and send a new request.</string>
     <string name="chat_send">Send</string>
     <string name="chat_send_failed">Could not send. Your text is still here.</string>
     <string name="memory_short_filter">Hide short entries</string>

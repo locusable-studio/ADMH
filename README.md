@@ -4,7 +4,7 @@ ADMH (All-Day-Memory Harness) is an Android app that turns everyday conversation
 
 - **Memory** shows timestamped transcripts, conversation topics, and daily summaries.
 - **Recall** keeps reusable information in cards for notes, tasks, item locations, income and expenses, and measurements.
-- **Chat** can look up past information in transcripts, topics, cards, and earlier chats. It can also manage cards and save preferences when asked.
+- **Chat** looks up past information in transcripts, topics, cards, and earlier chats. Enable **Allow changes for this message** when asking it to manage cards, reminders, vocabulary, topics, or saved preferences.
 
 ## Architecture
 
@@ -56,7 +56,11 @@ flowchart LR
 
 Chat selects tools for the requested source. Search combines keyword matches with on-device embeddings, and tools can open matching records for more detail. Background jobs record progress and commit receipts in SQLite to support recovery after a restart.
 
-**User Preferences** is an editable text field of up to 500 characters for instructions such as “Give the conclusion first, then the details.” Edit it directly or explicitly ask the assistant to remember a preference. The app appends the saved text after the conversation history in chat requests.
+Home chat is read-only by default. **Allow changes for this message** exposes write tools only for the current task and its validated clarification replies. The executor checks the same scope before running a tool, including when work resumes. Operation confirmation is a separate check: full access can skip confirmation cards, but cannot turn a read-only message into a write task. This separation follows [DeepSeek Harness’s tool admission and execution model](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/tools.md); ADMH keeps its own Android runtime and provider configuration.
+
+Home chat runs up to eight tool-capable model rounds before pausing at a saved checkpoint. For read-only tasks it tries to show the results verified so far. **Continue task** grants another budget for the same task, without changing its scope or repeating committed work. **End current task** is also available while a clarification is pending; it discards pending calls, not changes that have already been committed. Search returns paginated candidates. On context overflow, eligible read results can be shortened for the model without changing the original journal or the user’s message.
+
+**User Preferences** is an editable text field of up to 500 characters for instructions such as “Give the conclusion first, then the details.” Edit it directly, or enable changes and explicitly ask the assistant to remember a preference. The app appends the saved text after the conversation history in chat requests.
 
 ## Setup
 

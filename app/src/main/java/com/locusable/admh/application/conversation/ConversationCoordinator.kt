@@ -275,7 +275,9 @@ internal object ConversationCoordinator {
     }
 
     internal suspend fun appendConversation(context: Context, id: String, expectedRevision: Int, turnId: String,
-        samples: FloatArray, text: String, answer: ClarificationAnswer? = null, typedInput: Boolean = false): String? = withContext(Dispatchers.IO) {
+        samples: FloatArray, text: String, answer: ClarificationAnswer? = null, typedInput: Boolean = false,
+        allowChatWrites: Boolean = false,
+    ): String? = withContext(Dispatchers.IO) {
         if (if (typedInput) text.isBlank() else !hasTranscriptContent(text)) return@withContext null
         require(validId(id) && validId(turnId) && samples.isNotEmpty())
         mutex.withLock {
@@ -314,6 +316,8 @@ internal object ConversationCoordinator {
                         return@withLock null
                     }
                 }
+                // Only a reply to a validated question keeps its current task's authority.
+                if (answer == null) SessionStore.setWriteAccess(root, allowChatWrites)
                 val questionText = root.optJSONObject("intakeReview")?.optString("question").orEmpty()
                 turns.put(JSONObject().put("id", turnId).put("text", text.trim()).put("at", turnId.substringBefore('-').toLong())
                     .put("replyTo", questionText).apply {

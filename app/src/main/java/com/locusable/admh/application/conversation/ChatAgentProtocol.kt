@@ -21,10 +21,10 @@ import org.json.JSONObject
 
 internal object ChatAgentProtocol {
     private fun integer() = JSONObject().put("type", "integer")
-    private fun pageLimit() = integer().put("minimum", 1).put("maximum", 100)
+    private fun pageLimit() = integer().put("minimum", 1).put("maximum", ChatTurnBudget.PAGE_SIZE)
     private fun boolean() = JSONObject().put("type", "boolean")
     private fun strings() = JsonSchema.array(JsonSchema.string())
-    private val internalTools = setOf("finish", "cancel_task")
+    private val internalTools = setOf("finish", "cancel_task", "pause_for_budget")
     private val descriptions = mapOf(
         "search_topics" to "按关键词和时间范围查找「记忆 → 概览」中展示的对话主题。",
         "read_topic" to "按 ID 分页读取对话主题。",
@@ -49,6 +49,7 @@ internal object ChatAgentProtocol {
         "ask_user" to "在缺少必要信息时询问用户并暂停。",
         "finish" to "结束当前任务。",
         "cancel_task" to "取消当前任务。",
+        "pause_for_budget" to "保存预算暂停点。",
         "update_task" to "记录任务目标和进度。",
     )
 
@@ -126,6 +127,7 @@ internal object ChatAgentProtocol {
                         "multiple" to JSONObject().put("type", "boolean"), required = listOf("question")))
                         .put("minItems", 1).put("maxItems", 5), required = emptyList()),
             "finish" to JsonSchema.obj("message" to JsonSchema.string()),
+            "pause_for_budget" to JsonSchema.obj("message" to JsonSchema.string()),
             "cancel_task" to JsonSchema.obj("message" to JsonSchema.string())).onEach { (name, schema) ->
                 if (name in com.locusable.admh.domain.query.QueryWindow.searchTools) schema.getJSONObject("properties")
                     .put("time_scope", JsonSchema.string("default", "today", "explicit", "inherit", "all", "recent_days", "recent_weeks", "this_week", "last_week"))
@@ -139,16 +141,21 @@ internal object ChatAgentProtocol {
     }
 
     fun request(config: AiConfig, history: JSONArray, now: Long, zone: String,
+        advertisedTools: JSONArray,
+        allowWrites: Boolean,
+        finalAnswer: Boolean,
         queryContext: JSONObject = JSONObject(),
-        advertisedTools: JSONArray = JSONArray(tools().filter(ToolSpec::modelVisible).map(ToolSpec::responsesSchema)),
         longTermMemory: String = "",
         task: JSONObject = JSONObject(),
     ): JSONObject = JSONObject()
         .put("model", config.model.trim()).put("store", false)
         .put("max_output_tokens", com.locusable.admh.agent.ContextTokens.CHAT_OUTPUT_TOKENS)
-        .put("tools", advertisedTools)
-        .put("tool_choice", "auto").put("parallel_tool_calls", false).put("include", JSONArray().put("reasoning.encrypted_content"))
-        .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), skills.catalog()))
+        .put("tools", if (finalAnswer) JSONArray() else advertisedTools)
+        .put("tool_choice", if (finalAnswer) "none" else "auto")
+        .apply { if (!finalAnswer) put("parallel_tool_calls", false) }
+        .put("include", JSONArray().put("reasoning.encrypted_content"))
+        .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), skills.catalog(),
+            allowWrites = allowWrites, finalAnswer = finalAnswer))
         .put("input", AgentTranscript.appendLongTermMemory(ResponsesCompatibility(config).input(history).apply {
             val timing = JSONObject(queryContext.toString())
                 .put("turn_local_time", java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString())
@@ -163,20 +170,28 @@ internal object ChatAgentProtocol {
             DateTimeSkill.definition,
     ))
 
-    fun decode(body: String, isModelVisible: (String) -> Boolean = schemas().keys::contains): JSONObject {
+    fun decode(body: String, isModelVisible: (String) -> Boolean, finalAnswer: Boolean): JSONObject {
         val (items, toolCalls) = ResponsesOutput.readTurn(body)
+        require(!finalAnswer || toolCalls.isEmpty()) { "当前仅允许总结，模型不能再调用工具" }
         val calls = JSONArray(toolCalls.map { call ->
             if (isModelVisible(call.name)) call.toJson()
             else call.copy(arguments = JSONObject().put("_argumentError", "工具未向当前模型开放")).toJson()
         })
         if (calls.length() == 0) {
             val message = ResponsesOutput.outputText(body)
-            val id = java.util.UUID.randomUUID().toString()
-            val arguments = JSONObject().put("message", message)
-            calls.put(ToolCall(id, "finish", arguments).toJson())
-            // Preserve the provider output (including reasoning), then journal the implicit finish.
-            items.put(JSONObject().put("type", "function_call").put("call_id", id).put("name", "finish").put("arguments", arguments.toString()))
+            return if (finalAnswer) budgetPause(message, items) else controlTurn("finish", message, items)
         }
         return JSONObject().put("calls", calls).put("items", items)
+    }
+
+    fun budgetPause(message: String, items: JSONArray = JSONArray()) =
+        controlTurn("pause_for_budget", message.trim().take(12_000), items)
+
+    private fun controlTurn(name: String, message: String, items: JSONArray): JSONObject {
+        val id = java.util.UUID.randomUUID().toString()
+        val arguments = JSONObject().put("message", message)
+        // Preserve the provider output, then journal the app-owned control action.
+        items.put(JSONObject().put("type", "function_call").put("call_id", id).put("name", name).put("arguments", arguments.toString()))
+        return JSONObject().put("calls", JSONArray().put(ToolCall(id, name, arguments).toJson())).put("items", items)
     }
 }

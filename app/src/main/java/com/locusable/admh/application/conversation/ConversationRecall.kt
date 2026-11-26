@@ -7,7 +7,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object ConversationRecall {
-    private const val PAGE_SIZE = 100
+    private const val PAGE_SIZE = 8
+    private const val EXCERPT_SIZE = 768
 
     private val eventTime = """COALESCE(json_extract(e.payload, '$.at'),
         (SELECT json_extract(u.payload, '$.at') FROM harness_event u
@@ -48,7 +49,7 @@ internal object ConversationRecall {
                 val payload = cursor.getString(2)
                 events.put(JSONObject().put("position", cursor.getLong(0)).put("session_id", cursor.getString(1))
                     .put("at", cursor.getLong(3)).put("time_basis", if (JSONObject(payload).has("at")) "event" else "turn_or_run")
-                    .put("event", payload.take(3000)).put("truncated", payload.length > 3000))
+                    .put("event", payload.take(EXCERPT_SIZE)).put("truncated", payload.length > EXCERPT_SIZE))
             }
         }
         val more = events.length() > PAGE_SIZE
@@ -92,7 +93,7 @@ internal object ConversationRecall {
                     val payload = cursor.getString(0)
                     events.put(JSONObject().put("position",position).put("session_id",cursor.getString(1))
                         .put("at",cursor.getLong(2)).put("time_basis",if(JSONObject(payload).has("at")) "event" else "turn_or_run")
-                        .put("event",payload.take(3000)).put("truncated",payload.length > 3000))
+                        .put("event",payload.take(EXCERPT_SIZE)).put("truncated",payload.length > EXCERPT_SIZE))
                 }
             }
         }
