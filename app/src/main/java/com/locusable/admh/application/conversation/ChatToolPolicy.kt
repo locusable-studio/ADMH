@@ -22,8 +22,7 @@ internal object ChatToolPolicy {
     fun dangerousOperationDenied(): ToolResult = ToolResult(JSONObject().put("status", "denied")
         .put("reason", "dangerous_operations_disabled").put("message", appText(R.string.chat_dangerous_operation_skipped)))
 
-    fun mayPruneActiveResult(name: String, directWrites: Boolean): Boolean = name in readResults &&
-        (!directWrites || (name != "read_note" && name != "read_memory"))
+    fun isReadResult(name: String): Boolean = name in readResults
 }
 
 internal object ChatTurnBudget {

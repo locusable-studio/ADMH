@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.locusable.admh.agent.ContextTokens
 import com.locusable.admh.agent.RunState
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiHttpException
@@ -566,6 +567,79 @@ class ChatAgentReplayTest {
         assertTrue(content.completedMessages.last().text.contains("已检查现有信息。"))
     }
 
+    @Test fun longAutomaticRunCompactsEarlierReadsBeforeTheProviderLimit() = runBlocking {
+        AgentExecutionPreferences.setAutomatic(context, true)
+        val input = input("读取多段长原文并汇总。")
+        val marker = "只在原文中出现的关键决定"
+        val page = "甲乙丙丁戊己庚辛壬癸".repeat(280)
+        val text = page + marker + page
+        val ids = List(10) { "long-context-$it" }
+        ids.forEach { memory(it, input.createdAt - 10_000, text) }
+
+        fun assertFitsProvider(body: JSONObject) {
+            val tokens = ContextTokens.request(body) + body.getInt("max_output_tokens")
+            assertTrue("Request should fit before being sent; budget used: $tokens tokens", tokens <= 32_000)
+        }
+
+        assertEquals(RunState.COMPLETED, replay(input,
+            *Array<(JSONObject) -> String>(ids.size) { index -> { body ->
+                assertFitsProvider(body)
+                tool("page-$index", "read_memory", JSONObject().put("id", ids[index]))
+            } },
+            { body ->
+                assertFitsProvider(body)
+                val earlier = result(body, "page-0")
+                assertEquals(ids.first(), earlier.getString("id"))
+                assertFalse(earlier.getString("text").contains(marker))
+                assertEquals(text, result(body, "page-${ids.lastIndex}").getString("text"))
+                val position = earlier.getJSONObject("context_pruned").getLong("event_position")
+                tool("original", "recall_conversation", JSONObject().put("event_position", position)
+                    .put("character_offset", 2400).put("limit", 1200))
+            },
+            { body ->
+                assertFitsProvider(body)
+                val recovered = result(body, "original")
+                assertTrue(recovered.getString("content").contains(marker))
+                assertEquals(3600, recovered.getInt("next_offset"))
+                assertTrue(recovered.getBoolean("has_more"))
+                text("已核对原文中的关键决定。")
+            },
+        ))
+    }
+
+    @Test fun providerOverflowRetriesAutomaticNoteReadWithoutRepeatingCommittedWrite() = runBlocking {
+        AgentExecutionPreferences.setAutomatic(context, true)
+        val marker = "笔记正文中的精确内容"
+        val note = savedCard("前".repeat(1800) + marker + "后".repeat(1800))
+        val input = input("保存一条卡片，并核对这篇笔记原文。")
+        assertEquals(RunState.COMPLETED, replay(input,
+            { tool("write-once", "apply_changes", createChanges("已执行的变更")) },
+            { body ->
+                assertEquals("committed", result(body, "write-once").getString("status"))
+                tool("note", "read_note", JSONObject().put("id", note.id))
+            },
+            { body ->
+                assertTrue(result(body, "note").getString("content").contains(marker))
+                throw AiHttpException(400, "Test provider context overflow", "context_length_exceeded")
+            },
+            { body ->
+                assertEquals("committed", result(body, "write-once").getString("status"))
+                val compacted = result(body, "note")
+                assertEquals(note.id, compacted.getString("id"))
+                assertEquals(note.revision, compacted.getInt("revision"))
+                assertFalse(compacted.getString("content").contains(marker))
+                val position = compacted.getJSONObject("context_pruned").getLong("event_position")
+                tool("note-original", "recall_conversation", JSONObject().put("event_position", position)
+                    .put("character_offset", 1200).put("limit", 1200))
+            },
+            { body ->
+                assertTrue(result(body, "note-original").getString("content").contains(marker))
+                text("已核对原文，卡片保存一次。")
+            },
+        ))
+        assertEquals(1L, changes())
+    }
+
     @Test fun overflowPrunesCurrentReadOnlyResultButKeepsItsJournalAndUserInput() = runBlocking {
         val question = "读取原文，不要修改。"
         val input = input(question)
@@ -733,10 +807,16 @@ class ChatAgentReplayTest {
         } catch (_: kotlinx.coroutines.CancellationException) { }
         assertTrue(SessionStore.resumeChat(context, checkNotNull(CardRepository.get(context, initial.id))))
         SessionStore.setAutomaticChatExecution(context, true)
-        assertEquals(RunState.FAILED, replay(checkNotNull(CardRepository.get(context, initial.id)), { body ->
-            assertTrue(result(body, "read-to-edit").getString("text").contains(middle))
-            throw AiHttpException(400, "Test provider context overflow", "context_length_exceeded")
-        }))
+        assertEquals(RunState.FAILED, replay(checkNotNull(CardRepository.get(context, initial.id)),
+            { body ->
+                assertTrue(result(body, "read-to-edit").getString("text").contains(middle))
+                throw AiHttpException(400, "Test provider context overflow", "context_length_exceeded")
+            },
+            { body ->
+                assertTrue(result(body, "read-to-edit").has("context_pruned"))
+                throw AiHttpException(400, "Test provider still rejects compressed context", "context_length_exceeded")
+            },
+        ))
         val content = ConversationController(context).homeAssistantContent.first()
         assertFalse(content.canResume)
         assertEquals(appText(R.string.chat_context_limit), content.completedMessages.last().text)

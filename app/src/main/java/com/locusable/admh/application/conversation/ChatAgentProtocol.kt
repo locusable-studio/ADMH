@@ -114,7 +114,8 @@ internal object ChatAgentProtocol {
             "undo_changes" to JsonSchema.obj("change_id" to JsonSchema.string()),
             "list_changes" to JsonSchema.obj("offset" to integer(), required = emptyList()),
             "recall_conversation" to JsonSchema.obj("query" to JsonSchema.string(), "offset" to integer(),
-                "event_position" to integer(), "character_offset" to integer(), required = emptyList()),
+                "event_position" to integer(), "character_offset" to integer(), "limit" to integer().put("minimum", 1)
+                    .put("maximum", 6000).put("description", "按event_position读取原始事件时，本页最多返回的字符数。"), required = emptyList()),
             "update_task" to JsonSchema.obj("goal" to JsonSchema.string(), "progress" to strings(), "remaining" to strings(), "note_ids" to strings()),
             "ask_user" to JsonSchema.obj("question" to JsonSchema.string(),
                 "options" to JsonSchema.array(JsonSchema.string().put("minLength", 1).put("maxLength", 80))

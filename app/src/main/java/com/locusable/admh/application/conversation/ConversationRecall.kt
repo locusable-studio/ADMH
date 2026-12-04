@@ -20,6 +20,8 @@ internal object ConversationRecall {
         require(position >= 0)
         if (position > 0) {
             val offset = args.optInt("character_offset", 0)
+            val limit = args.optInt("limit", 6000)
+            require(limit in 1..6000)
             val (payload, time) = db.rawQuery("""
                 SELECT e.payload, $eventTime FROM harness_event e JOIN harness_run r ON r.id=e.run_id WHERE e.position=?
             """.trimIndent(), arrayOf(position.toString())).use {
@@ -27,7 +29,7 @@ internal object ConversationRecall {
                 it.getString(0) to it.getLong(1)
             }
             require(offset in 0..payload.length)
-            val end = minOf(payload.length.toLong(), offset.toLong() + 6000).toInt()
+            val end = minOf(payload.length.toLong(), offset.toLong() + limit).toInt()
             return QueryWindow.annotate(JSONObject().put("status", "ok").put("event_position", position)
                 .put("at", time).put("time_basis", if (JSONObject(payload).has("at")) "event" else "turn_or_run")
                 .put("content", payload.substring(offset, end)).put("next_offset", end).put("has_more", end < payload.length), range)

@@ -12,6 +12,7 @@ import org.json.JSONObject
 internal object SessionCompaction {
     private const val CONTEXT_WINDOW = ContextTokens.CONTEXT_WINDOW
     private const val HEADROOM = ContextTokens.COMPACTION_HEADROOM
+    private const val CHAT_COMPACTION_THRESHOLD = 24_000
     private const val FAILED_RETRY_GROWTH = 8_192
 
     private data class Node(val position: Int, val message: JSONObject)
@@ -64,16 +65,16 @@ internal object SessionCompaction {
         persist: suspend (JSONArray) -> Unit,
         summarize: suspend (JSONObject) -> String,
         preserveActiveTurn: Boolean = false,
-        pruneOnOverflow: (tool: String) -> Boolean = { false },
+        canPruneRead: (tool: String) -> Boolean = { false },
         call: suspend (JSONObject) -> String,
     ): String {
-        val body = prepare(log, request, persist, summarize, preserveActiveTurn, pruneOnOverflow)
+        val body = prepare(log, request, persist, summarize, preserveActiveTurn, canPruneRead)
         return try {
             call(body)
         } catch (error: Exception) {
             if (!isContextLimit(error)) throw error
             val before = log.length()
-            val retry = prepare(log, request, persist, summarize, preserveActiveTurn, pruneOnOverflow, overflow = true)
+            val retry = prepare(log, request, persist, summarize, preserveActiveTurn, canPruneRead, overflow = true)
             if ((before until log.length()).none { log.getJSONObject(it).has("surface_replace") }) throw error
             call(retry)
         }
@@ -85,16 +86,18 @@ internal object SessionCompaction {
         persist: suspend (JSONArray) -> Unit,
         summarize: suspend (JSONObject) -> String,
         preserveActiveTurn: Boolean,
-        pruneOnOverflow: (tool: String) -> Boolean,
+        canPruneRead: (tool: String) -> Boolean,
         overflow: Boolean = false,
     ): JSONObject {
         val nodes = surface(log)
         fun body() = request(JSONArray(nodes.map(Node::message)))
         val initial = body()
         val budget = ContextTokens.inputBudget(initial)
-        val threshold = minOf(CONTEXT_WINDOW * 8 / 10, budget - HEADROOM)
-        if (!preserveActiveTurn && !overflow && ContextTokens.request(initial) < threshold) return initial
-        val retained = if (overflow) 0 else budget * 16 / 100
+        val target = if (preserveActiveTurn) CHAT_COMPACTION_THRESHOLD else CONTEXT_WINDOW * 8 / 10
+        val threshold = minOf(target, budget - HEADROOM)
+        val initialTokens = ContextTokens.request(initial)
+        if (!preserveActiveTurn && !overflow && initialTokens < threshold) return initial
+        val retained = if (overflow) 0 else (if (preserveActiveTurn) threshold else budget) * 16 / 100
 
         suspend fun append(events: JSONArray) {
             persist(events)
@@ -123,58 +126,93 @@ internal object SessionCompaction {
                 .indexOfLast { it.message.optBoolean("taskEnded") || it.message.optBoolean("responseCompleted") } + 1
         }
 
-        suspend fun prune(index: Int, keepHead: Int, keepTail: Int, minimum: Int) {
+        fun isEligibleRead(node: Node): Boolean = node.message.optString("role") == "tool" &&
+            canPruneRead(node.message.optString("tool"))
+
+        suspend fun prune(index: Int, keepHead: Int, keepTail: Int, minimum: Int): Int {
             val node = nodes[index]
             val message = node.message
-            if (message.optString("role") != "tool") return
+            if (message.optString("role") != "tool") return 0
             val previous = message.optJSONObject("contextPruned")
-            if (previous != null && previous.getInt("head") <= keepHead && previous.getInt("tail") <= keepTail) return
+            if (previous != null && previous.getInt("head") <= keepHead && previous.getInt("tail") <= keepTail) return 0
             var originalEvent = previous?.getInt("event") ?: node.position
             // Older checkpoints did not carry pruning metadata. Follow their single-result lineage.
             while (true) {
                 val replaced = log.getJSONObject(originalEvent).optJSONObject("surface_replace") ?: break
                 val sources = replaced.getJSONArray("sources")
-                if (sources.length() != 1) return
+                if (sources.length() != 1) return 0
                 originalEvent = sources.getInt(0)
             }
             val original = log.getJSONObject(originalEvent)
-            val text = original.getString("content")
-            val length = text.codePointCount(0, text.length)
-            if (length <= minimum) return
+            val content = original.getString("content")
             val journalPosition = original.optLong("journal_position", 0)
-            val read = if (journalPosition > 0)
-                "Use recall_conversation with event_position=$journalPosition and character_offset=0, then page with next_offset."
-            else "Use read_session with event=$originalEvent and offset=0, then page with next_offset."
-            val pruned = JSONObject(message.toString()).put("contextPruned", JSONObject()
-                .put("event", originalEvent).put("head", keepHead).put("tail", keepTail)).put("content",
-                text.substring(0, text.offsetByCodePoints(0, keepHead)) +
-                    "\n\n[... tool result middle pruned; the complete original result remains in the immutable session log. " +
-                    "$read Do not guess omitted details or repeat the original tool action. ...]\n\n" +
-                    text.substring(text.offsetByCodePoints(0, length - keepTail)))
-            // Short outputs can grow after adding a recovery hint. Never spend context on a non-reduction.
-            if (ContextTokens.input(JSONArray().put(pruned)) >= ContextTokens.input(JSONArray().put(message))) return
-            replace(index, index, pruned, JSONObject().put("compaction", "prune"))
-        }
-
-        for (index in 0 until historicalEnd()) {
-            prune(index, if (preserveActiveTurn) 640 else 4096, if (preserveActiveTurn) 256 else 1024,
-                if (preserveActiveTurn) 1_024 else 8_192)
-        }
-
-        var prunedBody = body()
-        var prunedTokens = ContextTokens.request(prunedBody)
-        if (preserveActiveTurn && (overflow || prunedTokens > ContextTokens.inputBudget(prunedBody))) {
-            // Preserve the user input and every tool call/receipt. Only shorten eligible read results
-            // in the model's view; the journal still serves the original via paginated recall.
-            val before = log.length()
-            // A clarification with no visible assistant text can leave earlier results between
-            // the last completed turn and the latest user reply. They are part of this task too.
-            for (index in historicalEnd() until nodes.size) {
-                if (pruneOnOverflow(nodes[index].message.optString("tool"))) prune(index, 640, 256, 1_024)
+            val field = if (preserveActiveTurn && journalPosition > 0) when (message.optString("tool")) {
+                "read_note", "recall_conversation" -> "content"
+                "read_memory" -> "text"
+                else -> null
+            } else null
+            val result = field?.let { key ->
+                runCatching { JSONObject(content) }.getOrNull()?.takeIf { it.opt(key) is String }
             }
-            if (log.length() != before) {
-                prunedBody = body()
-                prunedTokens = ContextTokens.request(prunedBody)
+            val text = result?.optString(field) ?: content
+            val length = text.codePointCount(0, text.length)
+            if (length <= minimum) return 0
+            val read = if (journalPosition > 0)
+                "Use recall_conversation with event_position=$journalPosition, character_offset=0, limit=2048, then page with next_offset."
+            else "Use read_session with event=$originalEvent and offset=0, then page with next_offset."
+            val head = text.substring(0, text.offsetByCodePoints(0, keepHead))
+            val tail = text.substring(text.offsetByCodePoints(0, length - keepTail))
+            val notice = "$read Recover any omitted text needed for a quotation or edit. Never treat the excerpt as the complete source or repeat the original action."
+            val output = if (result != null && field != null) result.put(field, "$head\n\n[... excerpt; middle omitted ...]\n\n$tail")
+                .put("context_pruned", JSONObject().put("event_position", journalPosition).put("instruction", notice)).toString()
+            else "$head\n\n[... tool result middle pruned; the original remains in the session log. $notice ...]\n\n$tail"
+            val pruned = JSONObject(message.toString()).put("contextPruned", JSONObject()
+                .put("event", originalEvent).put("head", keepHead).put("tail", keepTail)).put("content", output)
+            val savings = ContextTokens.input(JSONArray().put(message)) - ContextTokens.input(JSONArray().put(pruned))
+            if (savings <= 0) return 0
+            replace(index, index, pruned, JSONObject().put("compaction", "prune"))
+            return savings
+        }
+
+        val historical = historicalEnd()
+        var prunedBody = initial
+        var prunedTokens = initialTokens
+        var measuredSize = log.length()
+        fun measure() {
+            if (measuredSize == log.length()) return
+            prunedBody = body()
+            prunedTokens = ContextTokens.request(prunedBody)
+            measuredSize = log.length()
+        }
+
+        for (index in 0 until historical) {
+            if (preserveActiveTurn && !isEligibleRead(nodes[index])) continue
+            when {
+                !preserveActiveTurn -> prune(index, 4096, 1024, 8_192)
+                overflow -> prune(index, 128, 64, 256)
+                else -> prune(index, 640, 256, 1_024)
+            }
+        }
+        measure()
+
+        suspend fun pruneActive(end: Int, head: Int, tail: Int, minimum: Int, stopAtTarget: Boolean) {
+            for (index in historical until end) {
+                if (stopAtTarget && prunedTokens < threshold) {
+                    measure()
+                    if (prunedTokens < threshold) break
+                }
+                if (isEligibleRead(nodes[index])) prunedTokens -= prune(index, head, tail, minimum)
+            }
+            measure()
+        }
+        if (preserveActiveTurn && (overflow || prunedTokens >= threshold)) {
+            if (overflow || prunedTokens > budget) {
+                pruneActive(nodes.size, 128, 64, 256, stopAtTarget = false)
+            } else {
+                // Keep the newest page available in full until a hard limit makes another pass necessary.
+                val end = nodes.indexOfLast(::isEligibleRead)
+                pruneActive(end, 640, 256, 1_024, stopAtTarget = true)
+                if (prunedTokens >= threshold) pruneActive(end, 256, 128, 512, stopAtTarget = true)
             }
         }
         if (!overflow && prunedTokens < threshold) return prunedBody

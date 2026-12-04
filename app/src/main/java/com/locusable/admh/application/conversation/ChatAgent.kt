@@ -132,7 +132,7 @@ internal class ChatAgent(
                     try {
                         val response = SessionCompaction.complete(history, build, persist, summarize,
                             preserveActiveTurn = true,
-                            pruneOnOverflow = { ChatToolPolicy.mayPruneActiveResult(it, automatic) }) { body ->
+                            canPruneRead = ChatToolPolicy::isReadResult) { body ->
                             // Keep the request-side facts with the accepted decision; never persist credentials.
                             requestContext = JSONObject().put("version", 2).put("model", config.model.trim())
                                 .put("route", ResponsesCompatibility(config).route).put("instructions", body.getString("instructions"))
