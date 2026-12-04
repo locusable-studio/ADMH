@@ -128,7 +128,9 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
             return
         }
         (application as AdmhApplication).initializeStorage()
-        if (savedInstanceState?.containsKey("memoryOpen") == true) {
+        if (intent.action == android.service.quicksettings.TileService.ACTION_QS_TILE_PREFERENCES) {
+            closeMemory()
+        } else if (savedInstanceState?.containsKey("memoryOpen") == true) {
             if (savedInstanceState.getBoolean("memoryOpen")) openMemory(savedInstanceState.getString("memoryTopicId"))
         } else if (intent.action in setOf(ACTION_OPEN_MEMORY, ACTION_OPEN_TOPIC)) {
             openMemory(topicId(intent))

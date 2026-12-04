@@ -3,6 +3,7 @@ package com.locusable.admh.capture
 import android.content.Context
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.widget.Toast
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.speech.ModelState
@@ -49,11 +50,8 @@ class MemoryCaptureTile : TileService() {
         } else {
             unlockAndRun {
                 if (!canToggleMemoryCapture(this) || AmbientRecorder.state.value.recording) return@unlockAndRun
-                try { AmbientRecorder.start(this) }
-                catch (error: Exception) {
-                    AmbientRecorder.mutableState.value = CaptureState(
-                        error = error.message ?: appText(R.string.capture_interrupted))
-                    render(AmbientRecorder.state.value)
+                if (!MemoryRecoveryReceiver.show(this)) {
+                    Toast.makeText(this, appText(R.string.capture_notification_required), Toast.LENGTH_LONG).show()
                 }
             }
         }

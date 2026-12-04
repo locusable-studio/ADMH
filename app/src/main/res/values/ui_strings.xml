@@ -365,7 +365,8 @@
     <string name="chat_voice_failed">Voice input failed. Try again.</string>
     <string name="chat_voice_too_long">The draft exceeds 12,000 characters. Shorten it and try again.</string>
     <string name="capture_resume_title">Resume all-day memory</string>
-    <string name="capture_resume_message">Your phone has restarted. Tap to open the app and resume recording nearby conversations and transcribing locally.</string>
+    <string name="capture_resume_message">Tap to start recording nearby conversations and transcribing locally.</string>
+    <string name="capture_notification_required">Enable notifications for all-day memory to start recording from Quick Settings.</string>
     <string name="collection_search">Search content</string>
     <string name="collection_empty">No content yet</string>
     <string name="custom_vocabulary">Custom vocabulary</string>

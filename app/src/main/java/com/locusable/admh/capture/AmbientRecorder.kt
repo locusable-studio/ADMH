@@ -88,6 +88,7 @@ internal object AmbientRecorder {
 class AmbientCaptureService : Service() {
     companion object {
         internal const val STOP = "com.locusable.admh.STOP_CAPTURE"
+        internal const val START_FROM_NOTIFICATION = "com.locusable.admh.START_CAPTURE_FROM_NOTIFICATION"
         private const val CHANNEL = "ambient-capture"
         private const val NOTICE = 4201
     }
@@ -125,6 +126,7 @@ class AmbientCaptureService : Service() {
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
                 .addAction(Notification.Action.Builder(null, appText(R.string.capture_stop), stop).build()).build()
             startForeground(NOTICE, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            if (intent?.action == START_FROM_NOTIFICATION) AmbientRecorder.rememberEnabled(this, true)
             job = scope.launch {
                 var failure = ""
                 try { MicrophoneAccess.mutex.withLock { check(!SpeakerEnrollment.isActive()) { appText(R.string.speaker_busy) }; capture(UUID.randomUUID().toString()) } }
@@ -136,7 +138,10 @@ class AmbientCaptureService : Service() {
                 catch (_: LinkageError) { failure = appText(R.string.capture_model_required) }
                 finally { withContext(NonCancellable + Dispatchers.Main) { finish(failure) } }
             }
-        } catch (error: Exception) { finish(error.message ?: appText(R.string.capture_interrupted)) }
+        } catch (error: Exception) {
+            android.util.Log.e("MemoryCapture", "Could not start microphone foreground service", error)
+            finish(error.message ?: appText(R.string.capture_interrupted))
+        }
         return START_NOT_STICKY
     }
     private fun finish(error: String) {
