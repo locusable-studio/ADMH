@@ -16,7 +16,8 @@ import com.locusable.admh.data.memory.TopicChanges
 import com.locusable.admh.data.session.AgentRun
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.session.ToolResult
-import com.locusable.admh.data.settings.FullAccessPreferences
+import com.locusable.admh.application.conversation.ChatToolPolicy
+import com.locusable.admh.data.settings.AgentExecutionPreferences
 import com.locusable.admh.domain.card.NoteText
 import java.util.UUID
 import org.json.JSONArray
@@ -301,7 +302,9 @@ internal class CardWorkspace(private val context: Context) {
                 appText(R.string.todo_notification_required)
             }
         }
-        if (!approved && !FullAccessPreferences.enabled(context)) return propose(db, run, call, plan)
+        if (!AgentExecutionPreferences.allowsDangerousOperations(context) && isDangerous(plan, snapshots, topicChanges))
+            return ChatToolPolicy.dangerousOperationDenied()
+        if (!approved && !AgentExecutionPreferences.isAutomatic(context)) return propose(db, run, call, plan)
         val records = linkedMapOf<String, JSONObject>()
         val topicResults = if (topicChanges.isNotEmpty()) topicChanges.map { TopicChanges.apply(db, it) } else {
             for (index in 0 until snapshots.length()) {
@@ -338,6 +341,34 @@ internal class CardWorkspace(private val context: Context) {
                 if (reminderTime != null) put("reminderTime", reminderTime).put("notifications_allowed", true)
             }
             .put("message", "变更已持久化；同一key重试不会重复写入，可通过change_id撤销。"))
+    }
+
+    private fun isDangerous(plan: JSONObject, snapshots: JSONArray, topicChanges: List<JSONObject>): Boolean {
+        if (topicChanges.any { !it.getJSONObject("after").getBoolean("present") }) return true
+        if ((plan.optJSONArray("deleted_ids")?.length() ?: 0) > 0) return true
+        if (plan.has("undo_id")) {
+            var overwritten = 0
+            for (index in 0 until snapshots.length()) {
+                val snapshot = snapshots.getJSONObject(index)
+                if (snapshot.optString("kind") == "topic") continue
+                val before = snapshot.getJSONObject("before")
+                val after = snapshot.getJSONObject("after")
+                if (!before.optBoolean("conversationOnly") && after.optBoolean("conversationOnly")) return true
+                val cards = after.optJSONArray("cards") ?: JSONArray().put(after)
+                for (cardIndex in 0 until cards.length()) {
+                    val card = cards.getJSONObject(cardIndex)
+                    val previous = RecordStorage.entry(before, card.getString("id")) ?: continue
+                    if (card.optBoolean("deleted")) return true
+                    if (previous.optString("text") != card.optString("text") && ++overwritten > 1) return true
+                }
+            }
+        }
+        val request = plan.getString("request")
+        if (!request.startsWith('[')) return false
+        val changes = JSONArray(request)
+        return (0 until changes.length()).map(changes::getJSONObject).count {
+            it.getString("operation") == "edit" && (it.has("content") || it.has("structured"))
+        } > 1
     }
 
     private fun applied(db: SQLiteDatabase, run: AgentRun, key: String, request: String): ToolResult? =

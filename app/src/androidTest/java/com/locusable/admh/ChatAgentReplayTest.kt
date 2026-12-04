@@ -19,7 +19,7 @@ import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.settings.CustomVocabulary
-import com.locusable.admh.data.settings.FullAccessPreferences
+import com.locusable.admh.data.settings.AgentExecutionPreferences
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.ClarificationAnswer
 import com.locusable.admh.domain.memory.MemorySegment
@@ -130,8 +130,8 @@ class ChatAgentReplayTest {
         assertTrue(CardRepository.list(context).any { it.category == "note" && it.text == "测试卡片正文" })
     }
 
-    @Test fun fullAccessExecutesWithoutConfirmationAndTurningItOffRestoresApproval() = runBlocking {
-        FullAccessPreferences.setEnabled(context, true)
+    @Test fun automaticExecutionSkipsConfirmationAndTurningItOffRestoresApproval() = runBlocking {
+        AgentExecutionPreferences.setAutomatic(context, true)
         val initial = input("保存一张测试卡片")
         assertEquals(RunState.COMPLETED, replay(initial,
             { tool("create", "apply_changes", createChanges("直接写入的卡片")) },
@@ -142,7 +142,7 @@ class ChatAgentReplayTest {
         ))
         assertEquals(1L, changes())
         assertNull(ConversationController(context).homeAssistantContent.first().approval)
-        FullAccessPreferences.setEnabled(context, false)
+        AgentExecutionPreferences.setAutomatic(context, false)
         val next = input("再保存一张测试卡片")
         assertEquals(RunState.WAITING_USER, replay(next,
             { tool("second", "apply_changes", createChanges("需要确认的卡片")) },
@@ -169,13 +169,14 @@ class ChatAgentReplayTest {
     }
 
     @Test fun endingClarificationKeepsCommittedChangesButDiscardsPendingCalls() = runBlocking {
-        FullAccessPreferences.setEnabled(context, true)
         val initial = input("先保存一条，再修改另一条。")
         val clarification = JSONObject().put("question", "要修改哪条？")
         assertEquals(RunState.WAITING_USER, replay(initial,
             { tool("saved", "apply_changes", createChanges("已保存的卡片")) },
+        ))
+        assertEquals(RunState.WAITING_USER, replay(decide(initial, approve = true),
             { body ->
-                assertEquals("committed", result(body, "saved").getString("status"))
+                assertEquals("committed", result(body, "authorization:saved:2").getString("status"))
                 val items = JSONArray().put(functionItem("ask", "ask_user", clarification)).put(
                     functionItem("pending", "apply_changes", createChanges("不应写入的卡片").put("key", "pending")))
                 JSONObject().put("status", "completed").put("output", items).toString()
@@ -197,13 +198,83 @@ class ChatAgentReplayTest {
         assertEquals(1L, changes())
     }
 
+    @Test fun disabledDangerousOperationsRejectDeletionWithOrWithoutAutomation() = runBlocking {
+        val card = savedCard("保留这张卡片")
+        for (automatic in listOf(false, true)) {
+            SessionStore.setAutomaticChatExecution(context, automatic)
+            val input = input("删除这张卡片")
+            assertEquals(RunState.COMPLETED, replay(input,
+                { tool("read-$automatic", "read_note", JSONObject().put("id", card.id)) },
+                { tool("delete-$automatic", "apply_changes", deleteChanges(card)) },
+                { body ->
+                    assertEquals("dangerous_operations_disabled", result(body, "delete-$automatic").getString("reason"))
+                    text("危险操作未开启，卡片未删除。")
+                },
+            ))
+            assertNull(ConversationController(context).homeAssistantContent.first().approval)
+            assertNotNull(CardRepository.get(context, card.id))
+        }
+        assertEquals(0L, changes())
+    }
+
+    @Test fun dangerousOperationsAndAutomationTogetherAllowDeletionWithoutApproval() = runBlocking {
+        AgentExecutionPreferences.setDangerousOperations(context, true)
+        SessionStore.setAutomaticChatExecution(context, true)
+        val card = savedCard("可删除的测试卡片")
+        assertEquals(RunState.COMPLETED, replay(input("删除测试卡片"),
+            { tool("read", "read_note", JSONObject().put("id", card.id)) },
+            { tool("delete", "apply_changes", deleteChanges(card)) },
+            { body ->
+                assertEquals("committed", result(body, "delete").getString("status"))
+                text("已删除。")
+            },
+        ))
+        assertNull(CardRepository.get(context, card.id))
+        assertNull(ConversationController(context).homeAssistantContent.first().approval)
+    }
+
+    @Test fun automationDoesNotBypassPermissionForBulkOverwrites() = runBlocking {
+        SessionStore.setAutomaticChatExecution(context, true)
+        val cards = listOf(savedCard("第一份原文"), savedCard("第二份原文"))
+        val edits = cards.map { card -> JSONObject().put("operation", "edit").put("id", card.id)
+            .put("revision", card.revision).put("content", "覆盖 ${card.text}") }
+        assertEquals(RunState.COMPLETED, replay(input("覆盖两张测试卡片"),
+            { tool("read-first", "read_note", JSONObject().put("id", cards[0].id)) },
+            { tool("read-second", "read_note", JSONObject().put("id", cards[1].id)) },
+            { tool("overwrite", "apply_changes", JSONObject().put("key", "overwrite").put("changes", JSONArray(edits))) },
+            { body ->
+                assertEquals("dangerous_operations_disabled", result(body, "overwrite").getString("reason"))
+                text("危险操作未开启，两张卡片都未修改。")
+            },
+        ))
+        cards.forEach { assertEquals(it.text, CardRepository.get(context, it.id)?.text) }
+        assertEquals(0L, changes())
+    }
+
+    @Test fun disablingDangerousOperationsInvalidatesAnAlreadyApprovedDeletion() = runBlocking {
+        AgentExecutionPreferences.setDangerousOperations(context, true)
+        val card = savedCard("保留这张卡片")
+        val initial = input("删除这张卡片")
+        assertEquals(RunState.WAITING_USER, replay(initial,
+            { tool("read", "read_note", JSONObject().put("id", card.id)) },
+            { tool("delete", "apply_changes", deleteChanges(card)) },
+        ))
+        val approved = decide(initial, approve = true)
+        AgentExecutionPreferences.setDangerousOperations(context, false)
+        assertEquals(RunState.COMPLETED, replay(approved, { body ->
+            assertEquals("dangerous_operations_disabled", result(body, "authorization:delete:2").getString("reason"))
+            text("危险操作已关闭，卡片未删除。")
+        }))
+        assertNotNull(CardRepository.get(context, card.id))
+        assertEquals(0L, changes())
+    }
+
     @Test fun deletingACardWaitsForTheExactApproval() = runBlocking {
-        val cardId = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "独立测试卡片", typedInput = true))
-        assertTrue(CardRepository.update(context, cardId) { it.put("category", "note").put("aiState", "ready") })
-        val card = checkNotNull(CardRepository.get(context, cardId))
+        AgentExecutionPreferences.setDangerousOperations(context, true)
+        val card = savedCard("独立测试卡片")
+        val cardId = card.id
         val input = input("删除这张测试卡片")
-        val delete = JSONObject().put("key", "delete-card").put("changes", JSONArray().put(JSONObject()
-            .put("operation", "delete").put("id", card.id).put("revision", card.revision)))
+        val delete = deleteChanges(card)
         assertEquals(RunState.WAITING_USER, replay(input,
             { tool("read", "read_note", JSONObject().put("id", card.id)) },
             { body ->
@@ -225,6 +296,38 @@ class ChatAgentReplayTest {
         }))
         assertNull(CardRepository.get(context, cardId))
         assertEquals(1L, changes())
+    }
+
+    @Test fun automaticModeDoesNotAskOrExecuteCallsQueuedAfterMissingInformation() = runBlocking {
+        SessionStore.setAutomaticChatExecution(context, true)
+        val initial = input("把那场会议存成卡片。")
+        assertEquals(RunState.CANCELLED, replay(initial, { body ->
+            assertFalse("ask_user" in tools(body))
+            val items = JSONArray().put(functionItem("ask", "ask_user", JSONObject().put("question", "你指哪场会议？")))
+                .put(functionItem("guessed-write", "apply_changes", createChanges("猜测的会议")))
+            JSONObject().put("status", "completed").put("output", items).toString()
+        }))
+        val content = ConversationController(context).homeAssistantContent.first()
+        assertNull(content.clarification)
+        assertNull(content.approval)
+        assertFalse(content.canResume)
+        assertEquals(appText(R.string.chat_automatic_missing_information), content.completedMessages.last().text)
+        assertEquals(0L, changes())
+    }
+
+    @Test fun enablingAutomationDiscardsExistingApprovalAndItsPendingCalls() = runBlocking {
+        val initial = input("把会议存成卡片。")
+        assertEquals(RunState.WAITING_USER, replay(initial, {
+            tool("proposed", "apply_changes", createChanges("需要确认的卡片"))
+        }))
+        val waiting = ConversationController(context).homeAssistantContent.first()
+        assertNotNull(waiting.approval)
+        SessionStore.setAutomaticChatExecution(context, true)
+        val finished = ConversationController(context).homeAssistantContent.first()
+        assertNull(finished.conversation)
+        assertNull(finished.approval)
+        assertEquals(appText(R.string.chat_automatic_cleared_checkpoint), finished.completedMessages.last().text)
+        assertEquals(0L, changes())
     }
 
     @Test fun changingASingleCardShowsTheOldAndNewTitleBeforeWriting() = runBlocking {
@@ -249,6 +352,7 @@ class ChatAgentReplayTest {
     }
 
     @Test fun vocabularyCreatesEditsAndDeletesOnlyTheApprovedTerms() = runBlocking {
+        AgentExecutionPreferences.setDangerousOperations(context, true)
         fun args(operation: String, term: String) = JSONObject().put("vocabulary", "custom")
             .put("operation", operation).put("term", term)
         val original = "批准词条"
@@ -362,25 +466,21 @@ class ChatAgentReplayTest {
     }
 
     @Test fun writeTaskResumesItsJournalWithoutRepeatingCommittedChanges() = runBlocking {
-        FullAccessPreferences.setEnabled(context, true)
         val requestText = "保存两张卡片。"
         val input = input(requestText, at = testNoon())
+        assertEquals(RunState.WAITING_USER, replay(input,
+            { tool("first-card", "apply_changes", createChanges("第一张卡片")) },
+        ))
+        val approved = decide(input, approve = true)
         val firstStages = Array<(JSONObject) -> String>(ChatTurnBudget.TOOL_ROUNDS + 1) { round ->
             { body ->
-                when (round) {
-                    ChatTurnBudget.TOOL_ROUNDS -> {
-                        assertEquals("none", body.getString("tool_choice"))
-                        text("已保存第一张，还剩第二张。")
-                    }
-                    0 -> {
-                        assertTrue("apply_changes" in tools(body))
-                        tool("first-card", "apply_changes", createChanges("第一张卡片"))
-                    }
-                    else -> tool("read-$round", "memory_overview", JSONObject().put("time_scope", "today"))
-                }
+                if (round == ChatTurnBudget.TOOL_ROUNDS) {
+                    assertEquals("none", body.getString("tool_choice"))
+                    text("已保存第一张，还剩第二张。")
+                } else tool("read-$round", "memory_overview", JSONObject().put("time_scope", "today"))
             }
         }
-        assertEquals(RunState.PAUSED, replay(input, *firstStages))
+        assertEquals(RunState.PAUSED, replay(approved, *firstStages))
         assertEquals(1L, changes())
         val waiting = checkNotNull(CardRepository.get(context, input.id))
         assertTrue(SessionStore.resumeChat(context, waiting))
@@ -390,19 +490,17 @@ class ChatAgentReplayTest {
         val retryable = checkNotNull(CardRepository.get(context, input.id))
         assertTrue(SessionStore.resumeChat(context, retryable))
         val resumed = checkNotNull(CardRepository.get(context, input.id))
-        assertEquals(RunState.COMPLETED, replay(resumed,
-            { body ->
-                assertTrue("apply_changes" in tools(body))
-                assertEquals("committed", result(body, "first-card").getString("status"))
-                assertEquals(1, objects(body.getJSONArray("input")).count { it.optString("role") == "user" })
-                assertTrue(objects(body.getJSONArray("input")).any { it.optString("content") == requestText })
-                tool("second-card", "apply_changes", createChanges("第二张卡片").put("key", "second"))
-            },
-            { body ->
-                assertEquals("committed", result(body, "second-card").getString("status"))
-                text("两张卡片已保存。")
-            },
-        ))
+        assertEquals(RunState.WAITING_USER, replay(resumed, { body ->
+            assertTrue("apply_changes" in tools(body))
+            assertEquals("committed", result(body, "authorization:first-card:2").getString("status"))
+            assertEquals(1, objects(body.getJSONArray("input")).count { it.optString("content") == requestText })
+            tool("second-card", "apply_changes", createChanges("第二张卡片").put("key", "second"))
+        }))
+        assertEquals(1L, changes())
+        assertEquals(RunState.COMPLETED, replay(decide(input, approve = true), { body ->
+            assertEquals("committed", result(body, "authorization:second-card:3").getString("status"))
+            text("两张卡片已保存。")
+        }))
         assertEquals(2L, changes())
     }
 
@@ -424,23 +522,48 @@ class ChatAgentReplayTest {
         assertEquals(0L, changes())
     }
 
-    @Test fun batchedProviderCallsPauseBeforeTheSharedStepLimit() = runBlocking {
+    @Test fun batchedProviderCallsRespect256ExecutionLimitEvenInsideABatch() = runBlocking {
         val input = input("查找多组结果")
-        fun batch(prefix: String): String {
-            val items = JSONArray()
-            repeat(16) { items.put(functionItem("$prefix-$it", "memory_overview", JSONObject())) }
-            return JSONObject().put("status", "completed").put("output", items).toString()
+        val batchSize = SessionStore.MAX_CALLS_PER_DECISION
+        val batches = ChatTurnBudget.TOOL_EXECUTIONS / batchSize
+        val steps = Array<(JSONObject) -> String>(batches) { index ->
+            {
+                val items = JSONArray()
+                repeat(batchSize) { items.put(functionItem("batch-$index-$it", "memory_overview", JSONObject())) }
+                JSONObject().put("status", "completed").put("output", items).toString()
+            }
         }
         assertEquals(RunState.PAUSED, replay(input,
-            { batch("batch-a") },
-            { batch("batch-b") },
+            { tool("first", "memory_overview", JSONObject()) },
+            *steps,
             { body ->
                 assertEquals("none", body.getString("tool_choice"))
-                assertEquals("ok", result(body, "batch-b-15").getString("status"))
-                text("已查看这两组结果。")
+                val lastBatch = batches - 1
+                assertEquals("ok", result(body, "batch-$lastBatch-${batchSize - 2}").getString("status"))
+                assertEquals("tool_limit", result(body, "batch-$lastBatch-${batchSize - 1}").getString("reason"))
+                text("已查看可处理的结果。")
             },
         ))
         assertTrue(SessionStore.canResumeChat(context, checkNotNull(CardRepository.get(context, input.id))))
+    }
+
+    @Test fun automationStopsAtItsBudgetWithoutOfferingContinuation() = runBlocking {
+        SessionStore.setAutomaticChatExecution(context, true)
+        val input = input("整理这些查询结果")
+        assertEquals(RunState.CANCELLED, replay(input,
+            *Array<(JSONObject) -> String>(ChatTurnBudget.TOOL_ROUNDS) { round ->
+                { tool("search-$round", "memory_overview", JSONObject()) }
+            },
+            { body ->
+                assertEquals("none", body.getString("tool_choice"))
+                text("已检查现有信息。")
+            },
+        ))
+        val content = ConversationController(context).homeAssistantContent.first()
+        assertFalse(content.canResume)
+        assertNull(content.conversation)
+        assertTrue(content.completedMessages.last().text.startsWith(appText(R.string.chat_automatic_budget_stopped)))
+        assertTrue(content.completedMessages.last().text.contains("已检查现有信息。"))
     }
 
     @Test fun overflowPrunesCurrentReadOnlyResultButKeepsItsJournalAndUserInput() = runBlocking {
@@ -500,11 +623,12 @@ class ChatAgentReplayTest {
     }
 
     @Test fun interruptedFirstRunCanResumeWithoutRepeatingCompletedChanges() = runBlocking {
-        FullAccessPreferences.setEnabled(context, true)
         val initial = input("保存第一条，然后继续任务。")
+        assertEquals(RunState.WAITING_USER, replay(initial,
+            { tool("write-first", "apply_changes", createChanges("第一次已保存")) },
+        ))
         try {
-            replay(initial, { tool("write-first", "apply_changes", createChanges("第一次已保存")) },
-                { throw kotlinx.coroutines.CancellationException("Worker interrupted") })
+            replay(decide(initial, approve = true), { throw kotlinx.coroutines.CancellationException("Worker interrupted") })
             fail("Expected the worker interruption to propagate")
         } catch (_: kotlinx.coroutines.CancellationException) { }
         val paused = checkNotNull(CardRepository.get(context, initial.id))
@@ -514,14 +638,14 @@ class ChatAgentReplayTest {
         assertEquals(1L, changes())
         assertTrue(SessionStore.resumeChat(context, paused))
         assertEquals(RunState.COMPLETED, replay(checkNotNull(CardRepository.get(context, initial.id)), { body ->
-            assertEquals("committed", result(body, "write-first").getString("status"))
+            assertEquals("committed", result(body, "authorization:write-first:2").getString("status"))
             text("已从保存的位置继续。")
         }))
         assertEquals(1L, changes())
     }
 
     @Test fun completedToolReceiptRemainsVisibleOnFailureAndExplicitStop() = runBlocking {
-        FullAccessPreferences.setEnabled(context, true)
+        AgentExecutionPreferences.setAutomatic(context, true)
         for (stop in listOf(false, true)) {
             val initial = input("先保存卡片，再报告结果。")
             val callId = "save-$stop"
@@ -552,7 +676,7 @@ class ChatAgentReplayTest {
     }
 
     @Test fun approvalHistoryShowsTheActualDecisionAndResult() = runBlocking {
-        FullAccessPreferences.setEnabled(context, false)
+        AgentExecutionPreferences.setAutomatic(context, false)
         for (approve in listOf(true, false)) {
             val initial = input("保存测试卡片。")
             val callId = "proposal-$approve"
@@ -599,7 +723,6 @@ class ChatAgentReplayTest {
     }
 
     @Test fun unrecoverableContextOverflowEndsTheContinuationWithoutDiscardingReceipts() = runBlocking {
-        FullAccessPreferences.setEnabled(context, true)
         val initial = input("读完原文再修改卡片。")
         val middle = "需要完整原文才能确定的内容"
         memory("protected-text", initial.createdAt - 10_000, "前".repeat(1800) + middle + "后".repeat(1800))
@@ -609,6 +732,7 @@ class ChatAgentReplayTest {
             fail("Expected interruption before continuing")
         } catch (_: kotlinx.coroutines.CancellationException) { }
         assertTrue(SessionStore.resumeChat(context, checkNotNull(CardRepository.get(context, initial.id))))
+        SessionStore.setAutomaticChatExecution(context, true)
         assertEquals(RunState.FAILED, replay(checkNotNull(CardRepository.get(context, initial.id)), { body ->
             assertTrue(result(body, "read-to-edit").getString("text").contains(middle))
             throw AiHttpException(400, "Test provider context overflow", "context_length_exceeded")
@@ -670,6 +794,15 @@ class ChatAgentReplayTest {
     private fun result(body: JSONObject, call: String) = JSONObject(objects(body.getJSONArray("input")).single {
         it.optString("type") == "function_call_output" && it.optString("call_id") == call
     }.getString("output"))
+
+    private suspend fun savedCard(text: String): CardRecord {
+        val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), text, typedInput = true))
+        assertTrue(CardRepository.update(context, id) { it.put("category", "note").put("aiState", "ready") })
+        return checkNotNull(CardRepository.get(context, id))
+    }
+
+    private fun deleteChanges(card: CardRecord) = JSONObject().put("key", "delete-card").put("changes", JSONArray().put(JSONObject()
+        .put("operation", "delete").put("id", card.id).put("revision", card.revision)))
 
     private fun createChanges(text: String) = JSONObject().put("key", "create-card").put("changes", JSONArray()
         .put(JSONObject().put("operation", "create").put("content", text)))

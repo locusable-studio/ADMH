@@ -2,7 +2,7 @@ package com.locusable.admh.agent
 
 import org.json.JSONArray
 
-internal class AgentTurnLimitException : Exception("已达到 50 轮上限，任务已结束")
+internal class AgentTurnLimitException(limit: Int) : Exception("已达到 $limit 步上限，任务已结束")
 
 internal class AgentRequestLimitException(limit: Int) : Exception("已达到每批 $limit 次模型请求上限")
 

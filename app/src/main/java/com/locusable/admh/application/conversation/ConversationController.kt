@@ -76,13 +76,17 @@ internal class ConversationController(private val recordsContext: Context) {
         return true
     }
 
-    internal suspend fun resumeTask(record: com.locusable.admh.domain.card.CardRecord): Boolean {
-        if (!AiSettings.ready(recordsContext)) return false
+    internal enum class ResumeResult { RESUMED, STALE, MODEL_REQUIRED }
+
+    internal suspend fun resumeTask(record: com.locusable.admh.domain.card.CardRecord): ResumeResult {
+        if (!AiSettings.ready(recordsContext)) {
+            return if (SessionStore.canResumeChat(recordsContext, record)) ResumeResult.MODEL_REQUIRED else ResumeResult.STALE
+        }
         currentCoroutineContext().ensureActive()
         return withContext(NonCancellable) {
-            if (!SessionStore.resumeChat(recordsContext, record)) return@withContext false
+            if (!SessionStore.resumeChat(recordsContext, record)) return@withContext ResumeResult.STALE
             IntakeWorker.enqueue(recordsContext, record.id, replace = true)
-            true
+            ResumeResult.RESUMED
         }
     }
     internal suspend fun sendText(text: String, turnId: String = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}",

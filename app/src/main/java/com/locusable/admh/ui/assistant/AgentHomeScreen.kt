@@ -32,6 +32,7 @@ import com.locusable.admh.data.settings.ChatReasoningPreferences
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.capture.AmbientRecorder
+import com.locusable.admh.application.conversation.ConversationController.ResumeResult
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.settings.ConversationMemoryDialog
 import com.locusable.admh.ui.settings.SettingsPageTitle
@@ -147,25 +148,20 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             catch (_: Exception) { }
         }
     }
-    fun taskAction(record: CardRecord, resume: Boolean) {
+    fun endTask(record: CardRecord) {
         if (sending || cancelling) return
         closeVoiceInput()
         cancelling = true
         taskActionError = null
         scope.launch {
-            val error = if (resume) R.string.chat_resume_failed else R.string.chat_end_failed
             try {
-                val changed = if (resume) voice.resumeTask(record) else voice.cancelTask(record)
-                if (changed) {
-                    if (resume) followSentConversation = true
-                    else {
-                        // Keep any unsent draft, but detach it from the terminated question and its scope.
-                        inputQuestionId = null
-                        inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
-                    }
-                } else taskActionError = error
+                if (voice.cancelTask(record)) {
+                    // Keep the draft, but detach it from the terminated question.
+                    inputQuestionId = null
+                    inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
+                } else taskActionError = R.string.chat_end_failed
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { taskActionError = error }
+            catch (_: Exception) { taskActionError = R.string.chat_end_failed }
             finally { cancelling = false }
         }
     }
@@ -368,16 +364,23 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             if (sendFailed) Text(appText(R.string.chat_send_failed), color = MaterialTheme.colorScheme.error)
             taskActionError?.let { Text(appText(it), color = MaterialTheme.colorScheme.error) }
             if (!canResume && approval == null && content.clarification != null && current != null) {
-                TextButton(onClick = { taskAction(current, resume = false) }, enabled = !sending && !cancelling,
+                TextButton(onClick = { endTask(current) }, enabled = !sending && !cancelling,
                     modifier = Modifier.testTag("chat-end-task")) { Text(appText(R.string.chat_end_task)) }
             }
             if (canResume && current != null) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { taskAction(current, resume = true) }, enabled = !sending && !cancelling,
-                        modifier = Modifier.testTag("chat-resume-task")) { Text(appText(R.string.chat_resume_task)) }
-                    TextButton(onClick = { taskAction(current, resume = false) }, enabled = !sending && !cancelling,
-                        modifier = Modifier.testTag("chat-end-task")) { Text(appText(R.string.chat_end_task)) }
-                }
+                PausedChatActions(
+                    taskId = current.id,
+                    revision = current.revision,
+                    enabled = !sending && !cancelling,
+                    onResume = {
+                        closeVoiceInput()
+                        taskActionError = null
+                        voice.resumeTask(current).also {
+                            if (it == ResumeResult.RESUMED) followSentConversation = true
+                        }
+                    },
+                    onEnd = { endTask(current) },
+                )
             } else if (approval != null) {
                 key(approval.id) {
                     OperationApprovalPanel(approval, enabled = !sending && !cancelling, maxListHeight = approvalListHeight) {
@@ -431,7 +434,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                                 }
                             }),
                             onClick = {
-                                if (running) taskAction(current, resume = false) else send()
+                                if (running) endTask(current) else send()
                             },
                         ),
                 ) {
@@ -445,6 +448,50 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     }
 }
 
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PausedChatActions(taskId: String, revision: Int, enabled: Boolean,
+    onResume: suspend () -> ResumeResult, onEnd: () -> Unit,
+) {
+    key(taskId, revision) {
+        val scope = rememberCoroutineScope()
+        var resuming by remember { mutableStateOf(false) }
+        var resumeError by remember { mutableStateOf<Int?>(null) }
+        resumeError?.let { Text(appText(it), color = MaterialTheme.colorScheme.error) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    if (enabled && !resuming) {
+                        resuming = true
+                        resumeError = null
+                        scope.launch {
+                            resumeError = try {
+                                when (onResume()) {
+                                    ResumeResult.RESUMED, ResumeResult.STALE -> null
+                                    ResumeResult.MODEL_REQUIRED -> R.string.chat_resume_model_required
+                                }
+                            } catch (cancelled: CancellationException) { throw cancelled }
+                            catch (_: Exception) { R.string.chat_resume_failed }
+                            if (resumeError != null) resuming = false
+                        }
+                    }
+                },
+                enabled = enabled && !resuming,
+                modifier = Modifier.testTag("chat-resume-task"),
+            ) {
+                Text(appText(if (resuming) R.string.chat_resuming_task else R.string.chat_resume_task))
+            }
+            TextButton(onClick = {
+                if (enabled && !resuming) {
+                    resumeError = null
+                    onEnd()
+                }
+            }, enabled = enabled && !resuming,
+                modifier = Modifier.testTag("chat-end-task")) { Text(appText(R.string.chat_end_task)) }
+        }
+    }
+}
 
 @Composable
 private fun HomeNavigationButton(title: String, icon: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {

@@ -8,7 +8,7 @@ import com.locusable.admh.data.session.AgentRun
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.session.ToolResult
 import com.locusable.admh.data.settings.CustomVocabulary
-import com.locusable.admh.data.settings.FullAccessPreferences
+import com.locusable.admh.data.settings.AgentExecutionPreferences
 import com.locusable.admh.data.settings.HighlightVocabulary
 import com.locusable.admh.tools.ToolCall
 import com.locusable.admh.ui.components.HighlightColor
@@ -85,7 +85,9 @@ internal class VocabularyTools(private val context: Context) {
             }
             require(CustomVocabulary.valid(((terms - before.keys) + after).keys.joinToString("\n"))) { "词表超出容量限制" }
             val plan = JSONObject().put("vocabulary", list).put("before", JSONObject(before)).put("after", JSONObject(after))
-            if (FullAccessPreferences.enabled(context)) return@synchronized apply(plan)
+            if (operation == "delete" && !AgentExecutionPreferences.allowsDangerousOperations(context))
+                return@synchronized ChatToolPolicy.dangerousOperationDenied()
+            if (AgentExecutionPreferences.isAutomatic(context)) return@synchronized apply(plan)
             val label = appText(if (list == "highlight") R.string.highlight_vocabulary else R.string.custom_vocabulary)
             val changes = when (operation) {
                 "delete" -> before.keys.map { appText(R.string.approval_delete_vocabulary, label, it) }
@@ -100,6 +102,8 @@ internal class VocabularyTools(private val context: Context) {
         val list = vocabulary(plan)
         val before = plan.getJSONObject("before").let { row -> row.keys().asSequence().associateWith(row::getString) }
         val after = plan.getJSONObject("after").let { row -> row.keys().asSequence().associateWith(row::getString) }
+        if (after.isEmpty() && !AgentExecutionPreferences.allowsDangerousOperations(context))
+            return ChatToolPolicy.dangerousOperationDenied()
         val names = before.keys + after.keys
         return synchronized(store(list)) {
             val terms = load(list)

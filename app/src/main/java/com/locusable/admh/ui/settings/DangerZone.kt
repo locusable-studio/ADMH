@@ -16,46 +16,77 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import com.locusable.admh.R
 import com.locusable.admh.appText
-import com.locusable.admh.data.settings.FullAccessPreferences
+import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.data.settings.AgentExecutionPreferences
 import com.locusable.admh.ui.components.AppDialog
+import kotlinx.coroutines.launch
+
+private enum class ExecutionOption(val title: Int, val description: Int, val confirmation: Int, val warning: Int) {
+    DANGEROUS(R.string.dangerous_operations, R.string.dangerous_operations_hint, R.string.dangerous_operations_confirm,
+        R.string.dangerous_operations_hint),
+    AUTOMATIC(R.string.automatic_execution, R.string.automatic_execution_hint, R.string.automatic_execution_confirm,
+        R.string.automatic_execution_warning),
+}
 
 @Composable
 internal fun DangerZone() {
     val context = LocalContext.current
-    var fullAccess by remember(context) { mutableStateOf(FullAccessPreferences.enabled(context)) }
-    var confirming by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var dangerous by remember(context) { mutableStateOf(AgentExecutionPreferences.allowsDangerousOperations(context)) }
+    var automatic by remember(context) { mutableStateOf(AgentExecutionPreferences.isAutomatic(context)) }
+    var confirming by remember { mutableStateOf<ExecutionOption?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    fun set(option: ExecutionOption, enabled: Boolean) {
+        saving = true
+        scope.launch {
+            try {
+                when (option) {
+                    ExecutionOption.DANGEROUS -> {
+                        SessionStore.locked(context) { AgentExecutionPreferences.setDangerousOperations(context, enabled) }
+                        dangerous = enabled
+                    }
+                    ExecutionOption.AUTOMATIC -> {
+                        SessionStore.setAutomaticChatExecution(context, enabled)
+                        automatic = enabled
+                    }
+                }
+            } finally {
+                saving = false
+            }
+        }
+    }
     val colors = MaterialTheme.colorScheme
+    val switches = SwitchDefaults.colors(checkedTrackColor = colors.error, checkedThumbColor = colors.onError)
     Column {
         Text(appText(R.string.settings_danger_zone),
             modifier = Modifier.padding(start = 16.dp, bottom = 8.dp).semantics { heading() },
             style = MaterialTheme.typography.titleSmall,
             color = colors.error)
         SettingsGroup {
-            OptionSwitch(appText(R.string.full_access), appText(R.string.full_access_hint), fullAccess,
-                colors = SwitchDefaults.colors(checkedTrackColor = colors.error, checkedThumbColor = colors.onError),
-            ) { enabled ->
-                if (enabled) confirming = true
-                else {
-                    FullAccessPreferences.setEnabled(context, false)
-                    fullAccess = false
+            for (option in ExecutionOption.entries) {
+                OptionSwitch(appText(option.title), appText(option.description),
+                    if (option == ExecutionOption.DANGEROUS) dangerous else automatic, enabled = !saving, colors = switches,
+                ) { enabled ->
+                    if (enabled) confirming = option else set(option, false)
                 }
             }
         }
     }
-    if (confirming) AppDialog(
-        title = appText(R.string.full_access_confirm_title),
-        onDismissRequest = { confirming = false },
-        text = { Text(appText(R.string.full_access_hint)) },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    FullAccessPreferences.setEnabled(context, true)
-                    fullAccess = true
-                    confirming = false
-                },
-                colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-            ) { Text(appText(R.string.full_access_confirm_action)) }
-        },
-        dismissButton = { TextButton(onClick = { confirming = false }) { Text(appText(R.string.cancel)) } },
-    )
+    confirming?.let { option ->
+        AppDialog(
+            title = appText(option.confirmation),
+            onDismissRequest = { confirming = null },
+            text = { Text(appText(option.warning)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirming = null
+                        set(option, true)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                ) { Text(appText(R.string.agent_setting_enable)) }
+            },
+            dismissButton = { TextButton(onClick = { confirming = null }) { Text(appText(R.string.cancel)) } },
+        )
+    }
 }

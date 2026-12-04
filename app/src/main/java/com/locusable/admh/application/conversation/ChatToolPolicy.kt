@@ -1,7 +1,11 @@
 package com.locusable.admh.application.conversation
 
+import com.locusable.admh.R
+import com.locusable.admh.appText
 import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.data.session.ToolResult
 import org.json.JSONArray
+import org.json.JSONObject
 
 internal object ChatToolPolicy {
     private val conversationControls = setOf("skill", "ask_user", "update_task", "finish", "cancel_task", "pause_for_budget")
@@ -15,19 +19,26 @@ internal object ChatToolPolicy {
 
     fun isWrite(name: String): Boolean = name in writes
 
+    fun dangerousOperationDenied(): ToolResult = ToolResult(JSONObject().put("status", "denied")
+        .put("reason", "dangerous_operations_disabled").put("message", appText(R.string.chat_dangerous_operation_skipped)))
+
     fun mayPruneActiveResult(name: String, directWrites: Boolean): Boolean = name in readResults &&
         (!directWrites || (name != "read_note" && name != "read_memory"))
 }
 
 internal object ChatTurnBudget {
-    const val TOOL_ROUNDS = 8
+    const val TOOL_ROUNDS = 64
     const val PAGE_SIZE = 12
-    // Some compatible providers batch calls despite parallel_tool_calls=false. Leave room for the
-    // last accepted batch (up to 16) and the checkpoint before the shared loop's 50-step limit.
-    private const val TOOL_EXECUTIONS = 32
+    const val TOOL_EXECUTIONS = 256
+    // An accepted provider batch must have room to finish before the summary checkpoint.
+    const val LOOP_STEP_LIMIT = TOOL_EXECUTIONS + SessionStore.MAX_CALLS_PER_DECISION + 1
 
-    // Only new user input or an explicit resume replenishes the model-round budget.
-    fun exhausted(history: JSONArray): Boolean {
+    data class Usage(val decisions: Int, val executions: Int) {
+        val exhausted: Boolean get() = decisions >= TOOL_ROUNDS || executions >= TOOL_EXECUTIONS
+    }
+
+    // Only new user input or an explicit resume replenishes the budget.
+    fun usage(history: JSONArray): Usage {
         var decisions = 0
         var executions = 0
         for (index in history.length() - 1 downTo 0) {
@@ -37,8 +48,7 @@ internal object ChatTurnBudget {
             val repeated = event.optBoolean(SessionStore.REPEATED_MODEL_ROUND)
             if (event.has("requestContext") || event.has("requestContextPosition") || repeated) decisions++
             if (role == "tool" || repeated) executions++
-            if (decisions >= TOOL_ROUNDS || executions >= TOOL_EXECUTIONS) return true
         }
-        return false
+        return Usage(decisions, executions)
     }
 }

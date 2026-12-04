@@ -2,6 +2,9 @@ package com.locusable.admh.data.session
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import com.locusable.admh.R
+import com.locusable.admh.appText
+import com.locusable.admh.data.settings.AgentExecutionPreferences
 import com.locusable.admh.agent.AgentTranscript
 import com.locusable.admh.agent.RunState
 import com.locusable.admh.agent.SessionContext
@@ -34,6 +37,7 @@ internal data class SessionMessage(val text: String, val fromUser: Boolean, val 
 internal object SessionStore {
     // Also stays set while a budget continuation is running, so a failed/offline request can pause again.
     private const val CONTINUATION = "chatBudgetContinuation"
+    const val MAX_CALLS_PER_DECISION = 16
     const val CHAT_BUDGET_RESUMED = "chat_budget_resumed"
     const val REPEATED_MODEL_ROUND = "repeated_model_round"
 
@@ -42,6 +46,7 @@ internal object SessionStore {
     }
 
     private fun resumableLocked(context: Context, db: SQLiteDatabase, source: CardRecord): Pair<JSONObject, AgentRun>? {
+        if (AgentExecutionPreferences.isAutomatic(context)) return null
         val root = RecordStorage.metadata(context, source.id) ?: return null
         if (root.optInt("revision") != source.revision || root.optString("aiState") != "needs_confirmation" ||
             root.optBoolean("archived") || root.optBoolean("harnessListening")) return null
@@ -67,6 +72,27 @@ internal object SessionStore {
             RecordStorage.markChanged(context, source.id)
             true
         }
+    }
+
+    suspend fun setAutomaticChatExecution(context: Context, enabled: Boolean) = locked(context) { db ->
+        if (enabled) db.inTransaction {
+            val session = currentSessionLocked(context) ?: return@inTransaction
+            val ids = db.rawQuery("SELECT source_id FROM harness_run WHERE session_id=? AND state IN ('WAITING_USER','PAUSED')",
+                arrayOf(session)).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+            for (id in ids) {
+                val root = RecordStorage.metadata(context, id) ?: continue
+                val run = findLocked(db, id) ?: continue
+                if (root.optString("aiState") == "needs_confirmation" && root.optInt("revision") == run.sourceRevision &&
+                    !root.optBoolean("archived") && !root.optBoolean("harnessListening")) stopWaitingForAutomationLocked(context, db, run)
+            }
+        }
+        AgentExecutionPreferences.setAutomatic(context, enabled)
+    }
+
+    fun stopWaitingForAutomationLocked(context: Context, db: SQLiteDatabase, run: AgentRun) {
+        val message = appText(R.string.chat_automatic_cleared_checkpoint)
+        resolvePendingLocked(db, run, "cancelled", message)
+        settleLocked(context, db, run, RunState.CANCELLED, message)
     }
 
     private fun closedAt(context: Context): Long = com.locusable.admh.data.settings.StoragePreferences.get(context, "harness_sessions")
@@ -208,7 +234,7 @@ internal object SessionStore {
         db.inTransaction {
             requireActiveLocked(context, db, run)
             val calls = response.getJSONArray("calls")
-            require(calls.length() in 1..16)
+            require(calls.length() in 1..MAX_CALLS_PER_DECISION)
             val ids = mutableSetOf<String>()
             val inserted = mutableSetOf<String>()
             for (index in 0 until calls.length()) {
@@ -300,7 +326,9 @@ internal object SessionStore {
             val existing = findLocked(db, source.id)
             val active = existing?.takeIf { it.state == RunState.RUNNING && it.sourceRevision == source.revision }
                 ?: attachLocked(context, db, source)
-            settleLocked(context, db, active, RunState.PAUSED, reason, reasoningSummary = reasoningSummary)
+            val automatic = AgentExecutionPreferences.isAutomatic(context)
+            settleLocked(context, db, active, if (automatic) RunState.FAILED else RunState.PAUSED,
+                if (automatic) appText(R.string.chat_automatic_interrupted) else reason, reasoningSummary = reasoningSummary)
         }
     }
 
@@ -315,7 +343,7 @@ internal object SessionStore {
             root.put("aiState", "pending")
             RecordStorage.persist(context, source.id, root)
             val run = attachLocked(context, db, checkNotNull(RecordStorage.read(context, source.id)))
-            val continuing = isContinuing(context, run)
+            val continuing = isContinuing(context, run) && !AgentExecutionPreferences.isAutomatic(context)
             settleLocked(context, db, run, if (continuing) RunState.PAUSED else RunState.COMPLETED, message,
                 responseCompleted = false)
         }
@@ -331,7 +359,7 @@ internal object SessionStore {
         retryable: Boolean = true): RunState = locked(context) { db ->
         db.inTransaction {
             val active = requireActiveLocked(context, db, run)
-            val canResume = retryable && isContinuing(context, active)
+            val canResume = retryable && !AgentExecutionPreferences.isAutomatic(context) && isContinuing(context, active)
             val state = if (canResume) RunState.PAUSED else RunState.FAILED
             settleLocked(context, db, active, state, message, reasoningSummary = reasoningSummary)
             state
@@ -356,6 +384,7 @@ internal object SessionStore {
         val toolSteps = completedStepsLocked(db, run)
         val root = checkNotNull(RecordStorage.metadata(context, run.sourceId))
         val waiting = state in setOf(RunState.WAITING_USER, RunState.PAUSED)
+        if (!waiting && AgentExecutionPreferences.isAutomatic(context)) resolvePendingLocked(db, run, "cancelled", message)
         val confirmation = if (!waiting) root.optJSONObject("operationConfirmation")?.optString("callId")
             ?: root.optJSONObject("intakeReview")?.optString("questionId")?.substringAfter(':', "") else null
         if (!waiting && confirmation != null) db.execSQL("UPDATE harness_run SET proposal = NULL WHERE id = ?", arrayOf(run.id))

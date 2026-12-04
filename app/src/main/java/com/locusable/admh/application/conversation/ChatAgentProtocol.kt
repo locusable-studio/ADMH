@@ -146,6 +146,8 @@ internal object ChatAgentProtocol {
         queryContext: JSONObject = JSONObject(),
         longTermMemory: String = "",
         task: JSONObject = JSONObject(),
+        automatic: Boolean = false,
+        dangerousOperations: Boolean = false,
     ): JSONObject = JSONObject()
         .put("model", config.model.trim()).put("store", false)
         .put("max_output_tokens", com.locusable.admh.agent.ContextTokens.CHAT_OUTPUT_TOKENS)
@@ -154,7 +156,7 @@ internal object ChatAgentProtocol {
         .apply { if (!finalAnswer) put("parallel_tool_calls", false) }
         .put("include", JSONArray().put("reasoning.encrypted_content"))
         .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), skills.catalog(),
-            finalAnswer = finalAnswer))
+            finalAnswer = finalAnswer, automatic = automatic, dangerousOperations = dangerousOperations))
         .put("input", AgentTranscript.appendLongTermMemory(ResponsesCompatibility(config).input(history).apply {
             val timing = JSONObject(queryContext.toString())
                 .put("turn_local_time", java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString())

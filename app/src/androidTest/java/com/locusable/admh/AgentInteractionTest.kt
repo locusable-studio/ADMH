@@ -1,21 +1,41 @@
 package com.locusable.admh
 
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.test.core.app.ApplicationProvider
+import com.locusable.admh.data.RecordStorage
+import com.locusable.admh.data.settings.AgentExecutionPreferences
+import com.locusable.admh.ui.settings.DangerZone
+import java.nio.file.Files
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.locusable.admh.application.conversation.ConversationController.ResumeResult
 import com.locusable.admh.domain.conversation.ClarificationPrompt
 import com.locusable.admh.domain.conversation.ClarificationQuestion
 import com.locusable.admh.domain.conversation.ConversationToolStep
@@ -24,7 +44,9 @@ import com.locusable.admh.domain.conversation.QuestionReply
 import com.locusable.admh.ui.assistant.ClarificationCard
 import com.locusable.admh.ui.assistant.ConversationProcess
 import com.locusable.admh.ui.assistant.OperationApprovalPanel
+import com.locusable.admh.ui.assistant.PausedChatActions
 import com.locusable.admh.ui.theme.AdmhTheme
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -34,6 +56,46 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AgentInteractionTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun dangerZoneSwitchesConfirmAndPersistIndependently() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(app.cacheDir.toPath(), "danger-zone-").toFile()
+        val context = object : ContextWrapper(app) { override fun getFilesDir() = root }
+        try {
+            compose.setContent {
+                AdmhTheme { CompositionLocalProvider(LocalContext provides context) { DangerZone() } }
+            }
+            fun awaitSwitch(label: Int, state: ToggleableState) {
+                val matcher = hasText(appText(label)) and isEnabled() and
+                    SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, state)
+                compose.waitUntil(5_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().size == 1 }
+            }
+            val dangerous = compose.onNodeWithText(appText(R.string.dangerous_operations))
+            val automatic = compose.onNodeWithText(appText(R.string.automatic_execution))
+            dangerous.assertIsOff()
+            automatic.assertIsOff().performClick()
+            compose.onNodeWithText(appText(R.string.automatic_execution_confirm)).assertIsDisplayed()
+            compose.onNodeWithText(appText(R.string.cancel)).performClick()
+            automatic.assertIsOff().performClick()
+            compose.onNodeWithText(appText(R.string.agent_setting_enable)).performClick()
+            awaitSwitch(R.string.automatic_execution, ToggleableState.On)
+            assertEquals(true, AgentExecutionPreferences.isAutomatic(context))
+            assertEquals(false, AgentExecutionPreferences.allowsDangerousOperations(context))
+            dangerous.assertIsOff().performClick()
+            compose.onNodeWithText(appText(R.string.dangerous_operations_confirm)).assertIsDisplayed()
+            compose.onNodeWithText(appText(R.string.agent_setting_enable)).performClick()
+            awaitSwitch(R.string.dangerous_operations, ToggleableState.On)
+            assertEquals(true, AgentExecutionPreferences.allowsDangerousOperations(context))
+            automatic.assertIsOn().performClick()
+            awaitSwitch(R.string.automatic_execution, ToggleableState.Off)
+            assertEquals(false, AgentExecutionPreferences.isAutomatic(context))
+            assertEquals(true, AgentExecutionPreferences.allowsDangerousOperations(context))
+            dangerous.assertIsOn()
+        } finally {
+            RecordStorage.database(context).close()
+            root.deleteRecursively()
+        }
+    }
 
     @Test fun selectionAndSkipStayEditableUntilExplicitSubmit() {
         var submitted: List<QuestionReply>? = null
@@ -79,6 +141,83 @@ class AgentInteractionTest {
         compose.onNodeWithText(changes.last()).assertIsDisplayed()
         compose.onNodeWithTag("operation-approval-apply").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(true, decision) }
+    }
+
+    @Test fun successfulResumeLocksBothActionsUntilThePauseRevisionChanges() {
+        val revision = mutableStateOf(1)
+        val result = CompletableDeferred<ResumeResult>()
+        var resumes = 0
+        var ends = 0
+        compose.setContent {
+            AdmhTheme {
+                Column {
+                    PausedChatActions("task", revision.value, enabled = true,
+                        onResume = { resumes++; result.await() }, onEnd = { ends++ })
+                }
+            }
+        }
+        val resume = compose.onNodeWithTag("chat-resume-task")
+        val end = compose.onNodeWithTag("chat-end-task")
+        resume.performClick().assertIsNotEnabled()
+        end.assertIsNotEnabled()
+        compose.onNodeWithText(appText(R.string.chat_resuming_task)).assertIsDisplayed()
+
+        compose.runOnIdle { result.complete(ResumeResult.RESUMED) }
+        resume.assertIsNotEnabled().performTouchInput { click() }
+        end.assertIsNotEnabled().performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(1, resumes)
+            assertEquals(0, ends)
+            revision.value++
+        }
+        resume.assertIsEnabled()
+        end.assertIsEnabled()
+        compose.onNodeWithText(appText(R.string.chat_resume_task)).assertIsDisplayed()
+    }
+
+    @Test fun staleResumeLocksOldActionsWithoutShowingAnError() {
+        compose.setContent {
+            AdmhTheme {
+                Column {
+                    PausedChatActions("task", 1, enabled = true,
+                        onResume = { ResumeResult.STALE }, onEnd = {})
+                }
+            }
+        }
+        compose.onNodeWithTag("chat-resume-task").performClick().assertIsNotEnabled()
+        compose.onNodeWithTag("chat-end-task").assertIsNotEnabled()
+        compose.onNodeWithText(appText(R.string.chat_resume_failed)).assertDoesNotExist()
+        compose.onNodeWithText(appText(R.string.chat_resume_model_required)).assertDoesNotExist()
+    }
+
+    @Test fun genuineResumeFailuresShowDistinctErrorsAndAllowRetry() {
+        var attempts = 0
+        compose.setContent {
+            AdmhTheme {
+                Column {
+                    PausedChatActions("task", 1, enabled = true, onResume = {
+                        when (attempts++) {
+                            0 -> ResumeResult.MODEL_REQUIRED
+                            1 -> error("Resume failed")
+                            else -> ResumeResult.RESUMED
+                        }
+                    }, onEnd = {})
+                }
+            }
+        }
+        val resume = compose.onNodeWithTag("chat-resume-task")
+        val end = compose.onNodeWithTag("chat-end-task")
+        val modelError = compose.onNodeWithText(appText(R.string.chat_resume_model_required))
+        val resumeError = compose.onNodeWithText(appText(R.string.chat_resume_failed))
+        resume.performClick().assertIsEnabled()
+        end.assertIsEnabled()
+        modelError.assertIsDisplayed()
+        resume.performClick().assertIsEnabled()
+        end.assertIsEnabled()
+        modelError.assertDoesNotExist()
+        resumeError.assertIsDisplayed()
+        resume.performClick().assertIsNotEnabled()
+        resumeError.assertDoesNotExist()
     }
 
     @Test fun collapsedProcessShowsRunningToolAndExpandedRowsShowEachQuery() {
