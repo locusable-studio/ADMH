@@ -20,16 +20,22 @@ internal object ConversationHistory {
     fun page(db: SQLiteDatabase, session: String, before: Long = Long.MAX_VALUE, oldest: Long? = null): HistoryPage {
         val condition = if (oldest == null) "position<?" else "position>=?"
         val limit = if (oldest == null) "LIMIT ${PAGE_SIZE + 1}" else ""
-        val rows = db.rawQuery("SELECT position,payload FROM harness_event WHERE session_id=? AND $condition AND $visible ORDER BY position DESC $limit",
+        val rows = db.rawQuery("SELECT position,payload,run_id FROM harness_event WHERE session_id=? AND $condition AND $visible ORDER BY position DESC $limit",
             arrayOf(session, (oldest ?: before).toString())).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
+                    val position = cursor.getLong(0)
                     val event = JSONObject(cursor.getString(1))
+                    val runId = cursor.getString(2)
                     val fromUser = event.getString("role") == "user"
                     val text = event.getString("content")
-                    add(HistoryMessage(cursor.getLong(0), if (fromUser) userText(db, event, text) else text, fromUser,
+                    val steps = ConversationToolStep.read(event.optJSONArray("toolSteps")).map { step ->
+                        if (step.status != "awaiting_user") step
+                        else resolvedStep(db, session, runId, position, step)
+                    }
+                    add(HistoryMessage(position, if (fromUser) userText(db, event, text) else text, fromUser,
                         event.optLong("at"), event.optBoolean("responseCompleted"), event.optString("reasoningSummary"),
-                        ConversationToolStep.read(event.optJSONArray("toolSteps")), event.optString("processId")))
+                        steps, event.optString("processId")))
                 }
             }
         }
@@ -38,6 +44,48 @@ internal object ConversationHistory {
             "SELECT 1 FROM harness_event WHERE session_id=? AND position<? AND $visible LIMIT 1",
             arrayOf(session, oldest.toString())).use { it.moveToFirst() }
         return HistoryPage(selected.reversed(), hasOlder)
+    }
+
+    private fun resolvedStep(db: SQLiteDatabase, session: String, runId: String, position: Long,
+        step: ConversationToolStep): ConversationToolStep {
+        val callId = step.callId.ifBlank {
+            db.rawQuery("""
+                SELECT json_extract(payload, '$.callId') FROM harness_event
+                WHERE session_id=? AND position<? AND run_id=? AND json_extract(payload, '$.tool')=?
+                ORDER BY position DESC LIMIT 1
+            """.trimIndent(), arrayOf(session, position.toString(), runId, step.name)).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else ""
+            }
+        }
+        if (callId.isBlank()) return step
+        val status = db.rawQuery("""
+            SELECT CASE WHEN json_type(payload, '$.toolResolution')='object'
+                THEN json_extract(payload, '$.toolResolution.status') ELSE 'completed' END FROM harness_event
+            WHERE session_id=? AND position>? AND run_id=? AND (json_extract(payload, '$.toolResolution.callId')=?
+                OR json_extract(payload, '$.clarificationAnswer.questionId')=?)
+            ORDER BY position DESC LIMIT 1
+        """.trimIndent(), arrayOf(session, position.toString(), runId, callId,
+            if (step.name == "ask_user") "$runId:$callId" else "")).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        } ?: if (step.callId.isBlank() && step.name != "ask_user") legacyApprovalStatus(db, runId, callId) else null
+        return if (status == null) step else step.copy(status = status, resultCount = null)
+    }
+
+    private fun legacyApprovalStatus(db: SQLiteDatabase, runId: String, callId: String): String? {
+        val prefix = "authorization:$callId:"
+        return db.rawQuery("""
+            SELECT result FROM harness_call WHERE run_id=? AND name='authorized_changes' AND result IS NOT NULL
+                AND substr(call_id, 1, ?)=? AND length(call_id)>? AND substr(call_id, ?) NOT GLOB '*[^0-9]*'
+            ORDER BY sequence DESC LIMIT 1
+        """.trimIndent(), arrayOf(runId, prefix.length.toString(), prefix, prefix.length.toString(), (prefix.length + 1).toString())).use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            val result = JSONObject(cursor.getString(0))
+            when (result.optString("status")) {
+                "proposal_cancelled" -> if (result.optString("reason") == "授权已过期") "expired" else "cancelled"
+                "error", "conflict", "denied" -> "error"
+                else -> "completed"
+            }
+        }
     }
 
     fun userText(db: SQLiteDatabase, event: JSONObject, fallback: String): String {

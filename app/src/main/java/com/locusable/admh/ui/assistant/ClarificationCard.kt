@@ -53,14 +53,8 @@ internal fun ClarificationCard(
     val question = prompt.questions[page]
     val answer = answers[page]
     val last = page == prompt.questions.lastIndex
-    fun update(reply: QuestionReply): List<QuestionReply> {
-        val next = answers.toMutableList().apply { set(page, reply) }.toList()
-        answers = next
-        return next
-    }
-    fun submit(replies: List<QuestionReply>) {
-        val pending = replies.indexOfFirst { !it.skipped && it.selected.isEmpty() && it.custom.isBlank() }
-        if (pending >= 0) page = pending else onSubmit(replies)
+    fun update(reply: QuestionReply) {
+        answers = answers.toMutableList().apply { set(page, reply) }
     }
     Card(
         modifier.fillMaxWidth().testTag("clarification-card"),
@@ -78,42 +72,49 @@ internal fun ClarificationCard(
                     if (question.detail.isNotBlank()) {
                         ConversationMessageText(question.detail, fromUser = false, style = MaterialTheme.typography.bodyMedium)
                     }
-                    Column(
-                        modifier = if (question.multiple) Modifier else Modifier.selectableGroup(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        question.options.forEach { option ->
-                            ClarificationOption(option, option in answer.selected, question.multiple, enabled) {
-                                if (question.multiple) {
-                                    val selected = if (option in answer.selected) answer.selected - option else answer.selected + option
-                                    update(answer.copy(selected = selected, skipped = false))
-                                } else {
-                                    val next = update(QuestionReply(selected = listOf(option)))
-                                    if (last) submit(next) else page++
+                    if (answer.skipped) {
+                        Text(appText(R.string.question_skipped), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Column(
+                            modifier = if (question.multiple) Modifier else Modifier.selectableGroup(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            question.options.forEach { option ->
+                                ClarificationOption(option, option in answer.selected, question.multiple, enabled) {
+                                    if (question.multiple) {
+                                        val selected = if (option in answer.selected) answer.selected - option else answer.selected + option
+                                        update(answer.copy(selected = selected))
+                                    } else {
+                                        update(QuestionReply(selected = listOf(option)))
+                                    }
                                 }
                             }
                         }
+                        AppTextField(
+                            value = answer.custom,
+                            enabled = enabled,
+                            onValueChange = { text ->
+                                if (text.length <= 1000) {
+                                    update(QuestionReply(if (question.multiple) answer.selected else emptyList(), text))
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("clarification-custom"),
+                            placeholder = { Text(appText(R.string.question_custom)) },
+                            maxLines = 3,
+                        )
                     }
-                    AppTextField(
-                        value = answer.custom,
-                        onValueChange = { text ->
-                            if (enabled && text.length <= 1000) {
-                                update(QuestionReply(if (question.multiple) answer.selected else emptyList(), text))
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("clarification-custom"),
-                        placeholder = { Text(appText(R.string.question_custom)) },
-                        maxLines = 3,
-                    )
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
                 if (page > 0) TextButton(onClick = { page-- }, enabled = enabled) { Text(appText(R.string.question_previous)) }
-                TextButton(onClick = {
-                    val next = update(QuestionReply(skipped = true))
-                    if (last) submit(next) else page++
-                }, enabled = enabled && !answer.skipped) { Text(appText(R.string.question_skip)) }
-                Button(onClick = { if (last) submit(answers) else page++ },
+                TextButton(onClick = { update(answer.copy(skipped = !answer.skipped)) }, enabled = enabled) {
+                    Text(appText(if (answer.skipped) R.string.question_restore else R.string.question_skip))
+                }
+                Button(onClick = {
+                    if (last) onSubmit(answers.map { if (it.skipped) QuestionReply(skipped = true) else it }) else page++
+                },
+                    modifier = Modifier.testTag("clarification-next"),
                     shape = AppShapes.control,
                     enabled = enabled && (answer.skipped || answer.selected.isNotEmpty() || answer.custom.isNotBlank())) {
                     Text(appText(if (last) R.string.question_submit else R.string.question_next))

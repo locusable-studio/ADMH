@@ -27,35 +27,26 @@ internal data class AgentRun(
 )
 
 internal data class ToolResult(val output: JSONObject, val state: RunState = RunState.RUNNING, val message: String = "",
-    val clarificationOptions: List<String> = emptyList(), val questions: JSONArray? = null, val reasoningSummary: String = "",
-    val toolSteps: List<ConversationToolStep> = emptyList(), val canResume: Boolean = false)
+    val clarificationOptions: List<String> = emptyList(), val questions: JSONArray? = null, val reasoningSummary: String = "")
 internal data class SessionMessage(val text: String, val fromUser: Boolean, val references: List<NoteReference> = emptyList())
 
 /** All methods ending in Locked run under RecordStorage.mutex. */
 internal object SessionStore {
-    private const val WRITE_ACCESS = "chatWriteAllowed"
     // Also stays set while a budget continuation is running, so a failed/offline request can pause again.
     private const val CONTINUATION = "chatBudgetContinuation"
     const val CHAT_BUDGET_RESUMED = "chat_budget_resumed"
     const val REPEATED_MODEL_ROUND = "repeated_model_round"
 
-    // Authority is app-owned metadata for the current input, never a model argument or task field.
-    fun setWriteAccess(input: JSONObject, allowed: Boolean) {
+    fun clearChatContinuation(input: JSONObject) {
         input.remove(CONTINUATION)
-        if (allowed) input.put(WRITE_ACCESS, true) else input.remove(WRITE_ACCESS)
-    }
-
-    suspend fun allowsWrites(context: Context, run: AgentRun): Boolean = locked(context) { db ->
-        requireActiveLocked(context, db, run)
-        RecordStorage.metadata(context, run.sourceId)?.opt(WRITE_ACCESS) == true
     }
 
     private fun resumableLocked(context: Context, db: SQLiteDatabase, source: CardRecord): Pair<JSONObject, AgentRun>? {
         val root = RecordStorage.metadata(context, source.id) ?: return null
         if (root.optInt("revision") != source.revision || root.optString("aiState") != "needs_confirmation" ||
-            root.optBoolean("archived") || !root.optBoolean(CONTINUATION)) return null
+            root.optBoolean("archived") || root.optBoolean("harnessListening")) return null
         val run = findLocked(db, source.id) ?: return null
-        if (run.state != RunState.PAUSED || run.sourceRevision != source.revision || run.proposal != null ||
+        if (run.state != RunState.PAUSED || run.sourceRevision != source.revision ||
             !sessionOpenLocked(context, db, run.sessionId)) return null
         return root to run
     }
@@ -68,7 +59,7 @@ internal object SessionStore {
         db.inTransaction {
             val (root, run) = resumableLocked(context, db, source) ?: return@inTransaction false
             root.remove("intakeReview")
-            root.put("aiState", "pending").put("revision", source.revision + 1)
+            root.put("aiState", "pending").put("revision", source.revision + 1).put(CONTINUATION, true)
             RecordStorage.persist(context, source.id, root)
             appendLocked(db, run.sessionId, run.id, JSONObject().put("role", "system")
                 .put(CHAT_BUDGET_RESUMED, true)
@@ -265,6 +256,8 @@ internal object SessionStore {
     }
 
     suspend fun execute(context: Context, run: AgentRun, call: ToolCall,
+        displayStep: ((JSONObject) -> ConversationToolStep?)? = null,
+        resolvesCallId: String? = null,
         action: (SQLiteDatabase, AgentRun) -> ToolResult): ToolResult = locked(context) { db ->
         db.inTransaction {
             val active = requireActiveLocked(context, db, run)
@@ -276,25 +269,44 @@ internal object SessionStore {
             if (saved != null) return@inTransaction ToolResult(JSONObject(saved))
             val result = action(db, active)
             db.execSQL("UPDATE harness_call SET result = ? WHERE run_id = ? AND call_id = ?", arrayOf(result.output.toString(), run.id, call.id))
-            appendLocked(db, run.sessionId, run.id, AgentTranscript.toolResult(call.id, call.name, result.output))
+            val receipt = AgentTranscript.toolResult(call.id, call.name, result.output)
+            displayStep?.invoke(result.output)?.let {
+                receipt.put("toolStep", it.copy(callId = call.id).json()).put("toolStepRevision", active.sourceRevision)
+            }
+            if (resolvesCallId != null) {
+                val status = when (result.output.optString("status")) {
+                    "proposal_cancelled" -> if (result.output.optString("reason") == "expired") "expired" else "cancelled"
+                    "expired" -> "expired"
+                    "error", "conflict", "denied" -> "error"
+                    else -> "completed"
+                }
+                receipt.put("toolResolution", JSONObject().put("callId", resolvesCallId).put("status", status))
+            }
+            appendLocked(db, run.sessionId, run.id, receipt)
             if (result.state != RunState.RUNNING)
                 settleLocked(context, db, active, result.state, result.message, result.clarificationOptions,
                     questionId = if (call.name == "ask_user") "${run.id}:${call.id}" else null, questions = result.questions,
-                    reasoningSummary = result.reasoningSummary, toolSteps = result.toolSteps, canResume = result.canResume)
+                    reasoningSummary = result.reasoningSummary)
+            else if (resolvesCallId != null) RecordStorage.markChanged(context, run.sourceId)
             result
         }
     }
 
-    suspend fun pause(context: Context, run: AgentRun, reason: String) = locked(context) { db ->
+    suspend fun pause(context: Context, source: CardRecord, reason: String, reasoningSummary: String = "") = locked(context) { db ->
         db.inTransaction {
-            val active = requireActiveLocked(context, db, run)
-            settleLocked(context, db, active, RunState.PAUSED, reason,
-                canResume = isContinuing(context, active))
+            val root = RecordStorage.metadata(context, source.id) ?: return@inTransaction
+            if (root.optInt("revision") != source.revision || root.optString("aiState") != "pending" ||
+                root.optBoolean("archived") || !sessionOpenLocked(context, db, source.agentSessionId)) return@inTransaction
+            val existing = findLocked(db, source.id)
+            val active = existing?.takeIf { it.state == RunState.RUNNING && it.sourceRevision == source.revision }
+                ?: attachLocked(context, db, source)
+            settleLocked(context, db, active, RunState.PAUSED, reason, reasoningSummary = reasoningSummary)
         }
     }
 
-    private fun isContinuing(context: Context, run: AgentRun): Boolean = run.proposal == null &&
-        RecordStorage.metadata(context, run.sourceId)?.optBoolean(CONTINUATION) == true
+    private fun isContinuing(context: Context, run: AgentRun): Boolean =
+        RecordStorage.metadata(context, run.sourceId)?.optBoolean(CONTINUATION) == true ||
+            run.proposal?.let { run.inputCount > it.getInt("input_count") } == true
 
     suspend fun finishInput(context: Context, source: CardRecord, message: String) = locked(context) { db ->
         db.inTransaction {
@@ -305,7 +317,7 @@ internal object SessionStore {
             val run = attachLocked(context, db, checkNotNull(RecordStorage.read(context, source.id)))
             val continuing = isContinuing(context, run)
             settleLocked(context, db, run, if (continuing) RunState.PAUSED else RunState.COMPLETED, message,
-                responseCompleted = false, canResume = continuing)
+                responseCompleted = false)
         }
     }
 
@@ -315,14 +327,23 @@ internal object SessionStore {
         }
     }
 
-    suspend fun fail(context: Context, run: AgentRun, message: String): RunState = locked(context) { db ->
+    suspend fun fail(context: Context, run: AgentRun, message: String, reasoningSummary: String = "",
+        retryable: Boolean = true): RunState = locked(context) { db ->
         db.inTransaction {
             val active = requireActiveLocked(context, db, run)
-            val continuing = isContinuing(context, active)
-            val state = if (continuing) RunState.PAUSED else RunState.FAILED
-            settleLocked(context, db, active, state, message, canResume = continuing)
+            val canResume = retryable && isContinuing(context, active)
+            val state = if (canResume) RunState.PAUSED else RunState.FAILED
+            settleLocked(context, db, active, state, message, reasoningSummary = reasoningSummary)
             state
         }
+    }
+
+    private fun completedStepsLocked(db: SQLiteDatabase, run: AgentRun): List<ConversationToolStep> = db.rawQuery("""
+        SELECT json_extract(payload, '$.toolStep') FROM harness_event
+        WHERE session_id=? AND run_id=? AND json_extract(payload, '$.toolStepRevision')=CAST(? AS INTEGER)
+        ORDER BY position
+    """.trimIndent(), arrayOf(run.sessionId, run.id, run.sourceRevision.toString())).use { cursor ->
+        buildList { while (cursor.moveToNext()) add(ConversationToolStep.fromJson(JSONObject(cursor.getString(0)))) }
     }
 
     fun settleLocked(context: Context, db: SQLiteDatabase, run: AgentRun, state: RunState, message: String,
@@ -331,17 +352,18 @@ internal object SessionStore {
         questions: JSONArray? = null,
         responseCompleted: Boolean = state == RunState.COMPLETED || state == RunState.WAITING_USER,
         reasoningSummary: String = "",
-        toolSteps: List<ConversationToolStep> = emptyList(),
-        canResume: Boolean = false,
     ) {
-        require(!canResume || state == RunState.PAUSED)
+        val toolSteps = completedStepsLocked(db, run)
         val root = checkNotNull(RecordStorage.metadata(context, run.sourceId))
         val waiting = state in setOf(RunState.WAITING_USER, RunState.PAUSED)
+        val confirmation = if (!waiting) root.optJSONObject("operationConfirmation")?.optString("callId")
+            ?: root.optJSONObject("intakeReview")?.optString("questionId")?.substringAfter(':', "") else null
+        if (!waiting && confirmation != null) db.execSQL("UPDATE harness_run SET proposal = NULL WHERE id = ?", arrayOf(run.id))
         root.put("aiState", if (waiting) "needs_confirmation" else "ready")
             .put("archived", !waiting).put("conversationOnly", !waiting)
             .put("vectorEligible", false).put("revision", root.optInt("revision") + 1)
             .put("executionResult", message).put("aiError", "")
-        if (canResume) root.put(CONTINUATION, true) else root.remove(CONTINUATION)
+        if (state != RunState.PAUSED) clearChatContinuation(root)
         if (waiting) root.put("intakeReview", JSONObject().put("question", message).put("issue", "other").apply {
             if (state == RunState.WAITING_USER && questionId != null) {
                 put("questionId", questionId)
@@ -350,7 +372,6 @@ internal object SessionStore {
             }
         })
         else {
-            setWriteAccess(root, false)
             root.remove("intakeReview")
             root.remove("operationConfirmation")
             root.remove("harnessListening")
@@ -360,9 +381,13 @@ internal object SessionStore {
             arrayOf(state.name, root.getInt("revision"), System.currentTimeMillis(), run.id))
         if (message.isNotBlank() || toolSteps.isNotEmpty()) appendLocked(db, run.sessionId, run.id, JSONObject()
             .put("role", "assistant").put("content", message).put("responseCompleted", responseCompleted && message.isNotBlank()).apply {
+                if (!waiting) put("taskEnded", true)
                 if (reasoningSummary.isNotBlank() || toolSteps.isNotEmpty()) put("processId", "${run.sourceId}:${run.sourceRevision}")
                 if (reasoningSummary.isNotBlank()) put("reasoningSummary", reasoningSummary)
                 if (toolSteps.isNotEmpty()) put("toolSteps", JSONArray(toolSteps.map(ConversationToolStep::json)))
+                if (!confirmation.isNullOrBlank()) {
+                    put("toolResolution", JSONObject().put("callId", confirmation).put("status", "cancelled"))
+                }
             })
         RecordStorage.markChanged(context, run.sourceId)
     }

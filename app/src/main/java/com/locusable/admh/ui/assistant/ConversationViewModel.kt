@@ -24,6 +24,6 @@ class ConversationViewModel internal constructor(application: Application, conte
     internal suspend fun cancelTask(record: CardRecord) = controller.cancelTask(record)
     internal suspend fun resumeTask(record: CardRecord) = controller.resumeTask(record)
     internal suspend fun sendText(text: String, turnId: String = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}",
-        answer: ClarificationAnswer? = null, allowChatWrites: Boolean = false,
-    ) = controller.sendText(text, turnId, answer, allowChatWrites)
+        answer: ClarificationAnswer? = null,
+    ) = controller.sendText(text, turnId, answer)
 }

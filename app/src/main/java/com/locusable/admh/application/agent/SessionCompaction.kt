@@ -55,6 +55,9 @@ internal object SessionCompaction {
         return nodes
     }
 
+    fun isContextLimit(error: Exception): Boolean = error is RequestContextLimitException ||
+        error is AiHttpException && error.code == "context_length_exceeded"
+
     suspend fun complete(
         log: JSONArray,
         request: (JSONArray) -> JSONObject,
@@ -68,8 +71,7 @@ internal object SessionCompaction {
         return try {
             call(body)
         } catch (error: Exception) {
-            if (error !is RequestContextLimitException &&
-                (error !is AiHttpException || error.code != "context_length_exceeded")) throw error
+            if (!isContextLimit(error)) throw error
             val before = log.length()
             val retry = prepare(log, request, persist, summarize, preserveActiveTurn, pruneOnOverflow, overflow = true)
             if ((before until log.length()).none { log.getJSONObject(it).has("surface_replace") }) throw error
@@ -112,13 +114,13 @@ internal object SessionCompaction {
         }
 
         fun activeUser(): Int = nodes.indexOfLast { it.message.optString("role") == "user" &&
-            !log.getJSONObject(it.position).has("surface_replace") }
+            it.message.optJSONObject("clarificationAnswer") == null && !log.getJSONObject(it.position).has("surface_replace") }
 
         fun historicalEnd(): Int {
             if (!preserveActiveTurn) return nodes.size
             val activeUser = activeUser()
             return nodes.take(if (activeUser >= 0) activeUser else nodes.size)
-                .indexOfLast { it.message.optBoolean("responseCompleted") } + 1
+                .indexOfLast { it.message.optBoolean("taskEnded") || it.message.optBoolean("responseCompleted") } + 1
         }
 
         suspend fun prune(index: Int, keepHead: Int, keepTail: Int, minimum: Int) {

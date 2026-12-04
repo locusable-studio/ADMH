@@ -59,7 +59,6 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         com.locusable.admh.capture.canToggleMemoryCapture(context)
     }
     var input by rememberSaveable { mutableStateOf("") }
-    var allowChatWrites by rememberSaveable(content.historySession) { mutableStateOf(false) }
     var showLongTermMemory by rememberSaveable { mutableStateOf(false) }
     if (showLongTermMemory) ConversationMemoryDialog { showLongTermMemory = false }
     var inputQuestionId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -161,7 +160,6 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                     if (resume) followSentConversation = true
                     else {
                         // Keep any unsent draft, but detach it from the terminated question and its scope.
-                        allowChatWrites = false
                         inputQuestionId = null
                         inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
                     }
@@ -193,14 +191,12 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             else inputQuestionId ?: content.clarification?.id
         val answer = questionId?.let { ClarificationAnswer(it, selected = option != null || approve != null, approve = approve, replies = replies) }
         val turnId = if (option == null && approve == null && replies == null) inputId else "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
-        val allowWrites = answer == null && allowChatWrites
         sending = true
         sendFailed = false
         taskActionError = null
         scope.launch {
             try {
-                if (voice.sendText(text, turnId, answer, allowChatWrites = allowWrites)) {
-                    allowChatWrites = false
+                if (voice.sendText(text, turnId, answer)) {
                     vibrateChatFeedback(view, durationMillis = 32)
                     sentTurnAt = turnId.substringBefore('-').toLongOrNull()
                     followSentConversation = true
@@ -227,6 +223,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         val inputLines = if (maxHeight < 360.dp) 2 else 4
         val compactComposer = typing && maxHeight < 220.dp
         val clarificationMaxHeight = maxHeight * 0.8f
+        val approvalListHeight = maxHeight * 0.5f
         Column(Modifier.fillMaxSize().testTag("agent-home"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!compactComposer) SettingsPageTitle(appText(R.string.app_name), actions = {
                 IconButton(onClick = { closeVoiceInput(); showLongTermMemory = true }) {
@@ -370,15 +367,6 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             voiceError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
             if (sendFailed) Text(appText(R.string.chat_send_failed), color = MaterialTheme.colorScheme.error)
             taskActionError?.let { Text(appText(it), color = MaterialTheme.colorScheme.error) }
-            if (approval == null && content.clarification == null && !canResume && !running && !voiceInputOpen) {
-                FilterChip(
-                    selected = allowChatWrites,
-                    onClick = { allowChatWrites = !allowChatWrites },
-                    enabled = content.loaded && !sending && !cancelling,
-                    label = { Text(appText(R.string.chat_allow_changes)) },
-                    modifier = Modifier.testTag("chat-allow-changes"),
-                )
-            }
             if (!canResume && approval == null && content.clarification != null && current != null) {
                 TextButton(onClick = { taskAction(current, resume = false) }, enabled = !sending && !cancelling,
                     modifier = Modifier.testTag("chat-end-task")) { Text(appText(R.string.chat_end_task)) }
@@ -391,7 +379,11 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                         modifier = Modifier.testTag("chat-end-task")) { Text(appText(R.string.chat_end_task)) }
                 }
             } else if (approval != null) {
-                OperationApprovalPanel(approval, enabled = !sending && !cancelling) { send(approve = it) }
+                key(approval.id) {
+                    OperationApprovalPanel(approval, enabled = !sending && !cancelling, maxListHeight = approvalListHeight) {
+                        send(approve = it)
+                    }
+                }
             } else if (questionnaire != null) {
                 key(questionnaire.id) {
                     ClarificationCard(

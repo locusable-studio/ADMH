@@ -37,24 +37,30 @@ internal class ConversationController(private val recordsContext: Context) {
             val sessionMessages = (page?.messages ?: ConversationCoordinator.sessionMessages(recordsContext, conversation))
                 .map { ConversationMessage(it.text, it.fromUser, it.references, it.key, it.at, it.reasoningSummary, it.toolSteps, it.processId) }
             val canResume = conversation?.aiState == "needs_confirmation" && SessionStore.canResumeChat(recordsContext, conversation)
+            val issue = conversation?.let { ConversationCoordinator.conversationIssue(recordsContext, it.id) }.orEmpty()
+            val approval = conversation?.let { ConversationCoordinator.operationApproval(recordsContext, it) }
+            val clarification = conversation?.let { ConversationCoordinator.clarification(recordsContext, it) }
+            val last = sessionMessages.lastOrNull()
+            val awaitingQuestion = !canResume && conversation?.aiState == "needs_confirmation" && last?.fromUser == false &&
+                last?.text == issue
+            val displayedMessages = if (awaitingQuestion && last != null) {
+                sessionMessages.dropLast(1) + listOfNotNull(last.takeIf { it.toolSteps.isNotEmpty() || it.reasoningSummary.isNotBlank() }
+                    ?.copy(text = ""))
+            } else sessionMessages
             AssistantContentState(
                 conversation,
-                conversation?.let { ConversationCoordinator.conversationIssue(recordsContext, it.id) }.orEmpty(),
+                issue,
                 canResume = canResume,
-                approval = conversation?.let { ConversationCoordinator.operationApproval(recordsContext, it) },
+                approval = approval,
                 loaded = true,
                 harness = conversation != null || sessionMessages.isNotEmpty(),
                 historySession = page?.session,
                 oldestMessage = page?.oldest,
                 hasOlderMessages = page?.hasOlder == true,
                 completedReplyTo = page?.completedReplyTo,
-                clarification = conversation?.let { ConversationCoordinator.clarification(recordsContext, it) },
-                completedMessages = if (conversation == null) sessionMessages else emptyList(),
-                conversationMessages = if (conversation == null) emptyList() else {
-                    val question = ConversationCoordinator.conversationIssue(recordsContext, conversation.id)
-                    if (!canResume && sessionMessages.lastOrNull()?.let { !it.fromUser && it.text == question } == true) sessionMessages.dropLast(1)
-                    else sessionMessages
-                },
+                clarification = clarification,
+                completedMessages = if (conversation == null) displayedMessages else emptyList(),
+                conversationMessages = if (conversation == null) emptyList() else displayedMessages,
             )
         } catch (error: CancellationException) {
             throw error
@@ -71,12 +77,16 @@ internal class ConversationController(private val recordsContext: Context) {
     }
 
     internal suspend fun resumeTask(record: com.locusable.admh.domain.card.CardRecord): Boolean {
-        if (!AiSettings.ready(recordsContext) || !SessionStore.resumeChat(recordsContext, record)) return false
-        IntakeWorker.enqueue(recordsContext, record.id, replace = true)
-        return true
+        if (!AiSettings.ready(recordsContext)) return false
+        currentCoroutineContext().ensureActive()
+        return withContext(NonCancellable) {
+            if (!SessionStore.resumeChat(recordsContext, record)) return@withContext false
+            IntakeWorker.enqueue(recordsContext, record.id, replace = true)
+            true
+        }
     }
     internal suspend fun sendText(text: String, turnId: String = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}",
-        answer: ClarificationAnswer? = null, allowChatWrites: Boolean = false,
+        answer: ClarificationAnswer? = null,
     ): Boolean = withContext(Dispatchers.IO) {
         require(text.isNotBlank() && text.length <= 12_000)
         val existing = CardRepository.get(recordsContext, turnId)
@@ -96,9 +106,9 @@ internal class ConversationController(private val recordsContext: Context) {
         try {
             val saved = if (current?.agentSessionId?.isNotBlank() == true)
                 ConversationCoordinator.appendConversation(recordsContext, current.id, current.revision, id, floatArrayOf(0f), text,
-                    answer = answer, typedInput = true, allowChatWrites = allowChatWrites)
+                    answer = answer, typedInput = true)
             else CardRepository.save(recordsContext, floatArrayOf(0f), text, id,
-                com.locusable.admh.ai.AiSettings.ready(recordsContext), harness = true, typedInput = true, allowChatWrites = allowChatWrites)
+                com.locusable.admh.ai.AiSettings.ready(recordsContext), harness = true, typedInput = true)
             if (saved != null && CardRepository.get(recordsContext, saved)?.aiState == "pending")
                 if (com.locusable.admh.ai.AiSettings.ready(recordsContext))
                     com.locusable.admh.application.intake.IntakeWorker.enqueue(recordsContext, saved, replace = true)

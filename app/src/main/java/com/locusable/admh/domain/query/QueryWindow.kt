@@ -62,7 +62,7 @@ internal data class QueryWindow(val after: Long, val before: Long, val zone: Str
             var previous: QueryWindow? = null
             for (index in 0 until events.length()) {
                 val event = events.getJSONObject(index)
-                if (event.optString("role") == "user") {
+                if (event.optString("role") == "user" && event.optJSONObject("clarificationAnswer") == null) {
                     previous = current ?: previous
                     current = null
                     now = event.optLong("at", fallbackNow)

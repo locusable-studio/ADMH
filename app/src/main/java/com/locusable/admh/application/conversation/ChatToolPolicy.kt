@@ -3,25 +3,20 @@ package com.locusable.admh.application.conversation
 import com.locusable.admh.data.session.SessionStore
 import org.json.JSONArray
 
-/** Capability admission only. Confirmation and version checks still apply to each admitted write. */
-internal class ChatToolPolicy(val allowWrites: Boolean) {
-    fun permits(name: String): Boolean = name in readResults || name in conversationControls ||
-        (allowWrites && name in writes)
+internal object ChatToolPolicy {
+    private val conversationControls = setOf("skill", "ask_user", "update_task", "finish", "cancel_task", "pause_for_budget")
+    private val writes = setOf("apply_changes", "undo_changes", "set_reminder", "remember_preference",
+        "change_vocabulary", "rename_topic", "update_topic_summary", "dissolve_topic")
+    private val readResults = setOf("search_memory", "read_memory", "read_memory_context", "memory_overview",
+        "search_topics", "read_topic", "search_notes", "read_note", "list_changes", "recall_conversation",
+        "read_long_term_memory", "search_vocabulary")
 
-    // An admitted write may rely on reading the complete note or source, not a shortened view.
-    fun mayPruneActiveResult(name: String): Boolean = name in readResults &&
-        (!allowWrites || (name != "read_note" && name != "read_memory"))
+    fun permits(name: String): Boolean = name in readResults || name in conversationControls || isWrite(name)
 
-    companion object {
-        private val conversationControls = setOf("skill", "ask_user", "update_task", "finish", "cancel_task", "pause_for_budget")
-        private val writes = setOf("apply_changes", "undo_changes", "set_reminder", "remember_preference",
-            "change_vocabulary", "rename_topic", "update_topic_summary", "dissolve_topic")
-        private val readResults = setOf("search_memory", "read_memory", "read_memory_context", "memory_overview",
-            "search_topics", "read_topic", "search_notes", "read_note", "list_changes", "recall_conversation",
-            "read_long_term_memory", "search_vocabulary")
+    fun isWrite(name: String): Boolean = name in writes
 
-        fun isWrite(name: String): Boolean = name in writes
-    }
+    fun mayPruneActiveResult(name: String, directWrites: Boolean): Boolean = name in readResults &&
+        (!directWrites || (name != "read_note" && name != "read_memory"))
 }
 
 internal object ChatTurnBudget {

@@ -41,7 +41,7 @@ internal object ChatAgentProtocol {
         "search_vocabulary" to "查询设置里的词表。custom 是用于后续转写纠错的自定义词汇，highlight 是用于页面高亮的词汇，查询时会返回颜色。空 query 可分页列出词条。",
         "change_vocabulary" to "按用户明确请求新增、修改或删除设置里的词条。custom 用于后续转写纠错，已保存的转写原文保持原样；highlight 用于页面高亮。新增用 create，修改用 edit，单项或批量删除用 delete。修改或删除前先用 search_vocabulary 查到准确词条。多项删除用 terms 一次提交，由应用决定是否需要确认。",
         "remember_preference" to "用合并、去重和压缩后的完整文本替换长期记忆。先读取最新版本，全文最多500字。",
-        "apply_changes" to "提交卡片变更，删除卡片须确认。",
+        "apply_changes" to "按用户明确请求提交卡片变更，由应用决定是否需要确认。",
         "set_reminder" to "按卡片 ID 和版本提交提醒变更。",
         "undo_changes" to "按变更 ID 请求撤销。",
         "list_changes" to "分页查看已记录的变更。",
@@ -142,7 +142,6 @@ internal object ChatAgentProtocol {
 
     fun request(config: AiConfig, history: JSONArray, now: Long, zone: String,
         advertisedTools: JSONArray,
-        allowWrites: Boolean,
         finalAnswer: Boolean,
         queryContext: JSONObject = JSONObject(),
         longTermMemory: String = "",
@@ -155,7 +154,7 @@ internal object ChatAgentProtocol {
         .apply { if (!finalAnswer) put("parallel_tool_calls", false) }
         .put("include", JSONArray().put("reasoning.encrypted_content"))
         .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), skills.catalog(),
-            allowWrites = allowWrites, finalAnswer = finalAnswer))
+            finalAnswer = finalAnswer))
         .put("input", AgentTranscript.appendLongTermMemory(ResponsesCompatibility(config).input(history).apply {
             val timing = JSONObject(queryContext.toString())
                 .put("turn_local_time", java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString())

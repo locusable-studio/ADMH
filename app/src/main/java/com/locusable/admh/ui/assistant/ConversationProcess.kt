@@ -20,11 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
@@ -54,16 +51,25 @@ internal fun ConversationProcess(
     steps: List<ConversationToolStep>, reasoning: String, running: Boolean,
     expanded: Boolean, onToggle: () -> Unit,
 ) {
-    val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val colors = MaterialTheme.colorScheme
+    val color = colors.onSurfaceVariant
+    val current = steps.lastOrNull()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).disclosureClick(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("chat-process").disclosureClick(
                 appText(if (expanded) R.string.collapse_content else R.string.expand_content), onToggle,
             ),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ProcessLabel(appText(R.string.chat_thinking_process))
+            Column(Modifier.weight(1f)) {
+                if (expanded || current == null) ProcessLabel(appText(R.string.chat_thinking_process))
+                else {
+                    Text(toolLabel(current.name), style = MaterialTheme.typography.labelLarge)
+                    Text(toolStatus(current), style = MaterialTheme.typography.labelMedium, color = statusColor(current))
+                }
+                if (running && current?.status != "") ProcessLabel(appText(R.string.conversation_processing))
+            }
             Icon(
                 painterResource(R.drawable.ic_chevron),
                 contentDescription = null,
@@ -73,35 +79,40 @@ internal fun ConversationProcess(
         }
         if (!expanded) return@Column
         var reasoningCursor = 0
-        val toolNameColor = MaterialTheme.colorScheme.primary
         steps.forEach { step ->
             val end = (step.reasoningOffset ?: reasoning.length).coerceIn(reasoningCursor, reasoning.length)
             val preceding = reasoning.substring(reasoningCursor, end).trim()
             if (preceding.isNotEmpty()) ReasoningSummaryRow(preceding, running = false, color = color)
             reasoningCursor = end
-            val result = when (step.status) {
-                "" -> appText(R.string.chat_tool_in_progress)
-                "error" -> appText(R.string.chat_tool_failed)
-                "awaiting_user" -> appText(R.string.chat_tool_awaiting_user)
-                else -> step.resultCount?.let { appText(R.string.chat_tool_result_count, it) }
-                    ?: appText(R.string.chat_tool_completed)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(toolLabel(step.name), style = MaterialTheme.typography.labelLarge)
+                if (step.detail.isNotBlank()) {
+                    Text(step.detail, color = color, style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Text(toolStatus(step), style = MaterialTheme.typography.labelMedium, color = statusColor(step))
             }
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = toolNameColor, fontWeight = FontWeight.SemiBold)) {
-                        append(toolLabel(step.name))
-                    }
-                    append(" · $result")
-                },
-                color = color,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
         val remaining = reasoning.substring(reasoningCursor).trim()
         if (remaining.isNotEmpty()) ReasoningSummaryRow(remaining, running, color)
     }
+}
+
+private fun toolStatus(step: ConversationToolStep): String = when (step.status) {
+    "" -> appText(R.string.chat_tool_in_progress)
+    "error", "conflict", "denied" -> appText(R.string.chat_tool_failed)
+    "expired" -> appText(R.string.approval_expired)
+    "awaiting_user" -> appText(R.string.chat_tool_awaiting_user)
+    "cancelled", "rejected" -> appText(R.string.operation_cancelled)
+    else -> step.resultCount?.let { appText(R.string.chat_tool_result_count, it) }
+        ?: appText(R.string.chat_tool_completed)
+}
+
+@Composable
+private fun statusColor(step: ConversationToolStep) = when (step.status) {
+    "error", "conflict", "denied", "expired" -> MaterialTheme.colorScheme.error
+    "", "awaiting_user" -> MaterialTheme.colorScheme.primary
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 private fun toolLabel(name: String): String = appText(when (name) {
@@ -116,7 +127,7 @@ private fun toolLabel(name: String): String = appText(when (name) {
     "read_long_term_memory" -> R.string.chat_tool_read_long_term_memory
     "search_vocabulary" -> R.string.chat_tool_search_vocabulary
     "change_vocabulary" -> R.string.chat_tool_change_vocabulary
-    "apply_changes" -> R.string.chat_tool_apply_changes
+    "apply_changes", "authorized_changes" -> R.string.chat_tool_apply_changes
     "rename_topic", "update_topic_summary", "dissolve_topic" -> R.string.chat_tool_change_topic
     "set_reminder" -> R.string.chat_tool_set_reminder
     "undo_changes" -> R.string.chat_tool_undo_changes
