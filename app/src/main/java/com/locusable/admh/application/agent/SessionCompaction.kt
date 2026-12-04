@@ -66,7 +66,7 @@ internal object SessionCompaction {
         summarize: suspend (JSONObject) -> String,
         chatContextWindow: Int? = null,
         canPruneRead: (tool: String) -> Boolean = { false },
-        continuation: ((JSONObject, Boolean) -> JSONObject)? = null,
+        continuation: ((Boolean) -> JSONObject)? = null,
         call: suspend (JSONObject) -> String,
     ): String {
         suspend fun prepare(overflow: Boolean = false, pruneOnly: Boolean = false) =
@@ -103,8 +103,8 @@ internal object SessionCompaction {
             if (size(next) >= size(body)) break
             attempt(next)?.let { return it }
         }
-        attempt(continuation(body, false))?.let { return it }
-        attempt(continuation(body, true))?.let { return it }
+        attempt(continuation(false))?.let { return it }
+        attempt(continuation(true))?.let { return it }
         throw failure
     }
 

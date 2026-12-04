@@ -259,6 +259,7 @@
     <string name="conversation_processing">Thinking</string>
     <string name="chat_tool_in_progress">Running</string>
     <string name="chat_tool_failed">Failed</string>
+    <string name="chat_tool_skipped">Skipped</string>
     <string name="chat_tool_awaiting_user">Waiting for your response</string>
     <string name="chat_tool_completed">Completed</string>
     <string name="chat_tool_result_count">Returned %1$d results</string>

@@ -260,6 +260,7 @@
     <string name="conversation_processing">思考中</string>
     <string name="chat_tool_in_progress">执行中</string>
     <string name="chat_tool_failed">执行失败</string>
+    <string name="chat_tool_skipped">已跳过</string>
     <string name="chat_tool_awaiting_user">等待你的回应</string>
     <string name="chat_tool_completed">已完成</string>
     <string name="chat_tool_result_count">返回 %1$d 项结果</string>

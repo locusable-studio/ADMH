@@ -134,10 +134,9 @@ internal class ChatAgent(
                     val summarize: suspend (JSONObject) -> String = { call(config, AiProfile.GENERAL, it) }
                     var requestContext: JSONObject? = null
                     var compactAttempt: Pair<JSONObject, Boolean>? = null
-                    fun continuation(previous: JSONObject, minimal: Boolean): JSONObject =
-                        ChatAgentProtocol.continuation(history, previous, minimal, recallAnswer,
-                            java.time.Instant.ofEpochMilli(turnAt).atZone(java.time.ZoneId.of(queryZone)).toString(),
-                            memory.text).also { compactAttempt = it to minimal }
+                    val continuationBase by lazy { build(JSONArray()) }
+                    fun continuation(minimal: Boolean): JSONObject =
+                        ChatAgentProtocol.continuation(history, continuationBase, minimal).also { compactAttempt = it to minimal }
                     suspend fun decide(body: JSONObject): String {
                         // Keep the request-side facts with the accepted decision; never persist credentials.
                         requestContext = JSONObject().put("version", 2).put("model", config.model.trim())
@@ -158,12 +157,12 @@ internal class ChatAgent(
                             chatContextWindow = config.chatContextWindow(), canPruneRead = ChatToolPolicy::isReadResult,
                             continuation = ::continuation, call = ::decide)
                         else {
-                            // Follow-up reads must not resend the full request that put this turn in compact mode.
-                            val body = continuation(build(JSONArray()), mode)
+                            // Stay on a smaller projection for subsequent decisions in this turn.
+                            val body = continuation(mode)
                             try { decide(body) }
                             catch (error: Exception) {
                                 if (mode || !SessionCompaction.isContextLimit(error)) throw error
-                                decide(continuation(body, true))
+                                decide(continuation(true))
                             }
                         }
                         val acceptedContext = checkNotNull(requestContext)
@@ -550,7 +549,8 @@ internal class ChatAgent(
             .mapNotNull { output.optJSONArray(it)?.length() }
         val status = when (output.optString("status")) {
             "awaiting_user" -> "awaiting_user"
-            "error", "conflict", "denied" -> "error"
+            "denied" -> if (output.optString("reason") == "duplicate_recall") "skipped" else "error"
+            "error", "conflict" -> "error"
             "cancelled" -> "cancelled"
             else -> "completed"
         }

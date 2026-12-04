@@ -30,8 +30,12 @@ internal object ConversationHistory {
                     val fromUser = event.getString("role") == "user"
                     val text = event.getString("content")
                     val steps = ConversationToolStep.read(event.optJSONArray("toolSteps")).map { step ->
-                        if (step.status != "awaiting_user") step
-                        else resolvedStep(db, session, runId, position, step)
+                        when {
+                            step.status == "awaiting_user" -> resolvedStep(db, session, runId, position, step)
+                            step.status == "error" && step.name == "recall_conversation" && step.callId.isNotBlank() &&
+                                wasDuplicateRecall(db, runId, step.callId) -> step.copy(status = "skipped")
+                            else -> step
+                        }
                     }
                     add(HistoryMessage(position, if (fromUser) userText(db, event, text) else assistantText(event), fromUser,
                         event.optLong("at"), event.optBoolean("responseCompleted"), event.optString("reasoningSummary"),
@@ -45,6 +49,11 @@ internal object ConversationHistory {
             arrayOf(session, oldest.toString())).use { it.moveToFirst() }
         return HistoryPage(selected.reversed(), hasOlder)
     }
+
+    private fun wasDuplicateRecall(db: SQLiteDatabase, runId: String, callId: String): Boolean = db.rawQuery(
+        "SELECT 1 FROM harness_call WHERE run_id=? AND call_id=? AND json_extract(result, '$.reason')='duplicate_recall'",
+        arrayOf(runId, callId),
+    ).use { it.moveToFirst() }
 
     private fun resolvedStep(db: SQLiteDatabase, session: String, runId: String, position: Long,
         step: ConversationToolStep): ConversationToolStep {

@@ -220,6 +220,30 @@ class AgentInteractionTest {
         resumeError.assertDoesNotExist()
     }
 
+    @Test fun processDistinguishesSkippedCallsFromFailures() {
+        val expanded = mutableStateOf(false)
+        val steps = listOf(
+            ConversationToolStep("recall_conversation", "Invalid source", "error"),
+            ConversationToolStep("recall_conversation", "Repeated page", "skipped"),
+        )
+        compose.setContent {
+            AdmhTheme {
+                Box(Modifier.width(300.dp)) {
+                    ConversationProcess(steps, "", running = false, expanded = expanded.value) {
+                        expanded.value = !expanded.value
+                    }
+                }
+            }
+        }
+        val skipped = compose.onNodeWithText(appText(R.string.chat_tool_skipped), useUnmergedTree = true)
+        val failed = compose.onNodeWithText(appText(R.string.chat_tool_failed), useUnmergedTree = true)
+        skipped.assertIsDisplayed()
+        failed.assertDoesNotExist()
+        compose.onNodeWithTag("chat-process").performClick()
+        skipped.assertIsDisplayed()
+        failed.assertIsDisplayed()
+    }
+
     @Test fun collapsedProcessShowsRunningToolAndExpandedRowsShowEachQuery() {
         val expanded = mutableStateOf(false)
         val steps = listOf(
