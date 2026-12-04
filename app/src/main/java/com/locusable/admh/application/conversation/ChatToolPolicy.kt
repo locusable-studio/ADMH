@@ -23,6 +23,24 @@ internal object ChatToolPolicy {
         .put("reason", "dangerous_operations_disabled").put("message", appText(R.string.chat_dangerous_operation_skipped)))
 
     fun isReadResult(name: String): Boolean = name in readResults
+
+    private const val MAX_BLOCKED_RECALLS = 4
+    private val failedRecall = setOf("duplicate_recall", "not_a_recall_source")
+
+    fun blockedRecall(result: JSONObject): Boolean = result.optString("reason") in failedRecall
+
+    fun recallNeedsAnswer(history: JSONArray): Boolean {
+        var blocked = 0
+        for (index in history.length() - 1 downTo 0) {
+            val event = history.getJSONObject(index)
+            val role = event.optString("role")
+            if (role == "user" || event.optBoolean(SessionStore.CHAT_BUDGET_RESUMED)) break
+            if (role != "tool") continue
+            if (event.optString("tool") != "recall_conversation" || !blockedRecall(JSONObject(event.getString("content")))) break
+            if (++blocked >= MAX_BLOCKED_RECALLS) return true
+        }
+        return false
+    }
 }
 
 internal object ChatTurnBudget {

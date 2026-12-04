@@ -50,7 +50,7 @@ internal object AgentTranscript {
         for (index in 0 until events.length()) {
             val event = events.getJSONObject(index)
             // The current Skill catalog is supplied in the request instructions.
-            if (event.has("skill_catalog") || event.has("model_request_attempt")) continue
+            if (event.has("skill_catalog") || event.has("model_request_attempt") || event.has("turn_end")) continue
             if (event.has("toolSteps") && event.optString("content").isBlank()) continue
             val command = command(event)
             val responseItems = event.optJSONArray("responseItems") ?: command?.optJSONArray("_responseItems")

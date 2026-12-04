@@ -99,7 +99,7 @@ internal suspend fun <T : Any> runToolSession(
             return null
         }
 
-        override suspend fun accept(turn: String): PendingResponse {
+        override suspend fun accept(turn: String): AcceptedStep<PendingResponse> {
             val parsed = runCatching { JSONObject(turn) }.getOrNull()
             val special = parsed?.optString("tool") in setOf("_response", "_parallel") && parsed?.has("_callId") == false
             val id = parsed?.optString("_callId").orEmpty().ifBlank { java.util.UUID.randomUUID().toString() }
@@ -111,7 +111,7 @@ internal suspend fun <T : Any> runToolSession(
             val index = history.length()
             history.put(event.put("pending_command", raw).put("pending_id", id))
             checkpoint(history)
-            return PendingResponse.restore(index, event)
+            return AcceptedStep.Execute(PendingResponse.restore(index, event))
         }
 
         override suspend fun execute(call: PendingResponse): RunState {

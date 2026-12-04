@@ -330,12 +330,13 @@
     <string name="memory_chat_placeholder">输入问题，查找或整理记忆…</string>
     <string name="chat_budget_paused">本阶段已达到工具调用上限。进度已保存，你可以从这里继续。</string>
     <string name="chat_automatic_budget_stopped">任务达到工具调用上限，已停止。已完成的修改已保留。</string>
+    <string name="chat_output_limited">模型达到输出长度上限，已保留进度和尚未写完的回复。</string>
     <string name="chat_automatic_missing_information">缺少必要信息，任务已停止。助手没有猜测，已完成的修改已保留。</string>
     <string name="chat_automatic_cleared_checkpoint">全自动执行已结束这个等待中的任务。已完成的修改已保留，未确认的修改未执行。</string>
     <string name="chat_automatic_interrupted">任务中断并已停止。已完成的修改已保留。</string>
     <string name="chat_dangerous_operation_skipped">未开启危险操作权限，这项修改未执行。</string>
     <string name="chat_interrupted">任务中断，已完成的操作已保留。你可以从这里继续。</string>
-    <string name="chat_context_limit">这项任务超出了模型的上下文限制。已完成的修改已保留，你可以在这里发一条更具体的请求。</string>
+    <string name="chat_response_unavailable">暂时没能生成回复。对话和已完成的操作都已保留。</string>
     <string name="chat_resume_task">继续任务</string>
     <string name="chat_resuming_task">正在继续任务…</string>
     <string name="chat_end_task">结束当前任务</string>

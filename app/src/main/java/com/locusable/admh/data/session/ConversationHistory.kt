@@ -88,16 +88,19 @@ internal object ConversationHistory {
         }
     }
 
-    fun assistantText(event: JSONObject): String {
-        val text = event.optString("content")
-        if (!event.optBoolean("taskEnded") || event.optBoolean("responseCompleted")) return text
-        return when (text) {
-            "任务内容太多，无法继续。已完成的修改已保留。请缩小请求范围，或开启新对话。",
-            "This task is too large to continue. Completed changes were kept. Send a narrower request or start a new conversation." ->
-                appText(R.string.chat_context_limit)
-            else -> text
-        }
-    }
+    fun assistantText(event: JSONObject): String =
+        if (isRetiredContextNotice(event)) "" else event.optString("content")
+
+    fun isRetiredContextNotice(event: JSONObject): Boolean =
+        event.optString("role") == "assistant" && event.optBoolean("taskEnded") && !event.optBoolean("responseCompleted") &&
+            event.optString("content") in retiredContextNotices
+
+    private val retiredContextNotices = setOf(
+        "任务内容太多，无法继续。已完成的修改已保留。请缩小请求范围，或开启新对话。",
+        "This task is too large to continue. Completed changes were kept. Send a narrower request or start a new conversation.",
+        "这项任务超出了模型的上下文限制。已完成的修改已保留，你可以在这里发一条更具体的请求。",
+        "This task exceeded the model’s context limit. Completed changes were kept. You can send a more specific request here.",
+    )
 
     fun userText(db: SQLiteDatabase, event: JSONObject, fallback: String): String {
         val answer = event.optJSONObject("clarificationAnswer") ?: return fallback

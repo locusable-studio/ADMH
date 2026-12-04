@@ -195,7 +195,7 @@ internal object SessionStore {
         val original = JSONArray()
         for (index in 0 until events.length()) {
             val event = events.getJSONObject(index)
-            if (!event.has("compaction") && !event.has("surface_replace")) original.put(event)
+            if (!event.has("compaction") && !event.has("surface_replace") && !event.has("turn_end")) original.put(event)
         }
         SessionContext.build(original, checkNotNull(findLocked(db, run.sourceId)).task)
     }
@@ -255,16 +255,7 @@ internal object SessionStore {
                 }
                 val event = JSONObject().put("role", "assistant").put("content", "")
                     .put("responseItems", fresh).put("responseRoute", response.optString("responseRoute").takeIf(String::isNotBlank))
-                response.optJSONObject("requestContext")?.let { snapshot ->
-                    // Reuse unchanged context, but keep the referenced snapshot in the original journal forever.
-                    val previous = db.rawQuery("SELECT position, payload FROM harness_event WHERE session_id = ? AND json_type(payload, '$.requestContext') = 'object' ORDER BY position DESC LIMIT 1",
-                        arrayOf(run.sessionId)).use { cursor ->
-                        if (cursor.moveToFirst()) cursor.getLong(0) to JSONObject(cursor.getString(1)).getJSONObject("requestContext") else null
-                    }
-                    if (previous != null && canonicalJson(previous.second) == canonicalJson(snapshot)) {
-                        event.put("requestContextPosition", previous.first)
-                    } else event.put("requestContext", JSONObject(snapshot.toString()))
-                }
+                attachRequestContext(db, run, response, event)
                 appendLocked(db, run.sessionId, run.id, event)
             } else if (response.has("requestContext")) {
                 appendLocked(db, run.sessionId, run.id, JSONObject().put("role", "system")
@@ -275,6 +266,16 @@ internal object SessionStore {
                 .firstOrNull { it.getString("id") in inserted } ?: calls.getJSONObject(0)
             ToolCall.fromJson(first)
         }
+    }
+
+    private fun attachRequestContext(db: SQLiteDatabase, run: AgentRun, response: JSONObject, event: JSONObject) {
+        val snapshot = response.optJSONObject("requestContext") ?: return
+        val previous = db.rawQuery("SELECT position, payload FROM harness_event WHERE session_id = ? AND json_type(payload, '$.requestContext') = 'object' ORDER BY position DESC LIMIT 1",
+            arrayOf(run.sessionId)).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getLong(0) to JSONObject(cursor.getString(1)).getJSONObject("requestContext") else null
+        }
+        if (previous != null && canonicalJson(previous.second) == canonicalJson(snapshot)) event.put("requestContextPosition", previous.first)
+        else event.put("requestContext", snapshot)
     }
 
     suspend fun execute(context: Context, run: AgentRun, call: ToolCall,
@@ -345,9 +346,19 @@ internal object SessionStore {
         }
     }
 
-    suspend fun finish(context: Context, run: AgentRun, message: String) = locked(context) { db ->
+    suspend fun settleResponse(context: Context, run: AgentRun, decision: JSONObject, state: RunState,
+        message: String, reasoningSummary: String) = locked(context) { db ->
         db.inTransaction {
-            settleLocked(context, db, requireActiveLocked(context, db, run), RunState.COMPLETED, message)
+            val active = requireActiveLocked(context, db, run)
+            check(active.proposal == null) { "仍有未解决授权提案，请先等待用户处理" }
+            check(!db.rawQuery("SELECT 1 FROM harness_call WHERE run_id=? AND result IS NULL LIMIT 1", arrayOf(run.id))
+                .use { it.moveToFirst() }) { "还有未执行工具，不能提前结束" }
+            val reason = decision.getString("endReason")
+            val event = JSONObject().put("turn_end", reason).put("responseRoute", decision.getString("responseRoute"))
+                .put("output", decision.getJSONArray("items"))
+            attachRequestContext(db, run, decision, event)
+            appendLocked(db, run.sessionId, run.id, event)
+            settleLocked(context, db, active, state, message, reasoningSummary = reasoningSummary, endReason = reason)
         }
     }
 
@@ -376,6 +387,7 @@ internal object SessionStore {
         questions: JSONArray? = null,
         responseCompleted: Boolean = state == RunState.COMPLETED || state == RunState.WAITING_USER,
         reasoningSummary: String = "",
+        endReason: String? = null,
     ) {
         val toolSteps = completedStepsLocked(db, run)
         val root = checkNotNull(RecordStorage.metadata(context, run.sourceId))
@@ -407,6 +419,7 @@ internal object SessionStore {
         if (message.isNotBlank() || toolSteps.isNotEmpty()) appendLocked(db, run.sessionId, run.id, JSONObject()
             .put("role", "assistant").put("content", message).put("responseCompleted", responseCompleted && message.isNotBlank()).apply {
                 if (!waiting) put("taskEnded", true)
+                if (endReason != null) put("endReason", endReason)
                 if (reasoningSummary.isNotBlank() || toolSteps.isNotEmpty()) put("processId", "${run.sourceId}:${run.sourceRevision}")
                 if (reasoningSummary.isNotBlank()) put("reasoningSummary", reasoningSummary)
                 if (toolSteps.isNotEmpty()) put("toolSteps", JSONArray(toolSteps.map(ConversationToolStep::json)))

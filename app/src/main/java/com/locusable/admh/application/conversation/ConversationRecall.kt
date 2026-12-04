@@ -15,6 +15,15 @@ internal object ConversationRecall {
          WHERE u.session_id=e.session_id AND u.position<=e.position AND json_extract(u.payload, '$.role')='user'
          ORDER BY u.position DESC LIMIT 1), r.created_at)""".trimIndent()
 
+    private val messageSource = """(json_extract(e.payload, '$.role') = 'user' OR
+        (json_extract(e.payload, '$.role') = 'assistant' AND json_type(e.payload, '$.responseItems') IS NULL))"""
+
+    fun pageKey(args: JSONObject, range: QueryWindow): List<Any> {
+        val position = args.optLong("event_position")
+        return if (position > 0) listOf(position, args.optInt("character_offset"), args.optInt("limit", 6000))
+        else listOf(position, args.optString("query").trim(), args.optInt("offset"), range.after, range.before)
+    }
+
     fun query(db: SQLiteDatabase, session: String, args: JSONObject, range: QueryWindow, vector: FloatArray? = null): JSONObject {
         val position = args.optLong("event_position", 0)
         require(position >= 0)
@@ -23,30 +32,33 @@ internal object ConversationRecall {
             val limit = args.optInt("limit", 6000)
             require(limit in 1..6000)
             val (payload, time) = db.rawQuery("""
-                SELECT e.payload, $eventTime FROM harness_event e JOIN harness_run r ON r.id=e.run_id WHERE e.position=?
+                SELECT e.payload, $eventTime FROM harness_event e JOIN harness_run r ON r.id=e.run_id
+                WHERE e.position=? AND ($messageSource OR (json_extract(e.payload, '$.role') = 'tool'
+                    AND json_extract(e.payload, '$.tool') <> 'recall_conversation'))
             """.trimIndent(), arrayOf(position.toString())).use {
-                require(it.moveToFirst()) { "历史事件不存在" }
-                it.getString(0) to it.getLong(1)
+                if (it.moveToFirst()) it.getString(0) to it.getLong(1) else null
+            } ?: return unavailableSource()
+            val event = JSONObject(payload)
+            if (event.optString("role") == "tool" && JSONObject(event.getString("content")).optString("status") != "ok") {
+                return unavailableSource()
             }
             require(offset in 0..payload.length)
             val end = minOf(payload.length.toLong(), offset.toLong() + limit).toInt()
             return QueryWindow.annotate(JSONObject().put("status", "ok").put("event_position", position)
-                .put("at", time).put("time_basis", if (JSONObject(payload).has("at")) "event" else "turn_or_run")
+                .put("at", time).put("time_basis", if (event.has("at")) "event" else "turn_or_run")
                 .put("content", payload.substring(offset, end)).put("next_offset", end).put("has_more", end < payload.length), range)
         }
         val offset = args.optInt("offset", 0)
         val query = args.optString("query")
         require(offset in 0..100_000 && query.length <= 300)
         if (query.isNotBlank()) return hybrid(db, query, offset, range, vector)
-        val where = if (query.isBlank()) "e.session_id = ?" else "instr(e.payload, ?) > 0"
-        val parameter = if (query.isBlank()) session else query
         val events = JSONArray()
         db.rawQuery("""
             SELECT e.position, e.session_id, e.payload, $eventTime AS event_at
             FROM harness_event e JOIN harness_run r ON r.id=e.run_id
-            WHERE $where AND $eventTime>=CAST(? AS INTEGER) AND $eventTime<CAST(? AS INTEGER)
+            WHERE e.session_id=? AND $messageSource AND $eventTime>=CAST(? AS INTEGER) AND $eventTime<CAST(? AS INTEGER)
             ORDER BY e.position DESC LIMIT ${PAGE_SIZE + 1} OFFSET ?
-        """.trimIndent(), arrayOf(parameter, range.after.toString(), range.before.toString(), offset.toString())).use { cursor ->
+        """.trimIndent(), arrayOf(session, range.after.toString(), range.before.toString(), offset.toString())).use { cursor ->
             while (cursor.moveToNext()) {
                 val payload = cursor.getString(2)
                 events.put(JSONObject().put("position", cursor.getLong(0)).put("session_id", cursor.getString(1))
@@ -58,6 +70,9 @@ internal object ConversationRecall {
         if (more) events.remove(PAGE_SIZE)
         return JSONObject().put("status", "ok").put("events", events).put("has_more", more).put("next_offset", offset + events.length())
     }
+    private fun unavailableSource() = JSONObject().put("status", "error").put("reason", "not_a_recall_source")
+        .put("message", "该位置不是可补读的原文。请使用检索命中的位置或已有的原文来源，不要读取检索回执本身。")
+
     private fun hybrid(db: SQLiteDatabase, query: String, offset: Int, range: QueryWindow, vector: FloatArray?): JSONObject {
         val terms = com.locusable.admh.data.memory.CardMemoryRepository.terms(query)
         val lexical = mutableListOf<Pair<Long, Double>>()
@@ -65,7 +80,7 @@ internal object ConversationRecall {
         db.rawQuery("""
             SELECT e.position,e.payload,v.embedding FROM harness_event e JOIN harness_run r ON r.id=e.run_id
             LEFT JOIN conversation_vector v ON v.event_position=e.position AND v.version=?
-            WHERE $eventTime>=CAST(? AS INTEGER) AND $eventTime<CAST(? AS INTEGER)
+            WHERE $messageSource AND $eventTime>=CAST(? AS INTEGER) AND $eventTime<CAST(? AS INTEGER)
             ORDER BY e.position DESC
         """.trimIndent(), arrayOf(com.locusable.admh.data.session.ConversationVectors.VERSION,
             range.after.toString(),range.before.toString())).use { cursor ->

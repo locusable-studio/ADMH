@@ -330,12 +330,13 @@
     <string name="memory_chat_placeholder">Ask about your memories…</string>
     <string name="chat_budget_paused">This task reached its tool-call limit. Progress is saved. You can continue from here.</string>
     <string name="chat_automatic_budget_stopped">This task reached its tool-call limit and stopped. Completed changes were kept.</string>
+    <string name="chat_output_limited">The model reached its reply length limit. Progress and any partial reply were saved.</string>
     <string name="chat_automatic_missing_information">The task stopped because required information was missing. No guesses were made; completed changes were kept.</string>
     <string name="chat_automatic_cleared_checkpoint">Fully automatic execution ended this waiting task. Completed changes were kept. Unapproved changes were not applied.</string>
     <string name="chat_automatic_interrupted">The task was interrupted and stopped. Completed changes were kept.</string>
     <string name="chat_dangerous_operation_skipped">The change was not applied because dangerous operations are disabled.</string>
     <string name="chat_interrupted">Task interrupted. Completed actions are saved. You can continue from here.</string>
-    <string name="chat_context_limit">This task exceeded the model’s context limit. Completed changes were kept. You can send a more specific request here.</string>
+    <string name="chat_response_unavailable">A reply is temporarily unavailable. Your conversation and completed changes are saved.</string>
     <string name="chat_resume_task">Continue task</string>
     <string name="chat_resuming_task">Continuing task…</string>
     <string name="chat_end_task">End current task</string>

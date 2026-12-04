@@ -52,22 +52,26 @@ internal object ResponsesOutput {
         }
     }
 
+    fun reachedOutputLimit(response: JSONObject): Boolean = response.optString("status") == "incomplete" &&
+        response.optJSONObject("incomplete_details")?.optString("reason") == "max_output_tokens"
+
     fun outputText(body: String): String {
         val response = JSONObject(body)
         require(response.optString("status") == "completed") { "模型输出未完成" }
-        val output = response.getJSONArray("output")
-        return buildString {
-            for (i in 0 until output.length()) {
-                val message = output.getJSONObject(i)
-                if (message.optString("type") != "message") continue
-                val parts = message.optJSONArray("content") ?: continue
-                for (j in 0 until parts.length()) {
-                    val part = parts.getJSONObject(j)
-                    check(part.optString("type") != "refusal") { "模型拒绝了请求" }
-                    if (part.optString("type") == "output_text") append(part.getString("text"))
-                }
+        return messageText(response.getJSONArray("output")).also { require(it.isNotBlank()) { "接口未返回文本输出" } }
+    }
+
+    fun messageText(output: JSONArray): String = buildString {
+        for (i in 0 until output.length()) {
+            val message = output.getJSONObject(i)
+            if (message.optString("type") != "message") continue
+            val parts = message.optJSONArray("content") ?: continue
+            for (j in 0 until parts.length()) {
+                val part = parts.getJSONObject(j)
+                check(part.optString("type") != "refusal") { "模型拒绝了请求" }
+                if (part.optString("type") == "output_text") append(part.getString("text"))
             }
-        }.also { require(it.isNotBlank()) { "接口未返回文本输出" } }
+        }
     }
 
 }

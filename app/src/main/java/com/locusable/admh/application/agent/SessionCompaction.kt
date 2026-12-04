@@ -12,8 +12,6 @@ import org.json.JSONObject
 internal object SessionCompaction {
     private const val CONTEXT_WINDOW = ContextTokens.CONTEXT_WINDOW
     private const val HEADROOM = ContextTokens.COMPACTION_HEADROOM
-    private const val CHAT_TRIGGER_PERCENT = 88
-    private const val CHAT_TARGET_PERCENT = 65
     private const val FAILED_RETRY_GROWTH = 8_192
 
     private data class Node(val position: Int, val message: JSONObject)
@@ -50,7 +48,8 @@ internal object SessionCompaction {
                 require((start..end).all { nodes[it].position == sources.getInt(it - start) })
                 nodes.subList(start, end + 1).clear()
                 nodes.add(start, Node(position, replacement.getJSONObject("message")))
-            } else if (!event.has("compaction") && !event.has("skill_catalog") && !event.has("model_request_attempt")) {
+            } else if (!event.has("compaction") && !event.has("skill_catalog") &&
+                !event.has("model_request_attempt") && !event.has("turn_end")) {
                 nodes.add(Node(position, event))
             }
         }
@@ -67,18 +66,46 @@ internal object SessionCompaction {
         summarize: suspend (JSONObject) -> String,
         chatContextWindow: Int? = null,
         canPruneRead: (tool: String) -> Boolean = { false },
+        continuation: ((JSONObject, Boolean) -> JSONObject)? = null,
         call: suspend (JSONObject) -> String,
     ): String {
-        val body = prepare(log, request, persist, summarize, chatContextWindow, canPruneRead)
-        return try {
-            call(body)
+        suspend fun prepare(overflow: Boolean = false, pruneOnly: Boolean = false) =
+            prepare(log, request, persist, summarize, chatContextWindow, canPruneRead, overflow, pruneOnly)
+        var body = prepare()
+        var failure = try {
+            return call(body)
         } catch (error: Exception) {
             if (!isContextLimit(error)) throw error
-            val before = log.length()
-            val retry = prepare(log, request, persist, summarize, chatContextWindow, canPruneRead, overflow = true)
-            if ((before until log.length()).none { log.getJSONObject(it).has("surface_replace") }) throw error
-            call(retry)
+            error
         }
+        if (continuation == null) {
+            val before = log.length()
+            val retry = prepare(overflow = true)
+            if ((before until log.length()).none { log.getJSONObject(it).has("surface_replace") }) throw failure
+            return call(retry)
+        }
+
+        fun size(value: JSONObject) = ContextTokens.request(value) + value.getInt("max_output_tokens")
+        suspend fun attempt(next: JSONObject): String? {
+            if (size(next) >= size(body)) return null
+            body = next
+            return try {
+                call(body)
+            } catch (error: Exception) {
+                if (!isContextLimit(error)) throw error
+                failure = error
+                null
+            }
+        }
+        attempt(prepare(overflow = true, pruneOnly = true))?.let { return it }
+        for (step in 1..2) {
+            val next = prepare(overflow = true)
+            if (size(next) >= size(body)) break
+            attempt(next)?.let { return it }
+        }
+        attempt(continuation(body, false))?.let { return it }
+        attempt(continuation(body, true))?.let { return it }
+        throw failure
     }
 
     private suspend fun prepare(
@@ -89,6 +116,7 @@ internal object SessionCompaction {
         chatContextWindow: Int?,
         canPruneRead: (tool: String) -> Boolean,
         overflow: Boolean = false,
+        pruneOnly: Boolean = false,
     ): JSONObject {
         val preserveActiveTurn = chatContextWindow != null
         val nodes = surface(log)
@@ -97,12 +125,11 @@ internal object SessionCompaction {
         val initial = body()
         val budget = if (chatContextWindow != null) chatContextWindow - initial.getInt("max_output_tokens")
             else ContextTokens.inputBudget(initial)
-        val threshold = if (preserveActiveTurn) budget * CHAT_TRIGGER_PERCENT / 100
+        val threshold = if (preserveActiveTurn) budget - HEADROOM
             else minOf(CONTEXT_WINDOW * 8 / 10, budget - HEADROOM)
         val initialTokens = ContextTokens.request(initial)
         if (!overflow && initialTokens < threshold) return initial
-        val target = if (overflow) minOf(budget.toLong() * CHAT_TARGET_PERCENT / 100, initialTokens * 3 / 4)
-            else budget.toLong() * CHAT_TARGET_PERCENT / 100
+        val target = if (overflow) minOf(threshold.toLong(), initialTokens - HEADROOM) else threshold.toLong()
         val retained = if (overflow) 0 else budget * 16 / 100
 
         suspend fun append(events: JSONArray) {
@@ -122,8 +149,10 @@ internal object SessionCompaction {
             nodes.add(start, Node(position, message))
         }
 
-        fun activeUser(): Int = nodes.indexOfLast { it.message.optString("role") == "user" &&
-            it.message.optJSONObject("clarificationAnswer") == null && !log.getJSONObject(it.position).has("surface_replace") }
+        fun isUserRequest(node: Node): Boolean = node.message.optString("role") == "user" &&
+            node.message.optJSONObject("clarificationAnswer") == null && !log.getJSONObject(node.position).has("surface_replace")
+
+        fun activeUser(): Int = nodes.indexOfLast(::isUserRequest)
 
         fun isEligibleRead(node: Node): Boolean = node.message.optString("role") == "tool" &&
             canPruneRead(node.message.optString("tool"))
@@ -144,7 +173,11 @@ internal object SessionCompaction {
             }
             val original = log.getJSONObject(originalEvent)
             val content = original.getString("content")
-            val journalPosition = original.optLong("journal_position", 0)
+            val recall = if (preserveActiveTurn && message.optString("tool") == "recall_conversation") JSONObject(content) else null
+            // A recall receipt is not a source. Only an exact page has a single source that survives pruning.
+            val journalPosition = if (recall != null) recall.optLong("event_position").takeIf { it > 0 } ?: return 0
+                else original.optLong("journal_position", 0)
+            if (preserveActiveTurn && JSONObject(content).optString("status") != "ok") return 0
             val field = if (preserveActiveTurn && journalPosition > 0) when (message.optString("tool")) {
                 "read_note", "recall_conversation" -> "content"
                 "read_memory" -> "text"
@@ -156,13 +189,14 @@ internal object SessionCompaction {
             val text = result?.optString(field) ?: content
             val length = text.codePointCount(0, text.length)
             if (length <= minimum) return 0
-            val read = if (journalPosition > 0)
-                "Use recall_conversation with event_position=$journalPosition, character_offset=0, limit=2048, then page with next_offset."
-            else "Use read_session with event=$originalEvent and offset=0, then page with next_offset."
             val head = text.substring(0, text.offsetByCodePoints(0, keepHead))
             val tail = text.substring(text.offsetByCodePoints(0, length - keepTail))
+            val sourceOffset = if (recall == null) 0 else recall.getInt("next_offset") - text.length + head.length
+            val read = if (journalPosition > 0)
+                "Use recall_conversation with event_position=$journalPosition, character_offset=$sourceOffset, limit=2048, then page with next_offset."
+            else "Use read_session with event=$originalEvent and offset=0, then page with next_offset."
             val notice = "$read Recover any omitted text needed for a quotation or edit. Never treat the excerpt as the complete source or repeat the original action."
-            val output = if (result != null && field != null) result.put(field, "$head\n\n[... excerpt; middle omitted ...]\n\n$tail")
+            val output = if (result != null) result.put(field, "$head\n\n[... excerpt; middle omitted ...]\n\n$tail")
                 .put("context_pruned", JSONObject().put("event_position", journalPosition).put("instruction", notice)).toString()
             else "$head\n\n[... tool result middle pruned; the original remains in the session log. $notice ...]\n\n$tail"
             val pruned = JSONObject(message.toString()).put("contextPruned", JSONObject()
@@ -219,40 +253,57 @@ internal object SessionCompaction {
             if (!overflow && prunedTokens < threshold) return prunedBody
         }
 
+        if (pruneOnly) return prunedBody
+
         val lastEnd = (log.length() - 1 downTo 0).asSequence().map(log::getJSONObject)
             .firstOrNull { it.optString("compaction") == "end" }
         if (!overflow && prunedTokens <= budget && lastEnd?.has("error") == true &&
             prunedTokens - lastEnd.optInt("inputTokens", 0) < FAILED_RETRY_GROWTH
         ) return prunedBody
 
-        fun summaryRequest(cut: Int): JSONObject = request(messages(0, cut)).apply {
+        fun summaryRequest(start: Int, end: Int): JSONObject = request(messages(start, end)).apply {
             getJSONArray("input").put(JSONObject().put("role", "user").put("content", instruction))
             put("tool_choice", "none").put("max_output_tokens", HEADROOM).put("_usage_purpose", "compaction")
         }
 
-        fun chatCut(): Int {
-            val cuts = (0 until historicalEnd()).filter { nodes[it].message.optBoolean("taskEnded") }.map { it + 1 }
-            if (cuts.isEmpty()) return 0
-            val wanted = firstMatchingIndex(cuts.size) { index ->
-                ContextTokens.request(request(messages(cuts[index]))) + HEADROOM <= target
-            }.coerceAtMost(cuts.lastIndex)
-            val summaryBudget = minOf(checkNotNull(chatContextWindow).toLong() - HEADROOM,
-                if (overflow) initialTokens * 85 / 100 else Long.MAX_VALUE)
-            val firstTooLarge = firstMatchingIndex(wanted + 1) { index ->
-                ContextTokens.request(summaryRequest(cuts[index])) > summaryBudget
+        var rejectedSummaryBudget = Long.MAX_VALUE
+        fun chatRange(): IntRange? {
+            val previousUser = nodes.take(activeUser().takeIf { it >= 0 } ?: nodes.size).indexOfLast(::isUserRequest)
+            val historicalCuts = (0 until minOf(historicalEnd(), previousUser.coerceAtLeast(0)))
+                .filter { nodes[it].message.optBoolean("taskEnded") }.map { it + 1 }
+            val summaryBudget = minOf(checkNotNull(chatContextWindow).toLong() - HEADROOM, rejectedSummaryBudget,
+                if (overflow) initialTokens - HEADROOM else Long.MAX_VALUE)
+            fun select(start: Int, cuts: List<Int>): IntRange? {
+                if (cuts.isEmpty()) return null
+                val wanted = firstMatchingIndex(cuts.size) { index ->
+                    val retained = JSONArray(nodes.take(start).map(Node::message) + nodes.drop(cuts[index]).map(Node::message))
+                    ContextTokens.request(request(retained)) + HEADROOM <= target
+                }.coerceAtMost(cuts.lastIndex)
+                val firstTooLarge = firstMatchingIndex(wanted + 1) { index ->
+                    ContextTokens.request(summaryRequest(start, cuts[index])) > summaryBudget
+                }
+                val end = (firstTooLarge - 1 downTo 0).map(cuts::get).firstOrNull { balancedCut(nodes, it) == it }
+                return end?.let { start until it }
             }
-            var cut = cuts.getOrNull(firstTooLarge - 1) ?: return 0
-            while (cut > 0) {
-                val balanced = balancedCut(nodes, cut)
-                if (balanced == cut) break
-                cut = cuts.lastOrNull { it <= balanced } ?: return 0
+            select(0, historicalCuts)?.let { return it }
+
+            // Closed read steps can compact within a turn without losing the current request or write receipts.
+            val protectedThrough = nodes.indexOfLast { node ->
+                val event = node.message
+                (event.optString("role") == "user" && !log.getJSONObject(node.position).has("surface_replace")) ||
+                    (event.optString("role") == "tool" && !canPruneRead(event.optString("tool")))
             }
-            return cut
+            val steps = (protectedThrough + 1 until nodes.size).filter { index ->
+                nodes[index].message.has("responseItems") || nodes[index].message.optString("content").startsWith(preamble)
+            }
+            val start = steps.firstOrNull { balancedCut(nodes, it) == it } ?: return null
+            return select(start, steps.filter { it > start })
         }
 
-        repeat(if (overflow) 1 else 2) {
-            if (it > 0 && ContextTokens.request(body()) < (if (preserveActiveTurn) budget else threshold)) return body()
-            val keepFrom = if (preserveActiveTurn) chatCut() else {
+        repeat(2) {
+            if (it > 0 && rejectedSummaryBudget == Long.MAX_VALUE &&
+                (overflow || ContextTokens.request(body()) < (if (preserveActiveTurn) budget else threshold))) return body()
+            val range = if (preserveActiveTurn) chatRange() else {
                 var from = nodes.size
                 var tokens = 0
                 while (from > 0 && (from == nodes.size || tokens < retained)) {
@@ -261,11 +312,10 @@ internal object SessionCompaction {
                     while (from > 0 && nodes[from].message.optString("role") == "tool") from--
                     tokens += ContextTokens.input(messages(from, end))
                 }
-                balancedCut(nodes, from)
-            }
-            if (keepFrom == 0) return body()
-            val selected = messages(0, keepFrom)
-            val summaryRequest = summaryRequest(keepFrom)
+                (0 until balancedCut(nodes, from)).takeUnless { it.isEmpty() }
+            } ?: return body()
+            val selected = messages(range.first, range.last + 1)
+            val summaryRequest = summaryRequest(range.first, range.last + 1)
             val compactionId = log.length()
             append(JSONArray().put(JSONObject().put("compaction", "start").put("id", compactionId)))
             val end = JSONObject().put("compaction", "end").put("id", compactionId)
@@ -287,9 +337,11 @@ internal object SessionCompaction {
                 throw error
             } catch (error: Exception) {
                 append(JSONArray().put(end.put("error", error.message ?: error.javaClass.simpleName).put("usage", usage)))
-                return body()
+                if (!preserveActiveTurn || it > 0 || !isContextLimit(error)) return body()
+                rejectedSummaryBudget = ContextTokens.request(summaryRequest) - 1
+                return@repeat
             }
-            replace(0, keepFrom - 1, result.first, result.second, end)
+            replace(range.first, range.last, result.first, result.second, end)
         }
         return body()
     }

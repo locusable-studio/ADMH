@@ -156,6 +156,8 @@ object ResponsesClient {
                         .decode(java.nio.ByteBuffer.wrap(output.toByteArray())).toString()
                 }
                 response = runCatching { JSONObject(result) }.getOrNull()
+                val failureCode = response?.optJSONObject("error")?.optString("code")
+                if (failureCode == "context_length_exceeded") throw AiHttpException(400, "模型上下文超出限制", failureCode)
                 successfulRequest.value = endpoint to android.os.SystemClock.elapsedRealtimeNanos()
                 ResponseUsage.record(request, response)
                 continuation.resumeWith(Result.success(result))

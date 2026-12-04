@@ -10,10 +10,15 @@ internal class AgentPausedException : Exception("任务已暂停，将从保存�
 
 internal enum class RunState { RUNNING, WAITING_USER, PAUSED, COMPLETED, CANCELLED, FAILED }
 
+internal sealed interface AcceptedStep<out Pending> {
+    data class Execute<Pending>(val call: Pending) : AcceptedStep<Pending>
+    data class Ended(val state: RunState) : AcceptedStep<Nothing>
+}
+
 internal interface SessionJournal<Turn, Pending : Any> {
     suspend fun context(): JSONArray
     suspend fun pending(): Pending?
-    suspend fun accept(turn: Turn): Pending
+    suspend fun accept(turn: Turn): AcceptedStep<Pending>
     suspend fun execute(call: Pending): RunState
     suspend fun pause(reason: String)
 }
