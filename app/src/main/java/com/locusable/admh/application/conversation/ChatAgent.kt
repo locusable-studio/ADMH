@@ -8,6 +8,7 @@ import com.locusable.admh.application.agent.SkillTool
 import android.content.Context
 import com.locusable.admh.agent.AcceptedStep
 import com.locusable.admh.agent.AgentLoop
+import com.locusable.admh.agent.AgentTranscript
 import com.locusable.admh.agent.RunState
 import com.locusable.admh.agent.SessionJournal
 import com.locusable.admh.tools.ToolCall
@@ -76,6 +77,7 @@ internal class ChatAgent(
     private var toolExecutions = 0
     private var lastRecall: Pair<List<Any>, String>? = null
     private val toolSteps = mutableListOf<ConversationToolStep>()
+    private val loadedSkills = linkedMapOf<String, JSONObject>()
     private var reasoningUnsupported = false
     private val workspace = CardWorkspace(context)
     private val settingsRevision = AiSettings.changes.value
@@ -99,6 +101,12 @@ internal class ChatAgent(
         return try {
                 val timing = SessionStore.locked(context) { db ->
                     val history = SessionStore.eventsLocked(db, run.sessionId)
+                    loadedSkills.clear()
+                    for (index in 0 until history.length()) {
+                        val event = history.getJSONObject(index)
+                        if (event.optString("journal_run_id") == run.id && event.optString("tool") == "skill" &&
+                            event.optString("role") == "tool") rememberLoadedSkill(event)
+                    }
                     toolExecutions = ChatTurnBudget.usage(history).executions
                     QueryWindow.history(history, source.createdAt)
                 }
@@ -127,7 +135,8 @@ internal class ChatAgent(
                         messages, turnAt, queryZone, queryContext = queryContext,
                         advertisedTools = advertisedTools, finalAnswer = finalAnswer, automatic = automatic,
                         dangerousOperations = AgentExecutionPreferences.allowsDangerousOperations(context),
-                        longTermMemory = memory.text, task = task, recallAnswer = recallAnswer).put("_usage_purpose",
+                        longTermMemory = memory.text, task = task, recallAnswer = recallAnswer,
+                        loadedSkills = loadedSkills.keys).put("_usage_purpose",
                             if (historyTailIsTool) "conversation_tool_step" else "conversation") }
                     val call = request ?: ResponsesClient::request
                     val persist: suspend (JSONArray) -> Unit = { SessionStore.appendCompaction(context, run, history.length(), it) }
@@ -136,7 +145,7 @@ internal class ChatAgent(
                     var compactAttempt: Pair<JSONObject, Boolean>? = null
                     val continuationBase by lazy { build(JSONArray()) }
                     fun continuation(minimal: Boolean): JSONObject =
-                        ChatAgentProtocol.continuation(history, continuationBase, minimal).also { compactAttempt = it to minimal }
+                        ChatAgentProtocol.continuation(history, continuationBase, minimal, loadedSkills).also { compactAttempt = it to minimal }
                     suspend fun decide(body: JSONObject): String {
                         // Keep the request-side facts with the accepted decision; never persist credentials.
                         requestContext = JSONObject().put("version", 2).put("model", config.model.trim())
@@ -306,8 +315,22 @@ internal class ChatAgent(
         }
     }
 
+    private fun rememberLoadedSkill(receipt: JSONObject) {
+        val output = JSONObject(receipt.getString("content"))
+        if (output.opt("content") is String) loadedSkills.putIfAbsent(output.getString("name"), receipt)
+    }
+
     private suspend fun executeRegistered(call: ToolCall): RunState {
         checkSettings()
+        if (call.name == "skill") {
+            val name = call.arguments.getString("name")
+            loadedSkills[name]?.let { previous ->
+                return SessionStore.execute(context, run, call) { _, _ ->
+                    ToolResult(JSONObject().put("status", "already_loaded").put("name", name)
+                        .put("previous_call_id", previous.getString("callId")))
+                }.state
+            }
+        }
         val step = if (call.name in setOf("finish", "cancel_task", "update_task", "pause_for_budget")) null else {
             val detailField = when (call.name) {
                 "skill" -> "name"
@@ -535,6 +558,7 @@ internal class ChatAgent(
             // The failed transaction has rolled back before the error itself is journaled.
             SessionStore.execute(context, run, call, displayStep = displayStep) { _, _ -> ToolResult(toolFailure(error)) }
         }
+        if (call.name == "skill") rememberLoadedSkill(AgentTranscript.toolResult(call.id, call.name, result.output))
         recallPage?.takeIf { result.output.optString("reason") != "duplicate_recall" }?.let { lastRecall = it to call.id }
         if (result.output.optString("status") == "committed" && ChatToolPolicy.isWrite(call.name)) reconcileReminders(result.output)
         if (step != null && toolSteps.none { it.callId == step.callId }) {

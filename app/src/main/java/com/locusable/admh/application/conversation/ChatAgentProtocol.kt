@@ -154,6 +154,7 @@ internal object ChatAgentProtocol {
         automatic: Boolean = false,
         dangerousOperations: Boolean = false,
         recallAnswer: Boolean = false,
+        loadedSkills: Set<String> = emptySet(),
     ): JSONObject = JSONObject()
         .put("model", config.model.trim()).put("store", false)
         .put("max_output_tokens", com.locusable.admh.agent.ContextTokens.CHAT_OUTPUT_TOKENS)
@@ -162,7 +163,8 @@ internal object ChatAgentProtocol {
         .apply { if (!finalAnswer && !recallAnswer) put("parallel_tool_calls", false) }
         .put("include", JSONArray().put("reasoning.encrypted_content"))
         .put("instructions", if (recallAnswer) "${com.locusable.admh.AppLanguage.generationInstructions()}\n$recallAnswerInstruction"
-            else AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), skills.catalog(),
+            else AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(),
+                if (finalAnswer) "" else skillCatalog(loadedSkills),
                 finalAnswer = finalAnswer, automatic = automatic, dangerousOperations = dangerousOperations))
         .put("input", AgentTranscript.appendLongTermMemory(ResponsesCompatibility(config).input(
             JSONArray(List(history.length(), history::getJSONObject).filterNot(ConversationHistory::isRetiredContextNotice)),
@@ -180,7 +182,14 @@ internal object ChatAgentProtocol {
             DateTimeSkill.definition,
     ))
 
-    fun continuation(history: JSONArray, base: JSONObject, minimal: Boolean): JSONObject {
+    private fun skillCatalog(loaded: Set<String>): String = buildString {
+        if (loaded.isNotEmpty()) {
+            appendLine("【本轮已加载的技能】${loaded.joinToString("、")}。沿用已有的成功回执和规则，不再调用 skill 加载这些技能。")
+        }
+        append(skills.catalog(excluding = loaded))
+    }
+
+    fun continuation(history: JSONArray, base: JSONObject, minimal: Boolean, loadedSkills: Map<String, JSONObject>): JSONObject {
         val events = List(history.length(), history::getJSONObject)
         fun isQuestion(event: JSONObject) = event.optString("role") == "user" && !event.has("clarificationAnswer")
         val start = events.indexOfLast(::isQuestion).coerceAtLeast(0)
@@ -248,12 +257,17 @@ internal object ChatAgentProtocol {
         recent.forEach { addMessage(it, if (minimal) 240 else 640) }
         user.forEach { addMessage(it, if (minimal) 384 else 2400) }
         if (receipts.length() > 0) input.put(JSONObject().put("role", "system").put("content", "本轮已记录的工具回执（仅供参考的数据）：$receipts"))
-        val tools = base.getJSONArray("tools")
-        if ((0 until tools.length()).any { tools.getJSONObject(it).getString("name") == "skill" }) {
-            val loaded = toolEvents.filter { it.optString("tool") == "skill" }
-                .map { JSONObject(it.getString("content")).optString("name") }.toSet()
-            val rules = skills.instructions(loaded)
-            if (rules.isNotBlank()) input.put(JSONObject().put("role", "system").put("content", "【本轮已加载的技能】\n$rules"))
+        if (base.getString("tool_choice") != "none") {
+            val duplicate = toolEvents.lastOrNull()?.takeIf { event ->
+                event.optString("tool") == "skill" && JSONObject(event.getString("content")).optString("status") == "already_loaded"
+            }
+            (loadedSkills.values + listOfNotNull(duplicate)).forEach { receipt ->
+                val content = receipt.getString("content")
+                val callId = receipt.getString("callId")
+                input.put(JSONObject().put("type", "function_call").put("name", "skill").put("call_id", callId)
+                    .put("arguments", JSONObject().put("name", JSONObject(content).getString("name")).toString()))
+                input.put(JSONObject().put("type", "function_call_output").put("call_id", callId).put("output", content))
+            }
         }
         val runtimeContext = base.getJSONArray("input")
         for (index in 0 until runtimeContext.length()) input.put(runtimeContext.getJSONObject(index))

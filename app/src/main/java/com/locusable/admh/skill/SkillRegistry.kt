@@ -12,9 +12,13 @@ internal class SkillRegistry(skills: List<SkillDefinition>) {
         require(skills.all { it.name.isNotBlank() && it.description.isNotBlank() && it.content.isNotBlank() })
     }
 
-    fun catalog(): String = definitions.values.sortedBy { it.name }.joinToString("\n",
-        prefix = "【可用技能】\n执行相关任务前调用 skill 加载全文，不根据简介猜测规则：\n") {
-        "${it.name}: ${it.description.take(500)}"
+    fun catalog(excluding: Set<String> = emptySet()): String {
+        val available = definitions.values.filterNot { it.name in excluding }.sortedBy { it.name }
+        if (available.isEmpty()) return ""
+        return available.joinToString("\n",
+            prefix = "【可用技能】\n执行相关任务前调用 skill 加载全文，不根据简介猜测规则：\n") {
+            "${it.name}: ${it.description.take(500)}"
+        }
     }
 
     fun load(name: String): JSONObject {

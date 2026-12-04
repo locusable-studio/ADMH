@@ -1251,6 +1251,7 @@ class ChatAgentReplayTest {
                 arrayOf("handoff", "交接纪要", "讨论了发布准备。", at, at + 1))
         }
         lateinit var normal: JSONObject
+        lateinit var afterLoad: JSONObject
         assertEquals(RunState.WAITING_USER, replay(turn,
             { body ->
                 normal = body
@@ -1262,16 +1263,17 @@ class ChatAgentReplayTest {
                 tool("load-memory", "skill", JSONObject().put("name", "memory-assistant"))
             },
             { body ->
-                assertSameRequestEnvelope(normal, body)
-                assertTrue(body.getJSONArray("input").toString().contains("【本轮已加载的技能】"))
+                afterLoad = body
+                assertEquals(normal.getJSONArray("tools").toString(), body.getJSONArray("tools").toString())
+                assertLoadedSkill(body, "memory-assistant", "load-memory")
                 tool("read-topic", "read_topic", JSONObject().put("id", "handoff"))
             },
             { throw AiHttpException(400, "Larger continuation overflow", "context_length_exceeded") },
             { body ->
-                assertSameRequestEnvelope(normal, body)
+                assertSameRequestEnvelope(afterLoad, body)
                 assertEquals(512, body.getInt("max_output_tokens"))
+                assertLoadedSkill(body, "memory-assistant", "load-memory")
                 val messages = objects(body.getJSONArray("input"))
-                assertTrue(messages.any { it.optString("content").contains("【memory-assistant】") })
                 val receipt = messages.single { it.optString("content").contains("本轮已记录的工具回执") }
                     .getString("content").substringAfter('：')
                 val topic = objects(JSONArray(receipt)).single { it.optString("call_id") == "read-topic" }.getJSONObject("result")
@@ -1280,10 +1282,18 @@ class ChatAgentReplayTest {
             },
         ))
         assertEquals(0L, changes())
-        assertEquals(RunState.COMPLETED, replay(decide(turn, approve = true), { body ->
-            assertEquals("committed", result(body, "authorization:rename:2").getString("status"))
-            text("主题已改名为发布交接。")
-        }))
+        assertEquals(RunState.COMPLETED, replay(decide(turn, approve = true),
+            { body ->
+                assertEquals("committed", result(body, "authorization:rename:2").getString("status"))
+                assertLoadedSkill(body, "memory-assistant", "load-memory")
+                tool("load-after-approval", "skill", JSONObject().put("name", "memory-assistant"))
+            },
+            { body ->
+                assertEquals("already_loaded", result(body, "load-after-approval").getString("status"))
+                assertFalse(result(body, "load-after-approval").has("content"))
+                text("主题已改名为发布交接。")
+            },
+        ))
         SessionStore.locked(context) { db ->
             db.rawQuery("SELECT title,revision FROM memory_topic WHERE id=?", arrayOf("handoff")).use {
                 assertTrue(it.moveToFirst())
@@ -1291,6 +1301,57 @@ class ChatAgentReplayTest {
                 assertEquals(8, it.getInt(1))
             }
         }
+    }
+
+    @Test fun repeatedSkillRequestsReuseSuccessfulResultsInTheSmallestContinuation() = runBlocking {
+        val turn = input("查一下昨天聊过的交接。")
+        val memorySkill = "memory-assistant"
+        val dateSkill = "resolve_search_date_range"
+        fun load(id: String, name: String) = tool(id, "skill", JSONObject().put("name", name))
+        assertEquals(RunState.COMPLETED, replay(turn,
+            { throw AiHttpException(400, "Full conversation overflow", "context_length_exceeded") },
+            { load("first-memory", memorySkill) },
+            { body ->
+                assertLoadedSkill(body, memorySkill, "first-memory")
+                load("first-date", dateSkill)
+            },
+            { throw AiHttpException(400, "Larger continuation overflow", "context_length_exceeded") },
+            { body ->
+                assertEquals(512, body.getInt("max_output_tokens"))
+                assertLoadedSkill(body, memorySkill, "first-memory")
+                assertLoadedSkill(body, dateSkill, "first-date")
+                load("repeat-memory", memorySkill)
+            },
+            { body ->
+                assertEquals("already_loaded", result(body, "repeat-memory").getString("status"))
+                assertEquals("first-memory", result(body, "repeat-memory").getString("previous_call_id"))
+                assertFalse(result(body, "repeat-memory").has("content"))
+                load("repeat-date", dateSkill)
+            },
+            { body ->
+                assertEquals("already_loaded", result(body, "repeat-date").getString("status"))
+                assertEquals("first-date", result(body, "repeat-date").getString("previous_call_id"))
+                assertFalse(result(body, "repeat-date").has("content"))
+                assertLoadedSkill(body, memorySkill, "first-memory")
+                assertLoadedSkill(body, dateSkill, "first-date")
+                tool("lookup-handoff", "recall_conversation", JSONObject().put("query", "交接"))
+            },
+            { text("没有查到可核实的交接记录。") },
+        ))
+        SessionStore.locked(context) { db ->
+            val steps = com.locusable.admh.data.session.ConversationHistory.page(db, turn.agentSessionId).messages.last().toolSteps
+            assertEquals(listOf("first-memory", "first-date"), steps.filter { it.name == "skill" }.map { it.callId })
+        }
+        assertEquals(RunState.COMPLETED, replay(input("查今天的记录。"),
+            { body ->
+                assertTrue(body.getString("instructions").contains("$memorySkill:"))
+                load("next-turn-memory", memorySkill)
+            },
+            { body ->
+                assertLoadedSkill(body, memorySkill, "next-turn-memory")
+                text("今天没有新的记录。")
+            },
+        ))
     }
 
     @Test fun ordinaryChatCanReplyDirectlyAfterOverflowWithToolsAvailable() = runBlocking {
@@ -1488,6 +1549,16 @@ class ChatAgentReplayTest {
 
     private fun objects(items: JSONArray) = List(items.length(), items::getJSONObject)
     private fun tools(body: JSONObject) = objects(body.getJSONArray("tools")).map { it.getString("name") }.toSet()
+    private fun assertLoadedSkill(body: JSONObject, name: String, id: String) {
+        val instructions = body.getString("instructions")
+        assertTrue(instructions.substringAfter("【本轮已加载的技能】", "").substringBefore('。').contains(name))
+        assertFalse(instructions.contains("$name:"))
+        val call = objects(body.getJSONArray("input")).single { it.optString("type") == "function_call" && it.optString("call_id") == id }
+        assertEquals(name, JSONObject(call.getString("arguments")).getString("name"))
+        val output = result(body, id)
+        assertEquals(name, output.getString("name"))
+        assertTrue(output.getString("content").isNotBlank())
+    }
     private fun assertSameRequestEnvelope(normal: JSONObject, compact: JSONObject) {
         fun envelope(body: JSONObject) = JSONObject(body.toString()).apply {
             remove("input")
