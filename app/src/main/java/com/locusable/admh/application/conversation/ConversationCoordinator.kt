@@ -21,7 +21,6 @@ import com.locusable.admh.domain.conversation.ClarificationAnswer
 import com.locusable.admh.domain.conversation.ClarificationPrompt
 import com.locusable.admh.domain.conversation.ClarificationQuestion
 import com.locusable.admh.domain.conversation.OperationApproval
-import com.locusable.admh.domain.conversation.ConversationLimit
 import com.locusable.admh.domain.text.hasTranscriptContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
@@ -85,22 +84,12 @@ internal object ConversationCoordinator {
         }
     }
 
-    private val sessionTraces = mutableMapOf<String, LinkedHashMap<String, org.json.JSONArray>>()
     private val sessionHistory = mutableMapOf<String, LinkedHashMap<String, org.json.JSONArray>>()
 
     internal fun history(context: Context): org.json.JSONArray = synchronized(sessionHistory) {
         org.json.JSONArray().also { result ->
             sessionHistory[context.filesDir.absolutePath]?.values?.toList()?.takeLast(12)?.forEach { turns ->
                 for (index in 0 until turns.length()) result.put(JSONObject(turns.getJSONObject(index).toString()))
-            }
-        }
-    }
-
-    internal fun modelHistory(context: Context): org.json.JSONArray = synchronized(sessionHistory) {
-        org.json.JSONArray().also { result ->
-            sessionHistory[context.filesDir.absolutePath]?.forEach { (id, visible) ->
-                val trace = sessionTraces[context.filesDir.absolutePath]?.get(id) ?: visible
-                for (index in 0 until trace.length()) result.put(JSONObject(trace.getJSONObject(index).toString()))
             }
         }
     }
@@ -129,15 +118,6 @@ internal object ConversationCoordinator {
             val history = sessionHistory.getOrPut(context.filesDir.absolutePath) { linkedMapOf() }
             val id = source.getString("id")
             history[id] = messages
-            source.optJSONArray("agentMessages")?.let { events ->
-                val trace = org.json.JSONArray()
-                val start = source.optJSONArray("conversationHistory")?.length() ?: 0
-                for (index in start until events.length()) trace.put(JSONObject(events.getJSONObject(index).toString()))
-                trace.put(JSONObject().put("role", "assistant").put("content", message))
-                val traces = sessionTraces.getOrPut(context.filesDir.absolutePath) { linkedMapOf() }
-                traces[id] = trace
-                while (traces.size > 12) traces.remove(traces.keys.first())
-            }
             while (history.size > 12) history.remove(history.keys.first())
             sessionChanges.value += 1
         }
@@ -152,45 +132,6 @@ internal object ConversationCoordinator {
 
     internal val confirmationSessions get() = ConfirmationSession.revisions
     internal val confirmationSession get() = ConfirmationSession.current
-    internal fun endConfirmationSession() = ConfirmationSession.end()
-
-    internal suspend fun closeConversation(context: Context, beforeTurnAt: Long? = null) {
-        val cutoff = SessionStore.markClosed(context)
-        SessionStore.locked(context) { SessionStore.closeLocked(context, cutoff) }
-        com.locusable.admh.data.settings.StoragePreferences.get(context, "conversation_visibility").edit()
-            .putLong(context.filesDir.absolutePath, maxOf(closedConversationAt(context), beforeTurnAt?.minus(1) ?: System.currentTimeMillis())).apply()
-        synchronized(sessionHistory) {
-            sessionHistory.remove(context.filesDir.absolutePath)
-            sessionTraces.remove(context.filesDir.absolutePath)
-            sessionChanges.value += 1
-        }
-        operationNotice.value = null
-        RecordStorage.invalidate()
-    }
-
-    internal suspend fun prepareNextTurn(context: Context, current: CardRecord?, beforeTurnAt: Long? = null): CardRecord? {
-        if (current?.agentSessionId?.isNotBlank() == true) return current
-        val count = if (current == null) ConversationLimit.userTurns(modelHistory(context)) else withContext(Dispatchers.IO) {
-            mutex.withLock { metadata(context, current.id)?.let(ConversationLimit::turns) ?: 0 }
-        }
-        if (count < ConversationLimit.MAX_TURNS) return current
-        if (current != null) {
-            mutex.withLock {
-                val root = metadata(context, current.id) ?: return@withLock
-                if (root.optInt("revision") != current.revision || !root.has("operationConfirmation")) return@withLock
-                root.remove("operationConfirmation")
-                root.remove("intakeReview")
-                root.put("authorizationCancelled", true).put("aiState", "ready").put("archived", true)
-                    .put("revision", current.revision + 1)
-                persist(context, current.id, root)
-                markChanged(context, current.id)
-            }
-        }
-        endConfirmationSession()
-        closeConversation(context, beforeTurnAt)
-        return null
-    }
-
     private fun closedConversationAt(context: Context): Long =
         com.locusable.admh.data.settings.StoragePreferences.get(context, "conversation_visibility")
             .getLong(context.filesDir.absolutePath, 0L)
@@ -351,7 +292,6 @@ internal object ConversationCoordinator {
             val turns = root.optJSONArray("conversationTurns") ?: org.json.JSONArray()
                 .put(JSONObject().put("text", current.text).put("at", current.createdAt))
             if ((0 until turns.length()).any { turns.getJSONObject(it).optString("id") == turnId }) return@withLock id
-            ConversationLimit.requireRoom(ConversationLimit.turns(root))
             check(!current.archived && current.revision == expectedRevision &&
                 current.aiState in setOf("needs_confirmation", "error", "awaiting_model")) { "对话已更新，补充录音已保留" }
             turns.put(JSONObject().put("id", turnId).put("text", text.trim()).put("at", turnId.substringBefore('-').toLong())

@@ -12,7 +12,8 @@ import org.json.JSONObject
 internal object SessionCompaction {
     private const val CONTEXT_WINDOW = ContextTokens.CONTEXT_WINDOW
     private const val HEADROOM = ContextTokens.COMPACTION_HEADROOM
-    private const val CHAT_COMPACTION_THRESHOLD = 24_000
+    private const val CHAT_TRIGGER_PERCENT = 88
+    private const val CHAT_TARGET_PERCENT = 65
     private const val FAILED_RETRY_GROWTH = 8_192
 
     private data class Node(val position: Int, val message: JSONObject)
@@ -64,17 +65,17 @@ internal object SessionCompaction {
         request: (JSONArray) -> JSONObject,
         persist: suspend (JSONArray) -> Unit,
         summarize: suspend (JSONObject) -> String,
-        preserveActiveTurn: Boolean = false,
+        chatContextWindow: Int? = null,
         canPruneRead: (tool: String) -> Boolean = { false },
         call: suspend (JSONObject) -> String,
     ): String {
-        val body = prepare(log, request, persist, summarize, preserveActiveTurn, canPruneRead)
+        val body = prepare(log, request, persist, summarize, chatContextWindow, canPruneRead)
         return try {
             call(body)
         } catch (error: Exception) {
             if (!isContextLimit(error)) throw error
             val before = log.length()
-            val retry = prepare(log, request, persist, summarize, preserveActiveTurn, canPruneRead, overflow = true)
+            val retry = prepare(log, request, persist, summarize, chatContextWindow, canPruneRead, overflow = true)
             if ((before until log.length()).none { log.getJSONObject(it).has("surface_replace") }) throw error
             call(retry)
         }
@@ -85,19 +86,24 @@ internal object SessionCompaction {
         request: (JSONArray) -> JSONObject,
         persist: suspend (JSONArray) -> Unit,
         summarize: suspend (JSONObject) -> String,
-        preserveActiveTurn: Boolean,
+        chatContextWindow: Int?,
         canPruneRead: (tool: String) -> Boolean,
         overflow: Boolean = false,
     ): JSONObject {
+        val preserveActiveTurn = chatContextWindow != null
         val nodes = surface(log)
-        fun body() = request(JSONArray(nodes.map(Node::message)))
+        fun messages(from: Int, to: Int = nodes.size) = JSONArray(nodes.subList(from, to).map(Node::message))
+        fun body() = request(messages(0))
         val initial = body()
-        val budget = ContextTokens.inputBudget(initial)
-        val target = if (preserveActiveTurn) CHAT_COMPACTION_THRESHOLD else CONTEXT_WINDOW * 8 / 10
-        val threshold = minOf(target, budget - HEADROOM)
+        val budget = if (chatContextWindow != null) chatContextWindow - initial.getInt("max_output_tokens")
+            else ContextTokens.inputBudget(initial)
+        val threshold = if (preserveActiveTurn) budget * CHAT_TRIGGER_PERCENT / 100
+            else minOf(CONTEXT_WINDOW * 8 / 10, budget - HEADROOM)
         val initialTokens = ContextTokens.request(initial)
-        if (!preserveActiveTurn && !overflow && initialTokens < threshold) return initial
-        val retained = if (overflow) 0 else (if (preserveActiveTurn) threshold else budget) * 16 / 100
+        if (!overflow && initialTokens < threshold) return initial
+        val target = if (overflow) minOf(budget.toLong() * CHAT_TARGET_PERCENT / 100, initialTokens * 3 / 4)
+            else budget.toLong() * CHAT_TARGET_PERCENT / 100
+        val retained = if (overflow) 0 else budget * 16 / 100
 
         suspend fun append(events: JSONArray) {
             persist(events)
@@ -118,13 +124,6 @@ internal object SessionCompaction {
 
         fun activeUser(): Int = nodes.indexOfLast { it.message.optString("role") == "user" &&
             it.message.optJSONObject("clarificationAnswer") == null && !log.getJSONObject(it.position).has("surface_replace") }
-
-        fun historicalEnd(): Int {
-            if (!preserveActiveTurn) return nodes.size
-            val activeUser = activeUser()
-            return nodes.take(if (activeUser >= 0) activeUser else nodes.size)
-                .indexOfLast { it.message.optBoolean("taskEnded") || it.message.optBoolean("responseCompleted") } + 1
-        }
 
         fun isEligibleRead(node: Node): Boolean = node.message.optString("role") == "tool" &&
             canPruneRead(node.message.optString("tool"))
@@ -174,6 +173,11 @@ internal object SessionCompaction {
             return savings
         }
 
+        fun historicalEnd(): Int {
+            if (!preserveActiveTurn) return nodes.size
+            val active = activeUser().takeIf { it >= 0 } ?: nodes.size
+            return nodes.subList(0, active).indexOfLast { it.message.optBoolean("taskEnded") } + 1
+        }
         val historical = historicalEnd()
         var prunedBody = initial
         var prunedTokens = initialTokens
@@ -185,59 +189,83 @@ internal object SessionCompaction {
             measuredSize = log.length()
         }
 
-        for (index in 0 until historical) {
-            if (preserveActiveTurn && !isEligibleRead(nodes[index])) continue
-            when {
-                !preserveActiveTurn -> prune(index, 4096, 1024, 8_192)
-                overflow -> prune(index, 128, 64, 256)
-                else -> prune(index, 640, 256, 1_024)
-            }
+        fun reachedTarget(): Boolean {
+            if (prunedTokens > target) return false
+            measure()
+            return prunedTokens <= target
         }
-        measure()
 
-        suspend fun pruneActive(end: Int, head: Int, tail: Int, minimum: Int, stopAtTarget: Boolean) {
-            for (index in historical until end) {
-                if (stopAtTarget && prunedTokens < threshold) {
-                    measure()
-                    if (prunedTokens < threshold) break
+        if (preserveActiveTurn) {
+            val end = if (overflow) nodes.size else maxOf(historical, nodes.indexOfLast(::isEligibleRead))
+            for (index in 0 until end) {
+                if (isEligibleRead(nodes[index])) {
+                    prunedTokens -= if (overflow) prune(index, 128, 64, 256) else prune(index, 640, 256, 1_024)
+                    if (prunedTokens < initialTokens && reachedTarget()) return prunedBody
                 }
-                if (isEligibleRead(nodes[index])) prunedTokens -= prune(index, head, tail, minimum)
             }
             measure()
-        }
-        if (preserveActiveTurn && (overflow || prunedTokens >= threshold)) {
-            if (overflow || prunedTokens > budget) {
-                pruneActive(nodes.size, 128, 64, 256, stopAtTarget = false)
-            } else {
-                // Keep the newest page available in full until a hard limit makes another pass necessary.
-                val end = nodes.indexOfLast(::isEligibleRead)
-                pruneActive(end, 640, 256, 1_024, stopAtTarget = true)
-                if (prunedTokens >= threshold) pruneActive(end, 256, 128, 512, stopAtTarget = true)
+            if (!overflow && prunedTokens > threshold) {
+                for (index in 0 until end) {
+                    if (isEligibleRead(nodes[index])) {
+                        prunedTokens -= prune(index, 256, 128, 512)
+                        if (reachedTarget()) return prunedBody
+                    }
+                }
+                measure()
             }
+        } else {
+            for (index in 0 until historical) prune(index, 4096, 1024, 8_192)
+            measure()
+            if (!overflow && prunedTokens < threshold) return prunedBody
         }
-        if (!overflow && prunedTokens < threshold) return prunedBody
+
         val lastEnd = (log.length() - 1 downTo 0).asSequence().map(log::getJSONObject)
             .firstOrNull { it.optString("compaction") == "end" }
-        if (!overflow && lastEnd?.has("error") == true &&
+        if (!overflow && prunedTokens <= budget && lastEnd?.has("error") == true &&
             prunedTokens - lastEnd.optInt("inputTokens", 0) < FAILED_RETRY_GROWTH
         ) return prunedBody
-        repeat(if (overflow) 1 else 2) {
-            if (it > 0 && ContextTokens.request(body()) < threshold) return body()
-            var keepFrom = nodes.size
-            var tokens = 0
-            while (keepFrom > 0 && (keepFrom == nodes.size || tokens < retained)) {
-                val end = keepFrom
-                keepFrom--
-                while (keepFrom > 0 && nodes[keepFrom].message.optString("role") == "tool") keepFrom--
-                tokens += ContextTokens.input(JSONArray(nodes.subList(keepFrom, end).map(Node::message)))
+
+        fun summaryRequest(cut: Int): JSONObject = request(messages(0, cut)).apply {
+            getJSONArray("input").put(JSONObject().put("role", "user").put("content", instruction))
+            put("tool_choice", "none").put("max_output_tokens", HEADROOM).put("_usage_purpose", "compaction")
+        }
+
+        fun chatCut(): Int {
+            val cuts = (0 until historicalEnd()).filter { nodes[it].message.optBoolean("taskEnded") }.map { it + 1 }
+            if (cuts.isEmpty()) return 0
+            val wanted = firstMatchingIndex(cuts.size) { index ->
+                ContextTokens.request(request(messages(cuts[index]))) + HEADROOM <= target
+            }.coerceAtMost(cuts.lastIndex)
+            val summaryBudget = minOf(checkNotNull(chatContextWindow).toLong() - HEADROOM,
+                if (overflow) initialTokens * 85 / 100 else Long.MAX_VALUE)
+            val firstTooLarge = firstMatchingIndex(wanted + 1) { index ->
+                ContextTokens.request(summaryRequest(cuts[index])) > summaryBudget
             }
-            keepFrom = balancedCut(nodes, minOf(keepFrom, historicalEnd()))
+            var cut = cuts.getOrNull(firstTooLarge - 1) ?: return 0
+            while (cut > 0) {
+                val balanced = balancedCut(nodes, cut)
+                if (balanced == cut) break
+                cut = cuts.lastOrNull { it <= balanced } ?: return 0
+            }
+            return cut
+        }
+
+        repeat(if (overflow) 1 else 2) {
+            if (it > 0 && ContextTokens.request(body()) < (if (preserveActiveTurn) budget else threshold)) return body()
+            val keepFrom = if (preserveActiveTurn) chatCut() else {
+                var from = nodes.size
+                var tokens = 0
+                while (from > 0 && (from == nodes.size || tokens < retained)) {
+                    val end = from
+                    from--
+                    while (from > 0 && nodes[from].message.optString("role") == "tool") from--
+                    tokens += ContextTokens.input(messages(from, end))
+                }
+                balancedCut(nodes, from)
+            }
             if (keepFrom == 0) return body()
-            val selected = JSONArray(nodes.take(keepFrom).map(Node::message))
-            val summaryRequest = request(selected)
-            summaryRequest.getJSONArray("input").put(JSONObject().put("role", "user").put("content", instruction))
-            summaryRequest.put("tool_choice", "none").put("max_output_tokens", HEADROOM)
-                .put("_usage_purpose", "compaction")
+            val selected = messages(0, keepFrom)
+            val summaryRequest = summaryRequest(keepFrom)
             val compactionId = log.length()
             append(JSONArray().put(JSONObject().put("compaction", "start").put("id", compactionId)))
             val end = JSONObject().put("compaction", "end").put("id", compactionId)
@@ -264,6 +292,16 @@ internal object SessionCompaction {
             replace(0, keepFrom - 1, result.first, result.second, end)
         }
         return body()
+    }
+
+    private fun firstMatchingIndex(size: Int, matches: (Int) -> Boolean): Int {
+        var low = 0
+        var high = size
+        while (low < high) {
+            val mid = (low + high) / 2
+            if (matches(mid)) high = mid else low = mid + 1
+        }
+        return low
     }
 
     private const val preamble = "This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint."

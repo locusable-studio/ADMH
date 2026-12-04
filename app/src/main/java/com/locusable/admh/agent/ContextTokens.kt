@@ -9,8 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object ContextTokens {
-    // Conservative local ceiling, not a claim about the selected provider/model's actual window.
-    // Keep budgeting and compaction on this same ceiling until model capabilities are available.
+    // Local transport ceiling; individual models or compatible endpoints can have smaller windows.
     const val CONTEXT_WINDOW = 128_000
     const val CHAT_OUTPUT_TOKENS = 4096
     const val DEFAULT_TASK_OUTPUT_TOKENS = 8192

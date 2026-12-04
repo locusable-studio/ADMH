@@ -98,10 +98,6 @@ internal object SessionStore {
     private fun closedAt(context: Context): Long = com.locusable.admh.data.settings.StoragePreferences.get(context, "harness_sessions")
         .getLong(context.filesDir.absolutePath, 0)
 
-    fun markClosed(context: Context): Long = maxOf(System.currentTimeMillis(), closedAt(context) + 1).also {
-        com.locusable.admh.data.settings.StoragePreferences.get(context, "harness_sessions").edit().putLong(context.filesDir.absolutePath, it).apply()
-    }
-
     fun sessionLocked(context: Context): String {
         val db = RecordStorage.database(context).writableDatabase
         val cutoff = closedAt(context)
@@ -486,10 +482,12 @@ internal object SessionStore {
                     } }
                 }
             }
-            if (role == "user" || role == "assistant" && !event.has("responseItems"))
-                event.optString("content").takeIf { it.isNotBlank() }?.let {
+            if (role == "user" || role == "assistant" && !event.has("responseItems")) {
+                val text = if (role == "user") event.optString("content") else ConversationHistory.assistantText(event)
+                text.takeIf { it.isNotBlank() }?.let {
                     SessionMessage(it, role == "user", if (role == "assistant") references.values.toList() else emptyList())
-                } else null
+                }
+            } else null
         } }
     }
 
@@ -527,21 +525,6 @@ internal object SessionStore {
             settleLocked(context, db, run, RunState.CANCELLED, message)
             db.execSQL("UPDATE harness_run SET proposal = NULL WHERE id = ?", arrayOf(run.id))
             true
-        }
-    }
-
-    fun closeLocked(context: Context, cutoff: Long) {
-        val db = RecordStorage.database(context).writableDatabase
-        db.inTransaction {
-            val sources = rawQuery("SELECT r.source_id FROM harness_run r JOIN harness_session s ON s.id = r.session_id WHERE s.created_at <= ? AND r.state IN ('RUNNING', 'WAITING_USER', 'PAUSED')", arrayOf(cutoff.toString())).use { cursor ->
-                buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
-            }
-            for (id in sources) {
-                val run = findLocked(this, id) ?: continue
-                settleLocked(context, this, run, RunState.CANCELLED, "任务已停止；已完成的笔记修改保留，可通过撤销恢复。")
-                execSQL("UPDATE harness_run SET proposal = NULL WHERE id = ?", arrayOf(run.id))
-            }
-            execSQL("UPDATE harness_session SET closed_at = ? WHERE closed_at IS NULL AND created_at <= ?", arrayOf(cutoff, cutoff))
         }
     }
 

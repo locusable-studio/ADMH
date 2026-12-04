@@ -1,15 +1,51 @@
 package com.locusable.admh.application.memory
 
+import com.locusable.admh.agent.ContextTokens
+import com.locusable.admh.data.memory.CardMemoryRepository
 import com.locusable.admh.data.memory.MemoryStore
 
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.query.QueryWindow
 import java.time.Instant
 import java.time.ZoneId
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal object MemoryContextTools {
+    const val SEARCH_PAGE_TOKENS = 1_800
+    private const val SEARCH_EXCERPT_CHARS = 160
+
+    fun searchPage(rows: List<MemorySegment>, query: String, offset: Int, limit: Int, range: QueryWindow): JSONObject {
+        val terms = if (query.isBlank()) emptyList() else listOf(query) + CardMemoryRepository.terms(query).sortedByDescending(String::length)
+        val matches = JSONArray()
+        val page = JSONObject().put("status", "ok").put("query_range", range.json()).put("memories", matches)
+        fun pagination() = page.put("has_more", matches.length() < rows.size).put("next_offset", offset + matches.length())
+
+        for (row in rows.take(limit)) {
+            val text = row.text
+            val center = terms.firstNotNullOfOrNull { term ->
+                text.indexOf(term, ignoreCase = true).takeIf { it >= 0 }?.let { it + minOf(term.length, SEARCH_EXCERPT_CHARS) / 2 }
+            } ?: 0
+            var start = (center - SEARCH_EXCERPT_CHARS / 2).coerceIn(0, (text.length - SEARCH_EXCERPT_CHARS).coerceAtLeast(0))
+            if (start > 0 && text[start].isLowSurrogate()) start++
+            var end = minOf(start + SEARCH_EXCERPT_CHARS, text.length)
+            if (end < text.length && text[end - 1].isHighSurrogate()) end--
+            val hit = JSONObject().put("id", row.id).put("started_at", row.startedAt).put("ended_at", row.endedAt)
+                .put("speaker", row.speaker.json().put("name", row.speakerName ?: JSONObject.NULL).put("is_self", row.speakerIsSelf))
+                .put("text", text.substring(start, end)).put("excerpt_offset", start)
+                .put("truncated", start > 0 || end < text.length)
+            QueryWindow.annotate(hit, range).remove("query_range")
+            matches.put(hit)
+            if (ContextTokens.count(JSONObject().put("output", pagination().toString()).toString()) > SEARCH_PAGE_TOKENS) {
+                matches.remove(matches.length() - 1)
+                check(matches.length() > 0) { "单条原文搜索结果超过输出预算" }
+                break
+            }
+        }
+        return pagination()
+    }
+
     fun overview(db: SQLiteDatabase, after: Long, before: Long, offset: Int, zone: String): JSONObject {
         require(after >= 0 && before >= after && offset in 0..100_000)
         val timezone = ZoneId.of(zone)

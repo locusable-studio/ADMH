@@ -314,8 +314,6 @@
     <string name="saved_card_result">Saved: %1$s</string>
     <string name="card_task_acknowledged">Done.</string>
     <string name="card_query_empty">No matching active recollections found. Which record do you mean?</string>
-    <string name="conversation_turn_count">%1$d / %2$d turns</string>
-    <string name="conversation_turn_limit">%1$d / %2$d turns · Start a new conversation to continue</string>
     <string name="capture_interrupted">Recording stopped unexpectedly. Saved transcripts are kept. Turn recording on again.</string>
     <string name="capture_model_required">Download speech recognition model</string>
     <string name="capture_channel">Memory recording</string>
@@ -337,7 +335,7 @@
     <string name="chat_automatic_interrupted">The task was interrupted and stopped. Completed changes were kept.</string>
     <string name="chat_dangerous_operation_skipped">The change was not applied because dangerous operations are disabled.</string>
     <string name="chat_interrupted">Task interrupted. Completed actions are saved. You can continue from here.</string>
-    <string name="chat_context_limit">This task is too large to continue. Completed changes were kept. Send a narrower request or start a new conversation.</string>
+    <string name="chat_context_limit">This task exceeded the model’s context limit. Completed changes were kept. You can send a more specific request here.</string>
     <string name="chat_resume_task">Continue task</string>
     <string name="chat_resuming_task">Continuing task…</string>
     <string name="chat_end_task">End current task</string>

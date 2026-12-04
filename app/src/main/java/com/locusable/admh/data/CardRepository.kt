@@ -17,7 +17,6 @@ import com.locusable.admh.data.index.ContentVectors
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.authorization.ConfirmationSession
 import com.locusable.admh.domain.card.CardRecord
-import com.locusable.admh.domain.conversation.ConversationLimit
 import com.locusable.admh.domain.text.hasTranscriptContent
 import com.locusable.admh.reminders.ReminderManager
 import java.io.File
@@ -65,7 +64,6 @@ internal object CardRepository {
         val id = stableId ?: "${System.currentTimeMillis()}-${UUID.randomUUID()}"
         require(validId(id))
         if (read(context, id) != null) return@withLock id
-        if (!harness) ConversationLimit.requireRoom(ConversationLimit.userTurns(conversationHistory?.let { org.json.JSONArray(it) }))
         saveText(context, id, text.trim(), samples.size / 16, aiReady, conversationHistory, harness)
         id
         }

@@ -312,11 +312,8 @@
     <string name="expand_conversation">展开本次对话</string>
     <string name="collapse_conversation">收起本次对话</string>
     <string name="saved_card_result">已保存：%1$s</string>
-    <string name="new_conversation">新对话</string>
     <string name="card_task_acknowledged">本次回忆操作已结束。</string>
     <string name="card_query_empty">没有找到匹配的未归档回忆，你指的是哪条记录？</string>
-    <string name="conversation_turn_count">%1$d / %2$d 轮</string>
-    <string name="conversation_turn_limit">%1$d / %2$d 轮 · 请开启新对话继续</string>
     <string name="capture_interrupted">录音已中断，已保存的文字仍在。请重新开启记录。</string>
     <string name="capture_model_required">下载语音识别模型</string>
     <string name="capture_channel">记忆采集</string>
@@ -338,7 +335,7 @@
     <string name="chat_automatic_interrupted">任务中断并已停止。已完成的修改已保留。</string>
     <string name="chat_dangerous_operation_skipped">未开启危险操作权限，这项修改未执行。</string>
     <string name="chat_interrupted">任务中断，已完成的操作已保留。你可以从这里继续。</string>
-    <string name="chat_context_limit">任务内容太多，无法继续。已完成的修改已保留。请缩小请求范围，或开启新对话。</string>
+    <string name="chat_context_limit">这项任务超出了模型的上下文限制。已完成的修改已保留，你可以在这里发一条更具体的请求。</string>
     <string name="chat_resume_task">继续任务</string>
     <string name="chat_resuming_task">正在继续任务…</string>
     <string name="chat_end_task">结束当前任务</string>

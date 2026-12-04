@@ -131,7 +131,7 @@ internal class ChatAgent(
                     var requestContext: JSONObject? = null
                     try {
                         val response = SessionCompaction.complete(history, build, persist, summarize,
-                            preserveActiveTurn = true,
+                            chatContextWindow = config.chatContextWindow(),
                             canPruneRead = ChatToolPolicy::isReadResult) { body ->
                             // Keep the request-side facts with the accepted decision; never persist credentials.
                             requestContext = JSONObject().put("version", 2).put("model", config.model.trim())
@@ -279,10 +279,12 @@ internal class ChatAgent(
             val prepared = workspace.prepare(call, run)
             val memorySearch = if (call.name == "search_memory") {
                 val args = call.arguments
+                val query = args.getString("query").trim()
+                val offset = args.optInt("offset", 0)
                 val limit = args.optInt("limit", 10)
-                require(limit in 1..100)
-                com.locusable.admh.data.memory.MemoryVectors.search(context, args.getString("query"),
-                    queryWindow.after, queryWindow.before, args.optInt("offset", 0), limit + 1, speaker = args.optString("speaker"))
+                val matches = MemoryVectors.search(context, query, queryWindow.after, queryWindow.before,
+                    offset, limit + 1, speaker = args.optString("speaker"))
+                MemoryContextTools.searchPage(matches, query, offset, limit, queryWindow)
             } else null
             val queryVector = if (call.name == "search_topics" ||
                 (call.name == "recall_conversation" && call.arguments.optLong("event_position") <= 0))
@@ -356,15 +358,7 @@ internal class ChatAgent(
                             ToolResult(com.locusable.admh.application.memory.MemoryContextTools.around(db,
                                 args.getString("id"), args.optInt("before", 3), args.optInt("after", 3)))
                         }
-                        "search_memory" -> {
-                            val args = call.arguments
-                            val limit = args.optInt("limit", 10)
-                            require(limit in 1..100)
-                            val offset = args.optInt("offset", 0)
-                            val memories = checkNotNull(memorySearch)
-                            ToolResult(JSONObject().put("status", "ok").put("memories", JSONArray(memories.take(limit).map { it.json(false) }))
-                                .put("has_more", memories.size > limit).put("next_offset", offset + minOf(limit, memories.size)))
-                        }
+                        "search_memory" -> ToolResult(checkNotNull(memorySearch))
                         "read_memory" -> {
                             val args = call.arguments
                             val memory = checkNotNull(com.locusable.admh.data.memory.MemoryStore.read(db, args.getString("id"))) { "记忆片段不存在" }
@@ -474,7 +468,7 @@ internal class ChatAgent(
                                 val notes = result.output.getJSONArray("notes")
                                 for (i in 0 until notes.length()) CardQueryMetadata.add(context, db, notes.getJSONObject(i))
                             } else if (call.name == "read_note") CardQueryMetadata.add(context, db, result.output)
-                            QueryWindow.annotate(result.output, queryWindow)
+                            if (call.name != "search_memory") QueryWindow.annotate(result.output, queryWindow)
                             if (call.name in QueryWindow.searchTools && !(call.name == "recall_conversation" && call.arguments.optLong("event_position") > 0)) currentWindow = queryWindow
                         }
                     }.let { result ->

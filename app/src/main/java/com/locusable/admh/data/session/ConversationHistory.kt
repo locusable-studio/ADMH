@@ -33,7 +33,7 @@ internal object ConversationHistory {
                         if (step.status != "awaiting_user") step
                         else resolvedStep(db, session, runId, position, step)
                     }
-                    add(HistoryMessage(position, if (fromUser) userText(db, event, text) else text, fromUser,
+                    add(HistoryMessage(position, if (fromUser) userText(db, event, text) else assistantText(event), fromUser,
                         event.optLong("at"), event.optBoolean("responseCompleted"), event.optString("reasoningSummary"),
                         steps, event.optString("processId")))
                 }
@@ -85,6 +85,17 @@ internal object ConversationHistory {
                 "error", "conflict", "denied" -> "error"
                 else -> "completed"
             }
+        }
+    }
+
+    fun assistantText(event: JSONObject): String {
+        val text = event.optString("content")
+        if (!event.optBoolean("taskEnded") || event.optBoolean("responseCompleted")) return text
+        return when (text) {
+            "任务内容太多，无法继续。已完成的修改已保留。请缩小请求范围，或开启新对话。",
+            "This task is too large to continue. Completed changes were kept. Send a narrower request or start a new conversation." ->
+                appText(R.string.chat_context_limit)
+            else -> text
         }
     }
 
