@@ -11,6 +11,7 @@ import com.locusable.admh.application.agent.runTaskAgent
 import com.locusable.admh.domain.memory.TopicBatch
 import com.locusable.admh.domain.memory.TopicPartition
 import com.locusable.admh.domain.memory.deferredTailStart
+import com.locusable.admh.domain.memory.hasMinimumTopicEvidence
 import com.locusable.admh.domain.memory.TopicDraft
 import com.locusable.admh.domain.memory.validateTopicDrafts
 import com.locusable.admh.tools.JsonSchema
@@ -65,12 +66,15 @@ internal object TopicPartitionSkill {
             .put("previous_topic",previous ?: JSONObject.NULL).put("new_sources",JSONArray(batch.memories.mapIndexed { i, row -> row.json().put("id", labels[i]) })).toString()))
         val skill = StructuredResultTool("partition_topics", MemorySkillPrompts.topicPartition(), schema) { json ->
             val topics=json.getJSONArray("topics")
-            val drafts=(0 until topics.length()).map { i ->
+            val drafts=(0 until topics.length()).mapNotNull { i ->
                 val t=topics.getJSONObject(i)
                 val ids=t.getJSONArray("sources")
-                val sources = (0 until ids.length()).map { originals.getValue(ids.getString(it)).id }
+                val rows = (0 until ids.length()).map { originals.getValue(ids.getString(it)) }
+                require(rows.isNotEmpty()) { "Empty topic sources" }
                 val continues = t.getBoolean("continues_previous")
-                TopicDraft(sources,continues,t.getString("title").trim().also { require(it.isNotBlank()) { "Empty topic title" } })
+                require(!continues || i == 0) { "Only the first group can continue the previous topic" }
+                if (!continues && !rows.distinctBy { it.id }.hasMinimumTopicEvidence()) return@mapNotNull null
+                TopicDraft(rows.map { it.id },continues,t.getString("title").trim().also { require(it.isNotBlank()) { "Empty topic title" } })
             }
             validateTopicDrafts(batch, drafts)
             val pendingFrom = json.getString("pending_from").takeIf { it.isNotEmpty() }?.let { originals.getValue(it).id }

@@ -50,7 +50,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                     } else {
                         val input = if (deferred) batch.copy(canDeferTail = false, overflow = null) else batch
                         partitionWithContextFallback(input) { candidate ->
-                            val journal = ProcessingCheckpoint(applicationContext, "partition-v7:${candidate.previous?.id}:${candidate.previous?.revision}:${candidate.endsAtSilence}:${candidate.memories.map { it.id }}")
+                            val journal = ProcessingCheckpoint(applicationContext, "partition-v8:${candidate.previous?.id}:${candidate.previous?.revision}:${candidate.endsAtSilence}:${candidate.memories.map { it.id }}")
                             val diagnostics = TopicPartitionDiagnostics(applicationContext, journal.id, job.id, candidate.memories.size)
                             var validated = false
                             val partition = TopicPartitionSkill.partition(candidate, config, request = { ai, profile, request ->

@@ -1,5 +1,6 @@
 package com.locusable.admh.domain.memory
 
+import com.locusable.admh.domain.text.hasTranscriptContent
 import org.json.JSONObject
 
 internal data class MemorySegment(val id: String, val sessionId: String, val startedAt: Long, val endedAt: Long, val text: String, val speaker: com.locusable.admh.speaker.SpeakerMatch = com.locusable.admh.speaker.SpeakerMatch(), val speakerName: String? = null, val speakerIsSelf: Boolean = false,
@@ -26,6 +27,13 @@ internal data class TopicDraft(val sources: List<String>, val continues: Boolean
 
 internal data class TopicPartition(val topics: List<TopicDraft>, val pendingFrom: String?)
 
+private val topicSentenceBoundary = Regex("""[。！？!?…\r\n]+|\.(?=\s|$)""")
+
+internal fun Iterable<MemorySegment>.hasMinimumTopicEvidence(): Boolean = asSequence()
+    .flatMap { topicSentenceBoundary.splitToSequence(it.text) }
+    .filter(::hasTranscriptContent)
+    .take(3).count() == 3
+
 internal fun TopicBatch.deferredTailStart(drafts: List<TopicDraft>, pendingFrom: String?): Int {
     if (pendingFrom == null) return memories.size
     require(!endsAtSilence && (canDeferTail || overflow != null)) { "Batch cannot defer sources" }
@@ -46,6 +54,7 @@ internal fun validateTopicDrafts(batch: TopicBatch, drafts: List<TopicDraft>) {
         require(draft.sources.isNotEmpty()) { "Empty topic sources" }
         require(draft.provisionalTitle.length <= 100) { "Topic title too long" }
         val rows = draft.sources.map { id -> batch.memories.first { it.id == id } }
+        require(draft.continues || rows.hasMinimumTopicEvidence()) { "A standalone exchange cannot form a topic" }
         val zone = java.time.ZoneId.systemDefault()
         val day = java.time.Instant.ofEpochMilli(rows.first().startedAt).atZone(zone).toLocalDate()
         require(rows.all { java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() == day }) {

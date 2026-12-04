@@ -10,6 +10,7 @@ import com.locusable.admh.application.agent.runTaskAgent
 import com.locusable.admh.domain.memory.ClosedTopicBatch
 import com.locusable.admh.domain.memory.TopicReview
 import com.locusable.admh.domain.memory.TopicText
+import com.locusable.admh.domain.memory.hasMinimumTopicEvidence
 import com.locusable.admh.domain.memory.topicSummarySource
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.application.agent.StructuredResultTool
@@ -25,6 +26,7 @@ internal fun parseTopicReview(batch: ClosedTopicBatch, json: JSONObject): TopicR
             batch.previous?.summary?.contains(evidence) == true)) {
             "Final topic review evidence must quote the supplied transcript or previous summary"
         }
+        if (batch.previous == null && !batch.rows.hasMinimumTopicEvidence()) return TopicReview.Dissolve
     } else require(action == "draft") { "Only the final topic batch can be finalized" }
     return if (action == "dissolve") TopicReview.Dissolve
     else TopicText(json.getString("title").trim(), json.getString("summary").trim()).also { it.validate() }
