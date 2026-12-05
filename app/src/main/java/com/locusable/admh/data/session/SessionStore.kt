@@ -8,6 +8,7 @@ import com.locusable.admh.data.settings.AgentExecutionPreferences
 import com.locusable.admh.agent.AgentTranscript
 import com.locusable.admh.agent.RunState
 import com.locusable.admh.agent.SessionContext
+import com.locusable.admh.tools.ToolBatch
 import com.locusable.admh.tools.ToolCall
 import com.locusable.admh.tools.canonicalJson
 import com.locusable.admh.data.RecordStorage
@@ -30,7 +31,8 @@ internal data class AgentRun(
 )
 
 internal data class ToolResult(val output: JSONObject, val state: RunState = RunState.RUNNING, val message: String = "",
-    val clarificationOptions: List<String> = emptyList(), val questions: JSONArray? = null, val reasoningSummary: String = "")
+    val clarificationOptions: List<String> = emptyList(), val questions: JSONArray? = null, val reasoningSummary: String = "",
+    val reuseKey: String? = null)
 internal data class SessionMessage(val text: String, val fromUser: Boolean, val references: List<NoteReference> = emptyList())
 
 /** All methods ending in Locked run under RecordStorage.mutex. */
@@ -219,6 +221,35 @@ internal object SessionStore {
         }
     }
 
+    enum class CompactionResult { COMPACTED, NO_CHANGE, BUSY, STALE }
+
+    suspend fun compactIdle(context: Context, project: suspend (JSONArray) -> JSONArray?): CompactionResult {
+        val (session, history) = locked(context) { db ->
+            val session = currentSessionLocked(context) ?: return@locked null
+            session to if (hasUnsettledInput(db, session)) null else eventsLocked(db, session)
+        } ?: return CompactionResult.NO_CHANGE
+        if (history == null) return CompactionResult.BUSY
+        val last = history.optJSONObject(history.length() - 1) ?: return CompactionResult.NO_CHANGE
+        val projected = project(history) ?: return CompactionResult.NO_CHANGE
+        return locked(context) { db ->
+            db.inTransaction {
+                val lastPosition = db.rawQuery("SELECT MAX(position) FROM harness_event WHERE session_id=?", arrayOf(session))
+                    .use { check(it.moveToFirst()); it.getLong(0) }
+                if (currentSessionLocked(context) != session || hasUnsettledInput(db, session) || lastPosition != last.getLong("journal_position"))
+                    return@inTransaction CompactionResult.STALE
+                val runId = last.getString("journal_run_id")
+                for (index in 0 until projected.length()) appendLocked(db, session, runId, projected.getJSONObject(index))
+                CompactionResult.COMPACTED
+            }
+        }
+    }
+
+    private fun hasUnsettledInput(db: SQLiteDatabase, session: String): Boolean = db.rawQuery("""
+        SELECT 1 FROM recording WHERE COALESCE(archived, 0)=0
+        AND aiState IN ('pending', 'awaiting_model', 'needs_confirmation')
+        AND json_extract(details, '$.harnessSessionId')=? LIMIT 1
+    """.trimIndent(), arrayOf(session)).use { it.moveToFirst() }
+
     suspend fun pending(context: Context, run: AgentRun): ToolCall? = locked(context) { db ->
         requireActiveLocked(context, db, run)
         db.rawQuery("SELECT call_id, name, arguments FROM harness_call WHERE run_id = ? AND result IS NULL ORDER BY sequence LIMIT 1", arrayOf(run.id)).use {
@@ -229,42 +260,32 @@ internal object SessionStore {
     suspend fun accept(context: Context, run: AgentRun, response: JSONObject): ToolCall = locked(context) { db ->
         db.inTransaction {
             requireActiveLocked(context, db, run)
-            val calls = response.getJSONArray("calls")
-            require(calls.length() in 1..MAX_CALLS_PER_DECISION)
-            val ids = mutableSetOf<String>()
-            val inserted = mutableSetOf<String>()
-            for (index in 0 until calls.length()) {
-                val call = ToolCall.fromJson(calls.getJSONObject(index))
-                require(call.id.isNotBlank() && ids.add(call.id)) { "重复或缺少工具调用标识" }
-                val saved = db.rawQuery("SELECT name, arguments, result FROM harness_call WHERE run_id = ? AND call_id = ?", arrayOf(run.id, call.id)).use {
-                    if (!it.moveToFirst()) null else Triple(it.getString(0), it.getString(1), it.getString(2))
+            val items = response.getJSONArray("calls")
+            require(items.length() in 1..MAX_CALLS_PER_DECISION)
+            val calls = List(items.length()) { ToolCall.fromJson(items.getJSONObject(it)) }
+            val fresh = ToolBatch.newCalls(calls) { id ->
+                db.rawQuery("SELECT name, arguments FROM harness_call WHERE run_id=? AND call_id=?", arrayOf(run.id, id)).use {
+                    if (it.moveToFirst()) ToolCall(id, it.getString(0), JSONObject(it.getString(1))) else null
                 }
-                if (saved != null) {
-                    require(saved.first == call.name && canonicalJson(JSONObject(saved.second)) == canonicalJson(call.arguments)) { "同一调用标识的参数不能变化" }
-                    continue
-                }
-                db.execSQL("INSERT INTO harness_call(run_id, call_id, name, arguments) VALUES (?, ?, ?, ?)", arrayOf(run.id, call.id, call.name, call.arguments.toString()))
-                inserted.add(call.id)
             }
-            if (inserted.isNotEmpty()) {
-                val items = response.getJSONArray("items")
-                val fresh = JSONArray()
-                for (index in 0 until items.length()) {
-                    val item = items.getJSONObject(index)
-                    if (item.optString("type") != "function_call" || item.optString("call_id") in inserted) fresh.put(item)
-                }
+            for (call in fresh) db.execSQL("INSERT INTO harness_call(run_id, call_id, name, arguments) VALUES (?, ?, ?, ?)",
+                arrayOf(run.id, call.id, call.name, call.arguments.toString()))
+            if (fresh.isNotEmpty()) {
                 val event = JSONObject().put("role", "assistant").put("content", "")
-                    .put("responseItems", fresh).put("responseRoute", response.optString("responseRoute").takeIf(String::isNotBlank))
+                    .put("responseItems", ToolBatch.retainCalls(response.getJSONArray("items"), fresh))
+                    .put("responseRoute", response.optString("responseRoute").takeIf(String::isNotBlank))
                 attachRequestContext(db, run, response, event)
                 appendLocked(db, run.sessionId, run.id, event)
+                for (call in fresh) db.execSQL(
+                    "UPDATE harness_call SET decision_position=last_insert_rowid() WHERE run_id=? AND call_id=?",
+                    arrayOf(run.id, call.id))
             } else if (response.has("requestContext")) {
+                val replayedTopics = calls.all { it.name == "search_topics" }
                 appendLocked(db, run.sessionId, run.id, JSONObject().put("role", "system")
-                    .put(REPEATED_MODEL_ROUND, true)
+                    .put(REPEATED_MODEL_ROUND, true).put("replayed_topic_read", replayedTopics)
                     .put("content", "本轮只重复了已有工具调用，未重复执行。请使用已有回执继续。"))
             }
-            val first = (0 until calls.length()).asSequence().map(calls::getJSONObject)
-                .firstOrNull { it.getString("id") in inserted } ?: calls.getJSONObject(0)
-            ToolCall.fromJson(first)
+            fresh.firstOrNull() ?: calls.first()
         }
     }
 
@@ -278,20 +299,52 @@ internal object SessionStore {
         else event.put("requestContext", snapshot)
     }
 
+    suspend fun toolStep(context: Context, run: AgentRun, call: ToolCall): JSONArray? = locked(context) { db ->
+        requireActiveLocked(context, db, run)
+        val (position, result) = db.rawQuery("""
+            SELECT decision_position, result FROM harness_call WHERE run_id=? AND call_id=?
+        """.trimIndent(), arrayOf(run.id, call.id)).use {
+            check(it.moveToFirst()) { "工具调用尚未写入日志" }
+            (if (it.isNull(0)) null else it.getLong(0)) to it.getString(1)
+        }
+        if (result != null) return@locked null
+        val decision = position ?: db.rawQuery("""
+            SELECT e.position FROM harness_event e, json_each(e.payload, '$.responseItems') item
+            WHERE e.session_id=? AND e.run_id=? AND json_extract(item.value, '$.call_id')=?
+            ORDER BY e.position LIMIT 1
+        """.trimIndent(), arrayOf(run.sessionId, run.id, call.id)).use { if (it.moveToFirst()) it.getLong(0) else null }
+        if (decision == null) return@locked JSONArray()
+        db.rawQuery("""
+            SELECT COALESCE(json_extract(e.payload, '$.requestContext.tools'), json_extract(s.payload, '$.requestContext.tools'))
+            FROM harness_event e LEFT JOIN harness_event s
+                ON s.position=json_extract(e.payload, '$.requestContextPosition') AND s.session_id=e.session_id
+            WHERE e.position=?
+        """.trimIndent(), arrayOf(decision.toString())).use {
+            if (it.moveToFirst() && !it.isNull(0)) JSONArray(it.getString(0)) else JSONArray()
+        }
+    }
+
     suspend fun execute(context: Context, run: AgentRun, call: ToolCall,
         displayStep: ((JSONObject) -> ConversationToolStep?)? = null,
         resolvesCallId: String? = null,
-        action: (SQLiteDatabase, AgentRun) -> ToolResult): ToolResult = locked(context) { db ->
+        action: (SQLiteDatabase, AgentRun) -> ToolResult): ToolResult =
+        checkNotNull(executeIf(context, run, call, displayStep, resolvesCallId, action))
+
+    suspend fun executeIf(context: Context, run: AgentRun, call: ToolCall,
+        displayStep: ((JSONObject) -> ConversationToolStep?)? = null,
+        resolvesCallId: String? = null,
+        action: (SQLiteDatabase, AgentRun) -> ToolResult?): ToolResult? = locked(context) { db ->
         db.inTransaction {
             val active = requireActiveLocked(context, db, run)
             val saved = db.rawQuery("SELECT name, arguments, result FROM harness_call WHERE run_id = ? AND call_id = ?", arrayOf(run.id, call.id)).use {
                 check(it.moveToFirst()) { "工具调用尚未写入日志" }
-                require(it.getString(0) == call.name && canonicalJson(JSONObject(it.getString(1))) == canonicalJson(call.arguments)) { "调用参数已变化" }
+                ToolCall.requireSame(ToolCall(call.id, it.getString(0), JSONObject(it.getString(1))), call)
                 it.getString(2)
             }
             if (saved != null) return@inTransaction ToolResult(JSONObject(saved))
-            val result = action(db, active)
-            db.execSQL("UPDATE harness_call SET result = ? WHERE run_id = ? AND call_id = ?", arrayOf(result.output.toString(), run.id, call.id))
+            val result = action(db, active) ?: return@inTransaction null
+            db.execSQL("UPDATE harness_call SET result=?, reuse_key=? WHERE run_id=? AND call_id=?",
+                arrayOf(result.output.toString(), result.reuseKey, run.id, call.id))
             val receipt = AgentTranscript.toolResult(call.id, call.name, result.output)
             displayStep?.invoke(result.output)?.let {
                 receipt.put("toolStep", it.copy(callId = call.id).json()).put("toolStepRevision", active.sourceRevision)
@@ -306,12 +359,24 @@ internal object SessionStore {
                 receipt.put("toolResolution", JSONObject().put("callId", resolvesCallId).put("status", status))
             }
             appendLocked(db, run.sessionId, run.id, receipt)
+            if (result.state == RunState.WAITING_USER) resolvePendingLocked(db, active, "cancelled", "等待用户输入，未执行批次中其余工具。")
             if (result.state != RunState.RUNNING)
                 settleLocked(context, db, active, result.state, result.message, result.clarificationOptions,
                     questionId = if (call.name == "ask_user") "${run.id}:${call.id}" else null, questions = result.questions,
                     reasoningSummary = result.reasoningSummary)
             else if (resolvesCallId != null) RecordStorage.markChanged(context, run.sourceId)
             result
+        }
+    }
+
+    fun reusableReadLocked(db: SQLiteDatabase, run: AgentRun, tool: String, key: String): JSONObject? = db.rawQuery("""
+        SELECT call_id, result FROM harness_call WHERE run_id=? AND name=? AND reuse_key=?
+        ORDER BY sequence DESC LIMIT 1
+    """.trimIndent(), arrayOf(run.id, tool, key)).use { receipt ->
+        if (!receipt.moveToFirst()) return@use null
+        val original = JSONObject(receipt.getString(1))
+        JSONObject().put("status", "reused").put("previous_call_id", receipt.getString(0)).apply {
+            for (field in listOf("query", "query_range", "more_matches")) put(field, original.opt(field))
         }
     }
 
@@ -346,19 +411,34 @@ internal object SessionStore {
         }
     }
 
-    suspend fun settleResponse(context: Context, run: AgentRun, decision: JSONObject, state: RunState,
-        message: String, reasoningSummary: String) = locked(context) { db ->
+    suspend fun settleResponse(context: Context, run: AgentRun, decision: JSONObject,
+        reasoningSummary: String) = locked(context) { db ->
         db.inTransaction {
             val active = requireActiveLocked(context, db, run)
             check(active.proposal == null) { "仍有未解决授权提案，请先等待用户处理" }
             check(!db.rawQuery("SELECT 1 FROM harness_call WHERE run_id=? AND result IS NULL LIMIT 1", arrayOf(run.id))
                 .use { it.moveToFirst() }) { "还有未执行工具，不能提前结束" }
             val reason = decision.getString("endReason")
+            val automatic = AgentExecutionPreferences.isAutomatic(context)
+            val partial = decision.getString("message")
+            val state = when (reason) {
+                "tool_limit", "max_output_tokens" -> if (automatic) RunState.CANCELLED else RunState.PAUSED
+                else -> RunState.COMPLETED
+            }
+            val message = when (reason) {
+                "max_output_tokens" -> listOf(partial, appText(R.string.chat_output_limited)).filter(String::isNotBlank).joinToString("\n\n")
+                "tool_limit" -> if (automatic) {
+                    val summary = partial.takeUnless { it == appText(R.string.chat_budget_paused) }.orEmpty()
+                    listOf(appText(R.string.chat_automatic_budget_stopped), summary).filter(String::isNotBlank).joinToString("\n\n").take(12_000)
+                } else partial
+                else -> partial
+            }
             val event = JSONObject().put("turn_end", reason).put("responseRoute", decision.getString("responseRoute"))
                 .put("output", decision.getJSONArray("items"))
             attachRequestContext(db, run, decision, event)
             appendLocked(db, run.sessionId, run.id, event)
             settleLocked(context, db, active, state, message, reasoningSummary = reasoningSummary, endReason = reason)
+            state
         }
     }
 
@@ -392,7 +472,7 @@ internal object SessionStore {
         val toolSteps = completedStepsLocked(db, run)
         val root = checkNotNull(RecordStorage.metadata(context, run.sourceId))
         val waiting = state in setOf(RunState.WAITING_USER, RunState.PAUSED)
-        if (!waiting && AgentExecutionPreferences.isAutomatic(context)) resolvePendingLocked(db, run, "cancelled", message)
+        if (!waiting) resolvePendingLocked(db, run, "cancelled", message)
         val confirmation = if (!waiting) root.optJSONObject("operationConfirmation")?.optString("callId")
             ?: root.optJSONObject("intakeReview")?.optString("questionId")?.substringAfter(':', "") else null
         if (!waiting && confirmation != null) db.execSQL("UPDATE harness_run SET proposal = NULL WHERE id = ?", arrayOf(run.id))
@@ -509,7 +589,7 @@ internal object SessionStore {
             buildList { while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getString(1)) }
         }
         for ((id, name) in calls) {
-            val result = JSONObject().put("status", status).put("message", message)
+            val result = ToolBatch.closedResult(status, message)
             db.execSQL("UPDATE harness_call SET result = ? WHERE run_id = ? AND call_id = ?", arrayOf(result.toString(), run.id, id))
             appendLocked(db, run.sessionId, run.id, AgentTranscript.toolResult(id, name, result))
         }

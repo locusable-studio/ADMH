@@ -2,7 +2,6 @@ package com.locusable.admh.application.memory
 
 import com.locusable.admh.agent.ContextTokens
 import com.locusable.admh.data.memory.CardMemoryRepository
-import com.locusable.admh.data.memory.MemoryStore
 
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.domain.memory.MemorySegment
@@ -13,16 +12,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object MemoryContextTools {
-    const val SEARCH_PAGE_TOKENS = 1_800
+    const val SEARCH_TOKEN_LIMIT = 1_800
+    const val SEARCH_LIMIT = 10
     private const val SEARCH_EXCERPT_CHARS = 160
 
-    fun searchPage(rows: List<MemorySegment>, query: String, offset: Int, limit: Int, range: QueryWindow): JSONObject {
+    fun searchCandidates(rows: List<MemorySegment>, query: String, range: QueryWindow): JSONObject {
         val terms = if (query.isBlank()) emptyList() else listOf(query) + CardMemoryRepository.terms(query).sortedByDescending(String::length)
         val matches = JSONArray()
         val page = JSONObject().put("status", "ok").put("query_range", range.json()).put("memories", matches)
-        fun pagination() = page.put("has_more", matches.length() < rows.size).put("next_offset", offset + matches.length())
+        fun result() = page.put("more_matches", matches.length() < rows.size)
 
-        for (row in rows.take(limit)) {
+        for (row in rows.take(SEARCH_LIMIT)) {
             val text = row.text
             val center = terms.firstNotNullOfOrNull { term ->
                 text.indexOf(term, ignoreCase = true).takeIf { it >= 0 }?.let { it + minOf(term.length, SEARCH_EXCERPT_CHARS) / 2 }
@@ -37,13 +37,13 @@ internal object MemoryContextTools {
                 .put("truncated", start > 0 || end < text.length)
             QueryWindow.annotate(hit, range).remove("query_range")
             matches.put(hit)
-            if (ContextTokens.count(JSONObject().put("output", pagination().toString()).toString()) > SEARCH_PAGE_TOKENS) {
+            if (ContextTokens.count(JSONObject().put("output", result().toString()).toString()) > SEARCH_TOKEN_LIMIT) {
                 matches.remove(matches.length() - 1)
                 check(matches.length() > 0) { "单条原文搜索结果超过输出预算" }
                 break
             }
         }
-        return pagination()
+        return result()
     }
 
     fun overview(db: SQLiteDatabase, after: Long, before: Long, offset: Int, zone: String): JSONObject {
@@ -72,23 +72,5 @@ internal object MemoryContextTools {
             .put("days", JSONArray(page))
             .put("has_more", nextOffset < days.size).put("next_offset", nextOffset)
             .put("coverage_note", "These are saved transcript counts and first/last timestamps, not proof of continuous recording.")
-    }
-
-    fun around(db: SQLiteDatabase, id: String, before: Int, after: Int): JSONObject {
-        require(before in 0..99 && after in 0..99 && before + after <= 99)
-        val center = checkNotNull(MemoryStore.read(db, id)) { "记忆片段不存在" }
-        fun neighbors(previous: Boolean, limit: Int): List<MemorySegment> {
-            val comparison = if (previous) "<" else ">"
-            val order = if (previous) "DESC" else "ASC"
-            return db.rawQuery("SELECT id FROM ambient_memory WHERE session_id=? AND (started_at $comparison ? OR (started_at=? AND id $comparison ?)) ORDER BY started_at $order,id $order LIMIT ?",
-                arrayOf(center.sessionId, center.startedAt.toString(), center.startedAt.toString(), id, limit.toString())).use { cursor ->
-                buildList { while (cursor.moveToNext()) MemoryStore.read(db, cursor.getString(0))?.let(::add) }
-            }
-        }
-        val older = neighbors(true, before + 1)
-        val newer = neighbors(false, after + 1)
-        return JSONObject().put("status", "ok").put("anchor_id", id)
-            .put("memories", JSONArray((older.take(before).reversed() + center + newer.take(after)).map { it.json(false) }))
-            .put("has_older", older.size > before).put("has_newer", newer.size > after)
     }
 }

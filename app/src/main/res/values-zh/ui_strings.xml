@@ -261,6 +261,7 @@
     <string name="chat_tool_in_progress">执行中</string>
     <string name="chat_tool_failed">执行失败</string>
     <string name="chat_tool_skipped">已跳过</string>
+    <string name="chat_tool_reused">已复用上次结果</string>
     <string name="chat_tool_awaiting_user">等待你的回应</string>
     <string name="chat_tool_completed">已完成</string>
     <string name="chat_tool_result_count">返回 %1$d 项结果</string>
@@ -336,6 +337,7 @@
     <string name="chat_automatic_cleared_checkpoint">全自动执行已结束这个等待中的任务。已完成的修改已保留，未确认的修改未执行。</string>
     <string name="chat_automatic_interrupted">任务中断并已停止。已完成的修改已保留。</string>
     <string name="chat_dangerous_operation_skipped">未开启危险操作权限，这项修改未执行。</string>
+    <string name="chat_automatic_write_skipped">本轮消息未明确指定操作、对象或新内容，已跳过这项修改。</string>
     <string name="chat_interrupted">任务中断，已完成的操作已保留。你可以从这里继续。</string>
     <string name="chat_response_unavailable">暂时没能生成回复。对话和已完成的操作都已保留。</string>
     <string name="chat_resume_task">继续任务</string>
@@ -346,6 +348,13 @@
     <string name="chat_end_failed">无法结束任务，请重试。</string>
     <string name="chat_send">发送</string>
     <string name="chat_send_failed">发送失败，输入内容已保留。</string>
+    <string name="chat_no_new_evidence">再次检索没有取得新证据，已停止，没有猜测。</string>
+    <string name="chat_compact_running">正在压缩对话上下文…</string>
+    <string name="chat_compact_done">上下文已压缩，聊天记录未改动。</string>
+    <string name="chat_compact_no_change">没有需要压缩的较早对话。</string>
+    <string name="chat_compact_busy">请先完成或结束当前任务，再压缩上下文。</string>
+    <string name="chat_compact_stale">对话已更新，没有替换上下文。</string>
+    <string name="chat_compact_failed">未能压缩上下文，聊天记录未改动。</string>
     <string name="memory_short_filter">短句屏蔽</string>
     <string name="memory_short_filter_hint">隐藏单字、同字重复、英语/俄语/法语等语言的单个词及两字以内的日语和韩语记录，标点不计</string>
     <string name="capture_on">开启</string>
@@ -443,7 +452,7 @@
     <string name="approval_cancel_reminder">取消「%1$s」的提醒</string>
     <string name="approval_reminder_past">提醒时间已过，请重新选择时间。</string>
     <string name="approval_new_title">新标题：%1$s</string>
-    <string name="approval_new_text">新正文：%1$s</string>
+    <string name="approval_text_replacement">原片段：%1$s\n替换为：%2$s</string>
     <string name="approval_new_tags">新标签：%1$s</string>
     <string name="approval_empty_value">无</string>
     <string name="approval_cancelled_result">已取消这次修改，之前完成的修改保留。</string>

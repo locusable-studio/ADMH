@@ -184,7 +184,9 @@ internal class IntakeAgent(
             dispatch(JSONObject(call.arguments.toString()).put("tool", call.name))
         }
         skills.publish(history)
-        return runToolSession(history, next = { next(SessionHistory.project(it, "committed=$committed, staged=${drafts.size}")) }, checkpoint = { events ->
+        return runToolSession(history, tools = tools, next = {
+            ToolDecision.command(next(SessionHistory.project(it, "committed=$committed, staged=${drafts.size}")), tools.schemas())
+        }, checkpoint = { events ->
             if (events.length() > 0) events.getJSONObject(events.length() - 1).put("intake_state", snapshot())
             checkpoint(events)
         }, turnStart = lastUser + 1, completion = SessionCompletion(
@@ -195,6 +197,6 @@ internal class IntakeAgent(
             },
         ), onToolError = { drafts.clear() }, onText = {
             executed?.also { complete?.invoke(it) }
-        }, execute = tools::execute)
+        })
     }
 }

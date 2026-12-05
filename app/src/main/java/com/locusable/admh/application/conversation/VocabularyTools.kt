@@ -87,7 +87,16 @@ internal class VocabularyTools(private val context: Context) {
             val plan = JSONObject().put("vocabulary", list).put("before", JSONObject(before)).put("after", JSONObject(after))
             if (operation == "delete" && !AgentExecutionPreferences.allowsDangerousOperations(context))
                 return@synchronized ChatToolPolicy.dangerousOperationDenied()
-            if (AgentExecutionPreferences.isAutomatic(context)) return@synchronized apply(plan)
+            if (AgentExecutionPreferences.isAutomatic(context)) {
+                val scope = AutomaticWriteScope.read(db, run.id)
+                val category = if (list == "highlight") "高亮词汇" else "自定义词汇"
+                val permitted = when (operation) {
+                    "create" -> !args.has("color") && scope.literal(listOf("添加$category", "新增$category"), after.keys.single())
+                    "edit" -> !args.has("color") && scope.targets(listOf("修改$category"), listOf(before.keys), after.keys.single())
+                    else -> scope.targets(listOf("删除$category"), before.keys.map(::setOf))
+                }
+                return@synchronized if (permitted) apply(plan) else ChatToolPolicy.unverifiedWriteDenied()
+            }
             val label = appText(if (list == "highlight") R.string.highlight_vocabulary else R.string.custom_vocabulary)
             val changes = when (operation) {
                 "delete" -> before.keys.map { appText(R.string.approval_delete_vocabulary, label, it) }

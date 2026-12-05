@@ -24,6 +24,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -32,7 +34,9 @@ import com.locusable.admh.data.settings.ChatReasoningPreferences
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.capture.AmbientRecorder
+import com.locusable.admh.application.conversation.ConversationController.Companion.COMPACT_COMMAND
 import com.locusable.admh.application.conversation.ConversationController.ResumeResult
+import com.locusable.admh.data.session.SessionStore.CompactionResult
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.settings.ConversationMemoryDialog
 import com.locusable.admh.ui.settings.SettingsPageTitle
@@ -80,6 +84,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         }
     }
     var sending by remember { mutableStateOf(false) }
+    var compactStatus by remember(content.historySession) { mutableStateOf<Int?>(null) }
     var voiceError by remember { mutableStateOf<String?>(null) }
     var sendFailed by remember { mutableStateOf(false) }
     var cancelling by remember { mutableStateOf(false) }
@@ -167,7 +172,35 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     }
 
     fun send(option: String? = null, approve: Boolean? = null, replies: List<QuestionReply>? = null) {
-        if (!content.loaded || sending || running || cancelling || canResume || (voiceInputOpen && approve == null && replies == null)) return
+        if (!content.loaded || sending || cancelling || (voiceInputOpen && approve == null && replies == null)) return
+        if (option == null && approve == null && replies == null && input.trim() == COMPACT_COMMAND) {
+            sendFailed = false
+            taskActionError = null
+            if (current != null) {
+                compactStatus = R.string.chat_compact_busy
+                return
+            }
+            sending = true
+            compactStatus = R.string.chat_compact_running
+            scope.launch {
+                try {
+                    compactStatus = when (voice.compactSession()) {
+                        CompactionResult.COMPACTED -> R.string.chat_compact_done
+                        CompactionResult.NO_CHANGE -> R.string.chat_compact_no_change
+                        CompactionResult.BUSY -> R.string.chat_compact_busy
+                        CompactionResult.STALE -> R.string.chat_compact_stale
+                    }
+                    if (compactStatus == R.string.chat_compact_done || compactStatus == R.string.chat_compact_no_change) {
+                        input = ""
+                        inputQuestionId = null
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { compactStatus = R.string.chat_compact_failed }
+                finally { sending = false }
+            }
+            return
+        }
+        if (running || canResume) return
         if ((approval == null) != (approve == null) || (questionnaire == null) != (replies == null)) return
         val text = when (approve) {
             true -> appText(R.string.approval_execute)
@@ -188,6 +221,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         val answer = questionId?.let { ClarificationAnswer(it, selected = option != null || approve != null, approve = approve, replies = replies) }
         val turnId = if (option == null && approve == null && replies == null) inputId else "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
         sending = true
+        compactStatus = null
         sendFailed = false
         taskActionError = null
         scope.launch {
@@ -361,6 +395,12 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                 }
             }
             voiceError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+            compactStatus?.let { notice ->
+                Text(appText(notice), style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("chat-compact-status").semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    })
+            }
             if (sendFailed) Text(appText(R.string.chat_send_failed), color = MaterialTheme.colorScheme.error)
             taskActionError?.let { Text(appText(it), color = MaterialTheme.colorScheme.error) }
             if (!canResume && approval == null && content.clarification != null && current != null) {
@@ -413,12 +453,13 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                     keyboardActions = KeyboardActions(onSend = { send() }),
                 )
                 val actionEnabled = content.loaded && !sending && !cancelling
+                val stopAction = running && input.trim() != COMPACT_COMMAND
                 val colors = MaterialTheme.colorScheme
                 Surface(
                     shape = CircleShape,
                     color = if (actionEnabled) colors.primary else colors.onSurface.copy(alpha = 0.12f),
                     contentColor = if (actionEnabled) colors.onPrimary else colors.onSurface.copy(alpha = 0.38f),
-                    modifier = Modifier.size(52.dp).clip(CircleShape).testTag(if (running) "chat-stop" else "chat-send")
+                    modifier = Modifier.size(52.dp).clip(CircleShape).testTag(if (stopAction) "chat-stop" else "chat-send")
                         .combinedClickable(
                             enabled = actionEnabled,
                             role = Role.Button,
@@ -434,13 +475,13 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                                 }
                             }),
                             onClick = {
-                                if (running) endTask(current) else send()
+                                if (stopAction && current != null) endTask(current) else send()
                             },
                         ),
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        AppIcon(if (running) R.drawable.ic_stop else R.drawable.ic_send,
-                            appText(if (running) R.string.cancel_task else R.string.chat_send))
+                        AppIcon(if (stopAction) R.drawable.ic_stop else R.drawable.ic_send,
+                            appText(if (stopAction) R.string.cancel_task else R.string.chat_send))
                     }
                 }
             }

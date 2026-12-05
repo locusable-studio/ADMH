@@ -1,5 +1,6 @@
 package com.locusable.admh.ai
 
+import com.locusable.admh.tools.ToolBatch
 import com.locusable.admh.tools.ToolCall
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,24 +16,11 @@ internal object ResponsesOutput {
             for (index in 0 until items.length()) {
                 val item = items.getJSONObject(index)
                 if (item.optString("type") != "function_call") continue
-                val arguments = runCatching { JSONObject(item.getString("arguments")) }.getOrElse {
-                    JSONObject().put("_argumentError", "工具参数必须为合法 JSON 对象，修复后重新调用。")
-                }
-                add(ToolCall(item.getString("call_id"), item.getString("name"), arguments))
+                add(ToolCall.fromResponseItem(item))
             }
         }
-        require(calls.all { it.id.isNotBlank() } && calls.map(ToolCall::id).toSet().size == calls.size) {
-            "重复或缺少工具调用标识"
-        }
+        ToolBatch.requireUniqueIds(calls)
         return Turn(items, calls)
-    }
-
-    fun readCommand(body: String): String {
-        val (output, calls) = readTurn(body)
-        if (calls.size != 1) return JSONObject().put("tool", if (calls.isEmpty()) "_response" else "_parallel")
-            .put("_responseItems", output).toString()
-        val call = calls.single()
-        return call.arguments.put("tool", call.name).put("_callId", call.id).put("_responseItems", output).toString()
     }
 
     fun reasoningSummary(items: JSONArray): String = buildList {

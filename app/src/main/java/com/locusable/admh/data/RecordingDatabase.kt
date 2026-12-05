@@ -14,6 +14,7 @@ import com.locusable.admh.data.memory.createMemoryVectors
 import com.locusable.admh.data.memory.createStandaloneMemories
 import com.locusable.admh.data.session.createConversationMemory
 import com.locusable.admh.data.session.createConversationVectors
+import com.locusable.admh.data.session.createReusableReadIndex
 import com.locusable.admh.data.session.createSessionTables
 import com.locusable.admh.data.session.createTaskSessions
 import com.locusable.admh.speaker.createSpeakerTables
@@ -92,6 +93,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         db.createMemoryTopics()
         db.createDeferredTopicTail()
         com.locusable.admh.data.memory.TopicVectors.createTable(db)
+        createTopicSearchGeneration(db)
         db.createStandaloneMemories()
         db.createMemoryProcessingQueue()
         db.createDailyMemorySummaries()
@@ -114,7 +116,26 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
             db.execSQL("UPDATE memory_day_summary SET state='pending' WHERE state='failed'")
             db.execSQL("UPDATE memory_summary SET completed_at=NULL WHERE completed_at IS NOT NULL AND error!=''")
         }
+        if (oldVersion < 29) {
+            db.execSQL("ALTER TABLE harness_call ADD COLUMN decision_position INTEGER")
+            db.execSQL("ALTER TABLE harness_call ADD COLUMN reuse_key TEXT")
+            db.createReusableReadIndex()
+            createTopicSearchGeneration(db)
+        }
         db.createConversationMemory()
+    }
+
+    private fun createTopicSearchGeneration(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE topic_search_generation (generation INTEGER NOT NULL)")
+        db.execSQL("INSERT INTO topic_search_generation VALUES (0)")
+        for (table in listOf("memory_topic", "memory_topic_source", "ambient_memory", "topic_vector")) {
+            for (operation in listOf("INSERT", "UPDATE", "DELETE")) {
+                db.execSQL("""
+                    CREATE TRIGGER ${table}_search_generation_$operation AFTER $operation ON $table
+                    BEGIN UPDATE topic_search_generation SET generation=generation+1; END
+                """.trimIndent())
+            }
+        }
     }
 
     private fun recoverUnansweredExtractions(db: SQLiteDatabase) {
@@ -261,7 +282,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     companion object {
-        const val VERSION = 28
+        const val VERSION = 29
         private val booleanFields = setOf("archived", "automaticColor", "vectorEligible", "deleted")
         private val cardFields = setOf("text", "category", "aiState", "aiError", "reminderText", "reminderAt",
             "reminderState", "revision", "zoneId", "colorIndex") + booleanFields

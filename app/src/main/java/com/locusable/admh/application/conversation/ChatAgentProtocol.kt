@@ -14,6 +14,7 @@ import com.locusable.admh.ai.ResponsesOutput
 import com.locusable.admh.application.intake.IntakeMemoryExtractionTool
 import com.locusable.admh.domain.query.QueryWindow
 import com.locusable.admh.skill.SkillRegistry
+import com.locusable.admh.application.agent.SessionCompaction
 import com.locusable.admh.application.agent.SkillTool
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.tools.ToolSpec
@@ -29,15 +30,14 @@ internal object ChatAgentProtocol {
     private fun strings() = JsonSchema.array(JsonSchema.string())
     private val internalTools = setOf("finish", "cancel_task", "pause_for_budget")
     private val descriptions = mapOf(
-        "search_topics" to "按关键词和时间范围查找「记忆 → 概览」中展示的对话主题。",
-        "read_topic" to "按 ID 分页读取对话主题。",
+        "search_topics" to "按关键词和时间筛选，返回有限的主题候选。候选不代表全部。",
+        "read_topic" to "按一个主题 ID 读取标题、摘要、起止时间、组内条目数和版本；不返回组内原文。",
         "rename_topic" to "按主题 ID 和版本重命名，由应用决定是否需要确认。",
         "update_topic_summary" to "按主题 ID 和版本更新已结束主题的摘要，由应用决定是否需要确认。",
         "dissolve_topic" to "按主题 ID 和版本解散。多个主题用 topics 一次提交，由应用决定是否需要确认。原文独立显示。",
         "memory_overview" to "查看指定时间范围内的原文总数、首末时间、按日计数和已录入的说话人。",
-        "read_memory_context" to "读取指定记忆附近的对话。",
-        "search_memory" to "按内容、说话人和时间查找原文，返回短摘录和来源 ID。每页可能少于 limit 条；有下一页时用 next_offset 继续。",
-        "read_memory" to "按 ID 和字符偏移读取原始转写。只读需要核实的段落；读全文时从 offset=0 按 next_offset 翻页。",
+        "search_memory" to "按内容、说话人和时间定位原文，返回有限的 ID、时间和短摘录；不是完整原文或完整结果。",
+        "read_memory" to "按单个 ID 核实一条原文。核实长原文的指定位置时可提供字符起点；不适用于批量读取。",
         "search_notes" to "查找笔记或事项，返回可用于后续读取的卡片。",
         "read_note" to "按 ID 分页读取卡片及其当前版本。",
         "read_long_term_memory" to "读取设置中的完整长期记忆及其版本。",
@@ -68,9 +68,8 @@ internal object ChatAgentProtocol {
             required = listOf("operation"))
         return linkedMapOf(
             "skill" to SkillTool.spec().schema,
-            "search_topics" to JsonSchema.obj("query" to JsonSchema.string(), "after" to integer(), "before" to integer(),
-                "offset" to integer(), "limit" to pageLimit(), required = listOf("query")),
-            "read_topic" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to pageLimit(), required = listOf("id")),
+            "search_topics" to JsonSchema.obj("query" to JsonSchema.string().put("maxLength", 300)),
+            "read_topic" to JsonSchema.obj("id" to JsonSchema.string()),
             "rename_topic" to JsonSchema.obj("key" to JsonSchema.string(), "id" to JsonSchema.string(),
                 "revision" to integer(), "title" to JsonSchema.string()),
             "update_topic_summary" to JsonSchema.obj("key" to JsonSchema.string(), "id" to JsonSchema.string(),
@@ -80,13 +79,15 @@ internal object ChatAgentProtocol {
                 "topics" to JsonSchema.array(JsonSchema.obj("id" to JsonSchema.string(), "revision" to integer()))
                     .put("minItems", 1).put("maxItems", 20), required = listOf("key")),
             "memory_overview" to JsonSchema.obj("after" to integer(), "before" to integer(), "offset" to integer(), required = emptyList()),
-            "read_memory_context" to JsonSchema.obj("id" to JsonSchema.string(), "before" to integer(), "after" to integer(), required = listOf("id")),
-            "search_memory" to JsonSchema.obj("speaker" to JsonSchema.string(), "query" to JsonSchema.string(), "after" to integer(), "before" to integer(),
-                "offset" to integer(), "limit" to pageLimit(), required = listOf("query")),
-            "read_memory" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to integer(), required = listOf("id")),
-            "search_notes" to JsonSchema.obj("query" to JsonSchema.string(),
-                "offset" to integer(), "limit" to pageLimit(), required = listOf("query")),
-            "read_note" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to integer(), required = listOf("id")),
+            "search_memory" to JsonSchema.obj("speaker" to JsonSchema.string(),
+                "query" to JsonSchema.string().put("maxLength", 300), required = listOf("query")),
+            "read_memory" to JsonSchema.obj("id" to JsonSchema.string().put("minLength", 1),
+                "character_offset" to integer().put("minimum", 0).put("maximum", Int.MAX_VALUE), required = listOf("id")),
+            "search_notes" to JsonSchema.obj("query" to JsonSchema.string().put("maxLength", 300),
+                "offset" to integer().put("minimum", 0).put("maximum", 100_000), "limit" to pageLimit(), required = listOf("query")),
+            "read_note" to JsonSchema.obj("id" to JsonSchema.string().put("minLength", 1),
+                "offset" to integer().put("minimum", 0).put("maximum", Int.MAX_VALUE),
+                "limit" to integer().put("minimum", 1).put("maximum", 12_000), required = listOf("id")),
             "read_long_term_memory" to JsonSchema.obj(),
             "search_vocabulary" to JsonSchema.obj(
                 "vocabulary" to JsonSchema.string("custom", "highlight")
@@ -167,7 +168,8 @@ internal object ChatAgentProtocol {
                 if (finalAnswer) "" else skillCatalog(loadedSkills),
                 finalAnswer = finalAnswer, automatic = automatic, dangerousOperations = dangerousOperations))
         .put("input", AgentTranscript.appendLongTermMemory(ResponsesCompatibility(config).input(
-            JSONArray(List(history.length(), history::getJSONObject).filterNot(ConversationHistory::isRetiredContextNotice)),
+                    JSONArray(List(history.length(), history::getJSONObject).filterNot(ConversationHistory::isRetiredContextNotice)
+                        .map(ChatToolPolicy::modelEvent)),
         ).apply {
             val timing = JSONObject(queryContext.toString())
                 .put("turn_local_time", java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString())
@@ -206,20 +208,30 @@ internal object ChatAgentProtocol {
             if (messages.size <= 2) messages else listOf(messages.first(), messages.last())
         }
         val receipts = JSONArray()
-        val toolEvents = active.filter { it.optString("role") == "tool" }
+        val toolEvents = active.filter { it.optString("role") == "tool" }.map(ChatToolPolicy::modelEvent)
+        val calls = active.flatMap(AgentTranscript::toolCalls).associateBy { it.id }
+        fun receipt(event: JSONObject, includeArguments: Boolean = true): JSONObject {
+            val callId = event.getString("callId")
+            return JSONObject().put("tool", event.getString("tool")).put("call_id", callId).apply {
+                if (includeArguments) calls[callId]?.let { put("arguments", it.arguments) }
+            }
+        }
         toolEvents.filter { ChatToolPolicy.isWrite(it.optString("tool")) || it.optString("tool") == "authorized_changes" }
             .takeLast(if (minimal) 2 else 8).forEach { event ->
                 val output = JSONObject(event.getString("content"))
-                receipts.put(JSONObject().put("tool", event.getString("tool")).put("status", output.optString("status")))
+                receipts.put(receipt(event, includeArguments = false).put("result", SessionCompaction.compactReceipt(output, minimal)))
             }
         val reads = toolEvents.filter { ChatToolPolicy.isReadResult(it.optString("tool")) }
             .map { it to JSONObject(it.getString("content")) }
         val lastBlocked = reads.lastOrNull()?.takeIf { ChatToolPolicy.blockedRecall(it.second) }
-        val retained = reads.filterNot { ChatToolPolicy.blockedRecall(it.second) }.takeLast(if (minimal) 1 else 2)
+        val reusedIds = reads.mapNotNull { (_, result) -> result.optString("previous_call_id").takeIf { it.isNotBlank() && result.optString("status") == "reused" } }.toSet()
+        val useful = reads.filterNot { ChatToolPolicy.blockedRecall(it.second) || it.second.optString("status") == "reused" }
+        val retained = (useful.filter { it.first.optString("callId") in reusedIds } + useful.takeLast(if (minimal) 1 else 2))
+            .distinctBy { it.first.getString("callId") }.takeLast(if (minimal && reusedIds.isEmpty()) 1 else 2)
         (retained + listOfNotNull(lastBlocked)).forEach { (event, result) ->
             val tool = event.getString("tool")
             val limit = if (minimal) 650 else 1000
-            val receipt = JSONObject().put("tool", tool).put("call_id", event.getString("callId"))
+            val receipt = receipt(event, includeArguments = !ChatToolPolicy.blockedRecall(result))
             when {
                 ContextTokens.count(result.toString()) <= limit -> receipt.put("result", result)
                 tool == "recall_conversation" && result.has("content") -> {
@@ -239,10 +251,9 @@ internal object ChatAgentProtocol {
                     receipt.put("result", result.put("events", excerpts))
                 }
                 else -> {
-                    if (tool != "recall_conversation" && result.optString("status") == "ok") {
+                    if (ChatToolPolicy.recallableReceipt(tool, result))
                         receipt.put("event_position", event.getLong("journal_position"))
-                    }
-                    receipt.put("result_excerpt", ContextTokens.take(result.toString(), limit))
+                    receipt.put("result", SessionCompaction.compactReceipt(result, minimal))
                 }
             }
             receipts.put(receipt)
@@ -274,7 +285,7 @@ internal object ChatAgentProtocol {
         return JSONObject(base.toString()).put("input", input).put("max_output_tokens", if (minimal) 512 else 1024)
     }
 
-    fun decode(body: String, isModelVisible: (String) -> Boolean, finalAnswer: Boolean, allowTools: Boolean = !finalAnswer): JSONObject {
+    fun decode(body: String, finalAnswer: Boolean, allowTools: Boolean = !finalAnswer): JSONObject {
         val response = JSONObject(body)
         if (ResponsesOutput.reachedOutputLimit(response)) {
             val items = response.getJSONArray("output")
@@ -282,16 +293,15 @@ internal object ChatAgentProtocol {
         }
         val (items, toolCalls) = ResponsesOutput.readTurn(body)
         require(allowTools || toolCalls.isEmpty()) { "当前请求不允许调用工具" }
-        val calls = JSONArray(toolCalls.map { call ->
-            if (isModelVisible(call.name)) call.toJson()
-            else call.copy(arguments = JSONObject().put("_argumentError", "工具未向当前模型开放")).toJson()
-        })
+        val calls = JSONArray(toolCalls.map { it.toJson() })
         if (calls.length() == 0) {
             val message = ResponsesOutput.outputText(body)
             return endTurn(if (finalAnswer) "tool_limit" else if (allowTools) "completed" else "recall_loop", message, items)
         }
         return JSONObject().put("calls", calls).put("items", items)
     }
+
+    fun evidenceAnswer(message: String) = endTurn("recall_loop", message, JSONArray())
 
     fun budgetPause(message: String) = endTurn("tool_limit", message, JSONArray())
 

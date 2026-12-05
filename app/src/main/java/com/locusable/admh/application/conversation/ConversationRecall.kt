@@ -39,7 +39,8 @@ internal object ConversationRecall {
                 if (it.moveToFirst()) it.getString(0) to it.getLong(1) else null
             } ?: return unavailableSource()
             val event = JSONObject(payload)
-            if (event.optString("role") == "tool" && JSONObject(event.getString("content")).optString("status") != "ok") {
+            if (event.optString("role") == "tool" &&
+                !ChatToolPolicy.recallableReceipt(event.optString("tool"), JSONObject(event.getString("content")))) {
                 return unavailableSource()
             }
             require(offset in 0..payload.length)

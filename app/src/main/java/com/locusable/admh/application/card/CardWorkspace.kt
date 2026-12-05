@@ -16,6 +16,7 @@ import com.locusable.admh.data.memory.TopicChanges
 import com.locusable.admh.data.session.AgentRun
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.session.ToolResult
+import com.locusable.admh.application.conversation.AutomaticWriteScope
 import com.locusable.admh.application.conversation.ChatToolPolicy
 import com.locusable.admh.data.settings.AgentExecutionPreferences
 import com.locusable.admh.domain.card.NoteText
@@ -272,7 +273,17 @@ internal class CardWorkspace(private val context: Context) {
             List(rows.length(), rows::getJSONObject)
         } ?: listOf(args)
         require(targets.distinctBy { it.getString("id") }.size == targets.size) { "主题不能重复" }
-        val snapshots = targets.map { TopicChanges.plan(db, it.getString("id"), it.getInt("revision"), title, summary) }
+        val snapshots = targets.map { target ->
+            val id = target.getString("id")
+            val revision = target.getInt("revision")
+            val observed = db.rawQuery("""
+                SELECT 1 FROM harness_call WHERE run_id=? AND name='read_topic'
+                AND json_extract(result,'$.status')='ok' AND json_extract(result,'$.id')=?
+                AND json_extract(result,'$.revision')=CAST(? AS INTEGER) LIMIT 1
+            """.trimIndent(), arrayOf(run.id, id, revision.toString())).use { it.moveToFirst() }
+            require(observed) { "请先用 read_topic 核实目标的当前版本" }
+            TopicChanges.plan(db, id, revision, title, summary)
+        }
         return apply(db, run, call, JSONObject().put("key", key).put("request", request)
             .put("note_ids", JSONArray()).put("snapshots", JSONArray(snapshots)))
     }
@@ -302,9 +313,12 @@ internal class CardWorkspace(private val context: Context) {
                 appText(R.string.todo_notification_required)
             }
         }
-        if (!AgentExecutionPreferences.allowsDangerousOperations(context) && isDangerous(plan, snapshots, topicChanges))
+        if (!AgentExecutionPreferences.allowsDangerousOperations(context) && isDangerous(db, run, plan, snapshots, topicChanges))
             return ChatToolPolicy.dangerousOperationDenied()
-        if (!approved && !AgentExecutionPreferences.isAutomatic(context)) return propose(db, run, call, plan)
+        if (!approved) {
+            if (!AgentExecutionPreferences.isAutomatic(context)) return propose(db, run, call, plan)
+            if (!hasAutomaticScope(db, run, call, plan, topicChanges)) return ChatToolPolicy.unverifiedWriteDenied()
+        }
         val records = linkedMapOf<String, JSONObject>()
         val topicResults = if (topicChanges.isNotEmpty()) topicChanges.map { TopicChanges.apply(db, it) } else {
             for (index in 0 until snapshots.length()) {
@@ -343,7 +357,86 @@ internal class CardWorkspace(private val context: Context) {
             .put("message", "变更已持久化；同一key重试不会重复写入，可通过change_id撤销。"))
     }
 
-    private fun isDangerous(plan: JSONObject, snapshots: JSONArray, topicChanges: List<JSONObject>): Boolean {
+    private fun hasAutomaticScope(db: SQLiteDatabase, run: AgentRun, call: ToolCall, plan: JSONObject,
+        topicChanges: List<JSONObject>): Boolean {
+        val scope = AutomaticWriteScope.read(db, run.id)
+        if (plan.has("undo_id")) return scope.literal(listOf("撤销变更", "撤销", "undo "), plan.getString("undo_id"))
+        if (topicChanges.isNotEmpty()) {
+            val names = topicChanges.map { snapshot ->
+                val id = snapshot.getString("id")
+                val before = snapshot.getJSONObject("before")
+                val title = before.getString("title").ifBlank { before.getString("provisional_title") }
+                val unique = title.isNotBlank() && db.rawQuery("""
+                    SELECT count(*) FROM memory_topic WHERE coalesce(nullif(title,''),provisional_title)=?
+                """.trimIndent(), arrayOf(title)).use { it.moveToFirst(); it.getInt(0) == 1 }
+                if (unique) setOf(id, title) else setOf(id)
+            }
+            return when (call.name) {
+                "dissolve_topic" -> scope.targets(listOf("解散主题", "dissolve topic "), names)
+                "rename_topic" -> scope.targets(listOf("重命名主题", "rename topic "), names, call.arguments.getString("title").trim())
+                "update_topic_summary" -> scope.targets(listOf("更新主题摘要", "update topic summary "), names, call.arguments.getString("summary").trim())
+                else -> false
+            }
+        }
+        val changes = JSONArray(plan.getString("request"))
+        val rows = List(changes.length(), changes::getJSONObject)
+        val operation = rows.first().getString("operation")
+        if (rows.any { it.getString("operation") != operation }) return false
+        if (operation == "create") {
+            val change = rows.singleOrNull() ?: return false
+            return change.keys().asSequence().all { it in setOf("operation", "content") } &&
+                scope.literal(listOf("保存为卡片", "记下", "save as a card"), change.optString("content"), delimited = true) &&
+                !priorRequests(db, run).any { request ->
+                    request.startsWith('[') && JSONArray(request).let { batch ->
+                        (0 until batch.length()).any { batch.getJSONObject(it).optString("operation") == "create" }
+                    }
+                }
+        }
+        val names = rows.map { noteAliases(db, it.getString("id")) }
+        return when (operation) {
+            "delete" -> scope.targets(listOf("删除卡片", "delete card "), names)
+            "complete" -> scope.targets(listOf("完成待办", "complete task "), names)
+            "cancel_reminder" -> scope.targets(listOf("取消提醒", "cancel reminder for "), names)
+            "set_reminder" -> scope.targets(listOf("设置提醒", "set reminder for "), names, plan.getString("reminder_time"))
+            "edit" -> {
+                val change = rows.singleOrNull() ?: return false
+                val field = change.keys().asSequence().filterNot { it in setOf("operation", "id", "revision") }.singleOrNull()
+                when (field) {
+                    "title" -> scope.targets(listOf("重命名卡片", "rename card "), names, change.getString(field).trim())
+                    "content" -> scope.targets(listOf("覆盖卡片", "overwrite card "), names, change.getString(field))
+                    else -> false
+                }
+            }
+            else -> false
+        }
+    }
+
+    private fun noteAliases(db: SQLiteDatabase, id: String): Set<String> {
+        val title = RecordStorage.read(context, id)?.title.orEmpty()
+        if (title.isBlank()) return setOf(id)
+        val ids = db.rawQuery("""
+            SELECT id FROM card WHERE coalesce(deleted,0)=0 AND json_extract(details,'$.title')=?
+            UNION ALL SELECT r.id FROM recording r WHERE coalesce(r.deleted,0)=0
+                AND json_extract(r.details,'$.title')=? AND NOT EXISTS (SELECT 1 FROM card WHERE source_id=r.id)
+            LIMIT 2
+        """.trimIndent(), arrayOf(title, title)).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+        return if (ids.singleOrNull() == id) setOf(id, title) else setOf(id)
+    }
+
+    private fun priorRequests(db: SQLiteDatabase, run: AgentRun): List<String> = db.rawQuery(
+        "SELECT request FROM harness_change WHERE run_id=?", arrayOf(run.id),
+    ).use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0)) } }
+
+    private fun fullOverwrites(request: String): Int {
+        if (!request.startsWith('[')) return 0
+        val changes = JSONArray(request)
+        return (0 until changes.length()).map(changes::getJSONObject).count {
+            it.getString("operation") == "edit" && (it.has("content") || it.has("structured"))
+        }
+    }
+
+    private fun isDangerous(db: SQLiteDatabase, run: AgentRun, plan: JSONObject, snapshots: JSONArray,
+        topicChanges: List<JSONObject>): Boolean {
         if (topicChanges.any { !it.getJSONObject("after").getBoolean("present") }) return true
         if ((plan.optJSONArray("deleted_ids")?.length() ?: 0) > 0) return true
         if (plan.has("undo_id")) {
@@ -363,12 +456,8 @@ internal class CardWorkspace(private val context: Context) {
                 }
             }
         }
-        val request = plan.getString("request")
-        if (!request.startsWith('[')) return false
-        val changes = JSONArray(request)
-        return (0 until changes.length()).map(changes::getJSONObject).count {
-            it.getString("operation") == "edit" && (it.has("content") || it.has("structured"))
-        } > 1
+        val overwrites = fullOverwrites(plan.getString("request"))
+        return overwrites > 1 || overwrites == 1 && priorRequests(db, run).any { fullOverwrites(it) > 0 }
     }
 
     private fun applied(db: SQLiteDatabase, run: AgentRun, key: String, request: String): ToolResult? =
@@ -439,7 +528,7 @@ internal class CardWorkspace(private val context: Context) {
             val title = note.optString("title").ifBlank { excerpt(note.optString("text")) }
             when {
                 plan.has("undo_id") -> appText(R.string.approval_undo_card, title)
-                after == null -> appText(R.string.approval_delete_card, title)
+                after == null || after.optBoolean("deleted") && before?.optBoolean("deleted") != true -> appText(R.string.approval_delete_card, title)
                 before == null -> appText(R.string.approval_create_card, title).let { label ->
                     if (after.optString("title").isBlank()) label
                     else "$label\n${excerpt(after.optString("text"))}".trimEnd()
@@ -459,8 +548,16 @@ internal class CardWorkspace(private val context: Context) {
                     add(appText(R.string.approval_update_card, previousTitle.ifBlank { excerpt(before.optString("text")) }))
                     if (previousTitle != after.optString("title")) add(appText(R.string.approval_new_title,
                         after.optString("title").ifBlank { appText(R.string.approval_empty_value) }))
-                    if (before.optString("text") != after.optString("text")) add(appText(R.string.approval_new_text,
-                        excerpt(after.optString("text")).ifBlank { appText(R.string.approval_empty_value) }))
+                    val previousText = before.optString("text")
+                    val updatedText = after.optString("text")
+                    if (previousText != updatedText) {
+                        val prefix = previousText.commonPrefixWith(updatedText).length
+                        val oldTail = previousText.substring(prefix)
+                        val newTail = updatedText.substring(prefix)
+                        val suffix = oldTail.commonSuffixWith(newTail).length
+                        fun changed(text: String) = excerpt(text.dropLast(suffix)).ifBlank { appText(R.string.approval_empty_value) }
+                        add(appText(R.string.approval_text_replacement, changed(oldTail), changed(newTail)))
+                    }
                     val tags = after.optJSONArray("tags") ?: JSONArray()
                     if (before.optJSONArray("tags")?.toString() != after.optJSONArray("tags")?.toString()) {
                         add(appText(R.string.approval_new_tags, List(tags.length(), tags::getString).joinToString(", ")

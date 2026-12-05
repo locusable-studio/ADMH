@@ -30,6 +30,7 @@ import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.speech.ModelState
 import com.locusable.admh.tools.JsonSchema
+import com.locusable.admh.tools.ToolDefinition
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -247,6 +248,186 @@ class MemoryRecoveryRegressionTest {
             assertEquals(0, checkpoint.length())
         }
     }
+
+    @Test fun workerDoesNotDispatchAgainAfterBusinessCommitButBeforeCheckpoint() = runBlocking {
+        val checkpoint = com.locusable.admh.data.session.ProcessingCheckpoint(context, "worker-recovery")
+        val skill = StructuredResultTool("test_result", "Return the result", JsonSchema.obj("result" to JsonSchema.string())) { it.getString("result") }
+        val interrupted = kotlinx.coroutines.CancellationException("Terminated after the database commit")
+        val cutoff = day.summaryCutoff
+        var writes = 0
+        var probes = 0
+        val tools = mapOf("probe" to ToolDefinition(JsonSchema.obj()) { _ ->
+            probes++
+            JSONObject().put("status", "ok")
+        })
+        val failed = runCatching {
+            runTaskAgent(AiConfig(model = "replay-only"), JSONArray(), skill, fixedInput = true,
+                execution = TaskExecution(checkpoint = checkpoint::write, tools = tools, commit = { _, receipt ->
+                    val source = transcript("committed-source", -10_000)
+                    com.locusable.admh.data.session.SessionStore.locked(context) { db ->
+                        db.beginTransaction()
+                        try {
+                            db.execSQL("INSERT INTO ambient_memory(id,session_id,started_at,ended_at,text) VALUES(?,?,?,?,?)",
+                                arrayOf(source.id, source.sessionId, source.startedAt, source.endedAt, source.text))
+                            checkpoint.committed(db, receipt)
+                            db.setTransactionSuccessful()
+                            writes++
+                        } finally {
+                            db.endTransaction()
+                        }
+                    }
+                    throw interrupted
+                }), request = { _, _, _ ->
+                    workerTurn(workerCall("read-first", "probe"),
+                        workerCall("commit-once", skill.id, JSONObject().put("result", "saved-result").toString()),
+                        workerCall("after-one", "probe"), workerCall("after-two", "probe"))
+                })
+        }
+        assertSame(interrupted, failed.exceptionOrNull())
+        var repairs = 0
+        repeat(2) {
+            val restored = runTaskAgent(AiConfig(model = "replay-only"), JSONArray(), skill, fixedInput = true,
+                execution = TaskExecution(history = checkpoint.read(), tools = tools, checkpoint = {
+                    repairs++
+                    checkpoint.write(it)
+                }, commit = { _, _ -> error("Already committed") }), request = { _, _, _ -> error("No new request needed") })
+            assertEquals("saved-result", restored)
+            val history = checkNotNull(checkpoint.read())
+            assertTrue(workerEvents(history).none { it.has("pending_command") || it.has("pending_id") || it.has("advertised_tools") })
+            val receipts = workerEvents(history).filter { it.optString("role") == "tool" }
+            assertEquals(listOf("read-first", "commit-once", "after-one", "after-two"), receipts.map { it.getString("callId") })
+            assertEquals(listOf("ok", "committed", "cancelled", "cancelled"),
+                receipts.map { JSONObject(it.getString("content")).getString("status") })
+        }
+        assertEquals(1, repairs)
+        assertEquals(1, probes)
+        assertEquals(1, writes)
+        SessionStore.locked(context) { db ->
+            assertEquals(1, MemoryStore.search(db, "", 0, cutoff, 0, 10, endedBy = cutoff).size)
+        }
+    }
+
+    @Test fun workerResumesLegacyCommandsWithoutReexecutingReceiptsOrOpeningRetiredTools() = runBlocking {
+        val skill = StructuredResultTool("test_result", "Return the result", JsonSchema.obj("result" to JsonSchema.string())) { it.getString("result") }
+        for (parallel in listOf(false, true)) {
+            var probes = 0
+            val tools = mapOf("probe" to ToolDefinition(JsonSchema.obj()) { _ ->
+                probes++
+                JSONObject().put("status", "ok")
+            })
+            val first = workerCall("saved", "probe")
+            val pending = workerCall("pending", "probe")
+            val items = JSONArray().put(first).put(pending).put(workerCall("retired", "old_probe"))
+                .put(workerCall("obsolete-argument", "probe", "{\"offset\":1}"))
+            val command = if (parallel) JSONObject().put("tool", "_parallel").put("_responseItems", items)
+                else JSONObject().put("tool", "probe").put("_callId", "pending")
+            val decision = JSONObject().put("role", "assistant").put("pending_command", command.toString())
+                .put("pending_id", "pending")
+            if (parallel) decision.put("responseItems", items).put("content", "")
+            else decision.put("content", command.toString()).put("callId", "pending")
+            val history = JSONArray().put(decision)
+            if (parallel) history.put(com.locusable.admh.agent.AgentTranscript.toolResult("saved", "probe",
+                JSONObject().put("status", "ok").put("marker", "original")))
+            val restored = runTaskAgent(AiConfig(model = "replay-only"), JSONArray(), skill,
+                execution = TaskExecution(history = history, tools = tools, commit = { _, _ -> }), request = { _, _, body ->
+                    val input = body.getJSONArray("input")
+                    assertEquals(1, probes)
+                    assertEquals("ok", workerReceipt(input, "pending").getString("status"))
+                    if (parallel) {
+                        assertEquals("original", workerReceipt(input, "saved").getString("marker"))
+                        assertTrue(workerReceipt(input, "retired").has("error"))
+                        assertTrue(workerReceipt(input, "obsolete-argument").has("error"))
+                    }
+                    workerTurn(workerCall("complete", skill.id, "{\"result\":\"done\"}"))
+                })
+            assertEquals("done", restored)
+            assertFalse(decision.has("pending_command"))
+            assertEquals(1, probes)
+        }
+    }
+
+    @Test fun workerReplaysMalformedNativeCallsAcrossRoutesAndExecutesOnlyFreshOnes() = runBlocking {
+        val config = AiConfig(model = "original-route")
+        val skill = StructuredResultTool("test_result", "Return the result", JsonSchema.obj("result" to JsonSchema.string())) { it.getString("result") }
+        var probes = 0
+        var failures = 0
+        val tools = mapOf("probe" to ToolDefinition(JsonSchema.obj()) { _ ->
+            probes++
+            JSONObject().put("status", "ok")
+        })
+        val history = JSONArray()
+        val malformed = workerCall("malformed", "probe", "not-json").put("id", "provider-malformed")
+        val interrupted = IOException("After the first receipt")
+        var requests = 0
+        val stopped = runCatching {
+            runTaskAgent(config, JSONArray(), skill, execution = TaskExecution(history = history, tools = tools,
+                commit = { _, _ -> error("No commit was requested") }, onToolFailure = { failures++ }), request = { _, _, body ->
+                if (requests++ == 0) workerTurn(malformed) else {
+                    val items = workerEvents(body.getJSONArray("input"))
+                    assertEquals("provider-malformed", items.single { it.optString("type") == "function_call" }.getString("id"))
+                    assertTrue(workerReceipt(body.getJSONArray("input"), "malformed").has("error"))
+                    throw interrupted
+                }
+            })
+        }
+        assertSame(interrupted, stopped.exceptionOrNull())
+        val fresh = workerCall("fresh", "probe").put("id", "provider-fresh")
+        for (invalid in listOf(workerTurn(fresh, workerCall("malformed", "probe")), workerTurn(fresh, fresh))) {
+            val snapshot = JSONArray(history.toString())
+            val rejected = runCatching {
+                runTaskAgent(config, JSONArray(), skill, execution = TaskExecution(history = snapshot, tools = tools,
+                    commit = { _, _ -> error("No commit was requested") }), request = { _, _, _ -> invalid })
+            }
+            assertTrue(rejected.exceptionOrNull() is IllegalArgumentException)
+            assertEquals(history.toString(), snapshot.toString())
+            assertEquals(0, probes)
+        }
+        requests = 0
+        val restored = runTaskAgent(AiConfig(model = "new-route"), JSONArray(), skill,
+            execution = TaskExecution(history = history, tools = tools, commit = { _, _ -> }, onToolFailure = { failures++ }),
+            request = { _, _, body ->
+                val input = body.getJSONArray("input")
+                val previous = workerEvents(input).single { it.optString("type") == "function_call" && it.optString("call_id") == "malformed" }
+                assertFalse(previous.has("id"))
+                assertTrue(workerReceipt(input, "malformed").has("error"))
+                when (requests++) {
+                    0 -> workerTurn(malformed)
+                    1 -> workerTurn(malformed, fresh)
+                    else -> {
+                        assertEquals("ok", workerReceipt(input, "fresh").getString("status"))
+                        workerTurn(workerCall("complete", skill.id, "{\"result\":\"done\"}"))
+                    }
+                }
+            })
+        assertEquals("done", restored)
+        assertEquals(3, requests)
+        assertEquals(1, probes)
+        assertEquals(1, failures)
+    }
+
+    @Test fun workerEvidenceSearchAndExactReadShareACutoff() = runBlocking {
+        val cutoff = day.summaryCutoff
+        MemoryStore.save(context, transcript("eligible", -2000))
+        MemoryStore.save(context, transcript("after-cutoff", -500))
+        val tools = com.locusable.admh.application.memory.processingTools(context, cutoff)
+        val search = tools.getValue("search_sources").execute(JSONObject().put("query", "Test transcript"))
+        assertEquals(1, search.getJSONArray("sources").length())
+        assertEquals("eligible", search.getJSONArray("sources").getJSONObject(0).getString("id"))
+        val read = runCatching { tools.getValue("read_source").execute(JSONObject().put("id", "after-cutoff")) }
+        assertTrue(read.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    private fun workerEvents(items: JSONArray) = List(items.length(), items::getJSONObject)
+
+    private fun workerReceipt(input: JSONArray, id: String) = JSONObject(workerEvents(input).single {
+        it.optString("type") == "function_call_output" && it.optString("call_id") == id
+    }.getString("output"))
+
+    private fun workerTurn(vararg items: JSONObject) = JSONObject().put("status", "completed")
+        .put("output", JSONArray(items.toList())).toString()
+
+    private fun workerCall(id: String, name: String, args: String = "{}") = JSONObject().put("type", "function_call")
+        .put("call_id", id).put("name", name).put("arguments", args)
 
     private fun transcript(id: String, fromCutoff: Long): MemorySegment {
         val start = day.summaryCutoff + fromCutoff

@@ -9,7 +9,7 @@ import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.ai.ResponsesClient
 import com.locusable.admh.skill.SkillRegistry
-import com.locusable.admh.tools.ToolDefinition
+import com.locusable.admh.tools.ToolSpec
 import com.locusable.admh.tools.ToolsService
 import org.json.JSONArray
 import org.json.JSONObject
@@ -62,8 +62,10 @@ internal suspend fun <T : Any> runTaskAgent(
         if (event.optString("role") != "tool") continue
         val result = JSONObject(event.getString("content"))
         if (event.optString("tool") == skill.id && result.optString("status") == "committed") {
-            return event.optJSONObject("prepared")?.let(skill::restore)
+            val restored = event.optJSONObject("prepared")?.let(skill::restore)
                 ?: runResultTool(skill, result.getJSONObject("proposal"))
+            if (settleRecoveredToolBatch(history, event)) execution.checkpoint(history)
+            return restored
         }
         if (result.has("error")) { proposal = null; prepared = null }
         if (event.optString("tool") == skill.id && result.optString("status") == "validated") {
@@ -75,7 +77,7 @@ internal suspend fun <T : Any> runTaskAgent(
     val schemas = linkedMapOf(
         skill.id to skill.outputSchema,
     )
-    val supportTools = taskSupportTools(committing = commit != null, fixedInput = fixedInput).associateBy { it.name }
+    val supportTools = taskSupportTools(committing = commit != null, fixedInput = fixedInput, sections = context.keys).associateBy { it.name }
     supportTools.forEach { (name, tool) -> schemas[name] = tool.schema }
     require(execution.tools.keys.none { it in schemas })
     execution.tools.forEach { (name, tool) -> schemas[name] = tool.schema }
@@ -119,9 +121,19 @@ internal suspend fun <T : Any> runTaskAgent(
             skill.id -> if (commit != null) "提交完整结果。校验成功后写入并结束任务。" else skill.skill.description
             else -> supportTools[name]?.description ?: execution.tools.getValue(name).description
         }
-        tools.register(name, ToolDefinition(schema, description) { args -> dispatch(name, args) })
+        tools.register(ToolSpec(name, schema, description)) { call ->
+            val step = dispatch(call.name, call.arguments)
+            if (commit == null || call.name != skill.id) step
+            else {
+                val result = checkNotNull(step.completed)
+                val receipt = step.output.put("status", "committed").put("tool", call.name).put("call_id", call.id)
+                commit(result, receipt)
+                AgentStep(receipt, result)
+            }
+        }
     }
-    return runToolSession(history, checkpoint = execution.checkpoint, next = { history ->
+    return runToolSession(history, tools = tools, checkpoint = execution.checkpoint, next = { history ->
+        val advertised = tools.schemas()
         val observations = (0 until history.length()).map { history.getJSONObject(it) }
             .filter { it.optString("role") == "tool" }
         val loaded = observations.filter { it.optString("tool") == "skill" }
@@ -160,7 +172,7 @@ internal suspend fun <T : Any> runTaskAgent(
             })
             .put("instructions", AppPrompts.Agents.background(com.locusable.admh.AppLanguage.generationInstructions(),
                 commit != null, skill.id, fixedInput, execution.tools.keys.joinToString(), taskRules))
-            .put("tools", tools.schemas()).put("parallel_tool_calls", false).put("tool_choice", "required")
+            .put("tools", advertised).put("parallel_tool_calls", false).put("tool_choice", "required")
             .put("include", JSONArray().put("reasoning.encrypted_content")) }
         val response = if (fixedInput) call(build(history))
         else SessionCompaction.complete(history, build, { events ->
@@ -168,8 +180,8 @@ internal suspend fun <T : Any> runTaskAgent(
             for (index in 0 until events.length()) snapshot.put(events.getJSONObject(index))
             execution.checkpoint(snapshot)
         }, call, call = call)
-        JSONObject(com.locusable.admh.ai.ResponsesOutput.readCommand(response))
-            .put("_responseRoute", compatibility.route).toString()
+        val (items, calls) = ResponsesOutput.readTurn(response)
+        ToolDecision.response(items, calls, compatibility.route, advertised)
     }, maxSteps = execution.maxSteps, onToolError = {
         staged = null
         execution.onToolFailure(it)
@@ -178,14 +190,5 @@ internal suspend fun <T : Any> runTaskAgent(
             snapshot = { JSONObject() },
             restore = { checkNotNull(staged) { "已结束的任务缺少已校验的提案" } },
         ),
-    ) { call ->
-        val step = tools.execute(call)
-        if (commit == null || call.name != skill.id) step
-        else {
-            val result = checkNotNull(step.completed)
-            val receipt = step.output.put("status", "committed").put("tool", call.name).put("call_id", call.id)
-            commit(result, receipt)
-            AgentStep(receipt, result)
-        }
-    }
+    )
 }

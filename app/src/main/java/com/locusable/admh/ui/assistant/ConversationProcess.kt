@@ -101,6 +101,7 @@ internal fun ConversationProcess(
 private fun toolStatus(step: ConversationToolStep): String = when (step.status) {
     "" -> appText(R.string.chat_tool_in_progress)
     "skipped" -> appText(R.string.chat_tool_skipped)
+    "reused" -> appText(R.string.chat_tool_reused)
     "error", "conflict", "denied" -> appText(R.string.chat_tool_failed)
     "expired" -> appText(R.string.approval_expired)
     "awaiting_user" -> appText(R.string.chat_tool_awaiting_user)

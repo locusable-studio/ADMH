@@ -26,7 +26,9 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -91,6 +93,35 @@ class AgentInteractionTest {
             assertEquals(false, AgentExecutionPreferences.isAutomatic(context))
             assertEquals(true, AgentExecutionPreferences.allowsDangerousOperations(context))
             dangerous.assertIsOn()
+        } finally {
+            RecordStorage.database(context).close()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun compactCommandUsesTheComposerWithoutCreatingAChatMessage() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val root = Files.createTempDirectory(app.cacheDir.toPath(), "compact-ui-").toFile()
+        val context = object : ContextWrapper(app) { override fun getFilesDir() = root }
+        val voice = com.locusable.admh.ui.assistant.ConversationViewModel(app, context)
+        try {
+            compose.setContent {
+                AdmhTheme {
+                    CompositionLocalProvider(LocalContext provides context) {
+                        com.locusable.admh.ui.assistant.AgentHomeScreen(voice, androidx.compose.foundation.layout.PaddingValues(),
+                            onOpenSettings = {}, onOpenNotes = {}, onOpenMemories = {}, onCapture = {})
+                    }
+                }
+            }
+            val send = compose.onNodeWithTag("chat-send")
+            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat-send") and isEnabled()).fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithTag("chat-input").performTextInput("/compact session")
+            send.performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText(appText(R.string.chat_compact_no_change))).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("chat-compact-status").assertIsDisplayed()
+            assertEquals(0, kotlinx.coroutines.runBlocking { com.locusable.admh.data.CardRepository.list(context).size })
         } finally {
             RecordStorage.database(context).close()
             root.deleteRecursively()

@@ -260,6 +260,7 @@
     <string name="chat_tool_in_progress">Running</string>
     <string name="chat_tool_failed">Failed</string>
     <string name="chat_tool_skipped">Skipped</string>
+    <string name="chat_tool_reused">Reused previous results</string>
     <string name="chat_tool_awaiting_user">Waiting for your response</string>
     <string name="chat_tool_completed">Completed</string>
     <string name="chat_tool_result_count">Returned %1$d results</string>
@@ -336,6 +337,7 @@
     <string name="chat_automatic_cleared_checkpoint">Fully automatic execution ended this waiting task. Completed changes were kept. Unapproved changes were not applied.</string>
     <string name="chat_automatic_interrupted">The task was interrupted and stopped. Completed changes were kept.</string>
     <string name="chat_dangerous_operation_skipped">The change was not applied because dangerous operations are disabled.</string>
+    <string name="chat_automatic_write_skipped">The change was skipped because the current message did not unambiguously specify the operation, target, and new value.</string>
     <string name="chat_interrupted">Task interrupted. Completed actions are saved. You can continue from here.</string>
     <string name="chat_response_unavailable">A reply is temporarily unavailable. Your conversation and completed changes are saved.</string>
     <string name="chat_resume_task">Continue task</string>
@@ -346,6 +348,13 @@
     <string name="chat_end_failed">Could not end the task. Try again.</string>
     <string name="chat_send">Send</string>
     <string name="chat_send_failed">Could not send. Your text is still here.</string>
+    <string name="chat_no_new_evidence">Searching again didn’t find new evidence. I stopped without guessing.</string>
+    <string name="chat_compact_running">Compacting chat context…</string>
+    <string name="chat_compact_done">Chat context compacted. Your messages are unchanged.</string>
+    <string name="chat_compact_no_change">There’s no older chat context to compact.</string>
+    <string name="chat_compact_busy">Finish or end the current task before compacting.</string>
+    <string name="chat_compact_stale">The chat changed. No context was replaced.</string>
+    <string name="chat_compact_failed">Could not compact chat context. Nothing was changed.</string>
     <string name="memory_short_filter">Hide short entries</string>
     <string name="memory_short_filter_hint">Hide single or repeated characters, single words in English, Russian, French and similar languages, and Japanese or Korean entries of up to two characters, excluding punctuation</string>
     <string name="capture_on">On</string>
@@ -443,7 +452,7 @@
     <string name="approval_cancel_reminder">Remove the reminder for “%1$s”</string>
     <string name="approval_reminder_past">The reminder time has passed. Choose a later time.</string>
     <string name="approval_new_title">New title: %1$s</string>
-    <string name="approval_new_text">New text: %1$s</string>
+    <string name="approval_text_replacement">Previous text: %1$s\nReplacement: %2$s</string>
     <string name="approval_new_tags">New tags: %1$s</string>
     <string name="approval_empty_value">None</string>
     <string name="approval_cancelled_result">The proposed changes were cancelled. Earlier changes were kept.</string>

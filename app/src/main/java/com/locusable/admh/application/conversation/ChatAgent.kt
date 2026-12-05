@@ -33,6 +33,8 @@ import com.locusable.admh.data.memory.CardMemoryRepository
 import com.locusable.admh.application.memory.MemoryContextTools
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.application.memory.MemoryTopicTools
+import com.locusable.admh.application.memory.TopicSearchPage
+import com.locusable.admh.data.memory.TopicVectors
 import com.locusable.admh.data.memory.MemoryVectors
 import com.locusable.admh.data.session.AgentRun
 import com.locusable.admh.data.session.ConversationVectors
@@ -45,6 +47,7 @@ import com.locusable.admh.domain.conversation.ConversationToolStep
 import com.locusable.admh.domain.query.QueryWindow
 import com.locusable.admh.reminders.ReminderManager
 import com.locusable.admh.tools.ToolsService
+import com.locusable.admh.tools.ToolStep
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -128,7 +131,7 @@ internal class ChatAgent(
                     val usage = ChatTurnBudget.usage(history)
                     toolExecutions = usage.executions
                     val finalAnswer = usage.exhausted
-                    val recallAnswer = !finalAnswer && ChatToolPolicy.recallNeedsAnswer(history)
+                    val recallAnswer = !finalAnswer && (ChatToolPolicy.recallNeedsAnswer(history) || ChatToolPolicy.searchNeedsAnswer(history))
                     val automatic = AgentExecutionPreferences.isAutomatic(context)
                     val advertisedTools = tools.schemas { ChatToolPolicy.permits(it) && (!automatic || it != "ask_user") }
                     val build = { messages: JSONArray -> ChatAgentProtocol.request(config,
@@ -175,11 +178,12 @@ internal class ChatAgent(
                             }
                         }
                         val acceptedContext = checkNotNull(requestContext)
-                        val schemas = acceptedContext.getJSONArray("tools")
-                        val acceptedTools = List(schemas.length()) { schemas.getJSONObject(it).getString("name") }.toSet()
-                        ChatAgentProtocol.decode(response, { name ->
-                            if (compactMode != null) name in acceptedTools else tools.isModelVisible(name) && ChatToolPolicy.permits(name)
-                        }, finalAnswer, allowTools = acceptedTools.isNotEmpty()).also { turn ->
+                        val hasTools = acceptedContext.getJSONArray("tools").length() > 0
+                        ChatAgentProtocol.decode(response, finalAnswer, allowTools = hasTools).also { turn ->
+                            if (recallAnswer && turn.optString("endReason") == "max_output_tokens") {
+                                val partial = turn.optString("message").ifBlank { appText(R.string.chat_no_new_evidence) }
+                                turn.put("endReason", "recall_loop").put("message", partial)
+                            }
                             turn.put("requestContext", acceptedContext)
                             if (request != null && ChatReasoningPreferences.enabled(context)) {
                                 reasoningSummary = joinReasoning(ResponsesOutput.reasoningSummary(turn.getJSONArray("items")))
@@ -188,9 +192,11 @@ internal class ChatAgent(
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
-                        if (!finalAnswer || SessionCompaction.isContextLimit(error)) throw error
-                        // A failed optional summary must not discard the ability to resume.
-                        budgetPause()
+                        if (recallAnswer) ChatAgentProtocol.evidenceAnswer(appText(R.string.chat_no_new_evidence))
+                        else {
+                            if (!finalAnswer || SessionCompaction.isContextLimit(error)) throw error
+                            budgetPause()
+                        }
                     }
                 }, stepLimit = ChatTurnBudget.LOOP_STEP_LIMIT).run()
         } catch (error: CancellationException) {
@@ -276,39 +282,33 @@ internal class ChatAgent(
         turn.put("responseRoute", ResponsesCompatibility(config).route)
         val reason = turn.optString("endReason")
         if (reason.isEmpty()) return AcceptedStep.Execute(SessionStore.accept(context, run, turn))
-        val automatic = AgentExecutionPreferences.isAutomatic(context)
-        val partial = turn.getString("message")
-        val state = when (reason) {
-            "tool_limit", "max_output_tokens" -> if (automatic) RunState.CANCELLED else RunState.PAUSED
-            else -> RunState.COMPLETED
-        }
-        val message = when (reason) {
-            "max_output_tokens" -> listOf(partial, appText(R.string.chat_output_limited)).filter(String::isNotBlank).joinToString("\n\n")
-            "tool_limit" -> if (automatic) {
-                val notice = appText(R.string.chat_automatic_budget_stopped)
-                val summary = partial.takeUnless { it == appText(R.string.chat_budget_paused) }.orEmpty()
-                listOf(notice, summary).filter(String::isNotBlank).joinToString("\n\n").take(12_000)
-            } else partial
-            else -> partial
-        }
-        SessionStore.settleResponse(context, run, turn, state, message, savedReasoning())
-        return AcceptedStep.Ended(state)
+        return AcceptedStep.Ended(SessionStore.settleResponse(context, run, turn, savedReasoning()))
     }
     override suspend fun pause(reason: String) = SessionStore.pause(context, source, appText(R.string.chat_interrupted), savedReasoning())
 
     private fun savedReasoning() = reasoningSummary.takeIf { ChatReasoningPreferences.enabled(context) }.orEmpty()
 
+    private fun automaticClarificationStop() = ToolResult(
+        JSONObject().put("status", "cancelled").put("reason", "missing_information"),
+        RunState.CANCELLED, appText(R.string.chat_automatic_missing_information), reasoningSummary = savedReasoning())
+
     override suspend fun execute(call: ToolCall): RunState {
+        val advertised = SessionStore.toolStep(context, run, call) ?: return RunState.RUNNING
         if (call.name != "recall_conversation") lastRecall = null
+        if (call.name == "ask_user" && AgentExecutionPreferences.isAutomatic(context)) {
+            return SessionStore.execute(context, run, call) { _, _ ->
+                if (AgentExecutionPreferences.isAutomatic(context)) automaticClarificationStop()
+                else ToolResult(JSONObject().put("status", "denied").put("reason", "execution_mode_changed"))
+            }.state
+        }
         if (call.name !in setOf("finish", "cancel_task", "pause_for_budget") && toolExecutions++ >= ChatTurnBudget.TOOL_EXECUTIONS)
             return SessionStore.execute(context, run, call) { _, _ ->
                 ToolResult(JSONObject().put("status", "denied").put("reason", "tool_limit"))
             }.state
-        // Also covers persisted pending calls, which do not pass through response decoding again.
         if (!ChatToolPolicy.permits(call.name)) return SessionStore.execute(context, run, call) { _, _ ->
             ToolResult(JSONObject().put("status", "denied").put("reason", "unavailable").put("message", "当前工具不可用"))
         }.state
-        return try { tools.execute(call) }
+        return try { tools.execute(call, ToolStep(advertised)) }
         catch (error: CancellationException) { throw error }
         catch (error: Exception) {
             SessionStore.execute(context, run, call) { _, _ -> ToolResult(toolFailure(error)) }.state
@@ -341,27 +341,42 @@ internal class ChatAgent(
                 reasoningOffset = reasoningSummary.length, callId = call.id)
         }
         val displayStep = step?.let { shown -> { output: JSONObject -> completeToolStep(shown, output) } }
-        if (step != null) previewStream().publish("", reasoningSummary, toolSteps + step)
         var recallPage: List<Any>? = null
         val result = try {
             val queryWindow = if (call.name in QueryWindow.searchTools && !(call.name == "recall_conversation" && call.arguments.optLong("event_position") > 0))
                 QueryWindow.resolve(call.arguments, turnAt, queryZone, currentWindow, previousWindow)
                 else currentWindow ?: QueryWindow.default(turnAt, queryZone)
+            val topicPage = if (call.name == "search_topics") TopicSearchPage(call.arguments.getString("query").trim(),
+                queryWindow) else null
+            val reused = topicPage?.let { page ->
+                SessionStore.executeIf(context, run, call, displayStep = displayStep) { db, active ->
+                    SessionStore.reusableReadLocked(db, active, call.name, page.reuseKey(db, active.inputCount))?.let {
+                        ToolResult(it.put("query_range", queryWindow.json()))
+                    }
+                }
+            }
+            if (reused != null) {
+                currentWindow = queryWindow
+                publishToolResult(step, reused.output)
+                return reused.state
+            }
+            if (step != null) previewStream().publish("", reasoningSummary, toolSteps + step)
             recallPage = if (call.name == "recall_conversation") ConversationRecall.pageKey(call.arguments, queryWindow) else null
             val duplicateRecall = lastRecall?.takeIf { it.first == recallPage }?.second
             val prepared = workspace.prepare(call, run)
             val memorySearch = if (call.name == "search_memory") {
                 val args = call.arguments
                 val query = args.getString("query").trim()
-                val offset = args.optInt("offset", 0)
-                val limit = args.optInt("limit", 10)
                 val matches = MemoryVectors.search(context, query, queryWindow.after, queryWindow.before,
-                    offset, limit + 1, speaker = args.optString("speaker"))
-                MemoryContextTools.searchPage(matches, query, offset, limit, queryWindow)
+                    limit = MemoryContextTools.SEARCH_LIMIT + 1, speaker = args.optString("speaker"))
+                MemoryContextTools.searchCandidates(matches, query, queryWindow)
             } else null
-            val queryVector = if (call.name == "search_topics" ||
-                (call.name == "recall_conversation" && duplicateRecall == null && call.arguments.optLong("event_position") <= 0))
-                com.locusable.admh.data.session.ConversationVectors.embedQuery(context, call.arguments) else null
+            val queryVector = when {
+                topicPage != null -> ConversationVectors.embedQuery(context, JSONObject().put("query", topicPage.query))
+                call.name == "recall_conversation" && duplicateRecall == null && call.arguments.optLong("event_position") <= 0 ->
+                    ConversationVectors.embedQuery(context, call.arguments)
+                else -> null
+            }
             val search = if (call.name == "search_notes") search(call.arguments, queryWindow) else null
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
@@ -400,7 +415,13 @@ internal class ChatAgent(
                                     ChatToolPolicy.dangerousOperationDenied()
                                 else -> {
                                     val plan = JSONObject().put("revision", revision).put("preference_text", memory)
-                                    if (AgentExecutionPreferences.isAutomatic(context)) return@execute applyPreference(plan)
+                                    if (AgentExecutionPreferences.isAutomatic(context)) {
+                                        val prefix = previous.text.takeIf(String::isNotBlank)?.plus("\n").orEmpty()
+                                        val scope = AutomaticWriteScope.read(db, active.id)
+                                        return@execute if (memory.startsWith(prefix) && scope.literal(
+                                                listOf("记住", "remember"), memory.removePrefix(prefix), delimited = true)) applyPreference(plan)
+                                            else ChatToolPolicy.unverifiedWriteDenied()
+                                    }
                                     val change = if (memory.isBlank()) appText(R.string.approval_clear_preferences)
                                         else appText(R.string.approval_replace_preferences, memory)
                                     SessionStore.proposeLocked(context, db, active, call, plan, listOf(change))
@@ -409,16 +430,13 @@ internal class ChatAgent(
                         }
                         "skill" -> ToolResult(SkillTool.load(ChatAgentProtocol.skills, call.arguments))
                         "search_topics" -> {
-                            val args = call.arguments
-                            ToolResult(com.locusable.admh.application.memory.MemoryTopicTools.search(db,
-                                args.getString("query"), queryWindow.after, queryWindow.before,
-                                args.optInt("offset", 0), args.optInt("limit", 10), queryVector))
+                            val page = checkNotNull(topicPage)
+                            val output = MemoryTopicTools.candidates(db, page, queryVector)
+                            val stable = page.query.isEmpty() || queryVector != null ||
+                                !TopicVectors.hasCandidates(db, page.range.after, page.range.before)
+                            ToolResult(output, reuseKey = if (stable) page.reuseKey(db, active.inputCount) else null)
                         }
-                        "read_topic" -> {
-                            val args = call.arguments
-                            ToolResult(com.locusable.admh.application.memory.MemoryTopicTools.read(db,
-                                args.getString("id"), args.optInt("offset", 0), args.optInt("limit", 10)))
-                        }
+                        "read_topic" -> ToolResult(MemoryTopicTools.read(db, call.arguments.getString("id")))
                         "rename_topic", "update_topic_summary", "dissolve_topic" -> workspace.changeTopic(db, active, call)
                         "memory_overview" -> {
                             val args = call.arguments
@@ -426,25 +444,23 @@ internal class ChatAgent(
                                 queryWindow.after, queryWindow.before,
                                 args.optInt("offset", 0), queryZone))
                         }
-                        "read_memory_context" -> {
-                            val args = call.arguments
-                            ToolResult(com.locusable.admh.application.memory.MemoryContextTools.around(db,
-                                args.getString("id"), args.optInt("before", 3), args.optInt("after", 3)))
-                        }
                         "search_memory" -> ToolResult(checkNotNull(memorySearch))
                         "read_memory" -> {
                             val args = call.arguments
                             val memory = checkNotNull(com.locusable.admh.data.memory.MemoryStore.read(db, args.getString("id"))) { "记忆片段不存在" }
-                            val offset = args.optInt("offset", 0)
-                            val limit = args.optInt("limit", 6000)
-                            require(offset in 0..memory.text.length && limit in 1..12_000)
-                            val end = minOf(memory.text.length.toLong(), offset.toLong() + limit).toInt()
+                            val requested = args.optInt("character_offset", 0)
+                            require(requested in 0..memory.text.length)
+                            val offset = if (requested in 1 until memory.text.length && memory.text[requested].isLowSurrogate())
+                                requested - 1 else requested
+                            val bound = minOf(memory.text.length.toLong(), offset.toLong() + 6000).toInt()
+                            val end = if (bound < memory.text.length && memory.text[bound].isLowSurrogate()) bound - 1 else bound
                             val ranges = db.rawQuery("SELECT ranges FROM harness_read WHERE run_id = ? AND note_id = ? AND revision = 0", arrayOf(active.id, "memory:${memory.id}")).use {
                                 if (it.moveToFirst()) JSONArray(it.getString(0)) else JSONArray()
                             }.put(JSONArray(listOf(offset, end)))
                             db.execSQL("INSERT OR REPLACE INTO harness_read(run_id, note_id, revision, ranges) VALUES (?, ?, 0, ?)", arrayOf(active.id, "memory:${memory.id}", ranges.toString()))
                             ToolResult(memory.json().put("status", "ok").put("text", memory.text.substring(offset, end))
-                                .put("offset", offset).put("next_offset", end).put("has_more", end < memory.text.length))
+                                .put("excerpt_start", offset).put("excerpt_end", end)
+                                .put("truncated", offset > 0 || end < memory.text.length))
                         }
                         "search_notes" -> ToolResult(checkNotNull(search))
                         "read_note" -> workspace.read(db, active, call.arguments)
@@ -490,10 +506,7 @@ internal class ChatAgent(
                             ToolResult(JSONObject().put("status", "ok").put("task", call.arguments))
                         }
                         "ask_user" -> {
-                            if (AgentExecutionPreferences.isAutomatic(context)) return@execute ToolResult(
-                                JSONObject().put("status", "cancelled").put("reason", "missing_information"),
-                                RunState.CANCELLED, appText(R.string.chat_automatic_missing_information),
-                                reasoningSummary = savedReasoning())
+                            if (AgentExecutionPreferences.isAutomatic(context)) return@execute automaticClarificationStop()
                             val batch = call.arguments.optJSONArray("questions")
                             if (batch != null) {
                                 require(!call.arguments.has("question") && !call.arguments.has("options"))
@@ -540,7 +553,7 @@ internal class ChatAgent(
                         }
                         else -> error("未知工具")
                     }.also { result ->
-                        if (call.name in QueryWindow.searchTools || call.name in setOf("read_memory", "read_memory_context", "read_topic", "read_note")) {
+                        if (call.name in QueryWindow.searchTools || call.name in setOf("read_memory", "read_topic", "read_note")) {
                             if (call.name == "search_notes") {
                                 val notes = result.output.getJSONArray("notes")
                                 for (i in 0 until notes.length()) CardQueryMetadata.add(context, db, notes.getJSONObject(i))
@@ -561,11 +574,15 @@ internal class ChatAgent(
         if (call.name == "skill") rememberLoadedSkill(AgentTranscript.toolResult(call.id, call.name, result.output))
         recallPage?.takeIf { result.output.optString("reason") != "duplicate_recall" }?.let { lastRecall = it to call.id }
         if (result.output.optString("status") == "committed" && ChatToolPolicy.isWrite(call.name)) reconcileReminders(result.output)
+        publishToolResult(step, result.output)
+        return result.state
+    }
+
+    private fun publishToolResult(step: ConversationToolStep?, output: JSONObject) {
         if (step != null && toolSteps.none { it.callId == step.callId }) {
-            toolSteps += completeToolStep(step, result.output)
+            toolSteps += completeToolStep(step, output)
             stream?.publish("", reasoningSummary, toolSteps.toList())
         }
-        return result.state
     }
 
     private fun completeToolStep(step: ConversationToolStep, output: JSONObject): ConversationToolStep {
@@ -573,7 +590,9 @@ internal class ChatAgent(
             .mapNotNull { output.optJSONArray(it)?.length() }
         val status = when (output.optString("status")) {
             "awaiting_user" -> "awaiting_user"
-            "denied" -> if (output.optString("reason") == "duplicate_recall") "skipped" else "error"
+            "reused" -> "reused"
+            "already_loaded" -> "skipped"
+            "denied" -> if (output.optString("reason") in setOf("duplicate_recall", "unverified_write_scope", "dangerous_operations_disabled")) "skipped" else "error"
             "error", "conflict" -> "error"
             "cancelled" -> "cancelled"
             else -> "completed"
