@@ -283,6 +283,7 @@ internal object SessionStore {
                 val replayedTopics = calls.all { it.name == "search_topics" }
                 appendLocked(db, run.sessionId, run.id, JSONObject().put("role", "system")
                     .put(REPEATED_MODEL_ROUND, true).put("replayed_topic_read", replayedTopics)
+                    .put("replayed_call_ids", JSONArray(calls.map(ToolCall::id)))
                     .put("content", "本轮只重复了已有工具调用，未重复执行。请使用已有回执继续。"))
             }
             fresh.firstOrNull() ?: calls.first()

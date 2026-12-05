@@ -132,23 +132,27 @@ internal class ChatAgent(
                     toolExecutions = usage.executions
                     val finalAnswer = usage.exhausted
                     val recallAnswer = !finalAnswer && (ChatToolPolicy.recallNeedsAnswer(history) || ChatToolPolicy.searchNeedsAnswer(history))
+                    val evidence = ChatAgentProtocol.readEvidence(history, finishing = finalAnswer || recallAnswer)
+                    fun evidenceFailure() = appText(if (evidence.receipts.isEmpty()) R.string.chat_no_new_evidence else R.string.chat_response_unavailable)
                     val automatic = AgentExecutionPreferences.isAutomatic(context)
                     val advertisedTools = tools.schemas { ChatToolPolicy.permits(it) && (!automatic || it != "ask_user") }
-                    val build = { messages: JSONArray -> ChatAgentProtocol.request(config,
+                    val buildRequest = { messages: JSONArray -> ChatAgentProtocol.request(config,
                         messages, turnAt, queryZone, queryContext = queryContext,
                         advertisedTools = advertisedTools, finalAnswer = finalAnswer, automatic = automatic,
                         dangerousOperations = AgentExecutionPreferences.allowsDangerousOperations(context),
                         longTermMemory = memory.text, task = task, recallAnswer = recallAnswer,
                         loadedSkills = loadedSkills.keys).put("_usage_purpose",
                             if (historyTailIsTool) "conversation_tool_step" else "conversation") }
+                    val build = { messages: JSONArray -> buildRequest(ChatAgentProtocol.preserveReadEvidence(messages, evidence)) }
                     val call = request ?: ResponsesClient::request
                     val persist: suspend (JSONArray) -> Unit = { SessionStore.appendCompaction(context, run, history.length(), it) }
                     val summarize: suspend (JSONObject) -> String = { call(config, AiProfile.GENERAL, it) }
                     var requestContext: JSONObject? = null
                     var compactAttempt: Pair<JSONObject, Boolean>? = null
-                    val continuationBase by lazy { build(JSONArray()) }
+                    val continuationBase by lazy { buildRequest(JSONArray()) }
                     fun continuation(minimal: Boolean): JSONObject =
-                        ChatAgentProtocol.continuation(history, continuationBase, minimal, loadedSkills).also { compactAttempt = it to minimal }
+                        ChatAgentProtocol.continuation(history, continuationBase, minimal, loadedSkills, evidence)
+                            .also { compactAttempt = it to minimal }
                     suspend fun decide(body: JSONObject): String {
                         // Keep the request-side facts with the accepted decision; never persist credentials.
                         requestContext = JSONObject().put("version", 2).put("model", config.model.trim())
@@ -181,7 +185,7 @@ internal class ChatAgent(
                         val hasTools = acceptedContext.getJSONArray("tools").length() > 0
                         ChatAgentProtocol.decode(response, finalAnswer, allowTools = hasTools).also { turn ->
                             if (recallAnswer && turn.optString("endReason") == "max_output_tokens") {
-                                val partial = turn.optString("message").ifBlank { appText(R.string.chat_no_new_evidence) }
+                                val partial = turn.optString("message").ifBlank { evidenceFailure() }
                                 turn.put("endReason", "recall_loop").put("message", partial)
                             }
                             turn.put("requestContext", acceptedContext)
@@ -192,7 +196,7 @@ internal class ChatAgent(
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
-                        if (recallAnswer) ChatAgentProtocol.evidenceAnswer(appText(R.string.chat_no_new_evidence))
+                        if (recallAnswer) ChatAgentProtocol.evidenceAnswer(evidenceFailure())
                         else {
                             if (!finalAnswer || SessionCompaction.isContextLimit(error)) throw error
                             budgetPause()

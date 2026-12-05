@@ -8,6 +8,7 @@ import com.locusable.admh.agent.ContextTokens
 import com.locusable.admh.agent.RunState
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiHttpException
+import com.locusable.admh.application.agent.SessionCompaction
 import com.locusable.admh.application.conversation.ChatAgent
 import com.locusable.admh.application.conversation.ChatAgentProtocol
 import com.locusable.admh.application.conversation.ChatToolPolicy
@@ -201,6 +202,186 @@ class ChatAgentReplayTest {
                 text("已重新检索更新后的主题。")
             },
         ))
+    }
+
+    @Test fun topicReuseAnswersWithAllTenCandidatesAcrossOverflowTiers() = runBlocking {
+        val turn = input("把今天查到的主题标题都列出来。", at = testNoon())
+        seedTopicPreview(turn.createdAt)
+        val args = JSONObject().put("query", "").put("time_scope", "today")
+        val canonical = "preview-topics"
+        var normalRetries = 0
+        var lastBudget = Long.MAX_VALUE
+        var finishAttempts = 0
+        val response = "查到的候选标题：" + (10 downTo 1).joinToString("、") { "需要保留的主题 $it" }
+        val state = ChatAgent(context, turn, config, ready = { true }, request = { _, _, body ->
+            if (body.optString("_usage_purpose") == "compaction") text("本轮在核对已查到的主题标题。")
+            else if (body.getString("tool_choice") == "none") {
+                assertTopicPreview(readResult(body, canonical))
+                val budget = ContextTokens.request(body) + body.getInt("max_output_tokens")
+                assertTrue("Every overflow retry must use a smaller request", budget < lastBudget)
+                lastBudget = budget
+                finishAttempts++
+                if (body.getInt("max_output_tokens") != 512) throw AiHttpException(400, "Force smaller final answer", "context_length_exceeded")
+                text(response)
+            } else when (normalRetries++) {
+                0 -> tool(canonical, "search_topics", args)
+                1 -> {
+                    val raw = readResult(body, canonical)
+                    assertTopicPreview(raw)
+                    assertTrue(ContextTokens.count(raw.toString()) > 1000)
+                    throw AiHttpException(400, "Force pruning of the topic result", "context_length_exceeded")
+                }
+                2 -> {
+                    val projected = result(body, canonical)
+                    assertTopicPreview(projected)
+                    assertTrue(projected.getBoolean("projection_truncated"))
+                    tool("preview-reuse-1", "search_topics", args)
+                }
+                3 -> {
+                    assertEquals(canonical, result(body, "preview-reuse-1").getString("previous_call_id"))
+                    tool("preview-reuse-2", "search_topics", args)
+                }
+                else -> error("The two reuse rounds must stop without another tool decision")
+            }
+        }).run()
+        assertEquals(RunState.COMPLETED, state)
+        assertTrue(finishAttempts >= 3)
+        val completed = ConversationController(context).homeAssistantContent.first().completedMessages.last()
+        assertEquals(response, completed.text)
+        assertEquals(listOf("completed", "reused", "reused"), completed.toolSteps.map { it.status })
+    }
+
+    @Test fun replayOnlyRoundsRecoverTheirOriginalReadFromAnOlderShadow() = runBlocking {
+        val turn = input("今天有哪些主题？", at = testNoon())
+        seedTopicPreview(turn.createdAt)
+        val arguments = JSONObject().put("query", "").put("time_scope", "today")
+        val original = "shadowed-preview"
+        val call = tool(original, "search_topics", arguments)
+        assertEquals(RunState.COMPLETED, replay(turn,
+            { call },
+            { body ->
+                assertTopicPreview(result(body, original))
+                runBlocking {
+                    SessionStore.locked(context) { db ->
+                        val events = objects(SessionStore.eventsLocked(db, turn.agentSessionId))
+                        val end = events.indexOfLast { it.optString("callId") == original }
+                        val start = end - 1
+                        assertTrue(events[start].has("responseItems"))
+                        SessionStore.appendLocked(db, turn.agentSessionId, events[end].getString("journal_run_id"), JSONObject()
+                            .put("surface_replace", JSONObject().put("start", start).put("end", end)
+                                .put("sources", JSONArray(listOf(start, end)))
+                                .put("message", JSONObject().put("role", "assistant").put("content", "历史摘要没有列出候选。"))))
+                    }
+                }
+                call
+            },
+            { body ->
+                assertTopicPreview(readResult(body, original))
+                call
+            },
+            { body ->
+                assertTrue(tools(body).isEmpty())
+                assertTopicPreview(readResult(body, original))
+                text("已列出查到的十个候选主题。")
+            },
+        ))
+        SessionStore.locked(context) { db ->
+            db.rawQuery("SELECT COUNT(*) FROM harness_call WHERE call_id=?", arrayOf(original)).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(1, it.getInt(0))
+            }
+        }
+    }
+
+    @Test fun compactReadKeepsCandidateIdentityAndRealListCursors() {
+        val longPreview = "这是已读取的候选摘录。".repeat(80)
+        val speaker = JSONObject().put("name", "说话人甲").put("is_self", false)
+        val rows = JSONArray(List(100) { index -> JSONObject().put("id", "note-$index").put("title", "原样保留的标题 $index")
+            .put("revision", index).put("excerpt", longPreview).put("speaker", speaker).put("tags", JSONArray().put("原始标签")) })
+        val notes = JSONObject().put("status", "ok").put("notes", rows).put("has_more", true).put("next_offset", 150)
+            .put("query_range", JSONObject().put("after", 1).put("before", 2).put("timezone", "UTC"))
+        val memories = JSONObject().put("status", "ok").put("more_matches", false).put("memories", JSONArray(List(10) { index ->
+            JSONObject().put("id", "memory-$index").put("started_at", 100 + index).put("speaker", speaker)
+                .put("text", longPreview).put("excerpt_offset", 25 + index).put("truncated", false)
+        }))
+        val recall = JSONObject().put("status", "ok").put("has_more", true).put("next_offset", 16).put("events", JSONArray(List(8) { index ->
+            JSONObject().put("position", 30 + index).put("session_id", "original-session").put("at", 100 + index)
+                .put("event", longPreview).put("truncated", false)
+        }))
+        val terms = JSONObject().put("status", "ok").put("terms", JSONArray(List(100) { index ->
+            JSONObject().put("term", "词条 $index").put("color", "cyan")
+        })).put("has_more", false).put("next_offset", 100)
+        val changes = JSONObject().put("status", "ok").put("changes", JSONArray().put(JSONObject()
+            .put("change_id", "original-change").put("notes", JSONArray(List(12) { "note-$it" }))))
+        for (budget in listOf(96, 256)) {
+            val page = SessionCompaction.compactChatResult("search_notes", notes, budget, 99)
+            assertEquals(notes.getJSONObject("query_range").toString(), page.getJSONObject("query_range").toString())
+            assertTrue(page.getBoolean("has_more"))
+            assertEquals(150, page.getInt("next_offset"))
+            assertEquals(100, page.getJSONArray("notes").length())
+            for ((index, note) in objects(page.getJSONArray("notes")).withIndex()) {
+                assertEquals("note-$index", note.getString("id"))
+                assertEquals("原样保留的标题 $index", note.getString("title"))
+                assertEquals(index, note.getInt("revision"))
+                assertEquals(speaker.toString(), note.getJSONObject("speaker").toString())
+                assertEquals("原始标签", note.getJSONArray("tags").getString(0))
+                assertTrue(note.getString("excerpt").length < longPreview.length)
+            }
+            val projectedMemories = SessionCompaction.compactChatResult("search_memory", memories, budget, 100)
+            assertFalse(projectedMemories.has("next_offset"))
+            assertFalse(projectedMemories.getBoolean("more_matches"))
+            assertEquals(10, projectedMemories.getJSONArray("memories").length())
+            for ((index, item) in objects(projectedMemories.getJSONArray("memories")).withIndex()) {
+                assertEquals("memory-$index", item.getString("id"))
+                assertEquals(25 + index, item.getInt("excerpt_offset"))
+                assertEquals(speaker.toString(), item.getJSONObject("speaker").toString())
+                assertTrue(item.getBoolean("truncated"))
+            }
+            val projectedRecall = SessionCompaction.compactChatResult("recall_conversation", recall, budget, 101)
+            assertFalse(projectedRecall.has("context_pruned"))
+            assertEquals(16, projectedRecall.getInt("next_offset"))
+            assertEquals((30..37).toList(), objects(projectedRecall.getJSONArray("events")).map { it.getInt("position") })
+            assertTrue(objects(projectedRecall.getJSONArray("events")).all { it.getBoolean("truncated") && it.getString("session_id") == "original-session" })
+            assertEquals(terms.toString(), SessionCompaction.compactChatResult("search_vocabulary", terms, budget).toString())
+            assertEquals(changes.toString(), SessionCompaction.compactChatResult("list_changes", changes, budget).toString())
+        }
+        assertEquals(longPreview, rows.getJSONObject(99).getString("excerpt"))
+    }
+
+    @Test fun compactContinuationPreservesEveryCommittedTarget() {
+        val notes = JSONArray(List(12) { JSONObject().put("id", "committed-$it").put("revision", it + 1) })
+        val output = JSONObject().put("status", "committed").put("change_id", "real-change").put("notes", notes)
+        val history = JSONArray().put(JSONObject().put("role", "user").put("content", "整理已选项目。"))
+            .put(com.locusable.admh.agent.AgentTranscript.toolResult("write-once", "authorized_changes", output))
+        val base = JSONObject().put("input", JSONArray()).put("tool_choice", "none")
+        val evidence = ChatAgentProtocol.readEvidence(history, finishing = true)
+        for (minimal in listOf(false, true)) {
+            val body = ChatAgentProtocol.continuation(history, base, minimal, emptyMap(), evidence)
+            assertEquals("none", body.getString("tool_choice"))
+            assertEquals(output.toString(), readResult(body, "write-once").toString())
+        }
+    }
+
+    @Test fun compactExactReadPreservesTheRealSourceAndUtf16Range() {
+        val original = "原文🙂A".repeat(200)
+        val recall = JSONObject().put("status", "ok").put("event_position", 42).put("content", original)
+            .put("next_offset", 97 + original.length).put("has_more", false)
+        val note = JSONObject().put("status", "ok").put("id", "note").put("revision", 9).put("offset", 50)
+            .put("content", original).put("next_offset", 50 + original.length).put("has_more", false)
+        val memory = JSONObject().put("status", "ok").put("id", "memory").put("text", original)
+            .put("excerpt_start", 30).put("excerpt_end", 30 + original.length).put("truncated", false)
+        val projectedRecall = SessionCompaction.compactChatResult("recall_conversation", recall, 48, 500)
+        val prefix = projectedRecall.getString("content")
+        assertTrue(original.startsWith(prefix) && prefix.length < original.length)
+        assertEquals(97 + prefix.length, projectedRecall.getInt("next_offset"))
+        assertTrue(projectedRecall.getBoolean("has_more"))
+        assertEquals(42, projectedRecall.getJSONObject("context_pruned").getInt("event_position"))
+        val projectedNote = SessionCompaction.compactChatResult("read_note", note, 48, 501)
+        assertEquals(50 + projectedNote.getString("content").length, projectedNote.getInt("next_offset"))
+        assertEquals(9, projectedNote.getInt("revision"))
+        val projectedMemory = SessionCompaction.compactChatResult("read_memory", memory, 48, 502)
+        assertEquals(30 + projectedMemory.getString("text").length, projectedMemory.getInt("excerpt_end"))
+        assertTrue(projectedMemory.getBoolean("truncated"))
     }
 
     @Test fun legacyPendingSearchArgumentsAndBulkReceiptsCannotBypassTheNewContract() = runBlocking {
@@ -1808,6 +1989,34 @@ class ChatAgentReplayTest {
     private fun result(body: JSONObject, call: String) = JSONObject(objects(body.getJSONArray("input")).single {
         it.optString("type") == "function_call_output" && it.optString("call_id") == call
     }.getString("output"))
+
+    private suspend fun seedTopicPreview(turnAt: Long) = SessionStore.locked(context) { db ->
+        repeat(11) { index ->
+            val at = turnAt - 5000 + index
+            db.execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision) VALUES (?,?,?,?,?,1)",
+                arrayOf("preview-$index", "需要保留的主题 $index", "这段很长的摘要包含另一个细节。".repeat(120), at, at + 1))
+        }
+    }
+
+    private fun assertTopicPreview(output: JSONObject) {
+        val topics = objects(output.getJSONArray("topics"))
+        assertEquals((10 downTo 1).map { "preview-$it" }, topics.map { it.getString("id") })
+        assertEquals((10 downTo 1).map { "需要保留的主题 $it" }, topics.map { it.getString("title") })
+        assertTrue(topics.all { it.getInt("revision") == 1 })
+        assertTrue(output.getBoolean("more_matches"))
+        assertFalse(output.has("topics_omitted"))
+        assertFalse(output.has("next_offset"))
+        assertTrue(output.getJSONObject("query_range").getLong("before") > output.getJSONObject("query_range").getLong("after"))
+    }
+
+    private fun readResult(body: JSONObject, id: String): JSONObject = objects(body.getJSONArray("input")).flatMap { item ->
+        when {
+            item.optString("type") == "function_call_output" && item.optString("call_id") == id -> listOf(JSONObject(item.getString("output")))
+            item.optString("content").startsWith("本轮已记录的工具回执") -> objects(JSONArray(item.getString("content").substringAfter('：')))
+                .filter { it.getString("call_id") == id }.map { it.getJSONObject("result") }
+            else -> emptyList()
+        }
+    }.single()
 
     private suspend fun savedCard(text: String): CardRecord {
         val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), text, typedInput = true))

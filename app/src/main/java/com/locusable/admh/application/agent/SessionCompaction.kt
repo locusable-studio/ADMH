@@ -5,6 +5,7 @@ import com.locusable.admh.agent.AgentTranscript
 import com.locusable.admh.agent.ContextTokens
 import com.locusable.admh.ai.AiHttpException
 import com.locusable.admh.ai.RequestContextLimitException
+import com.locusable.admh.application.conversation.ChatToolPolicy
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -80,45 +81,46 @@ internal object SessionCompaction {
         return staged.takeIf { entries.any { it.has("surface_replace") } }
     }
 
-    fun compactReceipt(output: JSONObject, minimal: Boolean): JSONObject {
-        val shortText = if (minimal) 48 else 96
-        val pageSize = if (minimal) 2 else 4
-        fun preview(value: JSONObject, nested: Boolean): JSONObject = JSONObject().apply {
-            for (key in value.keys()) {
-                when (val field = value.get(key)) {
-                    is String -> {
-                        val max = when (key) {
-                            "content", "text" -> if (nested) shortText else shortText * 4
-                            "event", "description", "excerpt", "summary", "message" -> shortText
-                            else -> if (nested) 120 else 300
-                        }
-                        val excerpt = ContextTokens.take(field, max)
-                        put(key, excerpt)
-                        if (excerpt != field) put("projection_truncated", true)
-                    }
-                    is JSONArray -> {
-                        if (nested) {
-                            put("${key}_omitted", field.length())
-                        } else {
-                            val size = minOf(pageSize, field.length())
-                            put(key, JSONArray(List(size) { idx ->
-                                val element = field.get(idx)
-                                when (element) {
-                                    is JSONObject -> preview(element, nested = true)
-                                    is String -> ContextTokens.take(element, shortText)
-                                    else -> element
-                                }
-                            }))
-                            if (size < field.length()) put("${key}_omitted", field.length() - size)
-                        }
-                    }
-                    is JSONObject -> if (!nested && key in setOf("query_range", "speaker", "reminder", "topic", "context_pruned"))
-                        put(key, preview(field, nested = true)) else put("${key}_omitted", true)
-                    else -> put(key, field)
-                }
+    private val previewFields = setOf("content", "text", "summary", "excerpt", "event", "description", "message")
+
+    fun compactChatResult(tool: String, output: JSONObject, textBudget: Int, journalPosition: Long? = null): JSONObject {
+        val rows = output.keys().asSequence().mapNotNull { output.optJSONArray(it)?.length() }.maxOrNull() ?: 0
+        val rowBudget = (textBudget / maxOf(rows, 4)).coerceAtLeast(1)
+        var clipped = false
+        fun project(value: Any, nested: Boolean, field: String = ""): Any = when (value) {
+            is JSONObject -> JSONObject().apply {
+                for (key in value.keys()) put(key, project(value.get(key), nested, key))
+                if (nested && (
+                        value.opt("event") is String && optString("event") != value.getString("event") ||
+                        value.has("excerpt_offset") && optString("text") != value.optString("text")
+                    )) put("truncated", true)
             }
+            is JSONArray -> JSONArray(List(value.length()) { project(value.get(it), nested = true) })
+            is String -> if (field in previewFields) ContextTokens.take(value, if (nested) rowBudget else textBudget)
+                .also { if (it != value) clipped = true } else value
+            else -> value
         }
-        return preview(output, nested = false)
+        val preview = project(output, nested = false) as JSONObject
+        if (!clipped) return output
+        preview.put("projection_truncated", true)
+        val exactRecall = tool == "recall_conversation" && output.opt("content") is String && output.has("event_position")
+        val recallPosition = if (exactRecall) output.optLong("event_position").takeIf { it > 0 } else null
+        val source = if (tool == "recall_conversation") recallPosition else journalPosition
+        var sourceOffset = 0
+        when {
+            exactRecall && preview.getString("content") != output.getString("content") -> {
+                sourceOffset = output.getInt("next_offset") - output.getString("content").length + preview.getString("content").length
+                preview.put("next_offset", sourceOffset).put("has_more", true)
+            }
+            tool == "read_memory" && preview.optString("text") != output.optString("text") ->
+                preview.put("excerpt_end", output.getInt("excerpt_start") + preview.getString("text").length).put("truncated", true)
+            tool == "read_note" && preview.optString("content") != output.optString("content") ->
+                preview.put("next_offset", output.getInt("offset") + preview.getString("content").length).put("has_more", true)
+        }
+        if (source != null) preview.put("context_pruned", JSONObject().put("event_position", source)
+            .put("instruction", "Use recall_conversation with event_position=$source, character_offset=$sourceOffset, limit=2048. " +
+                "Recover omitted content only when needed; this is an excerpt, not the complete source."))
+        return preview
     }
 
     fun isContextLimit(error: Exception): Boolean = error is RequestContextLimitException ||
@@ -239,34 +241,19 @@ internal object SessionCompaction {
             }
             val original = log.getJSONObject(originalEvent)
             val content = original.getString("content")
-            val recall = if (preserveActiveTurn && message.optString("tool") == "recall_conversation") JSONObject(content) else null
-            // A recall receipt is not a source. Only an exact page has a single source that survives pruning.
-            val journalPosition = if (recall != null) recall.optLong("event_position").takeIf { it > 0 } ?: return 0
-                else original.optLong("journal_position", 0)
-            if (preserveActiveTurn && JSONObject(content).optString("status") != "ok") return 0
-            val field = if (preserveActiveTurn && journalPosition > 0) when (message.optString("tool")) {
-                "read_note", "recall_conversation" -> "content"
-                "read_memory" -> "text"
-                else -> null
-            } else null
-            val result = field?.let { key ->
-                runCatching { JSONObject(content) }.getOrNull()?.takeIf { it.opt(key) is String }
+            if (content.codePointCount(0, content.length) <= minimum) return 0
+            val output = if (preserveActiveTurn) {
+                val tool = message.optString("tool")
+                val result = JSONObject(content)
+                if (result.optString("status") != "ok" && tool != "read_long_term_memory") return 0
+                if (ChatToolPolicy.supersededReceipt(tool, result)) return 0
+                val source = original.optLong("journal_position").takeIf { it > 0 && ChatToolPolicy.recallableReceipt(tool, result) }
+                compactChatResult(tool, result, keepHead, source).toString()
+            } else {
+                val head = content.substring(0, content.offsetByCodePoints(0, keepHead))
+                val tail = content.substring(content.offsetByCodePoints(0, content.codePointCount(0, content.length) - keepTail))
+                "$head\n\n[... tool result middle pruned; the original remains in the session log. Use read_session with event=$originalEvent and offset=0, then page with next_offset. ...]\n\n$tail"
             }
-            val text = result?.optString(field) ?: content
-            val length = text.codePointCount(0, text.length)
-            if (length <= minimum) return 0
-            val head = text.substring(0, text.offsetByCodePoints(0, keepHead))
-            val tail = text.substring(text.offsetByCodePoints(0, length - keepTail))
-            val sourceOffset = if (recall == null) 0 else recall.getInt("next_offset") - text.length + head.length
-            val read = if (journalPosition > 0)
-                "Use recall_conversation with event_position=$journalPosition, character_offset=$sourceOffset, limit=2048, then page with next_offset."
-            else "Use read_session with event=$originalEvent and offset=0, then page with next_offset."
-            val notice = "$read Recover any omitted text needed for a quotation or edit. Never treat the excerpt as the complete source or repeat the original action."
-            val output = if (result != null) result.put(field, "$head\n\n[... excerpt; middle omitted ...]\n\n$tail")
-                .put("context_pruned", JSONObject().put("event_position", journalPosition).put("instruction", notice)).toString()
-            else if (preserveActiveTurn) compactReceipt(JSONObject(content), minimal = keepHead < 256)
-                .put("context_pruned", JSONObject().put("event_position", journalPosition).put("instruction", notice)).toString()
-            else "$head\n\n[... tool result middle pruned; the original remains in the session log. $notice ...]\n\n$tail"
             val pruned = JSONObject(message.toString()).put("contextPruned", JSONObject()
                 .put("event", originalEvent).put("head", keepHead).put("tail", keepTail)).put("content", output)
             val savings = ContextTokens.input(JSONArray().put(message)) - ContextTokens.input(JSONArray().put(pruned))
