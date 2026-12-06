@@ -425,6 +425,9 @@
     <string name="collection_search_day">Search this day</string>
     <string name="capture_on_status">Continuous recording</string>
     <string name="capture_off_status">Recording is off</string>
+    <string name="capture_starting_status">Starting recording…</string>
+    <string name="capture_waiting_status">Waiting for the microphone. Recording will resume automatically.</string>
+    <string name="capture_stopping_status">Stopping recording…</string>
     <string name="chat_voice_finish">Finish voice input</string>
     <string name="long_term_memory">User Preferences</string>
     <string name="long_term_memory_description">Describe how you want the assistant to respond in future chats. For example, give the conclusion first, then the details.</string>

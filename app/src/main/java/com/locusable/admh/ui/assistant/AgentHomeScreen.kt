@@ -60,7 +60,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     val speechState by voice.models.state.collectAsState()
     val enrolling by com.locusable.admh.speaker.SpeakerEnrollment.active.collectAsState()
     val requiredPermissions = com.locusable.admh.ui.settings.rememberCapturePermissions()
-    val captureAllowed = remember(capture.recording, speechState, enrolling, requiredPermissions) {
+    val captureAllowed = remember(capture.engaged, speechState, enrolling, requiredPermissions) {
         com.locusable.admh.capture.canToggleMemoryCapture(context)
     }
     var input by rememberSaveable { mutableStateOf("") }
@@ -286,13 +286,13 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    val status = appText(if (capture.recording) R.string.capture_on_status else R.string.capture_off_status)
+                    val status = appText(capture.status)
                     Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                         Text(if (typing) status else appText(R.string.memory_capture_label), style = MaterialTheme.typography.titleMedium)
                         if (!typing) Text(status, style = MaterialTheme.typography.labelMedium,
                             color = if (capture.recording) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(capture.recording, onCheckedChange = onCapture,
+                    Switch(capture.engaged, onCheckedChange = onCapture,
                         enabled = captureAllowed && !capture.stopping,
                         modifier = Modifier.semantics { contentDescription = appText(R.string.memory_capture_label) })
                 }

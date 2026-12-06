@@ -128,6 +128,40 @@ class AgentInteractionTest {
         }
     }
 
+    @Test fun microphoneWaitShowsEnabledCaptureAndAllowsStopping() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val root = Files.createTempDirectory(app.cacheDir.toPath(), "capture-ui-").toFile()
+        val context = object : ContextWrapper(app) { override fun getFilesDir() = root }
+        val voice = com.locusable.admh.ui.assistant.ConversationViewModel(app, context)
+        val capture = com.locusable.admh.capture.AmbientRecorder.mutableState
+        val previous = capture.value
+        var requested: Boolean? = null
+        try {
+            capture.value = com.locusable.admh.capture.CaptureState(com.locusable.admh.capture.CapturePhase.Waiting)
+            compose.setContent {
+                AdmhTheme {
+                    CompositionLocalProvider(LocalContext provides context) {
+                        com.locusable.admh.ui.assistant.AgentHomeScreen(voice, androidx.compose.foundation.layout.PaddingValues(),
+                            onOpenSettings = {}, onOpenNotes = {}, onOpenMemories = {}, onCapture = { enabled ->
+                                requested = enabled
+                                capture.value = com.locusable.admh.capture.CaptureState()
+                            })
+                    }
+                }
+            }
+            compose.onNodeWithText(appText(R.string.capture_waiting_status)).assertIsDisplayed()
+            val toggle = compose.onNode(androidx.compose.ui.test.hasContentDescription(appText(R.string.memory_capture_label)))
+            toggle.assertIsOn().assertIsEnabled().performClick()
+            compose.runOnIdle { assertEquals(false, requested) }
+            compose.onNodeWithText(appText(R.string.capture_off_status)).assertIsDisplayed()
+            toggle.assertIsOff()
+        } finally {
+            capture.value = previous
+            RecordStorage.database(context).close()
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun selectionAndSkipStayEditableUntilExplicitSubmit() {
         var submitted: List<QuestionReply>? = null
         val prompt = ClarificationPrompt("question", emptyList(), listOf(
