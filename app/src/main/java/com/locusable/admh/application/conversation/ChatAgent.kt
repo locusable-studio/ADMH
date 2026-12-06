@@ -9,6 +9,7 @@ import android.content.Context
 import com.locusable.admh.agent.AcceptedStep
 import com.locusable.admh.agent.AgentLoop
 import com.locusable.admh.agent.AgentTranscript
+import com.locusable.admh.agent.ContextTokens
 import com.locusable.admh.agent.RunState
 import com.locusable.admh.agent.SessionJournal
 import com.locusable.admh.tools.ToolCall
@@ -133,7 +134,6 @@ internal class ChatAgent(
                     val finalAnswer = usage.exhausted
                     val recallAnswer = !finalAnswer && (ChatToolPolicy.recallNeedsAnswer(history) || ChatToolPolicy.searchNeedsAnswer(history))
                     val evidence = ChatAgentProtocol.readEvidence(history, finishing = finalAnswer || recallAnswer)
-                    fun evidenceFailure() = appText(if (evidence.receipts.isEmpty()) R.string.chat_no_new_evidence else R.string.chat_response_unavailable)
                     val automatic = AgentExecutionPreferences.isAutomatic(context)
                     val advertisedTools = tools.schemas { ChatToolPolicy.permits(it) && (!automatic || it != "ask_user") }
                     val buildRequest = { messages: JSONArray -> ChatAgentProtocol.request(config,
@@ -171,7 +171,9 @@ internal class ChatAgent(
                         val mode = compactMode
                         val response = if (mode == null) SessionCompaction.complete(history, build, persist, summarize,
                             chatContextWindow = config.chatContextWindow(), canPruneRead = ChatToolPolicy::isReadResult,
-                            continuation = ::continuation, call = ::decide)
+                            chatHistoryTokens = { messages ->
+                                ContextTokens.inputItems(ChatAgentProtocol.historyInput(config, messages))
+                            }, continuation = ::continuation, call = ::decide)
                         else {
                             // Stay on a smaller projection for subsequent decisions in this turn.
                             val body = continuation(mode)
@@ -185,8 +187,7 @@ internal class ChatAgent(
                         val hasTools = acceptedContext.getJSONArray("tools").length() > 0
                         ChatAgentProtocol.decode(response, finalAnswer, allowTools = hasTools).also { turn ->
                             if (recallAnswer && turn.optString("endReason") == "max_output_tokens") {
-                                val partial = turn.optString("message").ifBlank { evidenceFailure() }
-                                turn.put("endReason", "recall_loop").put("message", partial)
+                                turn.put("endReason", "recall_loop")
                             }
                             turn.put("requestContext", acceptedContext)
                             if (request != null && ChatReasoningPreferences.enabled(context)) {
@@ -196,10 +197,10 @@ internal class ChatAgent(
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
-                        if (recallAnswer) ChatAgentProtocol.evidenceAnswer(evidenceFailure())
+                        if (recallAnswer) ChatAgentProtocol.evidenceAnswer()
                         else {
                             if (!finalAnswer || SessionCompaction.isContextLimit(error)) throw error
-                            budgetPause()
+                            ChatAgentProtocol.budgetPause()
                         }
                     }
                 }, stepLimit = ChatTurnBudget.LOOP_STEP_LIMIT).run()
@@ -208,20 +209,18 @@ internal class ChatAgent(
         } catch (error: Exception) {
             withContext(NonCancellable) {
                 val contextLimit = SessionCompaction.isContextLimit(error)
-                val message = when {
-                    contextLimit -> appText(R.string.chat_response_unavailable)
+                val statusReason = when {
+                    contextLimit -> "context_limit"
                     !ready() -> appText(R.string.chat_ai_setup_required)
                     else -> appText(R.string.chat_request_failed, ResponsesClient.userMessage(error))
                 }
-                SessionStore.fail(context, run, message, savedReasoning(), retryable = !contextLimit)
+                SessionStore.fail(context, run, statusReason, savedReasoning(), retryable = !contextLimit)
             }
         } finally {
             stream?.close()
             stream = null
         }
     }
-
-    private fun budgetPause(): JSONObject = ChatAgentProtocol.budgetPause(appText(R.string.chat_budget_paused))
 
     private fun joinReasoning(text: String): String =
         listOf(reasoningSummary, text).filter(String::isNotBlank).joinToString("\n\n").take(12_000)
@@ -294,7 +293,7 @@ internal class ChatAgent(
 
     private fun automaticClarificationStop() = ToolResult(
         JSONObject().put("status", "cancelled").put("reason", "missing_information"),
-        RunState.CANCELLED, appText(R.string.chat_automatic_missing_information), reasoningSummary = savedReasoning())
+        RunState.CANCELLED, statusReason = "missing_information", reasoningSummary = savedReasoning())
 
     override suspend fun execute(call: ToolCall): RunState {
         val advertised = SessionStore.toolStep(context, run, call) ?: return RunState.RUNNING
@@ -404,10 +403,7 @@ internal class ChatAgent(
                                     .any { it.optLong("revision", -1) == revision }
                             }
                             require(read) { "请先调用 read_long_term_memory 读取最新版本" }
-                            val events = SessionStore.eventsLocked(db, active.sessionId)
-                            val currentUserMessage = (events.length() - 1 downTo 0).asSequence().map(events::getJSONObject)
-                                .firstOrNull { it.optString("role") == "user" && it.optString("journal_run_id") == active.id }
-                            require(evidence.isNotBlank() && currentUserMessage?.optString("content")?.contains(evidence) == true) {
+                            require(ChatToolPolicy.matchesPreferenceEvidence(db, active.sessionId, active.id, evidence)) {
                                 "evidence 必须逐字匹配本轮用户发言，引用明确要求保存或更新偏好的原话。"
                             }
                             require(ConversationMemory.fits(memory)) { "长期记忆全文不能超过500字，请压缩后重试" }
@@ -420,10 +416,7 @@ internal class ChatAgent(
                                 else -> {
                                     val plan = JSONObject().put("revision", revision).put("preference_text", memory)
                                     if (AgentExecutionPreferences.isAutomatic(context)) {
-                                        val prefix = previous.text.takeIf(String::isNotBlank)?.plus("\n").orEmpty()
-                                        val scope = AutomaticWriteScope.read(db, active.id)
-                                        return@execute if (memory.startsWith(prefix) && scope.literal(
-                                                listOf("记住", "remember"), memory.removePrefix(prefix), delimited = true)) applyPreference(plan)
+                                        return@execute if (memory.isNotBlank()) applyPreference(plan)
                                             else ChatToolPolicy.unverifiedWriteDenied()
                                     }
                                     val change = if (memory.isBlank()) appText(R.string.approval_clear_preferences)
@@ -535,24 +528,23 @@ internal class ChatAgent(
                                 require(options.all { com.locusable.admh.domain.text.hasTranscriptContent(it) } && options.distinct().size == options.size) {
                                     "澄清选项必须有可发送的内容且互不重复"
                                 }
-                                ToolResult(JSONObject().put("status", "awaiting_user"), RunState.WAITING_USER, question, options)
+                                ToolResult(JSONObject().put("status", "awaiting_user"), RunState.WAITING_USER,
+                                    clarificationOptions = options, reply = question)
                             }
                         }
                         "finish", "cancel_task", "pause_for_budget" -> {
                             require(active.proposal == null) { "仍有未解决授权提案，请先等待用户处理" }
-                            val message = call.arguments.getString("message").trim()
-                            require(message.isNotBlank() && message.length <= 12_000)
+                            val reply = call.arguments.getString("message").trim()
+                            require(reply.isNotBlank() && reply.length <= 12_000)
                             val outstanding = db.rawQuery("SELECT count(*) FROM harness_call WHERE run_id = ? AND call_id <> ? AND result IS NULL", arrayOf(active.id, call.id)).use { it.moveToFirst(); it.getInt(0) }
                             require(outstanding == 0) { "还有未执行工具，不能提前结束" }
                             when (call.name) {
                                 "pause_for_budget" -> if (AgentExecutionPreferences.isAutomatic(context)) {
-                                    val notice = appText(R.string.chat_automatic_budget_stopped)
-                                    val summary = message.takeUnless { it == appText(R.string.chat_budget_paused) }.orEmpty()
                                     ToolResult(JSONObject().put("status", "cancelled").put("reason", "tool_limit"),
-                                        RunState.CANCELLED, listOf(notice, summary).filter(String::isNotBlank).joinToString("\n\n").take(12_000))
-                                } else ToolResult(JSONObject().put("status", "paused"), RunState.PAUSED, message)
-                                "cancel_task" -> ToolResult(JSONObject().put("status", "cancelled"), RunState.CANCELLED, message)
-                                else -> ToolResult(JSONObject().put("status", "completed"), RunState.COMPLETED, message)
+                                        RunState.CANCELLED, reply = reply)
+                                } else ToolResult(JSONObject().put("status", "paused"), RunState.PAUSED, reply = reply)
+                                "cancel_task" -> ToolResult(JSONObject().put("status", "cancelled"), RunState.CANCELLED, reply = reply)
+                                else -> ToolResult(JSONObject().put("status", "completed"), RunState.COMPLETED, reply = reply)
                             }
                         }
                         else -> error("未知工具")
@@ -638,7 +630,7 @@ internal class ChatAgent(
                         SessionStore.stopWaitingForAutomationLocked(context, db, run)
                         RunState.CANCELLED
                     } else {
-                        SessionStore.settleLocked(context, db, run, RunState.WAITING_USER, "")
+                        SessionStore.settleLocked(context, db, run, RunState.WAITING_USER)
                         RunState.WAITING_USER
                     }
                 }
@@ -685,7 +677,7 @@ internal class ChatAgent(
                     } else ToolResult(JSONObject().put("status", "proposal_cancelled")
                         .put("reason", if (decision == AuthorizationOutcome.REVISE && !stillValid) "expired" else decision.name),
                         if (decision == AuthorizationOutcome.CANCEL) RunState.CANCELLED else RunState.RUNNING,
-                        if (decision == AuthorizationOutcome.CANCEL) appText(R.string.approval_cancelled_result) else "")
+                        statusReason = if (decision == AuthorizationOutcome.CANCEL) "approval_declined" else "")
                 }
             }
         } catch (error: CancellationException) { throw error }

@@ -102,7 +102,7 @@ internal object ConversationHistory {
 
     fun isRetiredContextNotice(event: JSONObject): Boolean =
         event.optString("role") == "assistant" && event.optBoolean("taskEnded") && !event.optBoolean("responseCompleted") &&
-            event.optString("content") in retiredContextNotices
+            !event.optBoolean("modelReply") && event.optString("content") in retiredContextNotices
 
     private val retiredContextNotices = setOf(
         "任务内容太多，无法继续。已完成的修改已保留。请缩小请求范围，或开启新对话。",

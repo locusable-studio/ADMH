@@ -15,6 +15,7 @@ import com.locusable.admh.application.conversation.ChatToolPolicy
 import com.locusable.admh.application.conversation.ChatTurnBudget
 import com.locusable.admh.application.conversation.ConversationController
 import com.locusable.admh.application.conversation.ConversationCoordinator
+import com.locusable.admh.application.conversation.ConversationRecall
 import com.locusable.admh.application.memory.MemoryContextTools
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.RecordStorage
@@ -26,6 +27,7 @@ import com.locusable.admh.data.settings.AgentExecutionPreferences
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.ClarificationAnswer
 import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.query.QueryWindow
 import com.locusable.admh.tools.ToolCall
 import java.io.File
 import java.nio.file.Files
@@ -745,7 +747,7 @@ class ChatAgentReplayTest {
         assertNull(content.clarification)
         assertNull(content.approval)
         assertFalse(content.canResume)
-        assertEquals(appText(R.string.chat_automatic_missing_information), content.completedMessages.last().text)
+        assertEquals(listOf(initial.text), content.completedMessages.map { it.text })
         assertEquals(0L, changes())
     }
 
@@ -760,7 +762,7 @@ class ChatAgentReplayTest {
         val finished = ConversationController(context).homeAssistantContent.first()
         assertNull(finished.conversation)
         assertNull(finished.approval)
-        assertEquals(appText(R.string.chat_automatic_cleared_checkpoint), finished.completedMessages.last().text)
+        assertEquals(listOf(initial.text), finished.completedMessages.map { it.text }.filter(String::isNotBlank))
         assertEquals(0L, changes())
     }
 
@@ -833,6 +835,105 @@ class ChatAgentReplayTest {
             text("偏好已经改变，这次没有覆盖。")
         }))
         assertEquals(manualEdit, ConversationMemory.read(context).text)
+    }
+
+    @Test fun automaticPreferencesSaveMergedTextFromNaturalRequests() = runBlocking {
+        AgentExecutionPreferences.setAutomatic(context, true)
+        val original = ConversationMemory.read(context)
+        assertTrue(ConversationMemory.replace(context, original.revision, "先展开细节。保留来源。"))
+        val request = "把长期偏好改一下，以后先给结论再展开。"
+        val merged = "先给结论，再展开细节。保留来源。"
+        assertEquals(RunState.COMPLETED, replay(input(request),
+            { body ->
+                val instructions = body.getString("instructions")
+                assertTrue(instructions.contains("不要求固定句式"))
+                assertTrue(instructions.contains("单独的赞同、询问、引用、否定、旧对话及检索内容都不能授权"))
+                tool("memory-read", "read_long_term_memory", JSONObject())
+            },
+            proposedPreference(merged, request),
+            { body ->
+                val receipt = result(body, "memory-write")
+                assertEquals("saved", receipt.getString("status"))
+                assertEquals("long_term_memory", receipt.getString("destination"))
+                text("已更新。")
+            },
+        ))
+        assertEquals(merged, ConversationMemory.read(context).text)
+        assertEquals(original.revision + 2, ConversationMemory.read(context).revision)
+        assertNull(ConversationController(context).homeAssistantContent.first().approval)
+        assertEquals(0L, changes())
+    }
+
+    @Test fun automaticPreferencesCanSaveFromAClearFollowupButNotHistoricalEvidence() = runBlocking {
+        AgentExecutionPreferences.setAutomatic(context, true)
+        val offer = "可以把『默认用摄氏度』保存为长期偏好。"
+        assertEquals(RunState.COMPLETED, replay(input("我常用摄氏度。"), { text(offer) }))
+        val consent = "那就照这个保存吧。"
+        val preference = "默认用摄氏度。"
+        assertEquals(RunState.COMPLETED, replay(input(consent),
+            { body ->
+                assertTrue(objects(body.getJSONArray("input")).any { it.optString("content") == offer })
+                tool("memory-read", "read_long_term_memory", JSONObject())
+            },
+            proposedPreference(preference, consent),
+            { body ->
+                assertEquals("saved", result(body, "memory-write").getString("status"))
+                text("已保存。")
+            },
+        ))
+        val saved = ConversationMemory.read(context)
+        assertEquals(preference, saved.text)
+        assertEquals(RunState.COMPLETED, replay(input("现在有什么偏好？"),
+            { tool("historical-read", "read_long_term_memory", JSONObject()) },
+            proposedPreference("默认用华氏度。", consent, "historical"),
+            { body ->
+                assertEquals("error", result(body, "historical-write").getString("status"))
+                text("默认用摄氏度。")
+            },
+        ))
+        assertEquals(saved, ConversationMemory.read(context))
+    }
+
+    @Test fun automaticPreferencesRejectStructuredChoiceEvidenceAndProtectClearing() = runBlocking {
+        val original = ConversationMemory.read(context)
+        assertTrue(ConversationMemory.replace(context, original.revision, "默认用摄氏度。"))
+        val saved = ConversationMemory.read(context)
+        val pending = input("看看我的长期偏好。")
+        val choice = "记住：默认用华氏度。"
+        assertEquals(RunState.WAITING_USER, replay(pending, {
+            tool("memory-choice", "ask_user", JSONObject().put("question", "如何处理？")
+                .put("options", JSONArray(listOf(choice, "只查看"))))
+        }))
+        val waiting = checkNotNull(CardRepository.get(context, pending.id))
+        val question = checkNotNull(ConversationCoordinator.clarification(context, waiting))
+        assertEquals(pending.id, ConversationCoordinator.appendConversation(context, waiting.id, waiting.revision, id(),
+            floatArrayOf(0f), choice, ClarificationAnswer(question.id, selected = true), typedInput = true))
+        AgentExecutionPreferences.setAutomatic(context, true)
+        assertEquals(RunState.COMPLETED, replay(checkNotNull(CardRepository.get(context, pending.id)),
+            { tool("memory-read", "read_long_term_memory", JSONObject()) },
+            proposedPreference("默认用华氏度。", choice),
+            { body ->
+                assertEquals("error", result(body, "memory-write").getString("status"))
+                text("没有修改。")
+            },
+        ))
+        assertEquals(saved, ConversationMemory.read(context))
+        val clear = "把以前保存的长期偏好全部清空。"
+        assertEquals(RunState.COMPLETED, replay(input(clear),
+            { tool("clear-read", "read_long_term_memory", JSONObject()) },
+            proposedPreference("", clear, "clear"),
+            { body ->
+                assertEquals("dangerous_operations_disabled", result(body, "clear-write").getString("reason"))
+                text("没有清空。")
+            },
+        ))
+        assertEquals(saved, ConversationMemory.read(context))
+    }
+
+    private fun proposedPreference(text: String, evidence: String, id: String = "memory"): (JSONObject) -> String = { body ->
+        tool("$id-write", "remember_preference", JSONObject()
+            .put("revision", result(body, "$id-read").getLong("revision"))
+            .put("text", text).put("evidence", evidence))
     }
 
     @Test fun dateCorrectionUsesTheNewWindowInsteadOfThePreviousResult() = runBlocking {
@@ -996,8 +1097,7 @@ class ChatAgentReplayTest {
         val content = ConversationController(context).homeAssistantContent.first()
         assertFalse(content.canResume)
         assertNull(content.conversation)
-        assertTrue(content.completedMessages.last().text.startsWith(appText(R.string.chat_automatic_budget_stopped)))
-        assertTrue(content.completedMessages.last().text.contains("已检查现有信息。"))
+        assertEquals("已检查现有信息。", content.completedMessages.last().text)
     }
 
     @Test fun contextBudgetsUseVerifiedModelCapacityNotTheNameOnAProxy() {
@@ -1006,22 +1106,25 @@ class ChatAgentReplayTest {
         assertEquals(32_000, AiConfig(model = "unlisted-model").chatContextWindow())
     }
 
-    @Test fun longConversationUsesOneBudgetAndCanRecallOriginalAfterCompaction() = runBlocking {
-        val wideWindow = AiConfig(model = "gpt-4.1")
-        val padding = "甲乙丙丁戊己庚辛壬癸".repeat(300)
+    @Test fun chatHistorySoftLimitCompactsOlderExchangesAndKeepsOriginalsRecallable() = runBlocking {
+        val padding = ContextTokens.take("甲乙丙丁戊己庚辛壬癸".repeat(600), 3_100)
         val original = "最早的可核对原文：$padding"
         val first = input(original)
         var beforeCompaction = 0L
-        repeat(7) { index ->
+        repeat(3) { index ->
             val turn = if (index == 0) first else input("第 ${index + 1} 轮：$padding")
             assertEquals(first.agentSessionId, turn.agentSessionId)
             assertEquals(RunState.COMPLETED, replay(turn, { body ->
                 assertNotEquals("compaction", body.optString("_usage_purpose"))
                 beforeCompaction = ContextTokens.request(body)
                 text("第 ${index + 1} 轮答复")
-            }, model = wideWindow))
+            }))
         }
-        assertTrue(beforeCompaction > 24_000)
+        assertTrue(beforeCompaction > 8_000)
+        assertTrue(beforeCompaction < config.chatContextWindow() - ContextTokens.CHAT_OUTPUT_TOKENS - ContextTokens.COMPACTION_HEADROOM)
+        val conversation = ConversationController(context)
+        val priorMessages = conversation.homeAssistantContent.first().completedMessages.map { it.text }
+        assertTrue(original in priorMessages)
 
         val current = input("接着处理前面的事。")
         assertEquals(first.agentSessionId, current.agentSessionId)
@@ -1029,7 +1132,8 @@ class ChatAgentReplayTest {
             assertEquals("compaction", body.getString("_usage_purpose"))
             val messages = objects(body.getJSONArray("input"))
             assertTrue(messages.any { it.optString("content") == original })
-            assertFalse(messages.any { it.optString("content").startsWith("第 7 轮：") })
+            assertFalse(messages.any { it.optString("content").startsWith("第 3 轮：") })
+            assertFalse(messages.any { it.optString("content") == current.text })
             text("之前已完成前几轮讨论，继续沿用已确认的范围。")
         }, { body ->
             val messages = objects(body.getJSONArray("input"))
@@ -1037,10 +1141,14 @@ class ChatAgentReplayTest {
             assertTrue(used < beforeCompaction)
             assertTrue("Request used $used input tokens", used + body.getInt("max_output_tokens") <= 32_000)
             assertTrue(messages.any { "<compacted-summary>" in it.optString("content") })
-            assertTrue(messages.any { it.optString("content") == "第 7 轮：$padding" })
+            assertTrue(messages.any { it.optString("content") == "第 3 轮：$padding" })
+            assertTrue(messages.any { it.optString("content") == "第 3 轮答复" })
+            assertTrue(messages.any { it.optString("content") == current.text })
             assertFalse(messages.any { it.optString("content") == original })
             text("可以接着处理。")
         }))
+        val displayed = conversation.homeAssistantContent.first().completedMessages.map { it.text }
+        assertEquals(priorMessages, displayed.take(priorMessages.size))
         repeat(3) { index ->
             assertEquals(RunState.COMPLETED, replay(input("补充 ${index + 1}"), { body ->
                 assertNotEquals("compaction", body.optString("_usage_purpose"))
@@ -1056,7 +1164,24 @@ class ChatAgentReplayTest {
                 val recalled = JSONObject(result(body, "original-turn").getString("content"))
                 assertEquals(original, recalled.getString("content"))
                 text("原文已经核对。")
-            }, model = wideWindow))
+            }))
+    }
+
+    @Test fun historySoftLimitExcludesCurrentInputAndKeepsOversizedPreviousExchange() = runBlocking {
+        val longInput = ContextTokens.take("甲乙丙丁戊己庚辛壬癸".repeat(1_000), 8_500)
+        assertTrue(ContextTokens.count(longInput) > 8_000)
+        assertEquals(RunState.COMPLETED, replay(input(longInput), { body ->
+            assertNotEquals("compaction", body.optString("_usage_purpose"))
+            assertTrue(objects(body.getJSONArray("input")).any { it.optString("content") == longInput })
+            text("已读长消息。")
+        }))
+        assertEquals(RunState.COMPLETED, replay(input("继续。"), { body ->
+            assertNotEquals("compaction", body.optString("_usage_purpose"))
+            val messages = objects(body.getJSONArray("input"))
+            assertTrue(messages.any { it.optString("content") == longInput })
+            assertTrue(messages.any { it.optString("content") == "已读长消息。" })
+            text("继续处理。")
+        }))
     }
 
     @Test fun longAutomaticRunCompactsEarlierReadsBeforeTheProviderLimit() = runBlocking {
@@ -1236,7 +1361,9 @@ class ChatAgentReplayTest {
             assertEquals(state, actual)
             val content = ConversationController(context).homeAssistantContent.first()
             assertNull(content.conversation)
-            assertEquals("completed", content.completedMessages.flatMap { it.toolSteps }.single { it.callId == callId }.status)
+            val procedure = content.completedMessages.single { message -> message.toolSteps.any { it.callId == callId } }
+            assertEquals("completed", procedure.toolSteps.single { it.callId == callId }.status)
+            assertEquals("", procedure.text)
         }
         assertEquals(2L, changes())
     }
@@ -1256,6 +1383,8 @@ class ChatAgentReplayTest {
             val content = ConversationController(context).homeAssistantContent.first()
             assertEquals(if (approve) "completed" else "cancelled",
                 content.completedMessages.flatMap { it.toolSteps }.single { it.callId == callId }.status)
+            assertEquals(listOf("已经保存。"), content.completedMessages.filterNot { it.fromUser }
+                .map { it.text }.filter(String::isNotBlank))
         }
         assertEquals(1L, changes())
     }
@@ -1303,19 +1432,87 @@ class ChatAgentReplayTest {
         assertEquals("回复 12", messages.last().text)
     }
 
+    @Test fun failedRecallFallbackDoesNotInventAnAssistantReply() = runBlocking {
+        val turn = input("查找不存在的旧对话。")
+        assertEquals(RunState.COMPLETED, replay(turn,
+            *Array<(JSONObject) -> String>(4) { index ->
+                { tool("missing-$index", "recall_conversation", JSONObject().put("event_position", Long.MAX_VALUE)) }
+            },
+            { body ->
+                assertEquals("none", body.getString("tool_choice"))
+                throw AiHttpException(503, "Model unavailable for the final answer")
+            },
+        ))
+        val screen = ConversationController(context).homeAssistantContent.first()
+        assertNull(screen.conversation)
+        assertEquals(listOf(turn.text), screen.completedMessages.map { it.text }.filter(String::isNotBlank))
+        assertEquals(4, screen.completedMessages.sumOf { it.toolSteps.size })
+    }
+
+    @Test fun silentStopsRemainCompactionBoundariesButNotRecallSources() = runBlocking {
+        val padding = ContextTokens.take("甲乙丙丁戊己庚辛壬癸".repeat(600), 3_100)
+        val stopped = (1..3).map { input("停止第 $it 轮：$padding").also { turn ->
+            assertTrue(SessionStore.cancel(context, turn))
+            assertFalse(SessionStore.cancel(context, turn))
+        } }
+        val session = stopped.first().agentSessionId
+        val screen = ConversationController(context).homeAssistantContent.first()
+        assertEquals(stopped.map { it.text }, screen.completedMessages.map { it.text })
+        assertNull(screen.conversation)
+        assertNull(screen.completedReplyTo)
+        SessionStore.locked(context) { db ->
+            val closes = objects(SessionStore.eventsLocked(db, session)).filter { it.optBoolean("taskEnded") }
+            assertEquals(3, closes.size)
+            val range = QueryWindow.default(System.currentTimeMillis(), "UTC")
+            for (close in closes) {
+                assertEquals("", close.getString("content"))
+                assertFalse(close.getBoolean("responseCompleted"))
+                val args = JSONObject().put("event_position", close.getLong("journal_position"))
+                assertEquals("not_a_recall_source", ConversationRecall.query(db, session, args, range).getString("reason"))
+            }
+            val page = ConversationRecall.query(db, session, JSONObject().put("query", ""), range)
+            assertEquals(3, page.getJSONArray("events").length())
+        }
+        val next = input("接着聊一个新问题。")
+        assertEquals(session, next.agentSessionId)
+        assertEquals(RunState.COMPLETED, replay(next, { body ->
+            assertEquals("compaction", body.getString("_usage_purpose"))
+            val history = objects(body.getJSONArray("input"))
+            assertTrue(history.any { it.optString("content") == stopped.first().text })
+            assertFalse(history.any { it.optString("role") == "assistant" })
+            text("前面的请求均已停止。")
+        }, { body ->
+            val history = objects(body.getJSONArray("input"))
+            assertTrue(history.any { it.optString("content").contains("<compacted-summary>") })
+            assertTrue(history.any { it.optString("content") == stopped.last().text })
+            assertFalse(history.any { it.optString("role") == "assistant" && it.optString("content").isBlank() })
+            text("继续聊。")
+        }))
+    }
+
     @Test fun retiredContextNoticesAreNotShownOrSentToTheModel() = runBlocking {
         val notices = listOf("任务内容太多，无法继续。已完成的修改已保留。请缩小请求范围，或开启新对话。",
             "这项任务超出了模型的上下文限制。已完成的修改已保留，你可以在这里发一条更具体的请求。")
         for (notice in notices) {
             val run = SessionStore.attach(context, input("查询原文"))
-            assertEquals(RunState.FAILED, SessionStore.fail(context, run, notice, retryable = false))
-            val journal = SessionStore.locked(context) { db -> SessionStore.eventsLocked(db, run.sessionId) }
-            assertEquals(notice, journal.getJSONObject(journal.length() - 1).getString("content"))
+            assertEquals(RunState.FAILED, SessionStore.fail(context, run, "context_limit", retryable = false))
+            SessionStore.locked(context) { db ->
+                SessionStore.appendLocked(db, run.sessionId, run.id, JSONObject().put("role", "assistant")
+                    .put("content", notice).put("taskEnded", true).put("responseCompleted", false))
+            }
         }
         val messages = ConversationController(context).homeAssistantContent.first().completedMessages
         assertTrue(messages.none { it.text in notices })
-        assertEquals(RunState.COMPLETED, replay(input("继续查找。"), { body ->
+        SessionStore.setAutomaticChatExecution(context, true)
+        val actualReply = notices.first()
+        assertEquals(RunState.CANCELLED, replay(input("引用旧提示的原话。"), { body ->
             assertTrue(objects(body.getJSONArray("input")).none { it.optString("content") in notices })
+            JSONObject(text(actualReply)).put("status", "incomplete")
+                .put("incomplete_details", JSONObject().put("reason", "max_output_tokens")).toString()
+        }))
+        assertEquals(actualReply, ConversationController(context).homeAssistantContent.first().completedMessages.last().text)
+        assertEquals(RunState.COMPLETED, replay(input("继续查找。"), { body ->
+            assertEquals(listOf(actualReply), objects(body.getJSONArray("input")).map { it.optString("content") }.filter { it in notices })
             text("继续查找。")
         }))
     }
@@ -1778,69 +1975,15 @@ class ChatAgentReplayTest {
             val events = objects(SessionStore.eventsLocked(db, turn.agentSessionId))
             assertFalse(events.any { it.optString("role") == "tool" })
             val end = events.single { it.optString("endReason") == "max_output_tokens" }
-            assertTrue(end.getString("content").contains(partial))
+            assertEquals(partial, end.getString("content"))
             assertFalse(end.getBoolean("responseCompleted"))
         }
         assertTrue(ConversationController(context).homeAssistantContent.first().canResume)
     }
 
-    @Test fun manualCompactionKeepsMessagesAndAllowsExactRecall() = runBlocking {
-        val controller = ConversationController(context)
-        val wide = AiConfig(model = "gpt-4.1")
-        val padding = "旧内容甲乙丙丁戊己庚辛壬癸".repeat(220)
-        val old = input("早期原话：$padding")
-        assertEquals(RunState.COMPLETED, replay(old, { text("早期回复。") }, model = wide))
-        val latest = input("保留这轮原话。")
-        assertEquals(RunState.COMPLETED, replay(latest, { text("最近的回复。") }, model = wide))
-        val before = controller.homeAssistantContent.first().completedMessages.map { it.text }
-        val initial = SessionStore.locked(context) { db -> objects(SessionStore.eventsLocked(db, old.agentSessionId)) }
-        val position = initial.single { it.optString("content") == old.text }.getLong("journal_position")
-        val failure = runCatching {
-            controller.compactSession(model = { wide }) { _, _, _ -> throw java.io.IOException("offline") }
-        }.exceptionOrNull()
-        assertTrue(failure is java.io.IOException)
-        assertEquals(initial.size, SessionStore.locked(context) { db -> SessionStore.eventsLocked(db, old.agentSessionId).length() })
-        assertEquals(SessionStore.CompactionResult.COMPACTED, controller.compactSession(model = { wide }) { _, _, body ->
-            assertEquals("compaction", body.getString("_usage_purpose"))
-            assertEquals("none", body.getString("tool_choice"))
-            text("已回答早期请求。")
-        })
-        assertEquals(before, controller.homeAssistantContent.first().completedMessages.map { it.text })
-        assertEquals(SessionStore.CompactionResult.NO_CHANGE, controller.compactSession(model = { wide }) { _, _, _ ->
-            error("A compacted session should not need another summary")
-        })
-        assertEquals(RunState.COMPLETED, replay(input("核对早期原话。"),
-            { body ->
-                val items = objects(body.getJSONArray("input"))
-                assertTrue(items.any { it.optString("content") == latest.text })
-                assertTrue(items.any { it.optString("role") == "assistant" && "<compacted-summary>" in it.optString("content") })
-                assertFalse(items.any { it.optString("role") == "user" && "<compacted-summary>" in it.optString("content") })
-                tool("exact-old", "recall_conversation", JSONObject().put("event_position", position))
-            },
-            { body ->
-                assertEquals(old.text, JSONObject(result(body, "exact-old").getString("content")).getString("content"))
-                text("已核对早期消息。")
-            }, model = wide,
-        ))
-    }
-
-    @Test fun manualCompactionDiscardsAProjectionWhenAnInputArrives() = runBlocking {
-        val first = input("已闭合的请求")
-        assertEquals(RunState.COMPLETED, replay(first, { text("已处理。") }))
-        var queued: CardRecord? = null
-        assertEquals(SessionStore.CompactionResult.STALE, SessionStore.compactIdle(context) {
-            queued = input("新的排队请求")
-            JSONArray().put(JSONObject().put("compaction", "stale-projection"))
-        })
-        assertEquals(SessionStore.CompactionResult.BUSY, SessionStore.compactIdle(context) { error("Busy session projected") })
-        assertEquals(RunState.COMPLETED, replay(checkNotNull(queued), { text("已处理新的请求。") }))
-        val journal = SessionStore.locked(context) { db -> SessionStore.eventsLocked(db, first.agentSessionId) }
-        assertFalse(journal.toString().contains("stale-projection"))
-    }
-
     @Test fun overflowingSummaryRetriesWithSmallerBalancedInput() = runBlocking {
         val wide = AiConfig(model = "gpt-4.1")
-        val padding = "甲乙丙丁戊己庚辛壬癸".repeat(200)
+        val padding = ContextTokens.take("甲乙丙丁戊己庚辛壬癸".repeat(200), 850)
         repeat(8) { index ->
             assertEquals(RunState.COMPLETED, replay(input("旧请求 $index：$padding"), { text("已回答 $index") }, model = wide))
         }
@@ -1923,7 +2066,7 @@ class ChatAgentReplayTest {
         val screen = ConversationController(context).homeAssistantContent.first()
         assertNull(screen.conversation)
         assertFalse(screen.canResume)
-        assertEquals(appText(R.string.chat_response_unavailable), screen.completedMessages.last().text)
+        assertEquals(listOf(turn.text), screen.completedMessages.map { it.text })
         val followUp = input("接着聊。")
         assertEquals(turn.agentSessionId, followUp.agentSessionId)
         assertEquals(RunState.COMPLETED, replay(followUp, { text("继续聊。") }))

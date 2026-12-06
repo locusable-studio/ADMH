@@ -15,9 +15,6 @@ internal object ConversationRecall {
          WHERE u.session_id=e.session_id AND u.position<=e.position AND json_extract(u.payload, '$.role')='user'
          ORDER BY u.position DESC LIMIT 1), r.created_at)""".trimIndent()
 
-    private val messageSource = """(json_extract(e.payload, '$.role') = 'user' OR
-        (json_extract(e.payload, '$.role') = 'assistant' AND json_type(e.payload, '$.responseItems') IS NULL))"""
-
     fun pageKey(args: JSONObject, range: QueryWindow): List<Any> {
         val position = args.optLong("event_position")
         return if (position > 0) listOf(position, args.optInt("character_offset"), args.optInt("limit", 6000))
@@ -33,7 +30,7 @@ internal object ConversationRecall {
             require(limit in 1..6000)
             val (payload, time) = db.rawQuery("""
                 SELECT e.payload, $eventTime FROM harness_event e JOIN harness_run r ON r.id=e.run_id
-                WHERE e.position=? AND ($messageSource OR (json_extract(e.payload, '$.role') = 'tool'
+                WHERE e.position=? AND (${ConversationVectors.VISIBLE} OR (json_extract(e.payload, '$.role') = 'tool'
                     AND json_extract(e.payload, '$.tool') <> 'recall_conversation'))
             """.trimIndent(), arrayOf(position.toString())).use {
                 if (it.moveToFirst()) it.getString(0) to it.getLong(1) else null
@@ -57,7 +54,7 @@ internal object ConversationRecall {
         db.rawQuery("""
             SELECT e.position, e.session_id, e.payload, $eventTime AS event_at
             FROM harness_event e JOIN harness_run r ON r.id=e.run_id
-            WHERE e.session_id=? AND $messageSource AND $eventTime>=CAST(? AS INTEGER) AND $eventTime<CAST(? AS INTEGER)
+            WHERE e.session_id=? AND ${ConversationVectors.VISIBLE} AND $eventTime>=CAST(? AS INTEGER) AND $eventTime<CAST(? AS INTEGER)
             ORDER BY e.position DESC LIMIT ${PAGE_SIZE + 1} OFFSET ?
         """.trimIndent(), arrayOf(session, range.after.toString(), range.before.toString(), offset.toString())).use { cursor ->
             while (cursor.moveToNext()) {
@@ -81,7 +78,7 @@ internal object ConversationRecall {
         db.rawQuery("""
             SELECT e.position,e.payload,v.embedding FROM harness_event e JOIN harness_run r ON r.id=e.run_id
             LEFT JOIN conversation_vector v ON v.event_position=e.position AND v.version=?
-            WHERE $messageSource AND $eventTime>=CAST(? AS INTEGER) AND $eventTime<CAST(? AS INTEGER)
+            WHERE ${ConversationVectors.VISIBLE} AND $eventTime>=CAST(? AS INTEGER) AND $eventTime<CAST(? AS INTEGER)
             ORDER BY e.position DESC
         """.trimIndent(), arrayOf(com.locusable.admh.data.session.ConversationVectors.VERSION,
             range.after.toString(),range.before.toString())).use { cursor ->

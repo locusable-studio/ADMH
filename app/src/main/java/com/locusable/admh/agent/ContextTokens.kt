@@ -27,10 +27,9 @@ internal object ContextTokens {
     fun exceedsBudget(body: JSONObject, serialized: String = body.toString()): Boolean =
         request(body, serialized) > inputBudget(body)
 
-    fun input(events: JSONArray): Int {
-        val input = AgentTranscript.modelInput(events)
-        return count(input.toString()) + input.length() * 8
-    }
+    fun input(events: JSONArray): Int = inputItems(AgentTranscript.modelInput(events))
+
+    fun inputItems(input: JSONArray): Int = count(input.toString()) + input.length() * 8
 
     fun take(text: String, limit: Int): String = slice(text, limit, false)
     fun takeLast(text: String, limit: Int): String = slice(text, limit, true)

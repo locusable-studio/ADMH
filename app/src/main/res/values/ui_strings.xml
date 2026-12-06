@@ -284,11 +284,6 @@
     <string name="chat_tool_ask_user">Ask for clarification</string>
     <string name="chat_tool_skill">Load skill</string>
     <string name="chat_tool_generic">Call tool</string>
-    <string name="conversation_question_time">Which day and time should I remind you?</string>
-    <string name="conversation_question_amount">How much was it, and did you pay or receive it?</string>
-    <string name="conversation_question_reference">Which person or item do you mean?</string>
-    <string name="conversation_question_other">Please add the missing details or say it another way.</string>
-    <string name="conversation_model_required">Message saved. Set up a large language model in Settings to continue.</string>
     <string name="conversation_failed">Message saved. Type more details or try again.</string>
     <string name="more_actions">More actions</string>
     <string name="operation_updated">Updated</string>
@@ -330,16 +325,10 @@
     <string name="note_cards">Recollections</string>
     <string name="memory_chat_title">Conversation</string>
     <string name="memory_chat_placeholder">Ask about your memories…</string>
-    <string name="chat_budget_paused">This task reached its tool-call limit. Progress is saved. You can continue from here.</string>
-    <string name="chat_automatic_budget_stopped">This task reached its tool-call limit and stopped. Completed changes were kept.</string>
-    <string name="chat_output_limited">The model reached its reply length limit. Progress and any partial reply were saved.</string>
-    <string name="chat_automatic_missing_information">The task stopped because required information was missing. No guesses were made; completed changes were kept.</string>
-    <string name="chat_automatic_cleared_checkpoint">Fully automatic execution ended this waiting task. Completed changes were kept. Unapproved changes were not applied.</string>
     <string name="chat_automatic_interrupted">The task was interrupted and stopped. Completed changes were kept.</string>
     <string name="chat_dangerous_operation_skipped">The change was not applied because dangerous operations are disabled.</string>
     <string name="chat_automatic_write_skipped">The change was skipped because the current message did not unambiguously specify the operation, target, and new value.</string>
     <string name="chat_interrupted">Task interrupted. Completed actions are saved. You can continue from here.</string>
-    <string name="chat_response_unavailable">A reply is temporarily unavailable. Your conversation and completed changes are saved.</string>
     <string name="chat_resume_task">Continue task</string>
     <string name="chat_resuming_task">Continuing task…</string>
     <string name="chat_end_task">End current task</string>
@@ -348,13 +337,6 @@
     <string name="chat_end_failed">Could not end the task. Try again.</string>
     <string name="chat_send">Send</string>
     <string name="chat_send_failed">Could not send. Your text is still here.</string>
-    <string name="chat_no_new_evidence">Searching again didn’t find new evidence. I stopped without guessing.</string>
-    <string name="chat_compact_running">Compacting chat context…</string>
-    <string name="chat_compact_done">Chat context compacted. Your messages are unchanged.</string>
-    <string name="chat_compact_no_change">There’s no older chat context to compact.</string>
-    <string name="chat_compact_busy">Finish or end the current task before compacting.</string>
-    <string name="chat_compact_stale">The chat changed. No context was replaced.</string>
-    <string name="chat_compact_failed">Could not compact chat context. Nothing was changed.</string>
     <string name="memory_short_filter">Hide short entries</string>
     <string name="memory_short_filter_hint">Hide single or repeated characters, single words in English, Russian, French and similar languages, and Japanese or Korean entries of up to two characters, excluding punctuation</string>
     <string name="capture_on">On</string>
@@ -458,7 +440,6 @@
     <string name="approval_text_replacement">Previous text: %1$s\nReplacement: %2$s</string>
     <string name="approval_new_tags">New tags: %1$s</string>
     <string name="approval_empty_value">None</string>
-    <string name="approval_cancelled_result">The proposed changes were cancelled. Earlier changes were kept.</string>
     <string name="approval_dissolve_topic">Dissolve “%1$s” and show its %2$d entries separately.</string>
     <string name="approval_restore_topic">Restore “%1$s” and group its %2$d entries.</string>
     <string name="approval_rename_topic">Rename “%1$s” to “%2$s”.</string>
@@ -497,6 +478,5 @@
     <string name="token_usage_other">Other</string>
     <string name="token_usage_empty">No usage recorded for this period.</string>
     <string name="token_usage_error">Could not load token usage.</string>
-    <string name="memory_queue_retry">Batch %1$d is waiting to retry: %2$s</string>
     <string name="memory_queue_failed">Could not process memories. The batch was kept.</string>
 </resources>

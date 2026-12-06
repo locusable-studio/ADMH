@@ -285,11 +285,6 @@
     <string name="chat_tool_ask_user">请求澄清</string>
     <string name="chat_tool_skill">加载技能</string>
     <string name="chat_tool_generic">调用工具</string>
-    <string name="conversation_question_time">哪一天、几点提醒你？</string>
-    <string name="conversation_question_amount">金额是多少？是付出还是收到的钱？</string>
-    <string name="conversation_question_reference">你指的是哪个人或哪件物品？</string>
-    <string name="conversation_question_other">请补充具体信息，或换一种说法。</string>
-    <string name="conversation_model_required">消息已保存。请在设置的「模型」中配置大语言模型后继续。</string>
     <string name="conversation_failed">消息已保存，请输入文字补充或重试。</string>
     <string name="more_actions">更多操作</string>
     <string name="operation_updated">已修改</string>
@@ -330,16 +325,10 @@
     <string name="note_cards">回忆</string>
     <string name="memory_chat_title">对话</string>
     <string name="memory_chat_placeholder">输入问题，查找或整理记忆…</string>
-    <string name="chat_budget_paused">本阶段已达到工具调用上限。进度已保存，你可以从这里继续。</string>
-    <string name="chat_automatic_budget_stopped">任务达到工具调用上限，已停止。已完成的修改已保留。</string>
-    <string name="chat_output_limited">模型达到输出长度上限，已保留进度和尚未写完的回复。</string>
-    <string name="chat_automatic_missing_information">缺少必要信息，任务已停止。助手没有猜测，已完成的修改已保留。</string>
-    <string name="chat_automatic_cleared_checkpoint">全自动执行已结束这个等待中的任务。已完成的修改已保留，未确认的修改未执行。</string>
     <string name="chat_automatic_interrupted">任务中断并已停止。已完成的修改已保留。</string>
     <string name="chat_dangerous_operation_skipped">未开启危险操作权限，这项修改未执行。</string>
     <string name="chat_automatic_write_skipped">本轮消息未明确指定操作、对象或新内容，已跳过这项修改。</string>
     <string name="chat_interrupted">任务中断，已完成的操作已保留。你可以从这里继续。</string>
-    <string name="chat_response_unavailable">暂时没能生成回复。对话和已完成的操作都已保留。</string>
     <string name="chat_resume_task">继续任务</string>
     <string name="chat_resuming_task">正在继续任务…</string>
     <string name="chat_end_task">结束当前任务</string>
@@ -348,13 +337,6 @@
     <string name="chat_end_failed">无法结束任务，请重试。</string>
     <string name="chat_send">发送</string>
     <string name="chat_send_failed">发送失败，输入内容已保留。</string>
-    <string name="chat_no_new_evidence">再次检索没有取得新证据，已停止，没有猜测。</string>
-    <string name="chat_compact_running">正在压缩对话上下文…</string>
-    <string name="chat_compact_done">上下文已压缩，聊天记录未改动。</string>
-    <string name="chat_compact_no_change">没有需要压缩的较早对话。</string>
-    <string name="chat_compact_busy">请先完成或结束当前任务，再压缩上下文。</string>
-    <string name="chat_compact_stale">对话已更新，没有替换上下文。</string>
-    <string name="chat_compact_failed">未能压缩上下文，聊天记录未改动。</string>
     <string name="memory_short_filter">短句屏蔽</string>
     <string name="memory_short_filter_hint">隐藏单字、同字重复、英语/俄语/法语等语言的单个词及两字以内的日语和韩语记录，标点不计</string>
     <string name="capture_on">开启</string>
@@ -458,7 +440,6 @@
     <string name="approval_text_replacement">原片段：%1$s\n替换为：%2$s</string>
     <string name="approval_new_tags">新标签：%1$s</string>
     <string name="approval_empty_value">无</string>
-    <string name="approval_cancelled_result">已取消这次修改，之前完成的修改保留。</string>
     <string name="approval_dissolve_topic">解散主题「%1$s」，%2$d 条原文将独立显示。</string>
     <string name="approval_restore_topic">恢复主题「%1$s」及其 %2$d 条原文的分组关系。</string>
     <string name="approval_rename_topic">将主题「%1$s」重命名为「%2$s」。</string>
@@ -497,6 +478,5 @@
     <string name="token_usage_other">其他</string>
     <string name="token_usage_empty">这段时间暂无用量记录。</string>
     <string name="token_usage_error">无法读取 Token 用量。</string>
-    <string name="memory_queue_retry">第 %1$d 批等待重试：%2$s</string>
     <string name="memory_queue_failed">记忆整理失败，待处理批次已保留。</string>
 </resources>

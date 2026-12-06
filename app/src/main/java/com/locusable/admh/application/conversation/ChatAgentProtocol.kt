@@ -167,15 +167,17 @@ internal object ChatAgentProtocol {
             else AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(),
                 if (finalAnswer) "" else skillCatalog(loadedSkills),
                 finalAnswer = finalAnswer, automatic = automatic, dangerousOperations = dangerousOperations))
-        .put("input", AgentTranscript.appendLongTermMemory(ResponsesCompatibility(config).input(
-                    JSONArray(List(history.length(), history::getJSONObject).filterNot(ConversationHistory::isRetiredContextNotice)
-                        .map(ChatToolPolicy::modelEvent)),
-        ).apply {
+        .put("input", AgentTranscript.appendLongTermMemory(historyInput(config, history).apply {
             val timing = JSONObject(queryContext.toString())
                 .put("turn_local_time", java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString())
             put(JSONObject().put("role", "system").put("content",
                 "【检索时间上下文】\n$timing\n【任务状态】\n当前任务工作状态（可用 update_task 更新）：$task"))
         }, longTermMemory))
+
+    fun historyInput(config: AiConfig, history: JSONArray): JSONArray = ResponsesCompatibility(config).input(
+        JSONArray(List(history.length(), history::getJSONObject).filterNot(ConversationHistory::isRetiredContextNotice)
+            .map(ChatToolPolicy::modelEvent)),
+    )
 
     val skills = SkillRegistry(listOf(
             SkillDefinition("memory-assistant", "检索记忆、管理回忆卡片、来源核实与变更撤销",
@@ -350,9 +352,9 @@ internal object ChatAgentProtocol {
         return JSONObject().put("calls", calls).put("items", items)
     }
 
-    fun evidenceAnswer(message: String) = endTurn("recall_loop", message, JSONArray())
+    fun evidenceAnswer() = endTurn("recall_loop", "", JSONArray())
 
-    fun budgetPause(message: String) = endTurn("tool_limit", message, JSONArray())
+    fun budgetPause() = endTurn("tool_limit", "", JSONArray())
 
     private fun endTurn(reason: String, message: String, items: JSONArray): JSONObject = JSONObject()
         .put("endReason", reason).put("message", message.trim()).put("items", items)

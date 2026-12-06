@@ -26,6 +26,16 @@ internal object ChatToolPolicy {
     fun unverifiedWriteDenied(): ToolResult = ToolResult(JSONObject().put("status", "denied")
         .put("reason", "unverified_write_scope").put("message", appText(R.string.chat_automatic_write_skipped)))
 
+    fun matchesPreferenceEvidence(db: SQLiteDatabase, sessionId: String, runId: String, evidence: String): Boolean {
+        if (evidence.isBlank()) return false
+        return db.rawQuery("""
+            SELECT json_extract(payload, '$.content'), json_type(payload, '$.clarificationAnswer') FROM harness_event
+            WHERE session_id=? AND run_id=? AND json_extract(payload, '$.role')='user' ORDER BY position DESC LIMIT 1
+        """.trimIndent(), arrayOf(sessionId, runId)).use {
+            it.moveToFirst() && it.isNull(1) && it.getString(0).contains(evidence)
+        }
+    }
+
     fun isReadResult(name: String): Boolean = name in readResults
 
     fun supersededReceipt(name: String, output: JSONObject): Boolean = when (name) {

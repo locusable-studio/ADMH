@@ -11,7 +11,6 @@ import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.capture.*
-import com.locusable.admh.data.memory.MemoryProcessingQueue
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.memory.MemoryTopics
 import com.locusable.admh.data.settings.HIDE_SHORT_MEMORIES
@@ -60,10 +59,6 @@ internal fun MemoryTimelineScreen(initialTopicId: String? = null, onTopicDismiss
     val revision by MemoryStore.changes.collectAsState()
     val summaryRevision by com.locusable.admh.data.memory.DailyMemoryStore.changes.collectAsState()
     var topicsOnly by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
-    val errorRevision by MemoryProcessingQueue.errorsChanged.collectAsState()
-    val blockedHead by produceState<Pair<Long, String>?>(null, errorRevision, resumeRevision, topicsOnly) {
-        value = if (topicsOnly) MemoryProcessingQueue.blockedHead(context) else null
-    }
     val topicRevision = if (topicsOnly) MemoryTopics.changes.collectAsState().value else 0L
     val showAudioTags = com.locusable.admh.data.settings.rememberShowAudioTags()
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -186,12 +181,6 @@ if (selectedDaily != null) {
             if (!searchOpen) dateAndView()
         }, scrollingHeader = dateAndView.takeIf { searchOpen }) {
             if (topicsOnly && query.isBlank() && visibleMemories.isEmpty()) item(key = "daily-summary") { DailyMemoryCard(day) { json -> selectedDaily = json } }
-            if (topicsOnly && query.isBlank()) blockedHead?.let { (id, reason) ->
-                item(key = "queue-error") {
-                    Text(appText(R.string.memory_queue_retry, id, com.locusable.admh.localizedMessage(reason)),
-                        style = MaterialTheme.typography.bodySmall)
-                }
-            }
             if (error) item { com.locusable.admh.ui.components.AppRetryButton { retry++ } }
             if (!loading && !preparingRows && !error && !more && visibleMemories.isEmpty()) item { com.locusable.admh.ui.components.AppEmptyState(appText(if (query.isNotBlank() || memories.isNotEmpty()) R.string.no_results else if (topicsOnly) R.string.memory_topics_empty else R.string.collection_empty), onClear = if (query.isNotBlank()) ({ query = "" }) else null) }
             itemsIndexed(visibleMemories, key = { _, entry -> "$selectedDate-${entry.id}" }) { index, entry ->

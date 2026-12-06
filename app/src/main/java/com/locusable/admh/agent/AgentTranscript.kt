@@ -91,6 +91,7 @@ internal object AgentTranscript {
                     .put("output", event.getString("content")))
             } else {
                 val role = event.getString("role")
+                if (role == "assistant" && event.optString("content").isBlank()) continue
                 val answer = event.optJSONObject("clarificationAnswer")?.takeIf { role == "user" }
                 val content = if (answer == null) event.getString("content")
                     else JSONObject().put("clarificationAnswer", answer).toString()

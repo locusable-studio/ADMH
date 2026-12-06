@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.test.core.app.ApplicationProvider
 import com.locusable.admh.data.RecordStorage
+import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.settings.AgentExecutionPreferences
 import com.locusable.admh.ui.settings.DangerZone
 import java.nio.file.Files
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextInput
@@ -99,10 +101,13 @@ class AgentInteractionTest {
         }
     }
 
-    @Test fun compactCommandUsesTheComposerWithoutCreatingAChatMessage() {
+    @Test fun formerCompactCommandIsSentAsOrdinaryChatText() {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-        val root = Files.createTempDirectory(app.cacheDir.toPath(), "compact-ui-").toFile()
-        val context = object : ContextWrapper(app) { override fun getFilesDir() = root }
+        val root = Files.createTempDirectory(app.cacheDir.toPath(), "chat-text-ui-").toFile()
+        val context = object : ContextWrapper(app) {
+            override fun getFilesDir() = root
+            override fun getNoBackupFilesDir() = root
+        }
         val voice = com.locusable.admh.ui.assistant.ConversationViewModel(app, context)
         try {
             compose.setContent {
@@ -115,13 +120,26 @@ class AgentInteractionTest {
             }
             val send = compose.onNodeWithTag("chat-send")
             compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat-send") and isEnabled()).fetchSemanticsNodes().size == 1 }
-            compose.onNodeWithTag("chat-input").performTextInput("/compact session")
+            val text = "/compact session"
+            compose.onNodeWithTag("chat-input").performTextInput(text)
             send.performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodes(hasText(appText(R.string.chat_compact_no_change))).fetchSemanticsNodes().isNotEmpty()
+            fun journal() = kotlinx.coroutines.runBlocking {
+                SessionStore.locked(context) { db ->
+                    val session = SessionStore.currentSessionLocked(context) ?: return@locked emptyList()
+                    val events = SessionStore.eventsLocked(db, session)
+                    List(events.length(), events::getJSONObject)
+                }
             }
-            compose.onNodeWithTag("chat-compact-status").assertIsDisplayed()
-            assertEquals(0, kotlinx.coroutines.runBlocking { com.locusable.admh.data.CardRepository.list(context).size })
+            val sentText = hasText(text) and !hasSetTextAction()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(sentText).fetchSemanticsNodes().size == 1 &&
+                    compose.onAllNodes(hasTestTag("chat-send") and isEnabled()).fetchSemanticsNodes().size == 1
+            }
+            val events = journal()
+            assertEquals(listOf(text), events.filter { it.optString("role") == "user" }.map { it.getString("content") })
+            assertEquals("", events.single { it.optBoolean("taskEnded") }.getString("content"))
+            compose.onNode(sentText).assertExists()
+            compose.onNodeWithText(appText(R.string.chat_ai_setup_required)).assertDoesNotExist()
         } finally {
             RecordStorage.database(context).close()
             root.deleteRecursively()
@@ -157,6 +175,37 @@ class AgentInteractionTest {
             toggle.assertIsOff()
         } finally {
             capture.value = previous
+            RecordStorage.database(context).close()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun memoryTimelineKeepsBackgroundRetryDiagnosticsOutOfTheList() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(app.cacheDir.toPath(), "timeline-retry-").toFile()
+        val context = object : ContextWrapper(app) { override fun getFilesDir() = root }
+        val queue = com.locusable.admh.data.memory.MemoryProcessingQueue
+        val diagnostic = "Background worker diagnostic with provider details"
+        try {
+            kotlinx.coroutines.runBlocking {
+                queue.enqueue(context, System.currentTimeMillis())
+                val job = checkNotNull(queue.head(context, partition = true))
+                queue.report(context, job, diagnostic)
+                assertEquals(job.id to diagnostic, queue.blockedHead(context))
+            }
+            compose.setContent {
+                AdmhTheme {
+                    CompositionLocalProvider(LocalContext provides context) {
+                        com.locusable.admh.ui.memory.MemoryTimelineScreen(onBack = {})
+                    }
+                }
+            }
+            compose.waitUntil(5000) {
+                compose.onAllNodes(hasText(appText(R.string.memory_topics_empty))).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(appText(R.string.all_day_memory)).assertIsDisplayed()
+            compose.onNodeWithText(diagnostic, substring = true).assertDoesNotExist()
+        } finally {
             RecordStorage.database(context).close()
             root.deleteRecursively()
         }

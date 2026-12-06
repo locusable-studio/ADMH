@@ -3,8 +3,6 @@ package com.locusable.admh.data.memory
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.data.session.SessionStore
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 
 internal fun SQLiteDatabase.createMemoryProcessingQueue() {
     execSQL("CREATE TABLE memory_processing_queue (id INTEGER PRIMARY KEY AUTOINCREMENT, slot INTEGER NOT NULL UNIQUE, cutoff INTEGER NOT NULL, last_error TEXT NOT NULL DEFAULT '', stage TEXT NOT NULL DEFAULT 'partition' CHECK(stage IN ('partition','titles','cards','daily','done')))")
@@ -29,21 +27,12 @@ internal object MemoryProcessingQueue {
             if (it.moveToFirst()) MemoryProcessingJob(it.getLong(0),it.getLong(1),it.getString(2)).takeIf { job -> (job.stage == "partition") == partition } else null
         }
     }
-    val errorsChanged = MutableStateFlow(0L)
-
     suspend fun report(context: Context, job: MemoryProcessingJob, error: String) {
         val message = error.take(500)
-        val changed = SessionStore.locked(context) { db ->
-            db.compileStatement("UPDATE memory_processing_queue SET last_error=? WHERE id=? AND stage=? AND last_error<>?")
-                .use { statement ->
-                    statement.bindString(1, message)
-                    statement.bindLong(2, job.id)
-                    statement.bindString(3, job.stage)
-                    statement.bindString(4, message)
-                    statement.executeUpdateDelete() != 0
-                }
+        SessionStore.locked(context) { db ->
+            db.execSQL("UPDATE memory_processing_queue SET last_error=? WHERE id=? AND stage=? AND last_error<>?",
+                arrayOf<Any>(message, job.id, job.stage, message))
         }
-        if (changed) errorsChanged.update { it + 1 }
     }
 
     suspend fun blockedHead(context: Context): Pair<Long, String>? = SessionStore.read(context) { db ->

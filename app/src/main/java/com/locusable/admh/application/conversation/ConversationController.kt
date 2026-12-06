@@ -1,11 +1,7 @@
 package com.locusable.admh.application.conversation
 
 import android.content.Context
-import com.locusable.admh.ai.AiConfig
-import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.ai.AiSettings
-import com.locusable.admh.ai.ResponsesClient
-import com.locusable.admh.application.agent.SessionCompaction
 import com.locusable.admh.application.intake.IntakeWorker
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.session.ConversationHistory
@@ -15,30 +11,10 @@ import com.locusable.admh.domain.conversation.ConversationMessage
 import com.locusable.admh.domain.conversation.ClarificationAnswer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.json.JSONArray
-import org.json.JSONObject
 
 internal class ConversationController(private val recordsContext: Context) {
     private val historyWindow = MutableStateFlow<Pair<String, Long>?>(null)
 
-    companion object {
-        internal const val COMPACT_COMMAND = "/compact session"
-    }
-
-    internal suspend fun compactSession(
-        model: suspend () -> AiConfig = { AiSettings.load(recordsContext) },
-        request: suspend (AiConfig, AiProfile, JSONObject) -> String = ResponsesClient::request,
-    ): SessionStore.CompactionResult = SessionStore.compactIdle(recordsContext) { history ->
-        val settingsRevision = AiSettings.changes.value
-        val config = model()
-        val now = System.currentTimeMillis()
-        val zone = java.time.ZoneId.systemDefault().id
-        SessionCompaction.manual(history, { messages ->
-            ChatAgentProtocol.request(config, messages, now, zone, advertisedTools = JSONArray(), finalAnswer = true)
-        }, config.chatContextWindow(), ChatToolPolicy::isReadResult) { body ->
-            request(config, AiProfile.GENERAL, body)
-        }.also { check(AiSettings.changes.value == settingsRevision) }
-    }
     internal val homeAssistantContent = conversationContent()
 
     internal suspend fun loadOlderMessages(session: String, before: Long) {
