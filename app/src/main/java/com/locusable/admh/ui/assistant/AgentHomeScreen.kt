@@ -1,5 +1,6 @@
 package com.locusable.admh.ui.assistant
 
+import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.ConversationMessage
 import com.locusable.admh.domain.conversation.AssistantContentState
 import com.locusable.admh.domain.conversation.ClarificationAnswer
@@ -31,6 +32,7 @@ import com.locusable.admh.data.settings.ChatReasoningPreferences
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.capture.AmbientRecorder
+import com.locusable.admh.application.conversation.ConversationController.ResumeResult
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.settings.ConversationMemoryDialog
 import com.locusable.admh.ui.settings.SettingsPageTitle
@@ -46,6 +48,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     onCapture: (Boolean) -> Unit, onOpenPrerequisite: (String) -> Unit = { onOpenSettings() }) {
     val content by voice.homeAssistantContent.collectAsState(initial = AssistantContentState())
     val chatPreviews by voice.chatPreviews.collectAsState(initial = emptyList())
+    val outgoingMessages by voice.outgoingMessages.collectAsState()
     val showReasoning = ChatReasoningPreferences.rememberEnabled()
     val capture by AmbientRecorder.state.collectAsState()
     val typing = WindowInsets.isImeVisible
@@ -54,7 +57,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     val speechState by voice.models.state.collectAsState()
     val enrolling by com.locusable.admh.speaker.SpeakerEnrollment.active.collectAsState()
     val requiredPermissions = com.locusable.admh.ui.settings.rememberCapturePermissions()
-    val captureAllowed = remember(capture.recording, speechState, enrolling, requiredPermissions) {
+    val captureAllowed = remember(capture.engaged, speechState, enrolling, requiredPermissions) {
         com.locusable.admh.capture.canToggleMemoryCapture(context)
     }
     var input by rememberSaveable { mutableStateOf("") }
@@ -77,15 +80,17 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             }
         }
     }
-    var sending by remember { mutableStateOf(false) }
+    var sendingAnswer by remember { mutableStateOf(false) }
+    val sending by remember(voice) { derivedStateOf { sendingAnswer || outgoingMessages.any { it.delivery == ChatDelivery.SAVING } } }
     var voiceError by remember { mutableStateOf<String?>(null) }
     var sendFailed by remember { mutableStateOf(false) }
     var cancelling by remember { mutableStateOf(false) }
+    var taskActionError by remember { mutableStateOf<Int?>(null) }
     var sentTurnAt by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(sentTurnAt, content.completedReplyTo) {
         if (sentTurnAt != null && sentTurnAt == content.completedReplyTo) {
             sentTurnAt = null
-            vibrateChatFeedback(view, durationMillis = 48)
+            vibrateChatFeedback(context, view, durationMillis = 48)
         }
     }
     val scope = rememberCoroutineScope()
@@ -94,9 +99,10 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     val running = current?.aiState == "pending"
     val approval = content.approval
     val questionnaire = content.clarification?.takeIf { it.questions.isNotEmpty() }
-    val showVoiceStatus = voiceInputOpen && approval == null && questionnaire == null
-    LaunchedEffect(approval?.id, questionnaire?.id) {
-        if (approval != null || questionnaire != null) closeVoiceInput()
+    val canResume = content.canResume
+    val showVoiceStatus = voiceInputOpen && approval == null && questionnaire == null && !canResume
+    LaunchedEffect(approval?.id, questionnaire?.id, canResume) {
+        if (approval != null || questionnaire != null || canResume) closeVoiceInput()
     }
     val draft = if (running) chatPreviews.firstOrNull {
         it.sourceId == current.id && it.revision == current.revision
@@ -105,17 +111,28 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     val liveReasoning = draft?.reasoningSummary.orEmpty().takeIf { showReasoning && it.isNotBlank() }
     val liveToolSteps = draft?.toolSteps.orEmpty()
     val status = when (current?.aiState) {
-        "pending" -> preview ?: if (liveReasoning == null && liveToolSteps.isEmpty()) appText(R.string.conversation_processing) else ""
-        "needs_confirmation" -> if (approval == null && questionnaire == null) clarificationQuestion(content.issue) else null
-        "awaiting_model" -> appText(R.string.conversation_model_required)
-        "error" -> current.aiError.takeIf { it.isNotBlank() }
+        "pending" -> preview.orEmpty()
+        "needs_confirmation" -> "".takeIf { approval == null && questionnaire == null && !canResume &&
+            content.clarification?.options?.isNotEmpty() == true }
         else -> null
     }
-    val messages = content.completedMessages + content.conversationMessages +
-        if (status != null && current != null) listOf(ConversationMessage(status, false, key = "status:${current.id}",
+    val storedMessages = content.completedMessages + content.conversationMessages
+    val storedKeys = storedMessages.mapTo(hashSetOf()) { it.key }
+    val localMessages = outgoingMessages.filterNot { it.key in storedKeys }.associateBy { it.key }
+    LaunchedEffect(outgoingMessages, storedKeys) {
+        if (outgoingMessages.any { it.key in storedKeys && it.delivery != ChatDelivery.SAVING }) {
+            voice.acknowledgeMessages(storedKeys)
+        }
+    }
+    val messages = buildList {
+        addAll(storedMessages)
+        for ((key, outgoing) in localMessages) {
+            add(indexOfLast { it.at <= outgoing.at } + 1, ConversationMessage(outgoing.text, true, key = key, at = outgoing.at))
+        }
+        if (status != null && current != null) add(ConversationMessage(status, false, key = "status:${current.id}",
             reasoningSummary = liveReasoning.orEmpty(), toolSteps = liveToolSteps,
             processId = "${current.id}:${current.revision}"))
-        else emptyList()
+    }
     val scroll = remember { androidx.compose.foundation.lazy.LazyListState() }
     val showScrollToBottom by remember { derivedStateOf { scroll.canScrollBackward } }
     val messageKeys = messages.mapIndexed { index, message -> message.key.ifBlank { "message:$index" } }
@@ -144,8 +161,39 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             catch (_: Exception) { }
         }
     }
+    fun endTask(record: CardRecord) {
+        if (sending || cancelling) return
+        closeVoiceInput()
+        cancelling = true
+        taskActionError = null
+        scope.launch {
+            try {
+                if (voice.cancelTask(record)) {
+                    // Keep the draft, but detach it from the terminated question.
+                    inputQuestionId = null
+                    inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
+                } else taskActionError = R.string.chat_end_failed
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { taskActionError = R.string.chat_end_failed }
+            finally { cancelling = false }
+        }
+    }
+
+    fun followTurn(at: Long?) {
+        vibrateChatFeedback(context, view, durationMillis = 32)
+        sentTurnAt = at
+        followSentConversation = true
+    }
+
+    fun clearDraft() {
+        input = ""
+        inputQuestionId = null
+        inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
+    }
+
     fun send(option: String? = null, approve: Boolean? = null, replies: List<QuestionReply>? = null) {
-        if (!content.loaded || sending || running || cancelling || (voiceInputOpen && approve == null && replies == null)) return
+        if (!content.loaded || sending || cancelling || (voiceInputOpen && approve == null && replies == null)) return
+        if (running || canResume) return
         if ((approval == null) != (approve == null) || (questionnaire == null) != (replies == null)) return
         val text = when (approve) {
             true -> appText(R.string.approval_execute)
@@ -164,24 +212,26 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             else if (option != null) content.clarification?.id ?: return
             else inputQuestionId ?: content.clarification?.id
         val answer = questionId?.let { ClarificationAnswer(it, selected = option != null || approve != null, approve = approve, replies = replies) }
-        val turnId = if (option == null && approve == null && replies == null) inputId else "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
-        sending = true
+        val fromDraft = option == null && approve == null && replies == null
         sendFailed = false
+        taskActionError = null
+        if (answer == null) {
+            val at = voice.sendMessage(text) ?: return
+            clearDraft()
+            followTurn(at)
+            return
+        }
+        val turnId = if (fromDraft) inputId else "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
+        sendingAnswer = true
         scope.launch {
             try {
                 if (voice.sendText(text, turnId, answer)) {
-                    vibrateChatFeedback(view, durationMillis = 32)
-                    sentTurnAt = turnId.substringBefore('-').toLongOrNull()
-                    followSentConversation = true
-                    if (option == null && approve == null && replies == null) {
-                        input = ""
-                        inputQuestionId = null
-                        inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
-                    }
+                    followTurn(turnId.substringBefore('-').toLongOrNull())
+                    if (fromDraft) clearDraft()
                 } else sendFailed = true
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { sendFailed = true }
-            finally { sending = false }
+            finally { sendingAnswer = false }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
@@ -196,6 +246,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         val inputLines = if (maxHeight < 360.dp) 2 else 4
         val compactComposer = typing && maxHeight < 220.dp
         val clarificationMaxHeight = maxHeight * 0.8f
+        val approvalListHeight = maxHeight * 0.5f
         Column(Modifier.fillMaxSize().testTag("agent-home"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!compactComposer) SettingsPageTitle(appText(R.string.app_name), actions = {
                 IconButton(onClick = { closeVoiceInput(); showLongTermMemory = true }) {
@@ -228,13 +279,13 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    val status = appText(if (capture.recording) R.string.capture_on_status else R.string.capture_off_status)
+                    val status = appText(capture.status)
                     Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                         Text(if (typing) status else appText(R.string.memory_capture_label), style = MaterialTheme.typography.titleMedium)
                         if (!typing) Text(status, style = MaterialTheme.typography.labelMedium,
                             color = if (capture.recording) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(capture.recording, onCheckedChange = onCapture,
+                    Switch(capture.engaged, onCheckedChange = onCapture,
                         enabled = captureAllowed && !capture.stopping,
                         modifier = Modifier.semantics { contentDescription = appText(R.string.memory_capture_label) })
                 }
@@ -276,6 +327,9 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                             }
                             val processRunning = running && message.key == "status:${current?.id}"
                             val reasoning = message.reasoningSummary.takeIf { showReasoning && !message.fromUser }.orEmpty()
+                            if (processRunning && message.text.isBlank() && reasoning.isBlank() && message.toolSteps.isEmpty()) {
+                                ConversationThinking()
+                            }
                             if (reasoning.isNotBlank() || message.toolSteps.isNotEmpty()) {
                                 val processId = message.processId.ifBlank { messageKeys[messageKeys.lastIndex - index] }
                                 val expanded = processId in expandedProcesses
@@ -289,6 +343,22 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                                 ConversationMessageText(message.text, message.fromUser,
                                     style = MaterialTheme.typography.bodyMedium,
                                     streaming = preview != null && message.key == "status:${current?.id}")
+                            }
+                            val outgoing = localMessages[message.key]
+                            when (outgoing?.delivery) {
+                                ChatDelivery.SAVING -> Text(appText(R.string.chat_saving),
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                ChatDelivery.FAILED -> {
+                                    Text(appText(R.string.chat_send_failed),
+                                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+                                    TextButton(
+                                        onClick = { voice.retryMessage(outgoing.id)?.let(::followTurn) },
+                                        enabled = content.loaded && !sending && !cancelling && !voiceInputOpen && !running &&
+                                            !canResume && approval == null && content.clarification == null,
+                                        modifier = Modifier.testTag("chat-retry-send"),
+                                    ) { Text(appText(R.string.retry_action)) }
+                                }
+                                else -> Unit
                             }
                             val options = content.clarification?.options.orEmpty()
                             if (current?.aiState == "needs_confirmation" && message.key == "status:${current.id}" &&
@@ -335,8 +405,31 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             }
             voiceError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
             if (sendFailed) Text(appText(R.string.chat_send_failed), color = MaterialTheme.colorScheme.error)
-            if (approval != null) {
-                OperationApprovalPanel(approval, enabled = !sending && !cancelling) { send(approve = it) }
+            taskActionError?.let { Text(appText(it), color = MaterialTheme.colorScheme.error) }
+            if (!canResume && approval == null && content.clarification != null && current != null) {
+                TextButton(onClick = { endTask(current) }, enabled = !sending && !cancelling,
+                    modifier = Modifier.testTag("chat-end-task")) { Text(appText(R.string.chat_end_task)) }
+            }
+            if (canResume && current != null) {
+                PausedChatActions(
+                    taskId = current.id,
+                    revision = current.revision,
+                    enabled = !sending && !cancelling,
+                    onResume = {
+                        closeVoiceInput()
+                        taskActionError = null
+                        voice.resumeTask(current).also {
+                            if (it == ResumeResult.RESUMED) followSentConversation = true
+                        }
+                    },
+                    onEnd = { endTask(current) },
+                )
+            } else if (approval != null) {
+                key(approval.id) {
+                    OperationApprovalPanel(approval, enabled = !sending && !cancelling, maxListHeight = approvalListHeight) {
+                        send(approve = it)
+                    }
+                }
             } else if (questionnaire != null) {
                 key(questionnaire.id) {
                     ClarificationCard(
@@ -363,12 +456,13 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                     keyboardActions = KeyboardActions(onSend = { send() }),
                 )
                 val actionEnabled = content.loaded && !sending && !cancelling
+                val stopAction = running
                 val colors = MaterialTheme.colorScheme
                 Surface(
                     shape = CircleShape,
                     color = if (actionEnabled) colors.primary else colors.onSurface.copy(alpha = 0.12f),
                     contentColor = if (actionEnabled) colors.onPrimary else colors.onSurface.copy(alpha = 0.38f),
-                    modifier = Modifier.size(52.dp).clip(CircleShape).testTag(if (running) "chat-stop" else "chat-send")
+                    modifier = Modifier.size(52.dp).clip(CircleShape).testTag(if (stopAction) "chat-stop" else "chat-send")
                         .combinedClickable(
                             enabled = actionEnabled,
                             role = Role.Button,
@@ -384,21 +478,13 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                                 }
                             }),
                             onClick = {
-                                if (running) {
-                                    cancelling = true
-                                    scope.launch {
-                                        try { voice.cancelTask(current) }
-                                        catch (cancelled: CancellationException) { throw cancelled }
-                                        catch (_: Exception) { }
-                                        finally { cancelling = false }
-                                    }
-                                } else send()
+                                if (stopAction && current != null) endTask(current) else send()
                             },
                         ),
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        AppIcon(if (running) R.drawable.ic_stop else R.drawable.ic_send,
-                            appText(if (running) R.string.cancel_task else R.string.chat_send))
+                        AppIcon(if (stopAction) R.drawable.ic_stop else R.drawable.ic_send,
+                            appText(if (stopAction) R.string.cancel_task else R.string.chat_send))
                     }
                 }
             }
@@ -406,6 +492,50 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     }
 }
 
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PausedChatActions(taskId: String, revision: Int, enabled: Boolean,
+    onResume: suspend () -> ResumeResult, onEnd: () -> Unit,
+) {
+    key(taskId, revision) {
+        val scope = rememberCoroutineScope()
+        var resuming by remember { mutableStateOf(false) }
+        var resumeError by remember { mutableStateOf<Int?>(null) }
+        resumeError?.let { Text(appText(it), color = MaterialTheme.colorScheme.error) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    if (enabled && !resuming) {
+                        resuming = true
+                        resumeError = null
+                        scope.launch {
+                            resumeError = try {
+                                when (onResume()) {
+                                    ResumeResult.RESUMED, ResumeResult.STALE -> null
+                                    ResumeResult.MODEL_REQUIRED -> R.string.chat_resume_model_required
+                                }
+                            } catch (cancelled: CancellationException) { throw cancelled }
+                            catch (_: Exception) { R.string.chat_resume_failed }
+                            if (resumeError != null) resuming = false
+                        }
+                    }
+                },
+                enabled = enabled && !resuming,
+                modifier = Modifier.testTag("chat-resume-task"),
+            ) {
+                Text(appText(if (resuming) R.string.chat_resuming_task else R.string.chat_resume_task))
+            }
+            TextButton(onClick = {
+                if (enabled && !resuming) {
+                    resumeError = null
+                    onEnd()
+                }
+            }, enabled = enabled && !resuming,
+                modifier = Modifier.testTag("chat-end-task")) { Text(appText(R.string.chat_end_task)) }
+        }
+    }
+}
 
 @Composable
 private fun HomeNavigationButton(title: String, icon: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {

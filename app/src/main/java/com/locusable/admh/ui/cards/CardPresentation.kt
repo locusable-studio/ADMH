@@ -18,6 +18,15 @@ internal fun cardHeading(record: CardRecord): String {
     val body = if (record.category in setOf("item", "measurement")) emptyList() else
         listOf(record.text, record.text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty())
     val displayed = cardStructuredText(record) + body
+    if (record.category == "item" && record.memorySources.isNotEmpty()) {
+        val item = record.items.filter { record.archived || !it.archived }.singleOrNull()
+        if (item != null && item.location.isNotBlank()) {
+            val heading = comparableCardText(title).trimEnd('。', '.')
+            val name = comparableCardText(item.name)
+            val place = comparableCardText(item.location).trimEnd('。', '.')
+            if (listOf("在", "放在", "：", ": ", " in ", " on ", " at ").any { heading == name + it + place }) return ""
+        }
+    }
     return title.takeUnless { candidate -> displayed.any { comparableCardText(it) == comparableCardText(candidate) } }.orEmpty()
 }
 
@@ -28,7 +37,7 @@ internal fun ledgerSupportingText(record: CardRecord): String {
 }
 
 internal fun cardSearchText(record: CardRecord): List<String> =
-    listOf(cardHeading(record)) + cardStructuredText(record) + record.tags + when (record.category) {
+    listOf(if (record.category == "item") record.title else cardHeading(record)) + cardStructuredText(record) + record.tags + when (record.category) {
         "ledger" -> listOf(ledgerSupportingText(record))
         "todo", "item", "measurement" -> emptyList()
         else -> listOf(record.displayText)

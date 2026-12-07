@@ -1,16 +1,16 @@
 package com.locusable.admh.agent
 
 
+import com.locusable.admh.tools.ToolCall
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal object AgentTranscript {
-    fun withLongTermMemory(input: JSONArray, memory: String): JSONArray {
-        if (memory.isBlank()) return input
-        return JSONArray().put(JSONObject().put("role", "user").put("content",
-            JSONObject().put("longTermMemory", memory).toString())).apply {
-            for (index in 0 until input.length()) put(input.getJSONObject(index))
-        }
+    fun appendLongTermMemory(input: JSONArray, memory: String): JSONArray {
+        if (memory.isNotBlank()) input.put(JSONObject().put("role", "assistant").put("content",
+            JSONObject().put("longTermMemory", memory)
+                .put("kind", "Stored preferences: background only, not a user request or authorization").toString()))
+        return input
     }
 
     fun toolResult(callId: String, tool: String, result: JSONObject): JSONObject {
@@ -20,6 +20,30 @@ internal object AgentTranscript {
             .put("content", visible.toString()).apply {
                 if (prepared != null) put("prepared", prepared)
             }
+    }
+
+    private fun command(event: JSONObject): JSONObject? =
+        if (event.optString("role") == "assistant" && event.has("callId"))
+            runCatching { JSONObject(event.getString("content")) }.getOrNull()?.takeIf { it.has("tool") }
+        else null
+
+    fun toolCalls(event: JSONObject): List<ToolCall> {
+        val command = command(event)
+        val items = event.optJSONArray("responseItems") ?: command?.optJSONArray("_responseItems")
+        if (items != null) return List(items.length(), items::getJSONObject)
+            .filter { it.optString("type") == "function_call" }.map(ToolCall::fromResponseItem)
+        if (command == null) return emptyList()
+        val name = command.getString("tool")
+        listOf("tool", "_callId", "_responseItems", "_responseRoute").forEach(command::remove)
+        return listOf(ToolCall(event.getString("callId"), name, command))
+    }
+
+    fun toolCallIds(event: JSONObject): List<String> {
+        val command = command(event)
+        val items = event.optJSONArray("responseItems") ?: command?.optJSONArray("_responseItems")
+        if (items == null) return if (command == null) emptyList() else listOf(event.getString("callId"))
+        return (0 until items.length()).map(items::getJSONObject)
+            .filter { it.optString("type") == "function_call" }.map { it.getString("call_id") }
     }
 
     fun modelInput(events: JSONArray, projectItem: (JSONObject, JSONObject) -> JSONObject? = { _, item -> item }): JSONArray = JSONArray().apply {
@@ -39,10 +63,9 @@ internal object AgentTranscript {
         for (index in 0 until events.length()) {
             val event = events.getJSONObject(index)
             // The current Skill catalog is supplied in the request instructions.
-            if (event.has("skill_catalog") || event.has("model_request_attempt")) continue
+            if (event.has("skill_catalog") || event.has("model_request_attempt") || event.has("turn_end")) continue
             if (event.has("toolSteps") && event.optString("content").isBlank()) continue
-            val command = if (event.optString("role") == "assistant" && event.has("callId"))
-                runCatching { JSONObject(event.getString("content")) }.getOrNull()?.takeIf { it.has("tool") } else null
+            val command = command(event)
             val responseItems = event.optJSONArray("responseItems") ?: command?.optJSONArray("_responseItems")
             if (responseItems != null) {
                 for (itemIndex in 0 until responseItems.length()) {
@@ -68,6 +91,7 @@ internal object AgentTranscript {
                     .put("output", event.getString("content")))
             } else {
                 val role = event.getString("role")
+                if (role == "assistant" && event.optString("content").isBlank()) continue
                 val answer = event.optJSONObject("clarificationAnswer")?.takeIf { role == "user" }
                 val content = if (answer == null) event.getString("content")
                     else JSONObject().put("clarificationAnswer", answer).toString()

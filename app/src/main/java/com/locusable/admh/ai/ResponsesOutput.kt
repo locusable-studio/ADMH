@@ -1,5 +1,6 @@
 package com.locusable.admh.ai
 
+import com.locusable.admh.tools.ToolBatch
 import com.locusable.admh.tools.ToolCall
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,24 +16,11 @@ internal object ResponsesOutput {
             for (index in 0 until items.length()) {
                 val item = items.getJSONObject(index)
                 if (item.optString("type") != "function_call") continue
-                val arguments = runCatching { JSONObject(item.getString("arguments")) }.getOrElse {
-                    JSONObject().put("_argumentError", "工具参数必须为合法 JSON 对象，修复后重新调用。")
-                }
-                add(ToolCall(item.getString("call_id"), item.getString("name"), arguments))
+                add(ToolCall.fromResponseItem(item))
             }
         }
-        require(calls.all { it.id.isNotBlank() } && calls.map(ToolCall::id).toSet().size == calls.size) {
-            "重复或缺少工具调用标识"
-        }
+        ToolBatch.requireUniqueIds(calls)
         return Turn(items, calls)
-    }
-
-    fun readCommand(body: String): String {
-        val (output, calls) = readTurn(body)
-        if (calls.size != 1) return JSONObject().put("tool", if (calls.isEmpty()) "_response" else "_parallel")
-            .put("_responseItems", output).toString()
-        val call = calls.single()
-        return call.arguments.put("tool", call.name).put("_callId", call.id).put("_responseItems", output).toString()
     }
 
     fun reasoningSummary(items: JSONArray): String = buildList {
@@ -52,22 +40,26 @@ internal object ResponsesOutput {
         }
     }
 
+    fun reachedOutputLimit(response: JSONObject): Boolean = response.optString("status") == "incomplete" &&
+        response.optJSONObject("incomplete_details")?.optString("reason") == "max_output_tokens"
+
     fun outputText(body: String): String {
         val response = JSONObject(body)
         require(response.optString("status") == "completed") { "模型输出未完成" }
-        val output = response.getJSONArray("output")
-        return buildString {
-            for (i in 0 until output.length()) {
-                val message = output.getJSONObject(i)
-                if (message.optString("type") != "message") continue
-                val parts = message.optJSONArray("content") ?: continue
-                for (j in 0 until parts.length()) {
-                    val part = parts.getJSONObject(j)
-                    check(part.optString("type") != "refusal") { "模型拒绝了请求" }
-                    if (part.optString("type") == "output_text") append(part.getString("text"))
-                }
+        return messageText(response.getJSONArray("output")).also { require(it.isNotBlank()) { "接口未返回文本输出" } }
+    }
+
+    fun messageText(output: JSONArray): String = buildString {
+        for (i in 0 until output.length()) {
+            val message = output.getJSONObject(i)
+            if (message.optString("type") != "message") continue
+            val parts = message.optJSONArray("content") ?: continue
+            for (j in 0 until parts.length()) {
+                val part = parts.getJSONObject(j)
+                check(part.optString("type") != "refusal") { "模型拒绝了请求" }
+                if (part.optString("type") == "output_text") append(part.getString("text"))
             }
-        }.also { require(it.isNotBlank()) { "接口未返回文本输出" } }
+        }
     }
 
 }

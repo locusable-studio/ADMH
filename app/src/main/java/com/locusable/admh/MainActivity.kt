@@ -10,8 +10,6 @@ import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
@@ -27,6 +25,7 @@ import com.locusable.admh.reminders.ReminderManager
 import com.locusable.admh.speech.*
 import com.locusable.admh.ui.AppContent
 import com.locusable.admh.ui.assistant.AgentHomeScreen
+import com.locusable.admh.ui.settings.AppUpdateHost
 import com.locusable.admh.ui.settings.ModelDownloadCard
 import com.locusable.admh.ui.assistant.ConversationViewModel
 import com.locusable.admh.ui.theme.AdmhTheme
@@ -38,15 +37,23 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         internal const val ACTION_OPEN_SETTINGS = "com.locusable.admh.OPEN_SETTINGS"
         internal const val ACTION_OPEN_NOTES = "com.locusable.admh.OPEN_NOTES"
         internal const val ACTION_OPEN_MEMORY = "com.locusable.admh.OPEN_MEMORY"
+        internal const val ACTION_OPEN_TOPIC = "$ACTION_OPEN_MEMORY.ITEM"
+        internal const val ACTION_OPEN_RECOLLECTION = "$ACTION_OPEN_NOTES.ITEM"
     }
     private fun reminderRecordId(intent: Intent): String? =
         intent.data?.takeIf { it.scheme == "admh" && it.host == "record" }
             ?.pathSegments?.singleOrNull()
 
+    private fun topicId(intent: Intent): String? =
+        intent.data?.takeIf { intent.action == ACTION_OPEN_TOPIC && it.scheme == "admh" && it.host == "topic" }
+            ?.pathSegments?.singleOrNull()
+
     private var awaitingStorage = false
     private val voice by lazy { ViewModelProvider(this)[ConversationViewModel::class.java] }
+    private val appUpdate get() = (application as AdmhApplication).appUpdate
     private var generation by mutableIntStateOf(0)
     private var memoryOpen by mutableStateOf(false)
+    private var memoryTopicId by mutableStateOf<String?>(null)
     private var showSpeech by mutableStateOf(false)
     private var records by mutableStateOf<List<CardRecord>>(emptyList())
     override fun onResume() {
@@ -70,10 +77,28 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent); setIntent(intent)
-        memoryOpen = intent.action == ACTION_OPEN_MEMORY
+        if (intent.action in setOf(ACTION_OPEN_MEMORY, ACTION_OPEN_TOPIC)) openMemory(topicId(intent))
+        else closeMemory()
         showSpeech = false
         generation++
     }
+    private fun openMemory(topicId: String? = null) {
+        memoryTopicId = topicId
+        memoryOpen = true
+    }
+
+    private fun closeMemory() {
+        memoryOpen = false
+        memoryTopicId = null
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("navigationGeneration", generation)
+        outState.putBoolean("memoryOpen", memoryOpen)
+        outState.putString("memoryTopicId", memoryTopicId)
+    }
+
     private fun startCapture() {
         try { AmbientRecorder.start(this) }
         catch (error: Exception) { AmbientRecorder.mutableState.value = CaptureState(error = error.message ?: appText(R.string.capture_interrupted)) }
@@ -96,25 +121,22 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        generation = savedInstanceState?.getInt("navigationGeneration") ?: 0
         if (!com.locusable.admh.data.AppStorage.available()) {
             awaitingStorage = true
             setContent { AdmhTheme {
-                val requiredPermissions = com.locusable.admh.ui.settings.rememberCapturePermissions()
-                var permissionPage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-                androidx.activity.compose.BackHandler(permissionPage) { permissionPage = false }
-                com.locusable.admh.ui.settings.SettingsScaffold(onBack = if (permissionPage) ({ permissionPage = false }) else null) { padding ->
-                    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(padding),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        com.locusable.admh.ui.settings.SettingsPageTitle(appText(if (permissionPage) R.string.permissions else R.string.app_name))
-                        if (permissionPage) com.locusable.admh.ui.settings.SetupPermissionsPage()
-                        else com.locusable.admh.ui.settings.CapturePrerequisites(false, requiredPermissions) { permissionPage = true }
-                    }
-                }
+                com.locusable.admh.ui.settings.AiSetupScreen(storageAvailable = false, onFinish = {})
             } }
             return
         }
         (application as AdmhApplication).initializeStorage()
-        if (intent.action == ACTION_OPEN_MEMORY) memoryOpen = true
+        if (intent.action == android.service.quicksettings.TileService.ACTION_QS_TILE_PREFERENCES) {
+            closeMemory()
+        } else if (savedInstanceState?.containsKey("memoryOpen") == true) {
+            if (savedInstanceState.getBoolean("memoryOpen")) openMemory(savedInstanceState.getString("memoryTopicId"))
+        } else if (intent.action in setOf(ACTION_OPEN_MEMORY, ACTION_OPEN_TOPIC)) {
+            openMemory(topicId(intent))
+        }
 
         enableEdgeToEdge()
         lifecycleScope.launch { voice.recordings.collect { records = it } }
@@ -128,14 +150,19 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                     onArchive = {}, onSetAssistant = {},
                     initialSettings = intent.action == ACTION_OPEN_SETTINGS,
                     initialNoteId = reminderRecordId(intent),
+                    initialLibrary = intent.action in setOf(ACTION_OPEN_NOTES, ACTION_OPEN_RECOLLECTION),
+                    onCheckUpdate = { appUpdate.check(manual = true) },
                     home = { padding, settings, notes, prerequisites ->
-                        AgentHomeScreen(voice, padding, settings, notes, { memoryOpen = true }, ::toggleCapture, prerequisites)
+                        AgentHomeScreen(voice, padding, settings, notes, { openMemory() }, ::toggleCapture, prerequisites)
                     })
             }
             }
             if (memoryOpen) {
-                androidx.activity.compose.BackHandler { memoryOpen = false }
-                MemoryTimelineScreen { memoryOpen = false }
+                androidx.activity.compose.BackHandler { closeMemory() }
+                key(generation) {
+                    MemoryTimelineScreen(initialTopicId = memoryTopicId, onTopicDismissed = { memoryTopicId = null },
+                        onBack = ::closeMemory)
+                }
             }
             val speechState by SpeechModelStore.get(this@MainActivity).state.collectAsState()
             if (showSpeech) AlertDialog(onDismissRequest = { showSpeech = false },
@@ -146,6 +173,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                     if (speechState == ModelState.Ready) toggleCapture(true)
                 }) { Text(appText(if (speechState == ModelState.Ready) R.string.start_recording else R.string.cancel)) } })
             }
+            AppUpdateHost(this@MainActivity, lifecycle, appUpdate, blockedByDialog = showSpeech)
             }
             }
         } }

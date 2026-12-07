@@ -6,6 +6,7 @@ import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.ai.ResponseUsage
 import com.locusable.admh.application.intake.IntakeWorker
 import com.locusable.admh.application.memory.MemoryProcessingWorker
+import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.capture.MemoryVectorWorker
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.index.VectorIndexWorker
@@ -21,10 +22,12 @@ import com.locusable.admh.speech.*
 import com.locusable.admh.speech.ModelState
 import com.locusable.admh.speech.SpeechModelStore
 import com.locusable.admh.symbols.*
+import com.locusable.admh.update.AppUpdateCoordinator
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 class AdmhApplication : Application() {
+    internal val appUpdate by lazy { AppUpdateCoordinator(this) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
@@ -40,6 +43,7 @@ class AdmhApplication : Application() {
         super.onCreate()
         ResponseUsage.initialize(this)
         AppLanguage.initialize(this)
+        if (getProcessName() == packageName) com.locusable.admh.widget.WidgetDateReceiver.register(this)
         initializeStorage()
     }
 
@@ -50,10 +54,23 @@ class AdmhApplication : Application() {
         AppLanguage.initialize(this)
         if (getProcessName() != packageName) return
         scope.launch {
-            com.locusable.admh.capture.AmbientRecorder.recover(this@AdmhApplication)
+            AmbientRecorder.recover(this@AdmhApplication)
             RecordingDraft.recoverPending(this@AdmhApplication)
             com.locusable.admh.speaker.MemorySpeakerJobs.kick(this@AdmhApplication, ExistingWorkPolicy.KEEP)
-            com.locusable.admh.application.memory.MemoryProcessingWorker.schedule(this@AdmhApplication)
+            MemoryProcessingWorker.schedule(this@AdmhApplication)
+        }
+        scope.launch {
+            AmbientRecorder.observeTranscriptionModel(this@AdmhApplication)
+        }
+        scope.launch {
+            com.locusable.admh.data.memory.MemoryTopics.changes.debounce(500).collect {
+                com.locusable.admh.widget.refreshMemoryWidgets(this@AdmhApplication, com.locusable.admh.widget.WidgetList.TOPICS)
+            }
+        }
+        scope.launch {
+            CardRepository.changes.debounce(500).collect {
+                com.locusable.admh.widget.refreshMemoryWidgets(this@AdmhApplication, com.locusable.admh.widget.WidgetList.RECOLLECTIONS)
+            }
         }
         scope.launch {
             var recovering = true
@@ -68,6 +85,24 @@ class AdmhApplication : Application() {
                     }
                 }
         }
+        val connectivity = getSystemService(android.net.ConnectivityManager::class.java)
+        connectivity.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+            private var offline = connectivity.activeNetwork == null
+
+            override fun onLost(network: android.net.Network) {
+                offline = true
+            }
+
+            override fun onAvailable(network: android.net.Network) {
+                if (!offline) return
+                offline = false
+                scope.launch {
+                    if (AiSettings.ready(this@AdmhApplication)) {
+                        MemoryProcessingWorker.recover(this@AdmhApplication, reconnected = true)
+                    }
+                }
+            }
+        })
         scope.launch {
             AiSettings.changes.collect {
                 val ready = AiSettings.ready(this@AdmhApplication)

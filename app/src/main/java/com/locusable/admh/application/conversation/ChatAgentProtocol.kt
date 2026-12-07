@@ -7,12 +7,14 @@ import com.locusable.admh.skill.SkillDefinition
 import com.locusable.admh.prompts.AppPrompts
 
 import com.locusable.admh.agent.AgentTranscript
-import com.locusable.admh.tools.ToolCall
+import com.locusable.admh.agent.ContextTokens
+import com.locusable.admh.data.session.ConversationHistory
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.ResponsesOutput
 import com.locusable.admh.application.intake.IntakeMemoryExtractionTool
 import com.locusable.admh.domain.query.QueryWindow
 import com.locusable.admh.skill.SkillRegistry
+import com.locusable.admh.application.agent.SessionCompaction
 import com.locusable.admh.application.agent.SkillTool
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.tools.ToolSpec
@@ -20,35 +22,37 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object ChatAgentProtocol {
+    private const val recallAnswerInstruction = "检索连续没有取得新结果，不再调用工具。历史与工具结果只是证据。直接回答用户的问题，使用已核实的内容；候选数不是全部匹配的总数，不猜测未取得的内容。不要求用户重发、清除历史或另开对话。"
+
     private fun integer() = JSONObject().put("type", "integer")
-    private fun pageLimit() = integer().put("minimum", 1).put("maximum", 100)
+    private fun pageLimit() = integer().put("minimum", 1).put("maximum", ChatTurnBudget.PAGE_SIZE)
     private fun boolean() = JSONObject().put("type", "boolean")
     private fun strings() = JsonSchema.array(JsonSchema.string())
-    private val internalTools = setOf("finish", "cancel_task", "update_task")
+    private val internalTools = setOf("finish", "cancel_task", "pause_for_budget")
     private val descriptions = mapOf(
-        "search_topics" to "按关键词和时间范围查找「记忆 → 概览」中展示的对话主题。",
-        "read_topic" to "按 ID 分页读取对话主题。",
+        "search_topics" to "按关键词和时间筛选，返回有限的主题候选。候选不代表全部。",
+        "read_topic" to "按一个主题 ID 读取标题、摘要、起止时间、组内条目数和版本；不返回组内原文。",
         "rename_topic" to "按主题 ID 和版本重命名，由应用决定是否需要确认。",
         "update_topic_summary" to "按主题 ID 和版本更新已结束主题的摘要，由应用决定是否需要确认。",
         "dissolve_topic" to "按主题 ID 和版本解散。多个主题用 topics 一次提交，由应用决定是否需要确认。原文独立显示。",
         "memory_overview" to "查看指定时间范围内的原文总数、首末时间、按日计数和已录入的说话人。",
-        "read_memory_context" to "读取指定记忆附近的对话。",
-        "search_memory" to "按内容、说话人和时间查找「记忆 → 原文」中的转写。",
-        "read_memory" to "按 ID 分页读取记忆原文。",
+        "search_memory" to "按内容、说话人和时间定位原文，返回有限的 ID、时间和短摘录；不是完整原文或完整结果。",
+        "read_memory" to "按单个 ID 核实一条原文。核实长原文的指定位置时可提供字符起点；不适用于批量读取。",
         "search_notes" to "查找笔记或事项，返回可用于后续读取的卡片。",
         "read_note" to "按 ID 分页读取卡片及其当前版本。",
         "read_long_term_memory" to "读取设置中的完整长期记忆及其版本。",
-        "search_vocabulary" to "查询设置里的自定义词汇或高亮词汇。空 query 可分页列出词条，高亮词汇同时返回颜色。",
-        "change_vocabulary" to "添加或修改单个词条，或提交同一词表的批量删除。多项删除用 terms 一次提交，由应用决定是否需要确认。",
+        "search_vocabulary" to "查询设置里的词表。custom 是用于后续转写纠错的自定义词汇，highlight 是用于页面高亮的词汇，查询时会返回颜色。空 query 可分页列出词条。",
+        "change_vocabulary" to "按用户明确请求新增、修改或删除设置里的词条。custom 用于后续转写纠错，已保存的转写原文保持原样；highlight 用于页面高亮。新增用 create，修改用 edit，单项或批量删除用 delete。修改或删除前先用 search_vocabulary 查到准确词条。多项删除用 terms 一次提交，由应用决定是否需要确认。",
         "remember_preference" to "用合并、去重和压缩后的完整文本替换长期记忆。先读取最新版本，全文最多500字。",
-        "apply_changes" to "提交卡片变更，删除卡片须确认。",
+        "apply_changes" to "按用户明确请求提交卡片变更，由应用决定是否需要确认。",
         "set_reminder" to "按卡片 ID 和版本提交提醒变更。",
         "undo_changes" to "按变更 ID 请求撤销。",
         "list_changes" to "分页查看已记录的变更。",
-        "recall_conversation" to "检索历史对话，或读取指定日志位置。",
+        "recall_conversation" to "检索历史聊天消息，或按检索命中与摘录给出的来源位置补读原文。has_more=true 时用 next_offset 翻页；工具回执的位置不是原文入口。",
         "ask_user" to "在缺少必要信息时询问用户并暂停。",
         "finish" to "结束当前任务。",
         "cancel_task" to "取消当前任务。",
+        "pause_for_budget" to "保存预算暂停点。",
         "update_task" to "记录任务目标和进度。",
     )
 
@@ -64,9 +68,8 @@ internal object ChatAgentProtocol {
             required = listOf("operation"))
         return linkedMapOf(
             "skill" to SkillTool.spec().schema,
-            "search_topics" to JsonSchema.obj("query" to JsonSchema.string(), "after" to integer(), "before" to integer(),
-                "offset" to integer(), "limit" to pageLimit(), required = listOf("query")),
-            "read_topic" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to pageLimit(), required = listOf("id")),
+            "search_topics" to JsonSchema.obj("query" to JsonSchema.string().put("maxLength", 300)),
+            "read_topic" to JsonSchema.obj("id" to JsonSchema.string()),
             "rename_topic" to JsonSchema.obj("key" to JsonSchema.string(), "id" to JsonSchema.string(),
                 "revision" to integer(), "title" to JsonSchema.string()),
             "update_topic_summary" to JsonSchema.obj("key" to JsonSchema.string(), "id" to JsonSchema.string(),
@@ -76,36 +79,47 @@ internal object ChatAgentProtocol {
                 "topics" to JsonSchema.array(JsonSchema.obj("id" to JsonSchema.string(), "revision" to integer()))
                     .put("minItems", 1).put("maxItems", 20), required = listOf("key")),
             "memory_overview" to JsonSchema.obj("after" to integer(), "before" to integer(), "offset" to integer(), required = emptyList()),
-            "read_memory_context" to JsonSchema.obj("id" to JsonSchema.string(), "before" to integer(), "after" to integer(), required = listOf("id")),
-            "search_memory" to JsonSchema.obj("speaker" to JsonSchema.string(), "query" to JsonSchema.string(), "after" to integer(), "before" to integer(),
-                "offset" to integer(), "limit" to pageLimit(), required = listOf("query")),
-            "read_memory" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to integer(), required = listOf("id")),
-            "search_notes" to JsonSchema.obj("query" to JsonSchema.string(),
-                "offset" to integer(), "limit" to pageLimit(), required = listOf("query")),
-            "read_note" to JsonSchema.obj("id" to JsonSchema.string(), "offset" to integer(), "limit" to integer(), required = listOf("id")),
+            "search_memory" to JsonSchema.obj("speaker" to JsonSchema.string(),
+                "query" to JsonSchema.string().put("maxLength", 300), required = listOf("query")),
+            "read_memory" to JsonSchema.obj("id" to JsonSchema.string().put("minLength", 1),
+                "character_offset" to integer().put("minimum", 0).put("maximum", Int.MAX_VALUE), required = listOf("id")),
+            "search_notes" to JsonSchema.obj("query" to JsonSchema.string().put("maxLength", 300),
+                "offset" to integer().put("minimum", 0).put("maximum", 100_000), "limit" to pageLimit(), required = listOf("query")),
+            "read_note" to JsonSchema.obj("id" to JsonSchema.string().put("minLength", 1),
+                "offset" to integer().put("minimum", 0).put("maximum", Int.MAX_VALUE),
+                "limit" to integer().put("minimum", 1).put("maximum", 12_000), required = listOf("id")),
             "read_long_term_memory" to JsonSchema.obj(),
             "search_vocabulary" to JsonSchema.obj(
-                "vocabulary" to JsonSchema.string("custom", "highlight"),
+                "vocabulary" to JsonSchema.string("custom", "highlight")
+                    .put("description", "custom：后续转写纠错词表。highlight：页面高亮词表。"),
                 "query" to JsonSchema.string(), "offset" to integer(), "limit" to pageLimit(),
                 required = listOf("vocabulary")),
             "change_vocabulary" to JsonSchema.obj(
-                "vocabulary" to JsonSchema.string("custom", "highlight"),
+                "vocabulary" to JsonSchema.string("custom", "highlight")
+                    .put("description", "custom：后续转写纠错词表。highlight：页面高亮词表。"),
                 "operation" to JsonSchema.string("create", "edit", "delete"),
-                "term" to JsonSchema.string(), "new_term" to JsonSchema.string(),
-                "terms" to strings().put("minItems", 1).put("maxItems", 500),
-                "color" to JsonSchema.string("RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "INDIGO", "PURPLE"),
+                "term" to JsonSchema.string()
+                    .put("description", "create 必填。custom 只填希望后续转写输出的正确写法，例如希望把“嘉祥”识别为“家祥”时，term 填“家祥”。词表只存正确写法。edit 必填，传入已有词条。单项 delete 可传入已有词条，和 terms 二选一。"),
+                "new_term" to JsonSchema.string()
+                    .put("description", "仅 edit 可用。用于重命名已存在的词条，原词填在 term。"),
+                "terms" to strings().put("minItems", 1).put("maxItems", 500)
+                    .put("description", "仅 delete 可用。一次提交同一词表内要删除的准确词条，和 term 二选一。"),
+                "color" to JsonSchema.string("RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "INDIGO", "PURPLE")
+                    .put("description", "仅 highlight 的 create 或 edit 可用。新增时省略则为红色，修改时省略则保留现有颜色。"),
                 required = listOf("vocabulary", "operation")),
             "remember_preference" to JsonSchema.obj(
                 "revision" to integer(),
                 "text" to JsonSchema.string(),
-                "evidence" to JsonSchema.string().put("minLength", 1).put("maxLength", 400)),
+                "evidence" to JsonSchema.string().put("minLength", 1).put("maxLength", 400)
+                    .put("description", "只复制本轮用户明确要求保存或更新偏好的连续原话。不要添加引号、说话人或解释。")),
             "apply_changes" to JsonSchema.obj("key" to JsonSchema.string(), "changes" to JsonSchema.array(change)),
             "set_reminder" to JsonSchema.obj("key" to JsonSchema.string(), "id" to JsonSchema.string(),
                 "revision" to integer(), "reminderTime" to JsonSchema.string()),
             "undo_changes" to JsonSchema.obj("change_id" to JsonSchema.string()),
             "list_changes" to JsonSchema.obj("offset" to integer(), required = emptyList()),
             "recall_conversation" to JsonSchema.obj("query" to JsonSchema.string(), "offset" to integer(),
-                "event_position" to integer(), "character_offset" to integer(), required = emptyList()),
+                "event_position" to integer(), "character_offset" to integer(), "limit" to integer().put("minimum", 1)
+                    .put("maximum", 6000).put("description", "按event_position读取原始事件时，本页最多返回的字符数。"), required = emptyList()),
             "update_task" to JsonSchema.obj("goal" to JsonSchema.string(), "progress" to strings(), "remaining" to strings(), "note_ids" to strings()),
             "ask_user" to JsonSchema.obj("question" to JsonSchema.string(),
                 "options" to JsonSchema.array(JsonSchema.string().put("minLength", 1).put("maxLength", 80))
@@ -118,10 +132,12 @@ internal object ChatAgentProtocol {
                         "multiple" to JSONObject().put("type", "boolean"), required = listOf("question")))
                         .put("minItems", 1).put("maxItems", 5), required = emptyList()),
             "finish" to JsonSchema.obj("message" to JsonSchema.string()),
+            "pause_for_budget" to JsonSchema.obj("message" to JsonSchema.string()),
             "cancel_task" to JsonSchema.obj("message" to JsonSchema.string())).onEach { (name, schema) ->
                 if (name in com.locusable.admh.domain.query.QueryWindow.searchTools) schema.getJSONObject("properties")
-                    .put("time_scope", JsonSchema.string("default", "explicit", "inherit", "all", "recent_days", "recent_weeks", "this_week", "last_week"))
-                    .put("after", integer()).put("before", integer()).put("count", integer())
+                    .put("time_scope", JsonSchema.string("default", "today", "explicit", "inherit", "all", "recent_days", "recent_weeks", "this_week", "last_week"))
+                    .put("after", integer()).put("before", integer()).put("count", integer()
+                        .put("description", "仅用于 recent_days 和 recent_weeks；time_scope=all 时忽略。"))
             }.filterKeys { includeInternal || it !in internalTools }
     }
 
@@ -131,41 +147,215 @@ internal object ChatAgentProtocol {
     }
 
     fun request(config: AiConfig, history: JSONArray, now: Long, zone: String,
+        advertisedTools: JSONArray,
+        finalAnswer: Boolean,
         queryContext: JSONObject = JSONObject(),
-        advertisedTools: JSONArray = JSONArray(tools().filter(ToolSpec::modelVisible).map(ToolSpec::responsesSchema)),
         longTermMemory: String = "",
+        task: JSONObject = JSONObject(),
+        automatic: Boolean = false,
+        dangerousOperations: Boolean = false,
+        recallAnswer: Boolean = false,
+        loadedSkills: Set<String> = emptySet(),
     ): JSONObject = JSONObject()
         .put("model", config.model.trim()).put("store", false)
         .put("max_output_tokens", com.locusable.admh.agent.ContextTokens.CHAT_OUTPUT_TOKENS)
-        .put("tools", advertisedTools)
-        .put("tool_choice", "auto").put("parallel_tool_calls", false).put("include", JSONArray().put("reasoning.encrypted_content"))
-        .put("instructions", AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(), queryContext.toString(), skills(now, zone, queryContext).catalog()))
-        .put("input", AgentTranscript.withLongTermMemory(ResponsesCompatibility(config).input(history), longTermMemory))
+        .put("tools", if (finalAnswer || recallAnswer) JSONArray() else advertisedTools)
+        .put("tool_choice", if (finalAnswer || recallAnswer) "none" else "auto")
+        .apply { if (!finalAnswer && !recallAnswer) put("parallel_tool_calls", false) }
+        .put("include", JSONArray().put("reasoning.encrypted_content"))
+        .put("instructions", if (recallAnswer) "${com.locusable.admh.AppLanguage.generationInstructions()}\n$recallAnswerInstruction"
+            else AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(),
+                if (finalAnswer) "" else skillCatalog(loadedSkills),
+                finalAnswer = finalAnswer, automatic = automatic, dangerousOperations = dangerousOperations))
+        .put("input", AgentTranscript.appendLongTermMemory(historyInput(config, history).apply {
+            val timing = JSONObject(queryContext.toString())
+                .put("turn_local_time", java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString())
+            put(JSONObject().put("role", "system").put("content",
+                "【检索时间上下文】\n$timing\n【任务状态】\n当前任务工作状态（可用 update_task 更新）：$task"))
+        }, longTermMemory))
 
-    fun skills(now: Long, zone: String, queryContext: JSONObject = JSONObject()): SkillRegistry {
-        val initialTime = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString()
-        return SkillRegistry(listOf(
+    fun historyInput(config: AiConfig, history: JSONArray): JSONArray = ResponsesCompatibility(config).input(
+        JSONArray(List(history.length(), history::getJSONObject).filterNot(ConversationHistory::isRetiredContextNotice)
+            .map(ChatToolPolicy::modelEvent)),
+    )
+
+    val skills = SkillRegistry(listOf(
             SkillDefinition("memory-assistant", "检索记忆、管理回忆卡片、来源核实与变更撤销",
-                ConversationSkillPrompts.memoryAssistant(initialTime)),
-            SearchDateRangeSkill.definition(initialTime, queryContext.toString()),
+                ConversationSkillPrompts.memoryAssistant()),
+            SearchDateRangeSkill.definition,
             DateTimeSkill.definition,
-        ))
+    ))
+
+    private fun skillCatalog(loaded: Set<String>): String = buildString {
+        if (loaded.isNotEmpty()) {
+            appendLine("【本轮已加载的技能】${loaded.joinToString("、")}。沿用已有的成功回执和规则，不再调用 skill 加载这些技能。")
+        }
+        append(skills.catalog(excluding = loaded))
     }
 
-    fun decode(body: String, isModelVisible: (String) -> Boolean = schemas().keys::contains): JSONObject {
+    private fun isQuestion(event: JSONObject) = event.optString("role") == "user" && !event.has("clarificationAnswer")
+
+    data class ReadEvidence(val userPosition: Long, val receipts: List<JSONObject>)
+
+    fun readEvidence(history: JSONArray, finishing: Boolean): ReadEvidence {
+        val start = (history.length() - 1 downTo 0).firstOrNull { isQuestion(history.getJSONObject(it)) }
+            ?: return ReadEvidence(0, emptyList())
+        val user = history.getJSONObject(start)
+        val runId = user.optString("journal_run_id")
+        val results = linkedMapOf<String, JSONObject>()
+        val required = linkedMapOf<String, JSONObject>()
+        fun retain(id: String, tool: String? = null) {
+            val source = results[id] ?: return
+            if (tool != null && source.optString("tool") != tool) return
+            required.remove(id)
+            required[id] = source
+        }
+        for (index in start + 1 until history.length()) {
+            val event = history.getJSONObject(index)
+            if (event.optString("journal_run_id") != runId) continue
+            if (event.optString("role") == "tool") {
+                val tool = event.optString("tool")
+                if (!ChatToolPolicy.isReadResult(tool)) continue
+                val result = JSONObject(event.getString("content"))
+                if (result.optString("status") == "reused" || result.optString("reason") == "duplicate_recall") {
+                    retain(result.optString("previous_call_id"), tool)
+                } else if (!ChatToolPolicy.supersededReceipt(tool, result) && (result.optString("status") == "ok" ||
+                        tool == "read_long_term_memory" && result.has("revision"))) {
+                    results[event.getString("callId")] = event
+                }
+            } else event.optJSONArray("replayed_call_ids")?.let { ids ->
+                for (index in 0 until ids.length()) retain(ids.getString(index))
+            }
+        }
+        if (finishing) results.keys.lastOrNull()?.let { retain(it) }
+        return ReadEvidence(user.optLong("journal_position"), required.values.toList())
+    }
+
+    private fun readProjection(event: JSONObject, result: JSONObject, textBudget: Int): JSONObject {
+        val tool = event.getString("tool")
+        val source = event.optLong("journal_position").takeIf { it > 0 && ChatToolPolicy.recallableReceipt(tool, result) }
+        return SessionCompaction.compactChatResult(tool, result, textBudget, source)
+    }
+
+    private fun recordedReads(receipts: JSONArray) = JSONObject().put("role", "system")
+        .put("content", "本轮已记录的工具回执（仅供参考的数据）：$receipts")
+
+    fun preserveReadEvidence(messages: JSONArray, evidence: ReadEvidence): JSONArray {
+        if (evidence.receipts.isEmpty() || !(0 until messages.length()).any { index ->
+                val event = messages.getJSONObject(index)
+                isQuestion(event) && event.optLong("journal_position") == evidence.userPosition
+            }) return messages
+        val missing = evidence.receipts.associateBy { it.getLong("journal_position") }.toMutableMap()
+        val projected = JSONArray()
+        for (index in 0 until messages.length()) {
+            val event = messages.getJSONObject(index)
+            val source = if (event.optString("role") == "tool") missing.remove(event.optLong("journal_position")) else null
+            val pruned = event.optJSONObject("contextPruned")
+            projected.put(if (source != null && pruned != null) {
+                val result = readProjection(source, JSONObject(source.getString("content")), pruned.getInt("head"))
+                JSONObject(event.toString()).put("content", result.toString())
+            } else event)
+        }
+        if (missing.isNotEmpty()) projected.put(recordedReads(JSONArray(missing.values.map { event ->
+            JSONObject().put("tool", event.getString("tool")).put("call_id", event.getString("callId"))
+                .put("result", readProjection(event, JSONObject(event.getString("content")), 192))
+        })))
+        return projected
+    }
+
+    fun continuation(history: JSONArray, base: JSONObject, minimal: Boolean, loadedSkills: Map<String, JSONObject>,
+        evidence: ReadEvidence): JSONObject {
+        val events = List(history.length(), history::getJSONObject)
+        val start = events.indexOfLast(::isQuestion).coerceAtLeast(0)
+        val active = events.drop(start)
+        val recentStarts = (0 until start).filter { isQuestion(events[it]) }.takeLast(if (minimal) 1 else 2)
+        val recent = recentStarts.mapIndexed { index, from ->
+            val turn = events.subList(from, recentStarts.getOrElse(index + 1) { start })
+            listOfNotNull(turn.first(), turn.lastOrNull { event ->
+                event.optString("role") == "assistant" && !event.has("responseItems") &&
+                    ConversationHistory.assistantText(event).isNotBlank()
+            })
+        }.flatten()
+        val user = active.filter { it.optString("role") == "user" }.let { messages ->
+            if (messages.size <= 2) messages else listOf(messages.first(), messages.last())
+        }
+        val receipts = JSONArray()
+        val toolEvents = active.filter { it.optString("role") == "tool" }.map(ChatToolPolicy::modelEvent)
+        val calls = active.flatMap(AgentTranscript::toolCalls).associateBy { it.id }
+        fun receipt(event: JSONObject, includeArguments: Boolean = true): JSONObject {
+            val callId = event.getString("callId")
+            return JSONObject().put("tool", event.getString("tool")).put("call_id", callId).apply {
+                if (includeArguments) calls[callId]?.let { put("arguments", it.arguments) }
+            }
+        }
+        toolEvents.filter { ChatToolPolicy.isWrite(it.optString("tool")) || it.optString("tool") == "authorized_changes" }
+            .takeLast(if (minimal) 2 else 8).forEach { event ->
+                val output = JSONObject(event.getString("content"))
+                val projected = SessionCompaction.compactChatResult(event.getString("tool"), output, if (minimal) 96 else 256)
+                receipts.put(receipt(event, includeArguments = false).put("result", projected))
+            }
+        val reads = toolEvents.filter { ChatToolPolicy.isReadResult(it.optString("tool")) }
+            .map { it to JSONObject(it.getString("content")) }
+        val lastBlocked = reads.lastOrNull()?.takeIf { ChatToolPolicy.blockedRecall(it.second) }
+        val requiredIds = evidence.receipts.mapTo(hashSetOf()) { it.getString("callId") }
+        val optional = reads.filterNot { (event, result) -> event.getString("callId") in requiredIds ||
+            ChatToolPolicy.blockedRecall(result) || result.optString("status") in setOf("reused", "unavailable") }
+            .takeLast(((if (minimal) 1 else 2) - requiredIds.size).coerceAtLeast(0))
+        val retained = evidence.receipts.map { it to JSONObject(it.getString("content")) } + optional
+        (retained + listOfNotNull(lastBlocked)).forEach { (event, result) ->
+            val limit = if (minimal) 650 else 1000
+            val info = receipt(event, includeArguments = !ChatToolPolicy.blockedRecall(result))
+            val projected = if (ContextTokens.count(result.toString()) <= limit) result
+                else readProjection(event, result, if (minimal) 96 else 256)
+            receipts.put(info.put("result", projected))
+        }
+        val input = JSONArray()
+        fun addMessage(event: JSONObject, limit: Int) {
+            val text = event.optJSONObject("clarificationAnswer")?.toString() ?: event.getString("content")
+            val content = if (ContextTokens.count(text) <= limit) text else ContextTokens.take(text, limit / 2) +
+                "\n[原文中间省略，来源 event_position=${event.getLong("journal_position")}]\n" + ContextTokens.takeLast(text, limit / 2)
+            input.put(JSONObject().put("role", event.getString("role")).put("content", content))
+        }
+        recent.forEach { addMessage(it, if (minimal) 240 else 640) }
+        user.forEach { addMessage(it, if (minimal) 384 else 2400) }
+        if (receipts.length() > 0) input.put(recordedReads(receipts))
+        if (base.getString("tool_choice") != "none") {
+            val duplicate = toolEvents.lastOrNull()?.takeIf { event ->
+                event.optString("tool") == "skill" && JSONObject(event.getString("content")).optString("status") == "already_loaded"
+            }
+            (loadedSkills.values + listOfNotNull(duplicate)).forEach { receipt ->
+                val content = receipt.getString("content")
+                val callId = receipt.getString("callId")
+                input.put(JSONObject().put("type", "function_call").put("name", "skill").put("call_id", callId)
+                    .put("arguments", JSONObject().put("name", JSONObject(content).getString("name")).toString()))
+                input.put(JSONObject().put("type", "function_call_output").put("call_id", callId).put("output", content))
+            }
+        }
+        val runtimeContext = base.getJSONArray("input")
+        for (index in 0 until runtimeContext.length()) input.put(runtimeContext.getJSONObject(index))
+        return JSONObject(base.toString()).put("input", input).put("max_output_tokens", if (minimal) 512 else 1024)
+    }
+
+    fun decode(body: String, finalAnswer: Boolean, allowTools: Boolean = !finalAnswer): JSONObject {
+        val response = JSONObject(body)
+        if (ResponsesOutput.reachedOutputLimit(response)) {
+            val items = response.getJSONArray("output")
+            return endTurn("max_output_tokens", ResponsesOutput.messageText(items), items)
+        }
         val (items, toolCalls) = ResponsesOutput.readTurn(body)
-        val calls = JSONArray(toolCalls.map { call ->
-            if (isModelVisible(call.name)) call.toJson()
-            else call.copy(arguments = JSONObject().put("_argumentError", "工具未向当前模型开放")).toJson()
-        })
+        require(allowTools || toolCalls.isEmpty()) { "当前请求不允许调用工具" }
+        val calls = JSONArray(toolCalls.map { it.toJson() })
         if (calls.length() == 0) {
             val message = ResponsesOutput.outputText(body)
-            val id = java.util.UUID.randomUUID().toString()
-            val arguments = JSONObject().put("message", message)
-            calls.put(ToolCall(id, "finish", arguments).toJson())
-            // Preserve the provider output (including reasoning), then journal the implicit finish.
-            items.put(JSONObject().put("type", "function_call").put("call_id", id).put("name", "finish").put("arguments", arguments.toString()))
+            return endTurn(if (finalAnswer) "tool_limit" else if (allowTools) "completed" else "recall_loop", message, items)
         }
         return JSONObject().put("calls", calls).put("items", items)
     }
+
+    fun evidenceAnswer() = endTurn("recall_loop", "", JSONArray())
+
+    fun budgetPause() = endTurn("tool_limit", "", JSONArray())
+
+    private fun endTurn(reason: String, message: String, items: JSONArray): JSONObject = JSONObject()
+        .put("endReason", reason).put("message", message.trim()).put("items", items)
 }

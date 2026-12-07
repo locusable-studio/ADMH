@@ -12,9 +12,8 @@ import android.view.View
 import com.locusable.admh.data.settings.ChatHapticsPreferences
 
 @Suppress("DEPRECATION")
-internal fun vibrateChatFeedback(view: View, durationMillis: Long) {
+internal fun vibrateChatFeedback(context: Context, view: View, durationMillis: Long) {
     if (!view.hasWindowFocus()) return
-    val context: Context = view.context
     if (!ChatHapticsPreferences.enabled(context)) return
     if (Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 0) == 0) return
 

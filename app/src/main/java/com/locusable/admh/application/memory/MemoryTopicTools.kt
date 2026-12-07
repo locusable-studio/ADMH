@@ -1,13 +1,24 @@
 package com.locusable.admh.application.memory
 
-import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.memory.MemoryTopics
 import com.locusable.admh.data.memory.TopicVectors
 
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.domain.memory.MemoryTopic
+import com.locusable.admh.domain.query.QueryWindow
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal data class TopicSearchPage(val query: String, val range: QueryWindow) {
+    init { require(query.length <= 300) }
+
+    fun reuseKey(db: SQLiteDatabase, inputCount: Int): String {
+        val generation = db.rawQuery("SELECT generation FROM topic_search_generation", null).use {
+            check(it.moveToFirst()); it.getLong(0)
+        }
+        return JSONArray(listOf(inputCount, generation, TopicVectors.VERSION, query, range.after, range.before)).toString()
+    }
+}
 
 internal object MemoryTopicTools {
     private fun metadata(db: SQLiteDatabase, topic: MemoryTopic): JSONObject {
@@ -47,17 +58,21 @@ internal object MemoryTopicTools {
             .put("has_more", ids.size > limit).put("next_offset", offset + minOf(limit, ids.size))
     }
 
-    fun read(db: SQLiteDatabase, id: String, offset: Int, limit: Int): JSONObject {
-        require(offset in 0..100_000 && limit in 1..100)
-        val topic = checkNotNull(MemoryTopics.topic(db, id)) { "主题组不存在" }
-        val rows = db.rawQuery("""
-            SELECT m.id FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id
-            WHERE s.topic_id=? ORDER BY m.started_at,m.rowid LIMIT ? OFFSET ?
-        """.trimIndent(), arrayOf(id, (limit + 1).toString(), offset.toString())).use { c ->
-            buildList { while (c.moveToNext()) add(checkNotNull(MemoryStore.read(db, c.getString(0)))) }
+    private const val CHAT_SEARCH_LIMIT = 10
+
+    fun candidates(db: SQLiteDatabase, page: TopicSearchPage, vector: FloatArray?): JSONObject =
+        search(db, page.query, page.range.after, page.range.before, 0, CHAT_SEARCH_LIMIT, vector).apply {
+            put("query", page.query).put("more_matches", remove("has_more"))
+            remove("next_offset")
+            val topics = getJSONArray("topics")
+            for (index in 0 until topics.length()) {
+                val topic = topics.getJSONObject(index)
+                val summary = topic.getString("summary")
+                val excerpt = com.locusable.admh.agent.ContextTokens.take(summary, 120)
+                if (excerpt != summary) topic.put("summary", excerpt).put("summary_truncated", true)
+            }
         }
-        return metadata(db, topic).put("status", "ok")
-            .put("memories", JSONArray(rows.take(limit).map { it.json(false) }))
-            .put("has_more", rows.size > limit).put("next_offset", offset + minOf(limit, rows.size))
-    }
+
+    fun read(db: SQLiteDatabase, id: String): JSONObject =
+        metadata(db, checkNotNull(MemoryTopics.topic(db, id)) { "主题组不存在" }).put("status", "ok")
 }

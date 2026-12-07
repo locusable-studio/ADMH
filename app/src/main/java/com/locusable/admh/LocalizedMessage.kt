@@ -8,6 +8,7 @@ internal fun localizedMessage(value: String): String = when (value) {
     "连接超时，请稍后重试" -> appText(R.string.connection_timeout)
     "网络连接失败，请检查服务地址和网络" -> appText(R.string.network_error)
     "响应格式异常，请确认服务支持所选接口" -> appText(R.string.response_error)
+    "记忆整理失败，待处理批次已保留。" -> appText(R.string.memory_queue_failed)
     "服务地址格式不正确" -> appText(R.string.invalid_url)
     "请输入不含账号、查询参数的 HTTPS 服务地址" -> appText(R.string.https_required)
     "请填写有效的 API 密钥" -> appText(R.string.invalid_key)

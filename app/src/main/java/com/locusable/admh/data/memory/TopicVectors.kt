@@ -8,7 +8,7 @@ import com.locusable.admh.symbols.EmbeddingModelStore
 import java.nio.ByteBuffer
 
 internal object TopicVectors {
-    private const val VERSION = "topic-v1:" + EmbeddingModelStore.VERSION
+    const val VERSION = "topic-v1:" + EmbeddingModelStore.VERSION
     private const val TEXT = """coalesce(nullif(trim(coalesce(nullif(t.title,''),t.provisional_title) || char(10) || t.summary, char(10) || ' '),''),
         (SELECT substr(m.text,1,2000) FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id
          WHERE s.topic_id=t.id ORDER BY m.started_at,m.id LIMIT 1),'')"""
@@ -38,6 +38,11 @@ internal object TopicVectors {
                 arrayOf(VERSION, source.text, bytes, source.id, source.text))
         }
     }
+
+    fun hasCandidates(db: SQLiteDatabase, after: Long, before: Long): Boolean = db.rawQuery("""
+        SELECT 1 FROM memory_topic t JOIN topic_vector v ON $CURRENT
+        WHERE t.started_at<? AND t.ended_at>=? LIMIT 1
+    """.trimIndent(), arrayOf(VERSION, before.toString(), after.toString())).use { it.moveToFirst() }
 
     fun ranked(db: SQLiteDatabase, vector: FloatArray, after: Long, before: Long): List<String> =
         db.rawQuery("""SELECT t.id,v.embedding FROM memory_topic t JOIN topic_vector v ON $CURRENT

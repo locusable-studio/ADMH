@@ -1,10 +1,10 @@
 package com.locusable.admh.symbols
 
 import android.content.Context
+import com.locusable.admh.R
+import com.locusable.admh.data.AppStorage
+import com.locusable.admh.data.ModelDownload
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +17,7 @@ internal sealed interface EmbeddingModelState {
 }
 
 internal class EmbeddingModelStore internal constructor(context: Context) {
-    private val directory = com.locusable.admh.data.AppStorage.directory(context, "models/embedding")
+    private val directory = AppStorage.path(context, "models/embedding")
     val model = File(directory, "model.onnx")
     val tokenizer = File(directory, "sentencepiece.model")
     private val marker = File(directory, "verified-v1")
@@ -36,63 +36,28 @@ internal class EmbeddingModelStore internal constructor(context: Context) {
         mutableState.value = EmbeddingModelState.Downloading(0)
         job = scope.launch {
             try {
-                check(directory.mkdirs() || directory.isDirectory) { "无法创建模型目录" }
+                ModelDownload.requireDirectory(directory)
                 if (!updateAvailable) marker.delete()
-                check(directory.usableSpace > SIZE + 16 * 1024 * 1024) { "请预留至少 140 MB 存储空间" }
+                ModelDownload.requireSpace(directory, SIZE + 16 * 1024 * 1024, R.string.embedding_space_error)
                 var completed = 0L
                 for (spec in FILES) {
                     val target = File(directory, spec.name)
-                    val partial = File(directory, spec.name + ".part")
-                    val connection = (URL(spec.url).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 30_000
-                        readTimeout = 15_000
-                        setRequestProperty("Accept-Encoding", "identity")
+                    ModelDownload.file(spec.url, target, spec.size, spec.sha256, readTimeout = 15_000) { received ->
+                        mutableState.value = EmbeddingModelState.Downloading(completed + received)
                     }
-                    try {
-                        check(connection.responseCode == 200) { "模型下载失败，请稍后重试" }
-                        val digest = MessageDigest.getInstance("SHA-256")
-                        var received = 0L
-                        var reported = 0L
-                        connection.inputStream.use { input ->
-                            partial.outputStream().buffered().use { output ->
-                                val buffer = ByteArray(64 * 1024)
-                                while (true) {
-                                    ensureActive()
-                                    val count = input.read(buffer)
-                                    if (count < 0) break
-                                    received += count
-                                    check(received <= spec.size) { "模型文件大小不符" }
-                                    output.write(buffer, 0, count)
-                                    digest.update(buffer, 0, count)
-                                    if (received - reported >= 256 * 1024) {
-                                        mutableState.value = EmbeddingModelState.Downloading(completed + received)
-                                        reported = received
-                                    }
-                                }
-                            }
-                        }
-                        check(received == spec.size && digest.digest().joinToString("") { "%02x".format(it) } == spec.sha256) {
-                            "模型校验失败，请重试"
-                        }
-                        ensureActive()
-                        check(partial.renameTo(target)) { "无法保存模型" }
-                        completed += received
-                    } finally {
-                        connection.disconnect()
-                        partial.delete()
-                    }
+                    completed += spec.size
                 }
                 ensureActive()
-                marker.writeText(VERSION)
+                ModelDownload.writeVersion(marker, VERSION)
                 installedVersion = VERSION
                 mutableState.value = EmbeddingModelState.Ready
             } catch (error: CancellationException) {
                 clearIncompleteFiles()
                 mutableState.value = EmbeddingModelState.Missing
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 clearIncompleteFiles()
-                mutableState.value = EmbeddingModelState.Failed("未能下载完整模型，请检查网络和剩余空间后重试")
+                mutableState.value = EmbeddingModelState.Failed(ModelDownload.message("MiniLM", error))
             }
         }
     }

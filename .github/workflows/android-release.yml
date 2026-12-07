@@ -1,0 +1,149 @@
+name: Android release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: admh-android-release
+  queue: max
+
+jobs:
+  release:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo '::error::Release tags must use vX.Y.Z.'
+            exit 1
+          fi
+          git init -q .
+          git -c credential.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' \
+            fetch --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
+          commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+          if [[ "$commit" != "$GITHUB_SHA" && "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]]; then
+            echo '::error::The release tag changed after the workflow was triggered.'
+            exit 1
+          fi
+          git checkout -q --detach "$commit"
+          printf 'RELEASE_COMMIT=%s\n' "$commit" >> "$GITHUB_ENV"
+      - name: Validate release version
+        run: |
+          version=$(sed -nE 's/^[[:space:]]*versionName = "([0-9.]+)"$/\1/p' app/build.gradle.kts)
+          code=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts)
+          if [[ "$GITHUB_REF_NAME" != "v$version" || ! "$code" =~ ^[1-9][0-9]*$ ]]; then
+            echo '::error::The tag must match versionName and versionCode must be positive.'
+            exit 1
+          fi
+          if ! grep -Fq ">$version</text>" assets/badges/version.svg; then
+            echo '::error::The version badge must match versionName.'
+            exit 1
+          fi
+          if [[ ! -s ".github/release-notes/$GITHUB_REF_NAME.md" ]]; then
+            echo '::error::The tagged commit must include non-empty release notes for this version.'
+            exit 1
+          fi
+          printf 'RELEASE_VERSION=%s\nRELEASE_CODE=%s\n' "$version" "$code" >> "$GITHUB_ENV"
+      - name: Build the release APK
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:?JDK 17 is required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager" ]]; then
+            sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n 1)
+          fi
+          if [[ ! -x "$sdkmanager" ]]; then
+            echo '::error::Android SDK command-line tools were not found.'
+            exit 1
+          fi
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --install 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+          ADMH_SIGNING_DIR="$RUNNER_TEMP/admh-unsigned" ./gradlew --no-daemon :app:assembleRelease
+      - name: Sign and verify the release APK
+        env:
+          ADMH_RELEASE_KEYSTORE: ${{ secrets.ADMH_RELEASE_KEYSTORE }}
+          ADMH_RELEASE_STORE_PASSWORD: ${{ secrets.ADMH_RELEASE_STORE_PASSWORD }}
+          ADMH_RELEASE_KEY_ALIAS: ${{ secrets.ADMH_RELEASE_KEY_ALIAS }}
+          ADMH_RELEASE_KEY_PASSWORD: ${{ secrets.ADMH_RELEASE_KEY_PASSWORD }}
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:?JDK 17 is required}"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          : "${ADMH_RELEASE_KEYSTORE:?ADMH_RELEASE_KEYSTORE is required}"
+          : "${ADMH_RELEASE_STORE_PASSWORD:?ADMH_RELEASE_STORE_PASSWORD is required}"
+          : "${ADMH_RELEASE_KEY_ALIAS:?ADMH_RELEASE_KEY_ALIAS is required}"
+          : "${ADMH_RELEASE_KEY_PASSWORD:?ADMH_RELEASE_KEY_PASSWORD is required}"
+          keystore=$(mktemp)
+          trap 'rm -f -- "$keystore"' EXIT
+          printf '%s' "$ADMH_RELEASE_KEYSTORE" | base64 --decode > "$keystore"
+          mkdir -p dist
+          apk="dist/ADMH-$RELEASE_VERSION.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$ADMH_RELEASE_KEY_ALIAS" \
+            --ks-pass env:ADMH_RELEASE_STORE_PASSWORD --key-pass env:ADMH_RELEASE_KEY_PASSWORD \
+            --v4-signing-enabled false --out "$apk" app/build/outputs/apk/release/app-release-unsigned.apk
+          certificate=$("$tools/apksigner" verify --print-certs "$apk" | sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: //p')
+          if [[ "$certificate" != 78bf51fe89dd58aec4872544f6affd456dcc2532909be9c2e9f227261b31efb3 ]]; then
+            echo '::error::The APK was not signed with the existing ADMH release certificate.'
+            exit 1
+          fi
+          badging=$("$tools/aapt" dump badging "$apk")
+          grep -Fq "package: name='com.locusable.admh' versionCode='$RELEASE_CODE' versionName='$RELEASE_VERSION'" <<< "$badging"
+          if grep -q '^application-debuggable' <<< "$badging"; then
+            echo '::error::Refusing to publish a debuggable APK.'
+            exit 1
+          fi
+          test "$(stat -c %s "$apk")" -le "$((128 * 1024 * 1024))"
+          sha256=$(sha256sum "$apk" | cut -d ' ' -f 1)
+          apk_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/ADMH-$RELEASE_VERSION.apk"
+          jq -n --argjson versionCode "$RELEASE_CODE" --arg versionName "$RELEASE_VERSION" \
+            --arg apkUrl "$apk_url" --arg sha256 "$sha256" \
+            '{versionCode: $versionCode, versionName: $versionName, apkUrl: $apkUrl, sha256: $sha256}' > dist/update.json
+      - name: Publish the tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          verify_tag() {
+            refs=$(git -c credential.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' \
+              ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF" "$GITHUB_REF^{}")
+            remote_commit=$(awk -v ref="$GITHUB_REF" '$2==ref { tag=$1 } $2==ref "^{}" { peeled=$1 } END { print peeled ? peeled : tag }' <<< "$refs")
+            if [[ "$remote_commit" != "$RELEASE_COMMIT" ]]; then
+              echo '::error::The release tag no longer points to the built commit.'
+              exit 1
+            fi
+          }
+          verify_version() {
+            local response tag code
+            if response=$(gh api --include "repos/$GITHUB_REPOSITORY/releases/latest" 2>/dev/null); then
+              tag=$(sed '1,/^[[:space:]]*$/d' <<< "$response" | jq -er '.tag_name | select(type == "string" and test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))')
+              code=$(gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern update.json --output - |
+                jq -er '.versionCode | select(type == "number" and . > 0 and . <= 2100000000 and floor == .)')
+              if (( RELEASE_CODE <= code )); then
+                echo '::error::versionCode must exceed the current Latest release.'
+                exit 1
+              fi
+            elif ! grep -Eq '^HTTP/[^ ]+ 404([[:space:]]|$)' <<< "$response"; then
+              echo '::error::Could not verify the current Latest release.'
+              exit 1
+            fi
+          }
+
+          verify_tag
+          verify_version
+          gh release create "$GITHUB_REF_NAME" "dist/ADMH-$RELEASE_VERSION.apk" dist/update.json \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "ADMH $RELEASE_VERSION" \
+            --notes-file ".github/release-notes/$GITHUB_REF_NAME.md"
+          verify_version
+          verify_tag
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

@@ -1,0 +1,12 @@
+<resources>
+    <string name="widget_topics">ADMH 主题</string>
+    <string name="widget_recollections">ADMH 回忆</string>
+    <string name="widget_topics_description">浏览今天生成的主题，点按打开详情。</string>
+    <string name="widget_recollections_description">浏览今天保存的回忆，点按打开卡片。</string>
+    <string name="widget_topics_sample_one">周末安排</string>
+    <string name="widget_topics_sample_two">项目讨论</string>
+    <string name="widget_recollections_sample_one">待归还的书</string>
+    <string name="widget_recollections_sample_two">下次出游的想法</string>
+    <string name="widget_topics_empty">今天暂无主题</string>
+    <string name="widget_recollections_empty">今天暂无回忆</string>
+</resources>

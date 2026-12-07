@@ -1,5 +1,6 @@
 package com.locusable.admh.ai
 
+import com.locusable.admh.agent.ContextTokens
 import java.net.URI
 
 enum class AiProfile(val fileName: String, val title: String, val defaultUrl: String, val endpointPath: String) {
@@ -30,6 +31,10 @@ class AiConfig(val baseUrl: String = "https://api.openai.com/v1", val apiKey: St
             else -> "$base/${profile.endpointPath}"
         }
     }
+    internal fun chatContextWindow(): Int = if (AiProvider.from(this) == AiProvider.OPENAI && model.trim() in setOf(
+            "gpt-4o", "gpt-4.1", "gpt-4.1-mini", "gpt-5", "gpt-5-mini", "gpt-5.4", "gpt-5.4-mini", "gpt-5.5",
+        )) ContextTokens.CONTEXT_WINDOW else 32_000
+
     fun validate(profile: AiProfile = AiProfile.GENERAL) {
         endpoint(profile)
         require(apiKey.isNotBlank() && apiKey.none { it == '\r' || it == '\n' }) { "请填写有效的 API 密钥" }

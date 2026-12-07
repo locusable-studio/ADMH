@@ -4,7 +4,6 @@ import com.locusable.admh.application.agent.SkillTool
 
 
 import com.locusable.admh.agent.*
-import com.locusable.admh.domain.conversation.ConversationLimit
 import com.locusable.admh.domain.memory.CardMemory
 import com.locusable.admh.tools.ToolValidationException
 import com.locusable.admh.application.agent.runResultTool
@@ -24,7 +23,6 @@ internal class IntakeAgent(
     suspend fun run(source: String, messages: JSONArray? = null, authorized: List<JSONObject>? = null): List<JSONObject> {
         val history = messages?.let { JSONArray(it.toString()) }
             ?: JSONArray().put(JSONObject().put("role", "user").put("content", source))
-        require(ConversationLimit.userTurns(history) <= ConversationLimit.MAX_TURNS) { "会话超过10轮，请开启新会话" }
         val skills = IntakeSkills.registry()
         val drafts = mutableListOf<JSONObject>()
         var searches = 0
@@ -186,7 +184,9 @@ internal class IntakeAgent(
             dispatch(JSONObject(call.arguments.toString()).put("tool", call.name))
         }
         skills.publish(history)
-        return runToolSession(history, next = { next(SessionHistory.project(it, "committed=$committed, staged=${drafts.size}")) }, checkpoint = { events ->
+        return runToolSession(history, tools = tools, next = {
+            ToolDecision.command(next(SessionHistory.project(it, "committed=$committed, staged=${drafts.size}")), tools.schemas())
+        }, checkpoint = { events ->
             if (events.length() > 0) events.getJSONObject(events.length() - 1).put("intake_state", snapshot())
             checkpoint(events)
         }, turnStart = lastUser + 1, completion = SessionCompletion(
@@ -197,6 +197,6 @@ internal class IntakeAgent(
             },
         ), onToolError = { drafts.clear() }, onText = {
             executed?.also { complete?.invoke(it) }
-        }, execute = tools::execute)
+        })
     }
 }

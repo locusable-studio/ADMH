@@ -6,6 +6,8 @@ internal data class ConversationMessage(val text: String, val fromUser: Boolean,
     val references: List<com.locusable.admh.domain.conversation.NoteReference> = emptyList(), val key: String = "",
     val at: Long = 0L, val reasoningSummary: String = "", val toolSteps: List<ConversationToolStep> = emptyList(), val processId: String = "")
 
+internal fun userTurnKey(turnId: String) = "turn:$turnId"
+
 internal data class ClarificationQuestion(val question: String, val detail: String = "", val options: List<String> = emptyList(),
     val multiple: Boolean = false)
 internal data class ClarificationPrompt(val id: String, val options: List<String>,
@@ -29,4 +31,5 @@ internal data class AssistantContentState(
     val hasOlderMessages: Boolean = false,
     val clarification: ClarificationPrompt? = null,
     val completedReplyTo: Long? = null,
+    val canResume: Boolean = false,
 )

@@ -17,7 +17,6 @@ import com.locusable.admh.data.index.ContentVectors
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.authorization.ConfirmationSession
 import com.locusable.admh.domain.card.CardRecord
-import com.locusable.admh.domain.conversation.ConversationLimit
 import com.locusable.admh.domain.text.hasTranscriptContent
 import com.locusable.admh.reminders.ReminderManager
 import java.io.File
@@ -57,26 +56,28 @@ internal object CardRepository {
     }
 
     suspend fun save(context: Context, samples: FloatArray, text: String, stableId: String? = null, aiReady: Boolean = true,
-        conversationHistory: String? = null, harness: Boolean = false, typedInput: Boolean = false): String? = withContext(Dispatchers.IO) {
+        conversationHistory: String? = null, harness: Boolean = false, typedInput: Boolean = false,
+    ): String? = withContext(Dispatchers.IO) {
         mutex.withLock {
         if (if (typedInput) text.isBlank() else !hasTranscriptContent(text)) return@withLock null
         require(samples.isNotEmpty()) { "录音为空" }
         val id = stableId ?: "${System.currentTimeMillis()}-${UUID.randomUUID()}"
         require(validId(id))
         if (read(context, id) != null) return@withLock id
-        if (!harness) ConversationLimit.requireRoom(ConversationLimit.userTurns(conversationHistory?.let { org.json.JSONArray(it) }))
         saveText(context, id, text.trim(), samples.size / 16, aiReady, conversationHistory, harness)
         id
         }
     }
 
-    private suspend fun saveText(context: Context, id: String, text: String, durationMillis: Int, aiReady: Boolean, conversationHistory: String?, harness: Boolean) = withContext(Dispatchers.IO) {
+    private suspend fun saveText(context: Context, id: String, text: String, durationMillis: Int, aiReady: Boolean,
+        conversationHistory: String?, harness: Boolean,
+    ) = withContext(Dispatchers.IO) {
         val record = JSONObject().put("id", id).put("text", text)
             .put("createdAt", id.substringBefore('-').toLong())
             .put("durationMillis", durationMillis)
             .put("schemaVersion", 1).put("confirmationSession", ConfirmationSession.current).put("vectorEligible", true).put("category", "pending").put("aiState", if (aiReady) "pending" else "awaiting_model")
             .put("revision", 0).put("zoneId", java.time.ZoneId.systemDefault().id)
-        if (harness) record.put("harnessSessionId", com.locusable.admh.data.session.SessionStore.sessionLocked(context))
+        if (harness) record.put("harnessSessionId", SessionStore.sessionLocked(context))
         else if (conversationHistory != null) record.put("conversationHistory", org.json.JSONArray(conversationHistory))
         persist(context, id, record)
         markChanged(context, id)

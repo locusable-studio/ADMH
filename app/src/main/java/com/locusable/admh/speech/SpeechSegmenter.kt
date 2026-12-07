@@ -11,6 +11,7 @@ internal class SpeechSegmenter(
     private val probability: (FloatArray) -> Float,
     private val initialSilenceSamples: Int = 80_000,
     private val release: () -> Unit = {},
+    private val resetModel: () -> Unit = {},
 ) : java.io.Closeable {
     private val window = FloatArray(512)
     private var processed = 0
@@ -22,6 +23,8 @@ internal class SpeechSegmenter(
     private var confirmed = false
     private var finished = false
     private var closed = false
+
+    val speechStart: Int? get() = firstVoice.takeIf { it >= 0 }
 
     val shouldFinishRecording: Boolean
         get() = !active && if (lastVoiceEnd > 0) availableSamples - lastVoiceEnd >= 19_200
@@ -52,6 +55,20 @@ internal class SpeechSegmenter(
         return if (firstVoice < 0) null else SpeechSegment(firstVoice, minOf(available, lastVoiceEnd + 3200))
     }
 
+    /** Starts another independent window without recreating the native model. */
+    fun reset() {
+        check(!closed)
+        resetModel()
+        processed = 0
+        availableSamples = 0
+        firstVoice = -1
+        lastVoiceEnd = 0
+        speechRun = 0
+        active = false
+        confirmed = false
+        finished = false
+    }
+
     override fun close() {
         if (!closed) {
             closed = true
@@ -64,7 +81,7 @@ internal class SpeechSegmenter(
             val vad = Vad(context.assets, VadModelConfig(
                 sileroVadModelConfig = SileroVadModelConfig(model = "silero_vad.onnx", windowSize = 512),
                 sampleRate = 16_000, numThreads = 1, provider = "cpu"))
-            return SpeechSegmenter(vad::compute, initialSilenceSamples, vad::release)
+            return SpeechSegmenter(vad::compute, initialSilenceSamples, vad::release, vad::reset)
         }
     }
 }

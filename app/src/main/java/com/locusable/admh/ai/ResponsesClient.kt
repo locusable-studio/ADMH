@@ -6,15 +6,32 @@ import com.locusable.admh.tools.JsonSchema
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
 
 internal class AiHttpException(val status: Int, message: String, val code: String = "") : ModelCallException(message)
 
-internal class RequestContextLimitException : ModelCallException("请求超过 128,000 tokens 的上下文预算")
+internal class RequestContextLimitException : ModelCallException("请求超过本地上下文预算（${ContextTokens.CONTEXT_WINDOW} tokens）")
+
+internal class BackgroundNetwork(val connectivity: android.net.ConnectivityManager) :
+    kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<BackgroundNetwork>
+}
+
+internal class AiTransportException(cause: java.io.IOException, val endpoint: String, val started: Long) :
+    java.io.IOException(cause.message, cause)
 
 object ResponsesClient {
+    private val successfulRequest = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, Long>?>(null)
+
+    internal suspend fun awaitRecovery(error: AiTransportException) {
+        kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+            successfulRequest.first { it != null && it.first == error.endpoint && it.second >= error.started }
+        }
+    }
+
     internal fun testRequest(config: AiConfig): JSONObject = JSONObject()
         .put("_usage_purpose", "connection_test")
         .put("model", config.model.trim()).put("store", false)
@@ -47,7 +64,8 @@ object ResponsesClient {
         JSONObject(request.toString()).apply {
             remove("_usage_purpose")
             val reasoning = optJSONObject("reasoning") ?: JSONObject()
-            put("reasoning", reasoning.put("effort", "low"))
+            if (!reasoning.has("effort")) reasoning.put("effort", "low")
+            put("reasoning", reasoning)
         }
 
     internal suspend fun request(config: AiConfig, profile: AiProfile, request: JSONObject): String =
@@ -62,8 +80,14 @@ object ResponsesClient {
         config: AiConfig, profile: AiProfile, request: JSONObject, onText: ((String) -> Unit)? = null,
         onReasoning: ((JSONObject) -> Unit)? = null,
     ): String = suspendCancellableCoroutine { continuation ->
+        val background = continuation.context[BackgroundNetwork]
+        if (background != null && background.connectivity.activeNetwork == null) {
+            throw java.net.UnknownHostException("设备离线")
+        }
         config.validate(profile)
-        val connection = URL(config.endpoint(profile)).openConnection() as HttpURLConnection
+        val endpoint = config.endpoint(profile)
+        val started = android.os.SystemClock.elapsedRealtimeNanos()
+        val connection = URL(endpoint).openConnection() as HttpURLConnection
         continuation.invokeOnCancellation {
             Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable { connection.disconnect() })
         }
@@ -82,8 +106,7 @@ object ResponsesClient {
                 val body = requestBody(request)
                 if (onText != null) body.put("stream", true)
                 val serialized = body.toString()
-                val outputBudget = body.optInt("max_output_tokens", ContextTokens.DEFAULT_TASK_OUTPUT_TOKENS)
-                if (ContextTokens.request(body, serialized) + outputBudget > ContextTokens.CONTEXT_WINDOW) {
+                if (ContextTokens.exceedsBudget(body, serialized)) {
                     throw RequestContextLimitException()
                 }
                 val bytes = serialized.toByteArray(Charsets.UTF_8)
@@ -133,11 +156,17 @@ object ResponsesClient {
                         .decode(java.nio.ByteBuffer.wrap(output.toByteArray())).toString()
                 }
                 response = runCatching { JSONObject(result) }.getOrNull()
+                val failureCode = response?.optJSONObject("error")?.optString("code")
+                if (failureCode == "context_length_exceeded") throw AiHttpException(400, "模型上下文超出限制", failureCode)
+                successfulRequest.value = endpoint to android.os.SystemClock.elapsedRealtimeNanos()
                 ResponseUsage.record(request, response)
                 continuation.resumeWith(Result.success(result))
             } catch (error: Throwable) {
                 if (error !is RequestContextLimitException) ResponseUsage.record(request, response, error)
-                continuation.resumeWith(Result.failure(error))
+                val failure = if (error is java.io.IOException && continuation.context[BackgroundNetwork] != null) {
+                    AiTransportException(error, endpoint, started)
+                } else error
+                continuation.resumeWith(Result.failure(failure))
             } finally { connection.disconnect() }
         })
     }

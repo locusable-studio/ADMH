@@ -7,5 +7,6 @@ internal object AgentLoop {
         journal: SessionJournal<Turn, Pending>,
         next: suspend (JSONArray) -> Turn,
         shouldContinue: suspend (completedSteps: Int) -> Boolean = { true },
-    ): Agent = ReactLoopAgent(journal, next, shouldContinue)
+        stepLimit: Int = 50,
+    ): Agent = ReactLoopAgent(journal, next, shouldContinue, stepLimit)
 }

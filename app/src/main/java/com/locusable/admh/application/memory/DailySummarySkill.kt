@@ -2,7 +2,6 @@ package com.locusable.admh.application.memory
 
 
 import com.locusable.admh.domain.memory.MEMORY_REQUESTS_PER_BATCH
-import com.locusable.admh.AppLanguage
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.ai.ResponsesClient
@@ -33,7 +32,7 @@ internal object DailySummarySkill {
                         row.audioTags?.let { put("emotion", it.emotion).put("event", it.event) }
                     }
             })).toString()))
-        val skill = StructuredResultTool("summarize_day", MemorySkillPrompts.dailySummary(AppLanguage.generationInstructions()), schema) { result ->
+        val skill = StructuredResultTool("summarize_day", MemorySkillPrompts.dailySummary(), schema) { result ->
             result.also { com.locusable.admh.domain.memory.DailySummaryValidation.validate(batch, it) }
         }
         return runTaskAgent(config, input, skill,

@@ -10,8 +10,13 @@ import com.locusable.admh.domain.memory.MemoryTimelineEntry
 import com.locusable.admh.domain.memory.MemoryTopic
 import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_ROWS
 import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_CHARACTERS
+import com.locusable.admh.domain.memory.TOPIC_CONTINUATION_LIMIT
 import com.locusable.admh.domain.memory.TOPIC_SILENCE_MILLIS
 import com.locusable.admh.domain.memory.TopicBatch
+import com.locusable.admh.domain.memory.TopicContinuation
+import java.time.Instant
+import java.time.ZoneId
+import com.locusable.admh.domain.memory.deferredTailStart
 import com.locusable.admh.domain.memory.TopicDraft
 import com.locusable.admh.domain.memory.isSingleCharacterMemory
 import com.locusable.admh.domain.memory.validateTopicDrafts
@@ -41,6 +46,10 @@ internal fun SQLiteDatabase.createStandaloneRegroupProtection() {
     """.trimIndent())
 }
 
+internal fun SQLiteDatabase.createDeferredTopicTail() {
+    execSQL("CREATE TABLE memory_topic_deferred_tail (id INTEGER PRIMARY KEY CHECK(id=1), sources TEXT NOT NULL)")
+}
+
 internal fun SQLiteDatabase.createMemoryTopics() {
     execSQL("CREATE TABLE memory_topic (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, revision INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0, provisional_title TEXT NOT NULL DEFAULT '')")
     execSQL("CREATE INDEX memory_topic_time ON memory_topic(started_at, id)")
@@ -66,7 +75,7 @@ internal object MemoryTopics {
 
     suspend fun commitRegroup(context: Context, original: MemoryTopic, rows: List<MemorySegment>, drafts: List<TopicDraft>) {
         require(drafts.size >= 2)
-        validateTopicDrafts(TopicBatch(rows, null, emptyList()), drafts)
+        validateTopicDrafts(TopicBatch(rows), drafts)
         SessionStore.locked(context) { db -> db.inTransaction {
             check(original.closed && topic(this, original.id) == original)
             check(sourceIds(this, original.id) == rows.map { it.id })
@@ -128,31 +137,34 @@ internal object MemoryTopics {
             endsAtSilence = cutoff - maxOf(coveredThrough, db.latestDialogueEnd(cutoff) ?: coveredThrough) >= TOPIC_SILENCE_MILLIS
         }
         val first = selected.first()
-        val candidate = db.rawQuery("SELECT id FROM memory_topic ORDER BY started_at DESC,id DESC LIMIT 1", null).use {
-            if(it.moveToFirst()) topic(db,it.getString(0)) else null
-        }?.takeIf { !startsAfterSilence && !it.closed && java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() == firstDay }
-        fun evidenceRows(order: String, limit: Int): List<MemorySegment> {
-            if (candidate == null) return emptyList()
-            return db.rawQuery(
-                "SELECT m.id FROM ambient_memory m JOIN memory_topic_source s ON s.memory_id=m.id WHERE s.topic_id=? ORDER BY m.started_at $order,m.rowid $order LIMIT ?",
-                arrayOf(candidate.id, limit.toString())).use { c ->
-                buildList { while (c.moveToNext()) add(checkNotNull(MemoryStore.read(db, c.getString(0)))) }
+        val dayStart = firstDay.atStartOfDay(zone).toInstant().toEpochMilli()
+        val recentTopics = if (startsAfterSilence) emptyList() else db.rawQuery("""
+            SELECT id FROM memory_topic
+            WHERE closed=0 AND started_at>=? AND started_at<=? AND ended_at>?
+            ORDER BY ended_at DESC,started_at DESC,id DESC LIMIT ?
+        """.trimIndent(), arrayOf(dayStart.toString(), first.startedAt.toString(),
+            (first.startedAt - TOPIC_SILENCE_MILLIS).toString(), TOPIC_CONTINUATION_LIMIT.toString())).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val candidate = checkNotNull(topic(db, cursor.getString(0)))
+                    val leading = db.topicEvidence(candidate.id, "ASC", 3)
+                    val recent = db.topicEvidence(candidate.id, "DESC", 12).asReversed()
+                    if (recent.last().startedAt <= first.startedAt) {
+                        add(TopicContinuation(candidate, (leading + recent).distinctBy { it.id }))
+                    }
+                }
             }
         }
-        val recent = evidenceRows("DESC", 12).reversed()
-                val previous = candidate?.takeIf {
-            first.startedAt >= (recent.lastOrNull()?.startedAt ?: it.endedAt) &&
-                first.startedAt - it.endedAt < TOPIC_SILENCE_MILLIS
-        }
+        val earliestTail = recentTopics.minByOrNull { it.evidence.last().startedAt }?.evidence?.last()
         fun interveningRows(newestFirst: Boolean, limit: Int): List<MemorySegment> {
-            if (previous == null || recent.isEmpty()) return emptyList()
+            if (earliestTail == null) return emptyList()
             val order = if (newestFirst) "DESC" else "ASC"
             return db.rawQuery("""
                 SELECT m.id FROM ambient_memory m
                 WHERE (m.started_at,m.rowid) > (SELECT started_at,rowid FROM ambient_memory WHERE id=?)
                   AND (m.started_at,m.rowid) < (SELECT started_at,rowid FROM ambient_memory WHERE id=?)
                 ORDER BY m.started_at $order,m.rowid $order LIMIT ?
-            """.trimIndent(), arrayOf(recent.last().id, first.id, limit.toString())).use { cursor ->
+            """.trimIndent(), arrayOf(earliestTail.id, first.id, limit.toString())).use { cursor ->
                 buildList { while (cursor.moveToNext()) add(checkNotNull(MemoryStore.read(db, cursor.getString(0)))) }
             }
         }
@@ -163,28 +175,50 @@ internal object MemoryTopics {
             val edges = firstRows.take(12) + interveningRows(newestFirst = true, 12).asReversed()
             edges.distinctBy { it.id }.map { it.copy(text = it.text.take(500)) }
         }
-        val evidence = if (previous == null) emptyList()
-            else (evidenceRows("ASC", 3) + recent).distinctBy { it.id }
-        TopicBatch(selected, previous, evidence, intervening, complete, endsAtSilence, startsAfterSilence)
+        val cutoffDay = Instant.ofEpochMilli(cutoff).atZone(zone).toLocalDate()
+        TopicBatch(selected, recentTopics, intervening, complete, endsAtSilence, startsAfterSilence,
+            canDeferTail = selected.size == rows.size && cutoffDay == firstDay,
+            overflow = rows.getOrNull(selected.size)?.takeIf {
+                !endsAtSilence && java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() == firstDay
+            })
     }
 
-    suspend fun commit(context: Context, batch: TopicBatch, drafts: List<TopicDraft>, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db ->
+    suspend fun isDeferredTail(context: Context, batch: TopicBatch): Boolean = SessionStore.locked(context) { db ->
+        db.deferredTail() == batch.memories.map { it.id }
+    }
+
+    private fun SQLiteDatabase.deferredTail(): List<String> =
+        rawQuery("SELECT sources FROM memory_topic_deferred_tail WHERE id=1", null).use {
+            if (!it.moveToFirst()) emptyList()
+            else org.json.JSONArray(it.getString(0)).let { ids -> List(ids.length(), ids::getString) }
+        }
+
+    private fun SQLiteDatabase.writeDeferredTail(ids: List<String>) {
+        if (ids.isEmpty()) execSQL("DELETE FROM memory_topic_deferred_tail WHERE id=1")
+        else execSQL("INSERT OR REPLACE INTO memory_topic_deferred_tail(id,sources) VALUES(1,?)",
+            arrayOf(org.json.JSONArray(ids).toString()))
+    }
+
+    private fun SQLiteDatabase.markStandalone(id: String) {
+        execSQL("""INSERT OR IGNORE INTO memory_topic_standalone(memory_id)
+            SELECT id FROM ambient_memory WHERE id=?
+            AND NOT EXISTS (SELECT 1 FROM memory_topic_source WHERE memory_id=?)""".trimIndent(), arrayOf(id, id))
+    }
+
+    suspend fun commit(context: Context, batch: TopicBatch, drafts: List<TopicDraft>, pendingFrom: String? = null, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db ->
         validateTopicDrafts(batch, drafts)
+        val candidates = batch.recentTopics.associate { it.topic.id to it.topic }
         db.inTransaction {
             val assigned = batch.memories.any { row -> rawQuery("SELECT 1 FROM memory_topic_source WHERE memory_id=? UNION ALL SELECT 1 FROM memory_topic_standalone WHERE memory_id=?", arrayOf(row.id, row.id)).use { it.moveToFirst() } }
-            if (assigned) { onCommitted(); return@inTransaction }
+            check(!assigned) { "Topic sources changed before commit" }
             if (batch.startsAfterSilence) closeThrough(batch.memories.first().startedAt)
-            if(drafts.firstOrNull()?.continues == true) {
-                val previous = checkNotNull(batch.previous)
-                check(topic(this,previous.id)?.let { !it.closed && it.revision == previous.revision } == true) { "Previous topic changed" }
-                rawQuery("SELECT id FROM memory_topic ORDER BY started_at DESC,id DESC LIMIT 1", null).use {
-                    check(it.moveToFirst() && it.getString(0) == previous.id) { "Previous topic is no longer latest" }
-                }
-            }
             val sources = batch.memories.associateBy { it.id }
             drafts.forEach { draft ->
                 val rows = draft.sources.map { sources.getValue(it) }
-                val prior = batch.previous?.takeIf { draft.continues }
+                val prior = draft.continuationId?.let(candidates::getValue)
+                if (prior != null) {
+                    check(topic(this, prior.id)?.let { !it.closed && it.revision == prior.revision } == true) { "Previous topic changed" }
+                }
                 val id = prior?.id ?: rows.first().id
                 val start = prior?.startedAt ?: rows.minOf { it.startedAt }
                 val end = maxOf(prior?.endedAt ?: 0, rows.maxOf { it.endedAt })
@@ -193,14 +227,35 @@ internal object MemoryTopics {
                 rows.forEach { execSQL("INSERT INTO memory_topic_source(memory_id,topic_id) VALUES (?,?)", arrayOf(it.id,id)) }
             }
             val included = drafts.flatMap { it.sources }.toSet()
-            batch.memories.filter { it.id !in included }.forEach {
-                execSQL("INSERT INTO memory_topic_standalone(memory_id) VALUES (?)", arrayOf(it.id))
+            val tailStart = batch.deferredTailStart(drafts, pendingFrom)
+            batch.memories.take(tailStart).filter { it.id !in included }.forEach { markStandalone(it.id) }
+            val tail = batch.memories.drop(tailStart).map { it.id }
+            if (tail.isNotEmpty()) writeDeferredTail(tail)
+            else {
+                val priorTail = deferredTail()
+                val pending = priorTail.filterNot(sources::containsKey)
+                if (pending.size != priorTail.size) writeDeferredTail(pending)
             }
-            execSQL("UPDATE memory_topic SET closed=1 WHERE closed=0 AND id != (SELECT id FROM memory_topic ORDER BY started_at DESC,id DESC LIMIT 1)")
+            val through = batch.memories[minOf(tailStart, batch.memories.lastIndex)].startedAt
+            closeExpiredTopics(through)
             if (batch.endsAtSilence) closeThrough(batch.memories.maxOf { it.endedAt })
             onCommitted()
         }
         changes.value++
+    }
+
+    private fun SQLiteDatabase.topicEvidence(id: String, order: String, limit: Int): List<MemorySegment> = rawQuery("""
+        SELECT m.id FROM ambient_memory m JOIN memory_topic_source s ON m.id=s.memory_id
+        WHERE s.topic_id=? ORDER BY m.started_at $order,m.rowid $order LIMIT ?
+    """.trimIndent(), arrayOf(id, limit.toString())).use { cursor ->
+        buildList { while (cursor.moveToNext()) add(checkNotNull(MemoryStore.read(this@topicEvidence, cursor.getString(0)))) }
+    }
+
+    private fun SQLiteDatabase.closeExpiredTopics(at: Long): Int {
+        val zone = ZoneId.systemDefault()
+        val dayStart = Instant.ofEpochMilli(at).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        return update("memory_topic", android.content.ContentValues().apply { put("closed", 1) },
+            "closed=0 AND (ended_at<=? OR started_at<?)", arrayOf((at - TOPIC_SILENCE_MILLIS).toString(), dayStart.toString()))
     }
 
     private fun SQLiteDatabase.latestDialogueEnd(before: Long): Long? =
@@ -222,7 +277,7 @@ internal object MemoryTopics {
         """.trimIndent(), arrayOf(cutoff.toString())).use { rows ->
             if (rows.moveToFirst()) rows.getLong(0) else cutoff
         }
-        if (db.closeThrough(ungroupedStart - TOPIC_SILENCE_MILLIS) > 0) changes.value++
+        if (db.closeExpiredTopics(ungroupedStart) > 0) changes.value++
     }
 
     suspend fun timeline(context: Context, before: Long = Long.MAX_VALUE, beforeId: String = "\uffff", day: MemoryDay? = null, topicsOnly: Boolean? = null, query: String = ""): List<MemoryTimelineEntry> {
@@ -238,7 +293,12 @@ internal object MemoryTopics {
         return SessionStore.readSnapshot(context) { db ->
             val mode = when (topicsOnly) { true -> 1; false -> 0; null -> -1 }
             db.rawQuery("""
-                SELECT entry_id, started_at, source_id, kind FROM (
+                SELECT entry_id, started_at, source_id, kind,
+                    CASE WHEN kind=1 THEN EXISTS (
+                        SELECT 1 FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id
+                        WHERE s.topic_id=entry.source_id AND ${MemoryStore.matchedSelfSource}
+                    ) ELSE 0 END AS has_self_participation
+                FROM (
                     SELECT 'topic-' || t.id AS entry_id, MAX(t.started_at,CAST(? AS INTEGER)) AS started_at, t.id AS source_id, 1 AS kind FROM memory_topic t
                     WHERE ? != '0' AND t.ended_at>=? AND t.started_at<? AND EXISTS (SELECT 1 FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=t.id AND m.started_at>=? AND m.started_at<?)
                     AND (? = '' OR instr(lower(t.title || ' ' || t.provisional_title || ' ' || t.summary), lower(?)) > 0
@@ -247,7 +307,7 @@ internal object MemoryTopics {
 
                     SELECT 'raw-' || m.id AS entry_id, m.started_at, m.id AS source_id, 0 AS kind FROM ambient_memory m
                     WHERE ? != '1' AND m.started_at>=? AND m.started_at<? AND (? = '0' OR NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id)) AND (? = '' OR instr(lower(m.text),lower(?))>0)
-                ) WHERE started_at < CAST(? AS INTEGER) OR (started_at = CAST(? AS INTEGER) AND entry_id < ?)
+                ) AS entry WHERE started_at < CAST(? AS INTEGER) OR (started_at = CAST(? AS INTEGER) AND entry_id < ?)
                 ORDER BY started_at DESC, entry_id DESC LIMIT 50
             """.trimIndent(), arrayOf(after.toString(),mode.toString(),after.toString(),until.toString(),after.toString(),until.toString(),query,query,after.toString(),until.toString(),query,mode.toString(),after.toString(),until.toString(),mode.toString(),query,query,before.toString(),before.toString(),beforeId)).use { c ->
                 buildList {
@@ -259,8 +319,7 @@ internal object MemoryTopics {
                         } else {
                             val original=checkNotNull(topic(db,id))
                             val clipped=original.startedAt < after || original.endedAt > until
-                            val topic=original.copy(startedAt=maxOf(original.startedAt,after),endedAt=minOf(original.endedAt,until),
-                                title=if(clipped) "" else original.title,provisionalTitle=if(clipped) "" else original.provisionalTitle,summary=if(clipped) "" else original.summary)
+                            val topic=original.copy(startedAt=maxOf(original.startedAt,after),endedAt=minOf(original.endedAt,until),clipped=clipped)
                             val hidden=db.rawQuery("SELECT m.text FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=? AND m.started_at>=? AND m.started_at<?",arrayOf(id,after.toString(),until.toString())).use { rows ->
                                 var allShort=true
                                 var hasContent=false
@@ -271,7 +330,9 @@ internal object MemoryTopics {
                                 }
                                 allShort to hasContent
                             }
-                            add(MemoryTimelineEntry(c.getString(0),topic.startedAt,topic=topic,hiddenByShortFilter=hidden.first,hasContent=hidden.second))
+                            add(MemoryTimelineEntry(c.getString(0), topic.startedAt, topic = topic,
+                                hiddenByShortFilter = hidden.first, hasContent = hidden.second,
+                                hasSelfParticipation = c.getInt(4) == 1))
                         }
                     }
                 }

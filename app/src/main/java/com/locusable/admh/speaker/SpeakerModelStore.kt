@@ -1,10 +1,10 @@
 package com.locusable.admh.speaker
 
 import android.content.Context
+import com.locusable.admh.R
+import com.locusable.admh.data.AppStorage
+import com.locusable.admh.data.ModelDownload
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +17,7 @@ internal sealed interface SpeakerModelState {
 }
 
 internal class SpeakerModelStore internal constructor(context: Context) {
-    private val directory = com.locusable.admh.data.AppStorage.directory(context, "models/speaker")
+    private val directory = AppStorage.path(context, "models/speaker")
     val model = File(directory, "model.onnx")
     val segmentation = File(directory, "segmentation.onnx")
     private val marker = File(directory, "verified-v1")
@@ -36,63 +36,28 @@ internal class SpeakerModelStore internal constructor(context: Context) {
         mutableState.value = SpeakerModelState.Downloading(0)
         job = scope.launch {
             try {
-                check(directory.mkdirs() || directory.isDirectory) { "无法创建模型目录" }
+                ModelDownload.requireDirectory(directory)
                 if (!updateAvailable) marker.delete()
-                check(directory.usableSpace > SIZE + 16 * 1024 * 1024) { "请预留至少 52 MB 存储空间" }
+                ModelDownload.requireSpace(directory, SIZE + 16 * 1024 * 1024, R.string.speaker_download_low_space)
                 var completed = 0L
                 for (spec in FILES) {
                     val target = File(directory, spec.name)
-                    val partial = File(directory, spec.name + ".part")
-                    val connection = (URL(spec.url).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 30_000
-                        readTimeout = 15_000
-                        setRequestProperty("Accept-Encoding", "identity")
+                    ModelDownload.file(spec.url, target, spec.size, spec.sha256, readTimeout = 15_000) { received ->
+                        mutableState.value = SpeakerModelState.Downloading(completed + received)
                     }
-                    try {
-                        check(connection.responseCode == 200) { "模型下载失败，请稍后重试" }
-                        val digest = MessageDigest.getInstance("SHA-256")
-                        var received = 0L
-                        var reported = 0L
-                        connection.inputStream.use { input ->
-                            partial.outputStream().buffered().use { output ->
-                                val buffer = ByteArray(64 * 1024)
-                                while (true) {
-                                    ensureActive()
-                                    val count = input.read(buffer)
-                                    if (count < 0) break
-                                    received += count
-                                    check(received <= spec.size) { "模型文件大小不符" }
-                                    output.write(buffer, 0, count)
-                                    digest.update(buffer, 0, count)
-                                    if (received - reported >= 256 * 1024) {
-                                        mutableState.value = SpeakerModelState.Downloading(completed + received)
-                                        reported = received
-                                    }
-                                }
-                            }
-                        }
-                        check(received == spec.size && digest.digest().joinToString("") { "%02x".format(it) } == spec.sha256) {
-                            "模型校验失败，请重试"
-                        }
-                        ensureActive()
-                        check(partial.renameTo(target)) { "无法保存模型" }
-                        completed += received
-                    } finally {
-                        connection.disconnect()
-                        partial.delete()
-                    }
+                    completed += spec.size
                 }
                 ensureActive()
-                marker.writeText(VERSION)
+                ModelDownload.writeVersion(marker, VERSION)
                 installedVersion = VERSION
                 mutableState.value = SpeakerModelState.Ready
             } catch (error: CancellationException) {
                 clearIncompleteFiles()
                 mutableState.value = SpeakerModelState.Missing
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 clearIncompleteFiles()
-                mutableState.value = SpeakerModelState.Failed(com.locusable.admh.appText(com.locusable.admh.R.string.speaker_download_failed))
+                mutableState.value = SpeakerModelState.Failed(ModelDownload.message("CAMPPlus/Pyannote", error))
             }
         }
     }
@@ -113,7 +78,7 @@ private fun clearIncompleteFiles() {
         private data class RemoteFile(val name: String, val size: Long, val sha256: String, val url: String)
         private val FILES = listOf(
             RemoteFile("model.onnx", 28_281_164L, "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2",
-                "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"),
+                "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/8be2a75/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"),
             RemoteFile("segmentation.onnx", 5_992_913L, "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079",
                 "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/9403a6902bb58e3d5ae8c7e77c3422de279db2e0/model.onnx")
         )

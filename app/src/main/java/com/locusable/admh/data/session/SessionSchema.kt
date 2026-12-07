@@ -15,8 +15,9 @@ internal fun SQLiteDatabase.createSessionTables() {
     execSQL("CREATE INDEX harness_event_session ON harness_event(session_id, position)")
     execSQL("""CREATE TABLE harness_call (
         sequence INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES harness_run(id),
-        call_id TEXT NOT NULL, name TEXT NOT NULL, arguments TEXT NOT NULL, result TEXT,
-        UNIQUE(run_id, call_id))""")
+        call_id TEXT NOT NULL, name TEXT NOT NULL, arguments TEXT NOT NULL, result TEXT, decision_position INTEGER,
+        reuse_key TEXT, UNIQUE(run_id, call_id))""")
+    createReusableReadIndex()
     execSQL("""CREATE TABLE harness_read (
         run_id TEXT NOT NULL REFERENCES harness_run(id), note_id TEXT NOT NULL,
         revision INTEGER NOT NULL, ranges TEXT NOT NULL, PRIMARY KEY(run_id, note_id))""")
@@ -25,4 +26,8 @@ internal fun SQLiteDatabase.createSessionTables() {
         snapshots TEXT NOT NULL, operation_key TEXT NOT NULL, request TEXT NOT NULL,
         created_at INTEGER NOT NULL, undone INTEGER NOT NULL DEFAULT 0, UNIQUE(run_id, operation_key))""")
     execSQL("CREATE INDEX harness_change_run ON harness_change(run_id, created_at)")
+}
+
+internal fun SQLiteDatabase.createReusableReadIndex() {
+    execSQL("CREATE INDEX harness_call_reuse ON harness_call(run_id, name, reuse_key) WHERE reuse_key IS NOT NULL")
 }

@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object ContextTokens {
+    // Local transport ceiling; individual models or compatible endpoints can have smaller windows.
     const val CONTEXT_WINDOW = 128_000
     const val CHAT_OUTPUT_TOKENS = 4096
     const val DEFAULT_TASK_OUTPUT_TOKENS = 8192
@@ -20,10 +21,15 @@ internal object ContextTokens {
     fun request(body: JSONObject, serialized: String = body.toString()): Long =
         count(serialized) + (body.optJSONArray("input")?.length() ?: 0) * 8L
 
-    fun input(events: JSONArray): Int {
-        val input = AgentTranscript.modelInput(events)
-        return count(input.toString()) + input.length() * 8
-    }
+    fun inputBudget(body: JSONObject): Int =
+        CONTEXT_WINDOW - body.optInt("max_output_tokens", DEFAULT_TASK_OUTPUT_TOKENS)
+
+    fun exceedsBudget(body: JSONObject, serialized: String = body.toString()): Boolean =
+        request(body, serialized) > inputBudget(body)
+
+    fun input(events: JSONArray): Int = inputItems(AgentTranscript.modelInput(events))
+
+    fun inputItems(input: JSONArray): Int = count(input.toString()) + input.length() * 8
 
     fun take(text: String, limit: Int): String = slice(text, limit, false)
     fun takeLast(text: String, limit: Int): String = slice(text, limit, true)

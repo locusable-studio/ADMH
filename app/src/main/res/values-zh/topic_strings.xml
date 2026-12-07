@@ -2,4 +2,7 @@
     <string name="memory_topic_collapse">收起</string>
     <string name="memory_topic_sources">查看原文</string>
     <string name="memory_topic_untitled">暂无主题</string>
+    <string name="memory_topic_organizing">整理中</string>
+    <string name="memory_self_participation">有我参与</string>
+    <string name="memory_topic_organizing_hint">主题可能调整或不再显示，原始转写会保留。</string>
 </resources>

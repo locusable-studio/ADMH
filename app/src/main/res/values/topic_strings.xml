@@ -2,4 +2,7 @@
     <string name="memory_topic_collapse">Collapse</string>
     <string name="memory_topic_sources">Show transcripts</string>
     <string name="memory_topic_untitled">Untitled</string>
+    <string name="memory_topic_organizing">Organizing</string>
+    <string name="memory_self_participation">I took part</string>
+    <string name="memory_topic_organizing_hint">This topic may change or disappear. Your transcripts will be kept.</string>
 </resources>

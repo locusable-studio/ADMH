@@ -17,7 +17,7 @@ internal fun SettingsContent(
     displayProfile: AiProfile?, displayPage: String?, displaySettings: Boolean,
     padding: PaddingValues,
     settingsAttention: SettingsAttention, settingsScroll: ScrollState,
-    onPage: (String) -> Unit, onProfile: (AiProfile) -> Unit,
+    onPage: (String) -> Unit, onProfile: (AiProfile) -> Unit, onCheckUpdate: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val models = remember { SpeechModelStore.get(context) }
@@ -29,7 +29,7 @@ internal fun SettingsContent(
         destination == SPEAKERS -> SpeakersScreen(padding)
         destination == CUSTOM_VOCABULARY -> CustomVocabularyPage(padding)
         destination == HIGHLIGHT_VOCABULARY -> CustomVocabularyPage(padding, highlight = true)
-        destination == ABOUT -> AboutSettingsPage(padding)
+        destination == ABOUT -> AboutSettingsPage(padding, onCheckUpdate = onCheckUpdate)
         destination == TOKEN_USAGE -> TokenUsagePage(padding)
         displayPage != null -> SettingsPage(settingLabel(displayPage), padding) {
             when (destination) {

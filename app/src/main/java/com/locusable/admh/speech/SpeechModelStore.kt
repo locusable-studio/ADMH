@@ -1,10 +1,10 @@
 package com.locusable.admh.speech
 
 import android.content.Context
+import com.locusable.admh.R
+import com.locusable.admh.data.AppStorage
+import com.locusable.admh.data.ModelDownload
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,7 +19,7 @@ sealed interface ModelState {
 
 class SpeechModelStore private constructor(context: Context) {
     internal val applicationContext = context.applicationContext
-    private val directory = com.locusable.admh.data.AppStorage.directory(context, "models/speech").apply { mkdirs() }
+    private val directory = AppStorage.path(context, "models/speech")
     val model = File(directory, "model.int8.onnx")
     val tokens = File(directory, "tokens.txt")
     private val marker = File(directory, "version")
@@ -40,6 +40,7 @@ class SpeechModelStore private constructor(context: Context) {
         mutableState.value = ModelState.Downloading(0)
         job = scope.launch {
             try {
+                ModelDownload.requireDirectory(directory)
                 var completed = 0L
                 for (spec in FILES) {
                     val target = File(directory, spec.name)
@@ -47,60 +48,22 @@ class SpeechModelStore private constructor(context: Context) {
                         completed += spec.size
                         continue
                     }
-                    val partial = File(directory, "${spec.name}.part")
-                    partial.delete()
-                    check(directory.usableSpace > spec.size + 32L * 1024 * 1024) { "存储空间不足，请至少预留 280 MB" }
+                    ModelDownload.requireSpace(directory, spec.size + 32L * 1024 * 1024, R.string.speech_space_error)
                     val url = "$BASE_URL/resolve/${spec.revision}/${spec.name}"
-                    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 30_000
-                        readTimeout = 30_000
-                        setRequestProperty("Accept-Encoding", "identity")
+                    ModelDownload.file(url, target, spec.size, spec.sha256, readTimeout = 30_000,
+                        onVerifying = { mutableState.value = ModelState.Verifying }) { received ->
+                        mutableState.value = ModelState.Downloading(completed + received)
                     }
-                    try {
-                        check(connection.responseCode == HttpURLConnection.HTTP_OK) { "下载失败，请检查网络后重试" }
-                        var countTotal = 0L
-                        var lastUpdate = 0L
-                        val digest = MessageDigest.getInstance("SHA-256")
-                        connection.inputStream.use { input ->
-                            partial.outputStream().buffered().use { output ->
-                                val buffer = ByteArray(64 * 1024)
-                                while (true) {
-                                    ensureActive()
-                                    val count = input.read(buffer)
-                                    if (count < 0) break
-                                    countTotal += count
-                                    check(countTotal <= spec.size) { "模型文件大小不符，请重试" }
-                                    output.write(buffer, 0, count)
-                                    digest.update(buffer, 0, count)
-                                    if (countTotal - lastUpdate >= 256 * 1024) {
-                                        mutableState.value = ModelState.Downloading(completed + countTotal)
-                                        lastUpdate = countTotal
-                                    }
-                                }
-                            }
-                        }
-                        mutableState.value = ModelState.Verifying
-                        check(partial.length() == spec.size) { "下载不完整，请重试" }
-                        check(digest.digest().joinToString("") { "%02x".format(it) } == spec.sha256) {
-                            "模型校验失败，请重新下载"
-                        }
-                        check(partial.renameTo(target)) { "无法保存模型，请重试" }
-                        completed += spec.size
-                    } finally {
-                        connection.disconnect()
-                        partial.delete()
-                    }
+                    completed += spec.size
                 }
-                marker.writeText(VERSION)
+                ModelDownload.writeVersion(marker, VERSION)
                 installedVersion = VERSION
                 mutableState.value = ModelState.Ready
             } catch (error: CancellationException) {
                 mutableState.value = ModelState.Missing
                 throw error
             } catch (error: Exception) {
-                mutableState.value = ModelState.Failed(
-                    if (error is java.io.IOException) "无法下载模型，请检查网络后重试" else error.message ?: "下载失败，请重试"
-                )
+                mutableState.value = ModelState.Failed(ModelDownload.message("SenseVoice", error))
             }
         }
     }

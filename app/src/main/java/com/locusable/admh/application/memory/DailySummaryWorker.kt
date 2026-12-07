@@ -16,7 +16,11 @@ class DailySummaryWorker(context: Context, params: WorkerParameters) : Coroutine
     ) { config, checkConfig ->
         drainMemoryQueue(
             head = { MemoryProcessingQueue.head(applicationContext, partition = false) },
-            advance = { MemoryProcessingQueue.advance(applicationContext, it) },
+            report = { job, error -> MemoryProcessingQueue.report(applicationContext, job, error) },
+            advance = { job ->
+                MemoryProcessingQueue.advance(applicationContext, job)
+                if (job.stage == "daily") MemoryProcessingWorker.resumeHead(applicationContext)
+            },
             process = { job ->
                 Log.i("DailySummary", "job=${job.id} stage=${job.stage} start")
                 when (job.stage) {

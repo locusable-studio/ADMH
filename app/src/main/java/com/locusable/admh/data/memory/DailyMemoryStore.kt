@@ -2,6 +2,7 @@ package com.locusable.admh.data.memory
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import com.locusable.admh.agent.ModelCallException
 import com.locusable.admh.data.inTransaction
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.DailyMemoryBatch
@@ -10,9 +11,12 @@ import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_ROWS
 import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_CHARACTERS
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
 internal fun SQLiteDatabase.createDailyMemorySummaries() {
@@ -26,6 +30,8 @@ internal fun SQLiteDatabase.createDailyMemorySummaries() {
     execSQL("CREATE INDEX memory_day_pending ON memory_day_summary(queue_id,day,zone) WHERE state='pending'")
 }
 
+internal class DailySnapshotChangedException : ModelCallException("Daily summary snapshot changed")
+
 internal object DailyMemoryStore {
     val changes = MutableStateFlow(0L)
     suspend fun read(context: Context, day: MemoryDay): DailyMemorySummary? = SessionStore.read(context) { db ->
@@ -37,34 +43,79 @@ internal object DailyMemoryStore {
 
     private fun request(db: SQLiteDatabase, day: MemoryDay, cutoff: Long): Boolean {
         require(cutoff >= day.start)
-        var revision=0
-        var count=-1L
-        var maxRow=-1L
-        var state = ""
-        db.rawQuery("SELECT revision,source_count,max_rowid,state,cutoff FROM memory_day_summary WHERE day=? AND zone=?",arrayOf(day.date.toString(),day.zone.id)).use {
-            if(it.moveToFirst()) {
-                state = it.getString(3)
-                if (it.getLong(4) == cutoff) return false
-                revision=it.getInt(0); count=it.getLong(1); maxRow=it.getLong(2)
-            }
-        }
-        val snapshot=db.rawQuery("SELECT COUNT(*),COALESCE(MAX(rowid),0) FROM ambient_memory WHERE started_at>=? AND started_at<? AND ended_at<=?",
-            arrayOf(day.start.toString(),day.end.toString(),cutoff.toString())).use { it.moveToFirst(); it.getLong(0) to it.getLong(1) }
-        if(snapshot.first==0L || (state == "ready" && snapshot.first==count && snapshot.second==maxRow)) return false
+        val (count, maxRowId) = db.rawQuery("SELECT COUNT(*),COALESCE(MAX(rowid),0) FROM ambient_memory WHERE started_at>=? AND started_at<? AND ended_at<=?",
+            arrayOf(day.start.toString(), day.end.toString(), cutoff.toString())).use { it.moveToFirst(); it.getLong(0) to it.getLong(1) }
+        if (count == 0L) return false
+        // Keep the last result visible until the refreshed snapshot is complete.
         db.execSQL("""INSERT INTO memory_day_summary(day,zone,queue_id,cutoff,source_count,max_rowid,revision,state)
-            VALUES (?,?,?,?,?,?,?,'pending') ON CONFLICT(day,zone) DO UPDATE SET queue_id=excluded.queue_id,
+            VALUES (?,?,?,?,?,?,1,'pending') ON CONFLICT(day,zone) DO UPDATE SET queue_id=excluded.queue_id,
             cutoff=excluded.cutoff,source_count=excluded.source_count,max_rowid=excluded.max_rowid,
-            revision=excluded.revision,state='pending',cursor_at=-1,cursor_id='',draft=NULL,error=''
-        """.trimIndent(),arrayOf(day.date.toString(),day.zone.id,cutoff,cutoff,snapshot.first,snapshot.second,revision+1))
-        return true
+            revision=memory_day_summary.revision+1,state='pending',cursor_at=-1,cursor_id='',draft=NULL,error=''
+            WHERE memory_day_summary.cutoff<>excluded.cutoff OR memory_day_summary.source_count<>excluded.source_count
+                OR memory_day_summary.max_rowid<>excluded.max_rowid
+        """.trimIndent(), arrayOf(day.date.toString(), day.zone.id, cutoff, cutoff, count, maxRowId))
+        return android.database.DatabaseUtils.longForQuery(db, "SELECT changes()", null) != 0L
     }
 
+    // Called in the same transaction as the transcript insert, so a crash cannot lose the refresh.
+    internal fun refreshAfterTranscription(db: SQLiteDatabase, rows: List<MemorySegment>, now: Long, zone: ZoneId): Boolean {
+        if (rows.isEmpty()) return false
+        val windows = linkedMapOf<MemoryDay, Long>()
+        for (row in rows) {
+            val day = MemoryDay(Instant.ofEpochMilli(row.startedAt).atZone(zone).toLocalDate(), zone)
+            val cutoff = day.summaryCutoff
+            if (cutoff <= now && row.endedAt <= cutoff) windows[day] = cutoff
+        }
+        // Also refresh already-scheduled days if the device zone changed while audio was pending.
+        val earliest = Instant.ofEpochMilli(rows.minOf { it.startedAt }).atOffset(ZoneOffset.MIN).toLocalDate()
+        val latest = Instant.ofEpochMilli(rows.maxOf { it.startedAt }).atOffset(ZoneOffset.MAX).toLocalDate()
+        db.rawQuery("SELECT day,zone,cutoff FROM memory_day_summary WHERE day BETWEEN ? AND ? AND cutoff<=?",
+            arrayOf(earliest.toString(), latest.toString(), now.toString())).use { cursor ->
+            while (cursor.moveToNext()) {
+                val day = MemoryDay(LocalDate.parse(cursor.getString(0)), ZoneId.of(cursor.getString(1)))
+                val cutoff = cursor.getLong(2)
+                if (rows.any { day.contains(it.startedAt) && it.endedAt <= cutoff }) windows[day] = cutoff
+            }
+        }
+        var changed = false
+        for ((day, cutoff) in windows) if (request(db, day, cutoff)) changed = true
+        return changed
+    }
+
+    suspend fun pendingCutoff(context: Context): Long? = SessionStore.locked(context) { db ->
+        db.rawQuery("SELECT MAX(cutoff) FROM memory_day_summary WHERE state='pending'", null).use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+        }
+    }
     suspend fun enqueueNightly(context: Context, day: MemoryDay, cutoff: Long) = SessionStore.locked(context) { db ->
-        if (db.inTransaction { request(this, day, cutoff) }) changes.value++
+        if (db.inTransaction { request(this, day, cutoff) }) changes.update { it + 1 }
+    }
+
+    suspend fun enqueueMissedDays(context: Context, zone: ZoneId, now: Long) = SessionStore.locked(context) { db ->
+        val today = MemoryDay(Instant.ofEpochMilli(now).atZone(zone).toLocalDate(), zone)
+        val lastDue = if (today.summaryCutoff <= now) today else today.copy(date = today.date.minusDays(1))
+        val through = lastDue.end
+        val changed = db.inTransaction {
+            val known = rawQuery("SELECT day FROM memory_day_summary WHERE zone=?", arrayOf(zone.id)).use { rows ->
+                buildSet { while (rows.moveToNext()) add(rows.getString(0)) }
+            }
+            var queued = false
+            var from = 0L
+            while (from < through) {
+                // Jump between days with data using the transcript time index, not a scan of every transcript.
+                val first = rawQuery("SELECT started_at FROM ambient_memory WHERE started_at>=? AND started_at<? ORDER BY started_at LIMIT 1",
+                    arrayOf(from.toString(), through.toString())).use { if (it.moveToFirst()) it.getLong(0) else null } ?: break
+                val day = MemoryDay(Instant.ofEpochMilli(first).atZone(zone).toLocalDate(), zone)
+                if (day.date.toString() !in known && request(this, day, day.summaryCutoff)) queued = true
+                from = day.end
+            }
+            queued
+        }
+        if (changed) changes.update { it + 1 }
     }
 
     suspend fun next(context: Context, scheduledCutoff: Long): DailyMemoryBatch? = SessionStore.locked(context) { db ->
-        db.rawQuery("SELECT day,zone,cutoff,max_rowid,revision,cursor_at,cursor_id,draft,queue_id FROM memory_day_summary WHERE queue_id<=? AND cutoff<=? AND state='pending' ORDER BY queue_id DESC,day DESC,zone DESC LIMIT 1",arrayOf(scheduledCutoff.toString(),scheduledCutoff.toString())).use { c ->
+        db.rawQuery("SELECT day,zone,cutoff,max_rowid,revision,cursor_at,cursor_id,draft,queue_id FROM memory_day_summary WHERE queue_id<=? AND cutoff<=? AND state='pending' ORDER BY queue_id,day,zone LIMIT 1",arrayOf(scheduledCutoff.toString(),scheduledCutoff.toString())).use { c ->
             if(!c.moveToFirst()) return@locked null
             val day=MemoryDay(LocalDate.parse(c.getString(0)),ZoneId.of(c.getString(1)))
             val cutoff=c.getLong(2); val maxRowId=c.getLong(3); val at=c.getLong(5); val id=c.getString(6)
@@ -87,7 +138,8 @@ internal object DailyMemoryStore {
 
     suspend fun commit(context: Context, batch: DailyMemoryBatch, result: JSONObject, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db -> db.inTransaction {
         rawQuery("SELECT revision,cursor_at,cursor_id,state FROM memory_day_summary WHERE day=? AND zone=?",arrayOf(batch.day.date.toString(),batch.day.zone.id)).use {
-            check(it.moveToFirst() && it.getInt(0)==batch.revision && it.getLong(1)==batch.cursorAt && it.getString(2)==batch.cursorId && it.getString(3)=="pending")
+            if (!it.moveToFirst() || it.getInt(0) != batch.revision) throw DailySnapshotChangedException()
+            check(it.getLong(1)==batch.cursorAt && it.getString(2)==batch.cursorId && it.getString(3)=="pending")
         }
         com.locusable.admh.domain.memory.DailySummaryValidation.validate(batch,result)
         val highlights=result.getJSONArray("highlights")
@@ -108,11 +160,11 @@ internal object DailyMemoryStore {
             state=?,error='' WHERE day=? AND zone=? AND revision=?""",
             arrayOf(last.startedAt,last.id,result.toString(),batch.last,result.toString(),if(batch.last) "ready" else "pending",batch.day.date.toString(),batch.day.zone.id,batch.revision))
         onCommitted()
-    }.also { changes.value++ } }
+    }.also { changes.update { it + 1 } } }
 
     suspend fun failed(context: Context, batch: DailyMemoryBatch, message: String) = SessionStore.locked(context) { db ->
-        db.execSQL("UPDATE memory_day_summary SET state='failed',error=? WHERE day=? AND zone=? AND revision=? AND state='pending'",
+        db.execSQL("UPDATE memory_day_summary SET error=? WHERE day=? AND zone=? AND revision=? AND state='pending'",
             arrayOf(message.take(500),batch.day.date.toString(),batch.day.zone.id,batch.revision))
-        changes.value++
+        changes.update { it + 1 }
     }
 }

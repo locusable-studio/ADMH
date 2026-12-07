@@ -28,19 +28,29 @@ internal suspend fun runMemoryAgentWork(
         suspend fun checkConfig() {
             check(revision == AiSettings.changes.value && AiSettings.ready(context))
         }
-        if (!process(config, ::checkConfig)) enqueueContinuation()
+        val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+        if (connectivity.activeNetwork == null) return Result.retry()
+        val finished = kotlinx.coroutines.withContext(com.locusable.admh.ai.BackgroundNetwork(connectivity)) {
+            process(config, ::checkConfig)
+        }
+        if (!finished) enqueueContinuation()
         Result.success()
     } catch (error: CancellationException) {
         throw error
+    } catch (error: com.locusable.admh.ai.AiTransportException) {
+        Log.w(tag, "Waiting for AI service: " + error.cause?.javaClass?.simpleName)
+        com.locusable.admh.ai.ResponsesClient.awaitRecovery(error)
+        enqueueContinuation()
+        Result.success()
     } catch (error: AgentRequestLimitException) {
         Log.w(tag, error.message.orEmpty())
-        Result.failure()
+        Result.retry()
     } catch (error: RequestContextLimitException) {
         Log.w(tag, error.message.orEmpty())
-        Result.failure()
+        Result.retry()
     } catch (_: AgentTurnLimitException) {
         Log.w(tag, "Agent reached turn limit")
-        Result.failure()
+        Result.retry()
     } catch (_: AgentPausedException) {
         enqueueContinuation()
         Result.success()

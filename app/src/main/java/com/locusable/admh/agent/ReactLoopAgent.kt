@@ -8,15 +8,19 @@ import org.json.JSONArray
 internal class ReactLoopAgent<Turn, Pending : Any>(
     private val journal: SessionJournal<Turn, Pending>,
     private val next: suspend (JSONArray) -> Turn,
-    private val shouldContinue: suspend (completedSteps: Int) -> Boolean = { true },
+    private val shouldContinue: suspend (completedSteps: Int) -> Boolean,
+    private val stepLimit: Int,
 ) : Agent {
     override suspend fun run(): RunState {
         var completedSteps = 0
         try {
             while (shouldContinue(completedSteps)) {
-                if (completedSteps >= 50) throw AgentTurnLimitException()
+                if (completedSteps >= stepLimit) throw AgentTurnLimitException(stepLimit)
                 currentCoroutineContext().ensureActive()
-                val call = journal.pending() ?: journal.accept(next(journal.context()))
+                val call = journal.pending() ?: when (val step = journal.accept(next(journal.context()))) {
+                    is AcceptedStep.Execute -> step.call
+                    is AcceptedStep.Ended -> return step.state
+                }
                 currentCoroutineContext().ensureActive()
                 val state = journal.execute(call)
                 if (state != RunState.RUNNING) return state

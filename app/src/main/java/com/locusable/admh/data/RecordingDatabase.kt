@@ -9,19 +9,23 @@ import com.locusable.admh.data.memory.createDailyMemorySummaries
 import com.locusable.admh.data.memory.createMemoryProcessingQueue
 import com.locusable.admh.data.memory.createMemoryTables
 import com.locusable.admh.data.memory.createMemoryTopics
+import com.locusable.admh.data.memory.createDeferredTopicTail
 import com.locusable.admh.data.memory.createMemoryVectors
 import com.locusable.admh.data.memory.createStandaloneMemories
+import com.locusable.admh.data.session.createConversationMemory
 import com.locusable.admh.data.session.createConversationVectors
+import com.locusable.admh.data.session.createReusableReadIndex
 import com.locusable.admh.data.session.createSessionTables
 import com.locusable.admh.data.session.createTaskSessions
 import com.locusable.admh.speaker.createSpeakerTables
+import com.locusable.admh.speaker.addSpeakerCoverageColumn
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** The recording store serializes access. Only one database handle is needed per app process. */
 internal class RecordingDatabase private constructor(context: Context, path: String) :
-    SQLiteOpenHelper(context, path, null, 23) {
+    SQLiteOpenHelper(context, path, null, VERSION) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -84,9 +88,12 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         db.createSessionTables()
         db.createTaskSessions()
         db.createConversationVectors()
+        db.createConversationMemory()
         db.createMemoryTables()
         db.createMemoryTopics()
+        db.createDeferredTopicTail()
         com.locusable.admh.data.memory.TopicVectors.createTable(db)
+        createTopicSearchGeneration(db)
         db.createStandaloneMemories()
         db.createMemoryProcessingQueue()
         db.createDailyMemorySummaries()
@@ -96,11 +103,68 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion in 21..22 && newVersion == 23) { "数据库版本不匹配：$oldVersion，当前版本：$newVersion" }
+        require(oldVersion in 21 until VERSION && newVersion == VERSION) { "数据库版本不匹配：$oldVersion，当前版本：$newVersion" }
         if (oldVersion == 21) {
             check(db.rawQuery("SELECT clarification_answer FROM conversation_turn LIMIT 0", null).use { it.columnCount == 1 })
         }
-        db.createTokenUsageTables()
+        if (oldVersion < 23) db.createTokenUsageTables()
+        if (oldVersion < 24) db.createDeferredTopicTail()
+        if (oldVersion < 26) db.addSpeakerCoverageColumn()
+        if (oldVersion < 27) recoverUnansweredExtractions(db)
+        if (oldVersion < 28) {
+            db.execSQL("ALTER TABLE memory_processing_queue ADD COLUMN last_error TEXT NOT NULL DEFAULT ''")
+            db.execSQL("UPDATE memory_day_summary SET state='pending' WHERE state='failed'")
+            db.execSQL("UPDATE memory_summary SET completed_at=NULL WHERE completed_at IS NOT NULL AND error!=''")
+        }
+        if (oldVersion < 29) {
+            db.execSQL("ALTER TABLE harness_call ADD COLUMN decision_position INTEGER")
+            db.execSQL("ALTER TABLE harness_call ADD COLUMN reuse_key TEXT")
+            db.createReusableReadIndex()
+            createTopicSearchGeneration(db)
+        }
+        if (oldVersion < 30) {
+            db.execSQL("ALTER TABLE memory_topic_draft ADD COLUMN progress TEXT NOT NULL DEFAULT '[]'")
+            db.execSQL("DELETE FROM memory_topic_draft")
+        }
+        db.createConversationMemory()
+    }
+
+    private fun createTopicSearchGeneration(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE topic_search_generation (generation INTEGER NOT NULL)")
+        db.execSQL("INSERT INTO topic_search_generation VALUES (0)")
+        for (table in listOf("memory_topic", "memory_topic_source", "ambient_memory", "topic_vector")) {
+            for (operation in listOf("INSERT", "UPDATE", "DELETE")) {
+                db.execSQL("""
+                    CREATE TRIGGER ${table}_search_generation_$operation AFTER $operation ON $table
+                    BEGIN UPDATE topic_search_generation SET generation=generation+1; END
+                """.trimIndent())
+            }
+        }
+    }
+
+    private fun recoverUnansweredExtractions(db: SQLiteDatabase) {
+        val batchIds = db.rawQuery(
+            "SELECT id FROM memory_summary WHERE completed_at IS NOT NULL AND error=?",
+            arrayOf("已达到每批 3 次模型请求上限")
+        ).use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0)) } }
+        for (batchId in batchIds) {
+            val checkpoint = java.util.UUID.nameUUIDFromBytes("cards:$batchId".toByteArray(Charsets.UTF_8)).toString()
+            // Keep user inputs. Only reopen batches whose journal contains no model response or tool action.
+            val changed = db.compileStatement("""
+                UPDATE agent_task_session SET history=(
+                    SELECT json_group_array(json(value)) FROM json_each(history)
+                    WHERE json_type(value,'$.model_request_attempt') IS NULL
+                ) WHERE id=? AND receipt IS NULL
+                AND (SELECT count(*) FROM json_each(history) WHERE json_type(value,'$.model_request_attempt')='integer')=3
+                AND NOT EXISTS (SELECT 1 FROM json_each(history)
+                    WHERE json_type(value,'$.model_request_attempt') IS NULL
+                    AND coalesce(json_extract(value,'$.role'),'') != 'user')
+            """.trimIndent()).use { statement ->
+                statement.bindString(1, checkpoint)
+                statement.executeUpdateDelete()
+            }
+            if (changed == 1) db.execSQL("UPDATE memory_summary SET error='', completed_at=NULL WHERE id=?", arrayOf(batchId))
+        }
     }
 
     fun sourceIds(): List<String> = readableDatabase.rawQuery(
@@ -222,6 +286,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     companion object {
+        const val VERSION = 30
         private val booleanFields = setOf("archived", "automaticColor", "vectorEligible", "deleted")
         private val cardFields = setOf("text", "category", "aiState", "aiError", "reminderText", "reminderAt",
             "reminderState", "revision", "zoneId", "colorIndex") + booleanFields

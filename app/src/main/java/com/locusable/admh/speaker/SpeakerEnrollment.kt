@@ -20,10 +20,10 @@ internal object SpeakerEnrollment {
         check(session == null)
         return Session().also { session = it; mutableActive.value = true }
     }
-    @Synchronized fun route(samples: ShortArray, count: Int): Boolean {
-        val target = session ?: return false
-        target.append(samples, count)
-        return true
+    @Synchronized fun route(samples: ShortArray, count: Int): Session? {
+        val target = session ?: return null
+        if (!target.interrupted) target.append(samples, count)
+        return target
     }
     @Synchronized private fun release(target: Session) { if (session === target) { session = null; mutableActive.value = false } }
 
@@ -66,15 +66,14 @@ internal object SpeakerEnrollment {
         fun interrupt() { interrupted=true }
         override fun close() { release(this); synchronized(this) { closed=true; recording=false; parts.clear(); count=0 } }
     }
-    @Synchronized fun interrupt() { session?.interrupt() }
 
     suspend fun collect(context: Context, session: Session): FloatArray = coroutineScope {
-        withTimeout(3000) {
-            while (MicrophoneAccess.mutex.isLocked && !AmbientRecorder.state.value.recording) delay(20)
-        }
-        val wasAmbient = AmbientRecorder.state.value.recording
+        val capture = AmbientRecorder.state.value
+        check(!capture.engaged || capture.recording) { appText(R.string.speaker_microphone_busy) }
+        val wasAmbient = capture.recording
         val reader = if (!wasAmbient) launch(Dispatchers.IO) {
             MicrophoneAccess.mutex.withLock {
+                check(!AmbientRecorder.state.value.engaged) { appText(R.string.speaker_microphone_busy) }
                 if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                     throw SecurityException(appText(R.string.microphone_denied))
                 val minimum=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
@@ -103,6 +102,7 @@ internal object SpeakerEnrollment {
                 check(session.sampleCount() < 16000 * 300) { appText(R.string.speaker_recording_limit) }
                 delay(50)
             }
+            check(!session.interrupted && (!wasAmbient || AmbientRecorder.state.value.recording)) { appText(R.string.speaker_interrupted) }
             session.stopPart()
         } finally { withContext(NonCancellable) { reader?.cancelAndJoin() } }
     }

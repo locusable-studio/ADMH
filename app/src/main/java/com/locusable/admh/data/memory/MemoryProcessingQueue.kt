@@ -5,10 +5,10 @@ import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.data.session.SessionStore
 
 internal fun SQLiteDatabase.createMemoryProcessingQueue() {
-    execSQL("CREATE TABLE memory_processing_queue (id INTEGER PRIMARY KEY AUTOINCREMENT, slot INTEGER NOT NULL UNIQUE, cutoff INTEGER NOT NULL, stage TEXT NOT NULL DEFAULT 'partition' CHECK(stage IN ('partition','titles','cards','daily','done')))")
+    execSQL("CREATE TABLE memory_processing_queue (id INTEGER PRIMARY KEY AUTOINCREMENT, slot INTEGER NOT NULL UNIQUE, cutoff INTEGER NOT NULL, last_error TEXT NOT NULL DEFAULT '', stage TEXT NOT NULL DEFAULT 'partition' CHECK(stage IN ('partition','titles','cards','daily','done')))")
     execSQL("CREATE INDEX memory_processing_pending ON memory_processing_queue(id) WHERE stage!='done'")
     execSQL("CREATE INDEX memory_topic_titles_pending ON memory_topic(started_at,id) WHERE closed=1 AND title=''")
-    execSQL("CREATE TABLE memory_topic_draft (topic_id TEXT PRIMARY KEY NOT NULL REFERENCES memory_topic(id) ON DELETE CASCADE, cursor_at INTEGER NOT NULL, cursor_id TEXT NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL)")
+    execSQL("CREATE TABLE memory_topic_draft (topic_id TEXT PRIMARY KEY NOT NULL REFERENCES memory_topic(id) ON DELETE CASCADE, cursor_at INTEGER NOT NULL, cursor_id TEXT NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, progress TEXT NOT NULL DEFAULT '[]')")
 }
 
 internal data class MemoryProcessingJob(val id: Long, val cutoff: Long, val stage: String)
@@ -20,14 +20,27 @@ internal object MemoryProcessingQueue {
         db.execSQL("INSERT OR IGNORE INTO memory_processing_queue(slot,cutoff) VALUES (?,?)",arrayOf(now/INTERVAL,now))
     }
     suspend fun head(context: Context, partition: Boolean): MemoryProcessingJob? = SessionStore.locked(context) { db ->
-        val stage = if (partition) "stage='partition'" else "stage!='partition'"
         db.rawQuery(
-            "SELECT id,cutoff,stage FROM memory_processing_queue WHERE stage!='done' AND $stage ORDER BY id LIMIT 1",
+            "SELECT id,cutoff,stage FROM memory_processing_queue WHERE stage!='done' ORDER BY id LIMIT 1",
             null,
         ).use {
-            if (it.moveToFirst()) MemoryProcessingJob(it.getLong(0),it.getLong(1),it.getString(2)) else null
+            if (it.moveToFirst()) MemoryProcessingJob(it.getLong(0),it.getLong(1),it.getString(2)).takeIf { job -> (job.stage == "partition") == partition } else null
         }
     }
+    suspend fun report(context: Context, job: MemoryProcessingJob, error: String) {
+        val message = error.take(500)
+        SessionStore.locked(context) { db ->
+            db.execSQL("UPDATE memory_processing_queue SET last_error=? WHERE id=? AND stage=? AND last_error<>?",
+                arrayOf<Any>(message, job.id, job.stage, message))
+        }
+    }
+
+    suspend fun blockedHead(context: Context): Pair<Long, String>? = SessionStore.read(context) { db ->
+        db.rawQuery("SELECT id,last_error FROM memory_processing_queue WHERE stage!='done' ORDER BY id LIMIT 1", null).use {
+            if (it.moveToFirst() && it.getString(1).isNotBlank()) it.getLong(0) to it.getString(1) else null
+        }
+    }
+
     suspend fun advance(context: Context, job: MemoryProcessingJob) = SessionStore.locked(context) { db ->
         val stage = when (job.stage) { "partition" -> "titles"; "titles" -> "cards"; "cards" -> "daily"; "daily" -> "done"; else -> error("Invalid queue stage") }
         db.execSQL("UPDATE memory_processing_queue SET stage=? WHERE id=? AND stage=?",arrayOf(stage,job.id,job.stage))

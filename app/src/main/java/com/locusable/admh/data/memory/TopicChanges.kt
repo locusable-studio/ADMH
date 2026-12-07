@@ -58,6 +58,14 @@ internal object TopicChanges {
         }
     }
 
+    fun dissolve(db: SQLiteDatabase, id: String, token: String? = null) {
+        db.execSQL("""
+            INSERT INTO memory_topic_standalone(memory_id,dissolve_token)
+            SELECT memory_id,? FROM memory_topic_source WHERE topic_id=?
+        """.trimIndent(), arrayOf(token, id))
+        db.execSQL("DELETE FROM memory_topic WHERE id=?", arrayOf(id))
+    }
+
     fun apply(db: SQLiteDatabase, change: JSONObject): JSONObject {
         val id = change.getString("id")
         val before = change.getJSONObject("before")
@@ -66,11 +74,7 @@ internal object TopicChanges {
         if (!present) {
             val token = after.optString("dissolve_token")
             require(token.isNotBlank()) { "解散提案需要重新生成，请重新提出解散" }
-            db.execSQL("""
-                INSERT INTO memory_topic_standalone(memory_id,dissolve_token)
-                SELECT memory_id,? FROM memory_topic_source WHERE topic_id=?
-            """.trimIndent(), arrayOf(token, id))
-            db.execSQL("DELETE FROM memory_topic WHERE id=?", arrayOf(id))
+            dissolve(db, id, token)
         } else if (before.getBoolean("present")) {
             db.execSQL("UPDATE memory_topic SET title=?,summary=?,revision=? WHERE id=?",
                 arrayOf<Any>(after.getString("title"), after.getString("summary"), after.getInt("revision"), id))
@@ -91,10 +95,10 @@ internal object TopicChanges {
                 db.execSQL("DELETE FROM memory_topic_standalone WHERE memory_id=?", arrayOf(source))
                 db.execSQL("INSERT INTO memory_topic_source(memory_id,topic_id) VALUES(?,?)", arrayOf(source, id))
             }
-            after.optJSONObject("draft")?.let { draft ->
-                db.execSQL("INSERT INTO memory_topic_draft(topic_id,cursor_at,cursor_id,title,summary) VALUES(?,?,?,?,?)",
+            after.optJSONObject("draft")?.takeIf { it.has("progress") }?.let { draft ->
+                db.execSQL("INSERT INTO memory_topic_draft(topic_id,cursor_at,cursor_id,title,summary,progress) VALUES(?,?,?,?,?,?)",
                     arrayOf<Any>(id, draft.getLong("cursor_at"), draft.getString("cursor_id"),
-                        draft.getString("title"), draft.getString("summary")))
+                        draft.getString("title"), draft.getString("summary"), draft.getJSONArray("progress").toString()))
             }
         }
         MemoryTopics.changes.value++
@@ -128,10 +132,10 @@ internal object TopicChanges {
     private fun snapshot(db: SQLiteDatabase, id: String): JSONObject? {
         val topic = MemoryTopics.topic(db, id) ?: return null
         val draft = db.rawQuery(
-            "SELECT cursor_at,cursor_id,title,summary FROM memory_topic_draft WHERE topic_id=?", arrayOf(id),
+            "SELECT cursor_at,cursor_id,title,summary,progress FROM memory_topic_draft WHERE topic_id=?", arrayOf(id),
         ).use {
             if (it.moveToFirst()) JSONObject().put("cursor_at", it.getLong(0)).put("cursor_id", it.getString(1))
-                .put("title", it.getString(2)).put("summary", it.getString(3)) else JSONObject.NULL
+                .put("title", it.getString(2)).put("summary", it.getString(3)).put("progress", JSONArray(it.getString(4))) else JSONObject.NULL
         }
         return JSONObject().put("present", true).put("title", topic.title).put("summary", topic.summary)
             .put("started_at", topic.startedAt).put("ended_at", topic.endedAt).put("revision", topic.revision)

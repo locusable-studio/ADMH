@@ -3,6 +3,7 @@ package com.locusable.admh.capture
 import android.content.Context
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.widget.Toast
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.speech.ModelState
@@ -11,7 +12,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.combine
 
 internal fun canToggleMemoryCapture(context: Context): Boolean =
-    AmbientRecorder.state.value.recording || (hasMemoryCapturePermissions(context) &&
+    AmbientRecorder.state.value.engaged || (hasMemoryCapturePermissions(context) &&
         SpeechModelStore.get(context).state.value == ModelState.Ready && !com.locusable.admh.speaker.SpeakerEnrollment.active.value)
 
 class MemoryCaptureTile : TileService() {
@@ -30,9 +31,9 @@ class MemoryCaptureTile : TileService() {
     private fun render(state: CaptureState) {
         qsTile?.apply {
             label = appText(R.string.memory_capture_label)
-            subtitle = ""
+            subtitle = if (state.engaged) appText(state.status) else ""
             this.state = if (!canToggleMemoryCapture(this@MemoryCaptureTile)) Tile.STATE_UNAVAILABLE
-                else if (state.recording) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+                else if (state.engaged) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             updateTile()
         }
     }
@@ -40,7 +41,7 @@ class MemoryCaptureTile : TileService() {
     override fun onClick() {
         super.onClick()
         if (!canToggleMemoryCapture(this) || AmbientRecorder.state.value.stopping) return
-        if (AmbientRecorder.state.value.recording) {
+        if (AmbientRecorder.state.value.engaged) {
             scope.launch {
                 try { AmbientRecorder.stop(this@MemoryCaptureTile) }
                 catch (error: CancellationException) { throw error }
@@ -48,12 +49,9 @@ class MemoryCaptureTile : TileService() {
             }
         } else {
             unlockAndRun {
-                if (!canToggleMemoryCapture(this) || AmbientRecorder.state.value.recording) return@unlockAndRun
-                try { AmbientRecorder.start(this) }
-                catch (error: Exception) {
-                    AmbientRecorder.mutableState.value = CaptureState(
-                        error = error.message ?: appText(R.string.capture_interrupted))
-                    render(AmbientRecorder.state.value)
+                if (!canToggleMemoryCapture(this) || AmbientRecorder.state.value.engaged) return@unlockAndRun
+                if (!MemoryRecoveryReceiver.show(this)) {
+                    Toast.makeText(this, appText(R.string.capture_notification_required), Toast.LENGTH_LONG).show()
                 }
             }
         }

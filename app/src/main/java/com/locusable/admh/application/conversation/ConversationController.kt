@@ -2,6 +2,7 @@ package com.locusable.admh.application.conversation
 
 import android.content.Context
 import com.locusable.admh.ai.AiSettings
+import com.locusable.admh.application.intake.IntakeWorker
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.session.ConversationHistory
 import com.locusable.admh.data.session.SessionStore
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 internal class ConversationController(private val recordsContext: Context) {
     private val historyWindow = MutableStateFlow<Pair<String, Long>?>(null)
+
     internal val homeAssistantContent = conversationContent()
 
     internal suspend fun loadOlderMessages(session: String, before: Long) {
@@ -35,23 +37,31 @@ internal class ConversationController(private val recordsContext: Context) {
                 historyWindow.value = page.session to page.oldest
             val sessionMessages = (page?.messages ?: ConversationCoordinator.sessionMessages(recordsContext, conversation))
                 .map { ConversationMessage(it.text, it.fromUser, it.references, it.key, it.at, it.reasoningSummary, it.toolSteps, it.processId) }
+            val canResume = conversation?.aiState == "needs_confirmation" && SessionStore.canResumeChat(recordsContext, conversation)
+            val issue = conversation?.let { ConversationCoordinator.conversationIssue(recordsContext, it.id) }.orEmpty()
+            val approval = conversation?.let { ConversationCoordinator.operationApproval(recordsContext, it) }
+            val clarification = conversation?.let { ConversationCoordinator.clarification(recordsContext, it) }
+            val last = sessionMessages.lastOrNull()
+            val awaitingQuestion = !canResume && conversation?.aiState == "needs_confirmation" && last?.fromUser == false &&
+                last?.text == issue
+            val displayedMessages = if (awaitingQuestion && last != null) {
+                sessionMessages.dropLast(1) + listOfNotNull(last.takeIf { it.toolSteps.isNotEmpty() || it.reasoningSummary.isNotBlank() }
+                    ?.copy(text = ""))
+            } else sessionMessages
             AssistantContentState(
                 conversation,
-                conversation?.let { ConversationCoordinator.conversationIssue(recordsContext, it.id) }.orEmpty(),
-                approval = conversation?.let { ConversationCoordinator.operationApproval(recordsContext, it) },
+                issue,
+                canResume = canResume,
+                approval = approval,
                 loaded = true,
                 harness = conversation != null || sessionMessages.isNotEmpty(),
                 historySession = page?.session,
                 oldestMessage = page?.oldest,
                 hasOlderMessages = page?.hasOlder == true,
                 completedReplyTo = page?.completedReplyTo,
-                clarification = conversation?.let { ConversationCoordinator.clarification(recordsContext, it) },
-                completedMessages = if (conversation == null) sessionMessages else emptyList(),
-                conversationMessages = if (conversation == null) emptyList() else {
-                    val question = ConversationCoordinator.conversationIssue(recordsContext, conversation.id)
-                    if (sessionMessages.lastOrNull()?.let { !it.fromUser && it.text == question } == true) sessionMessages.dropLast(1)
-                    else sessionMessages
-                },
+                clarification = clarification,
+                completedMessages = if (conversation == null) displayedMessages else emptyList(),
+                conversationMessages = if (conversation == null) emptyList() else displayedMessages,
             )
         } catch (error: CancellationException) {
             throw error
@@ -60,12 +70,25 @@ internal class ConversationController(private val recordsContext: Context) {
         }
     }
 
-    internal suspend fun cancelTask(record: com.locusable.admh.domain.card.CardRecord) {
-        if (record.agentSessionId.isNotBlank()) {
-            if (com.locusable.admh.data.session.SessionStore.cancel(recordsContext, record))
-                androidx.work.WorkManager.getInstance(recordsContext).cancelUniqueWork("analyze-${record.id}")
+    internal suspend fun cancelTask(record: com.locusable.admh.domain.card.CardRecord): Boolean {
+        if (record.agentSessionId.isBlank()) return CardRepository.update(recordsContext, record.id) { it.put("aiState", "cancelled") }
+        if (!SessionStore.cancel(recordsContext, record)) return false
+        androidx.work.WorkManager.getInstance(recordsContext).cancelUniqueWork("analyze-${record.id}")
+        return true
+    }
+
+    internal enum class ResumeResult { RESUMED, STALE, MODEL_REQUIRED }
+
+    internal suspend fun resumeTask(record: com.locusable.admh.domain.card.CardRecord): ResumeResult {
+        if (!AiSettings.ready(recordsContext)) {
+            return if (SessionStore.canResumeChat(recordsContext, record)) ResumeResult.MODEL_REQUIRED else ResumeResult.STALE
         }
-        else CardRepository.update(recordsContext, record.id) { it.put("aiState", "cancelled") }
+        currentCoroutineContext().ensureActive()
+        return withContext(NonCancellable) {
+            if (!SessionStore.resumeChat(recordsContext, record)) return@withContext ResumeResult.STALE
+            IntakeWorker.enqueue(recordsContext, record.id, replace = true)
+            ResumeResult.RESUMED
+        }
     }
     internal suspend fun sendText(text: String, turnId: String = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}",
         answer: ClarificationAnswer? = null,

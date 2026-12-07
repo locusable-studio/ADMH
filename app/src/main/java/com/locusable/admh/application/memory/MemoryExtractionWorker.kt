@@ -1,16 +1,16 @@
 package com.locusable.admh.application.memory
 
 import android.content.Context
-import android.util.Log
 import androidx.work.*
+import java.util.concurrent.TimeUnit
 import com.locusable.admh.ai.*
 import com.locusable.admh.application.agent.TaskExecution
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.session.ProcessingCheckpoint
+import com.locusable.admh.work.WorkQueue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import com.locusable.admh.work.WorkQueue
 
 internal object MemoryCardProcessing {
     private val lock = Mutex()
@@ -18,9 +18,8 @@ internal object MemoryCardProcessing {
         val batch = MemoryStore.nextBatch(context,cutoff)
         if (batch == null) true
         else try {
-            val journal = ProcessingCheckpoint(context, "cards:${batch.id}")
+            val journal = ProcessingCheckpoint(context, batch.checkpointKey)
             MemoryExtractionSkill.summarize(context, batch, config, execution = TaskExecution(
-                longTermMemory = com.locusable.admh.data.session.ConversationMemory.read(context).text,
                 history = journal.read(), checkpoint = journal::write, tools = com.locusable.admh.application.memory.processingTools(context, cutoff), commit = { value, receipt ->
                     checkConfig()
                     receipt.put("batch_id", batch.id).put("cards", value.size)
@@ -34,22 +33,45 @@ internal object MemoryCardProcessing {
             false
         } catch (e: CancellationException) { throw e }
         catch (e: com.locusable.admh.agent.AgentPausedException) { throw e }
-        catch (e: Exception) { MemoryStore.failed(context,batch,ResponsesClient.userMessage(e)); throw e }
+        catch (e: Exception) {
+            val shrink = e.canReduceMemoryBatch()
+            MemoryStore.failed(context, batch, ResponsesClient.userMessage(e), shrink)
+            throw e
+        }
     }
 }
 
 class MemoryExtractionWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = runMemoryAgentWork(
-        applicationContext, "MemoryExtraction",
-        enqueueContinuation = { enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE) },
-    ) { config, checkConfig ->
-        val cutoff = System.currentTimeMillis()
-        drainMemoryBatches { MemoryCardProcessing.next(applicationContext, cutoff, config, checkConfig) }
+    override suspend fun doWork(): Result {
+        if (!inputData.getBoolean(SCHEDULED, false)) return Result.success()
+        MemoryProcessingWorker.recover(applicationContext)
+        return Result.success()
     }
 
     companion object {
-        fun enqueue(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
-            WorkQueue.enqueue<MemoryExtractionWorker>(context, "memory-card-extraction", policy, network = true)
+        private const val SCHEDULED = "scheduled"
+        private const val INTERVAL_MINUTES = 30L
+
+        internal suspend fun recover(context: Context, policy: ExistingWorkPolicy) {
+            val cutoff = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(INTERVAL_MINUTES)
+            if (policy == ExistingWorkPolicy.REPLACE || MemoryStore.hasOverdueExtraction(context, cutoff)) enqueueContinuation(context, policy)
+        }
+
+        private fun enqueueContinuation(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.APPEND_OR_REPLACE) {
+            WorkQueue.enqueue<MemoryExtractionWorker>(
+                context, "memory-card-extraction-continuation", policy,
+                data = workDataOf(SCHEDULED to true), network = true,
+            )
+        }
+
+        internal fun schedule(context: Context) {
+            val request = PeriodicWorkRequestBuilder<MemoryExtractionWorker>(INTERVAL_MINUTES, TimeUnit.MINUTES)
+                .setInitialDelay(INTERVAL_MINUTES, TimeUnit.MINUTES)
+                .setInputData(workDataOf(SCHEDULED to true))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                "memory-card-extraction-periodic", ExistingPeriodicWorkPolicy.KEEP, request)
         }
     }
 }
