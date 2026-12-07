@@ -17,6 +17,7 @@ import com.locusable.admh.appText
 import com.locusable.admh.speech.*
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.components.AppDialog
+import com.locusable.admh.ui.components.AppShapes
 import kotlinx.coroutines.launch
 
 @Composable
@@ -107,7 +108,7 @@ internal fun SettingsPageTitle(title: String, onBack: (() -> Unit)? = LocalPageB
 }
 
 @Composable
-internal fun AboutSettingsPage(contentPadding: PaddingValues, onBack: (() -> Unit)? = LocalPageBack.current) {
+internal fun AboutSettingsPage(contentPadding: PaddingValues, onCheckUpdate: (() -> Unit)? = null, onBack: (() -> Unit)? = LocalPageBack.current) {
     val context = LocalContext.current
     val info = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0) }
     val build = appText(R.string.build_number, info.longVersionCode)
@@ -131,6 +132,20 @@ internal fun AboutSettingsPage(contentPadding: PaddingValues, onBack: (() -> Uni
                 }
             }
         }
+        if (onCheckUpdate != null) CheckForUpdateButton(onClick = onCheckUpdate)
         SettingsGroup { LanguageSetting() }
+    }
+}
+
+@Composable
+private fun CheckForUpdateButton(onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        shape = AppShapes.container,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+    ) {
+        Text(appText(R.string.update_check))
     }
 }

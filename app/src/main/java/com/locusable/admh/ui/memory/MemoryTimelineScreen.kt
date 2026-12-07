@@ -187,7 +187,9 @@ if (selectedDaily != null) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (topicsOnly && index == 0 && query.isBlank()) DailyMemoryCard(day) { json -> selectedDaily = json }
                 val topic = entry.topic
-                if (topic != null) CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) { MemoryTopicCard(topic) { selectedTopicId = topic.id } }
+                if (topic != null) CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
+                    MemoryTopicCard(topic, entry.hasSelfParticipation) { selectedTopicId = topic.id }
+                }
                 else {
                     CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
                         MemoryTranscriptContent(entry.transcriptParts.first(), entry.transcriptParts,

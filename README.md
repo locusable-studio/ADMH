@@ -1,14 +1,55 @@
 # ADMH
 
-ADMH (All-Day-Memory Harness) is an Android app that turns everyday conversations into searchable transcripts, topics, daily summaries, and reusable cards. Ask the assistant what was said, what was decided, or where a detail was saved.
+[![Android release build](https://github.com/locusable-studio/ADMH/actions/workflows/android-release.yml/badge.svg)](https://github.com/locusable-studio/ADMH/actions/workflows/android-release.yml)
+![App version](assets/badges/version.svg)
+![Android 11 or later](assets/badges/android.svg)
 
-- **Memory** shows timestamped transcripts, conversation topics, and daily summaries.
-- **Recall** keeps reusable information in cards for notes, tasks, item locations, income and expenses, and measurements.
-- **Chat** looks up past information in transcripts, topics, cards, and earlier chats. Ask it directly to manage cards, reminders, vocabulary, topics, or saved preferences; it shows the changes for review before applying them by default.
+ADMH (All-Day-Memory Harness) is an Android app for finding what was said, decided, or saved in everyday conversations. It turns audio you record into searchable transcripts, conversation topics, daily summaries, and reusable cards.
 
-## Architecture
+[**Download the latest APK**](https://github.com/locusable-studio/ADMH/releases/latest)
 
-### Capture and organization
+## Features
+
+- **Memory** puts timestamped transcripts, conversation topics, and daily summaries in a searchable timeline.
+- **Recall** keeps useful details as notes, tasks, item locations, income and expenses, or measurements. Topics and recall cards can indicate when a source matches your enrolled voice.
+- **Chat** searches transcripts, topics, cards, and earlier chats. It can also manage cards, reminders, vocabulary, topics, and saved preferences. By default, it asks you to approve changes before applying them.
+
+## Install and set up
+
+ADMH requires an ARM64 device running Android 11 or later. Download the APK from the **Assets** section of the latest release and open it. Android may ask you to allow installation from the app that opened the file.
+
+1. Grant microphone and shared storage access. If you want continuous capture, follow the setup prompt to allow unrestricted battery use.
+2. Download the on-device models during setup.
+3. Configure a model provider that supports the OpenAI Responses API with function calling. Enroll your voice if you want ADMH to identify your speech in transcripts.
+
+Once setup is complete, ADMH checks for updates at most once per day when brought to the foreground. You can also check manually in **Settings → About**. ADMH only downloads after you choose to, verifies the APK, and opens Android’s installer so you can confirm. The updater requires an official ADMH build and public access to GitHub Releases.
+
+## Data and privacy
+
+Transcription, speaker matching, and embedding generation run on your device. Chat and background organization send the text needed for the task to the provider you configure. This can include transcript excerpts, cards, chat history, or saved preferences. Only record conversations you have permission to record.
+
+The shared `ADMH/` directory contains the SQLite database (`memory/admh.db`), downloaded models (`models/`), and pending or retained recordings (`recordings/`). Files in this directory can remain after uninstalling the app. API credentials are encrypted with Android Keystore and stored privately.
+
+## Build from source
+
+Use JDK 17 and install Android SDK Platform 37, Build Tools 36.0.0, NDK 28.2.13676358, and CMake 3.22.1. Open the project in Android Studio or run the Gradle wrapper from the repository root:
+
+```sh
+./gradlew :app:assembleDebug
+```
+
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. To run the Android instrumentation tests, install the debug APK on an ARM64 test device or emulator and grant it **All files access**. With only that device connected, run:
+
+```sh
+./gradlew :app:connectedDebugAndroidTest
+```
+
+Debug builds use a different signing key from official releases. They cannot overwrite an official installation or use its in-app updater.
+
+## How it works
+
+<details>
+<summary>Capture and organization</summary>
 
 ```mermaid
 flowchart TD
@@ -31,14 +72,17 @@ flowchart TD
     Review --> Daily[(Daily summaries)]
 ```
 
-Recorded audio is queued before transcription so interrupted work can resume. Optional speaker matching compares speech with the device owner's enrolled voiceprint and aligns the result with transcript sentences. Separate workers group continuous discussions, review closed topics, extract cards, and write daily summaries from the recorded sources.
+Recorded audio is queued before transcription so interrupted work can resume. Optional speaker matching aligns speech with the enrolled voiceprint. Separate workers group continuous discussions, review closed topics, extract cards, and build daily summaries from the recorded sources.
 
-### Chat and retrieval
+</details>
+
+<details>
+<summary>Chat and retrieval</summary>
 
 ```mermaid
 flowchart LR
     Home[Home chat] --> Agent[Agent tool loop]
-    Preferences[(User Preferences)] -->|Request context| Agent
+    Preferences[(User preferences)] -->|Request context| Agent
     Agent -->|Read or update preferences| Preferences
     Agent -->|All-day memory| Memory[Search transcripts and topics]
     Agent -->|Saved cards| Recall[Search cards]
@@ -54,33 +98,27 @@ flowchart LR
     Write --> Cards
 ```
 
-Chat selects tools for the requested source. Search combines keyword matches with on-device embeddings, and tools can open matching records for more detail. Background jobs record progress and commit receipts in SQLite to support recovery after a restart.
+Search combines keyword matches with on-device embeddings. Background jobs store progress and commit receipts in SQLite so work can resume without reapplying committed changes.
 
-Home chat runs searches without confirmation. In **Danger Zone**, **Allow dangerous operations** permits deletions, bulk overwrites, and dissolving topics; it does not skip approval. **Fully automatic execution** runs permitted changes without asking for approval, clarification, or manual continuation. It does not grant dangerous-operation permission: if information or permission is missing, the assistant skips the action or stops and explains what it did not do. When fully automatic execution is off, permitted changes still require approval.
+In **Danger Zone**, **Allow dangerous operations** enables deletions, bulk overwrites, and dissolving topics, but does not bypass approval. **Fully automatic execution** skips approval for permitted changes, not permission checks. When a task reaches its execution limit, **Continue task** can resume from a checkpoint in manual mode; **End current task** stops pending work without undoing changes already made.
 
-Home chat runs up to 64 tool-capable model rounds or 256 tool calls per stage. At the limit, it tries to show the results verified so far. With fully automatic execution off, **Continue task** grants another budget from the saved checkpoint without repeating committed work. In fully automatic mode, the task stops instead of waiting. **End current task** discards pending calls, not changes that have already been committed. Search returns paginated candidates. On context overflow, eligible read results can be shortened for the model without changing the original journal or the user’s message.
+**User Preferences** is an editable field of up to 500 characters. You can edit it yourself or ask the assistant to remember a preference and review the proposed change. ADMH adds the saved preferences to chat requests.
 
-**User Preferences** is an editable text field of up to 500 characters for instructions such as “Give the conclusion first, then the details.” Edit it directly, or explicitly ask the assistant to remember a preference and review the proposed update. The app appends the saved text after the conversation history in chat requests.
+</details>
 
-## Setup
+## Contributing
 
-On Android, use an ARM64 device running Android 11 or later. During onboarding, grant the requested permissions, download the speech and embedding models, and configure a provider that supports the OpenAI Responses API with function calling. To identify your speech in transcripts, enable speaker recognition and enroll your voice.
+Open an [issue](https://github.com/locusable-studio/ADMH/issues) for bug reports or feature requests. For bugs, include the app version, Android version, and steps to reproduce. Remove recordings, transcripts, credentials, and other private data before attaching logs or screenshots. For code changes, include a short description and how you tested them in your pull request.
 
-## Data and privacy
+## Releasing
 
-Audio transcription, speaker recognition, and embedding generation run on the device. Chat and background skills send the text they need to the configured model provider. Depending on the task, that can include transcript excerpts, cards, chat history, or user preferences.
+1. Increase `versionCode`, set `versionName`, and update the [version badge](assets/badges/version.svg).
+2. Add non-empty release notes at `.github/release-notes/vX.Y.Z.md` and commit the release changes.
+3. Push a matching `vX.Y.Z` tag on the commit to release. The [release workflow](.github/workflows/android-release.yml) builds exactly that commit, regardless of branch, then verifies the signature and publishes the APK and `update.json` with the versioned notes.
 
-On Android, the shared `ADMH/` directory holds the SQLite database (`memory/admh.db`), downloaded models (`models/`), and pending or retained recordings (`recordings/`). API credentials are encrypted with Android Keystore and stored privately.
+Configure the GitHub Actions secrets `ADMH_RELEASE_KEYSTORE` (the existing keystore file, base64-encoded), `ADMH_RELEASE_STORE_PASSWORD`, `ADMH_RELEASE_KEY_ALIAS`, and `ADMH_RELEASE_KEY_PASSWORD`. Keep the same signing key so existing installations can upgrade without uninstalling.
 
-## Build
-
-Open the repository root in Android Studio. Install Android SDK 37, NDK 28.2.13676358, and CMake 3.22.1. From the repository root, run:
-
-```sh
-./gradlew :app:assembleDebug
-```
-
-The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+Protect `v*` tags against modification or deletion where GitHub repository rules are available. Do not move a pushed tag or create the release manually. If a run failed after creating a draft, resolve the error and remove only that unpublished draft before rerunning the failed job.
 
 ## License
 

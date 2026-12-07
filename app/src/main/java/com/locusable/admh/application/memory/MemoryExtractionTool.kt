@@ -35,14 +35,14 @@ internal class MemoryExtractionTool(
     override val outputSchema = JsonSchema.obj("cards" to JsonSchema.array(JsonSchema.obj(
             "title" to JsonSchema.string(), "content" to JsonSchema.string(), "sources" to JsonSchema.array(JsonSchema.string()),
             "subject_quote" to JsonSchema.string(), "fact_quote" to JsonSchema.string(),
+            "retrieval" to JsonSchema.obj("subject" to JsonSchema.string(), "question" to JsonSchema.string(),
+                "answer_quote" to JsonSchema.string()),
             "target_id" to JsonSchema.string(), "structured" to draftSchema,
-            required = listOf("title", "content", "sources", "subject_quote", "fact_quote"))))
+            required = listOf("title", "content", "sources", "subject_quote", "fact_quote", "retrieval"))))
 
     override suspend fun execute(input: JSONObject): List<JSONObject> {
         JsonSchema.validate(id, outputSchema, input, "result")
-        val json = input
-
-        val cards = json.getJSONArray("cards")
+        val cards = input.getJSONArray("cards")
         require(cards.length() <= 30)
         val targets = mutableSetOf<String>()
         return (0 until cards.length()).map { index ->
@@ -57,13 +57,13 @@ internal class MemoryExtractionTool(
                 requireNotNull(byId[sources.getString(it)]) { "来源必须是本批原文 ID" }
             }
             val selectedTexts = selected.map { it.getString("text") }
-            val subject = card.getString("subject_quote").trim()
-            val fact = card.getString("fact_quote").trim()
-            require(subject.length <= 160 && hasTranscriptContent(subject) &&
-                (selectedTexts + previous?.optString("text").orEmpty() + previous?.optString("title").orEmpty()).any { subject in it }) {
+            val subjectQuote = card.getString("subject_quote").trim()
+            val factQuote = card.getString("fact_quote").trim()
+            require(subjectQuote.length <= 160 && hasTranscriptContent(subjectQuote) &&
+                (selectedTexts + previous?.optString("text").orEmpty() + previous?.optString("title").orEmpty()).any { subjectQuote in it }) {
                 "事项对象必须逐字引用已选原文或正在更新的卡片"
             }
-            require(fact.length <= 160 && hasTranscriptContent(fact) && selectedTexts.any { fact in it }) {
+            require(factQuote.length <= 160 && hasTranscriptContent(factQuote) && selectedTexts.any { factQuote in it }) {
                 "关键信息必须逐字引用已选的本批原文"
             }
             val evidence = listOfNotNull(previous?.optString("text"), selectedTexts.joinToString("\n")).joinToString("\n")
@@ -72,6 +72,17 @@ internal class MemoryExtractionTool(
             require(title.length in 1..200 && content.length <= 30_000)
             NoteText.validate(title, evidence)
             NoteText.validate(content, evidence)
+            val retrieval = card.getJSONObject("retrieval")
+            val subject = retrieval.getString("subject").trim()
+            val question = retrieval.getString("question").trim()
+            val answer = retrieval.getString("answer_quote").trim()
+            require(listOf(subject, question, answer).all { it.length <= 160 && hasTranscriptContent(it) }) {
+                "必须提供具体的查找对象、问题和正文答案摘录"
+            }
+            require((subject in title || subject in content) && subject in question && subject != question) {
+                "查找问题必须明确写出标题或正文中的同一具体对象"
+            }
+            require(answer in content && answer != subject) { "正文必须包含可回答查找问题的摘录，不能只重复对象" }
             val structured = card.optJSONObject("structured")
             val root = if (structured == null || structured.optString("category") == "note") JSONObject().put("category", "note").put("noteText", content)
             else IntakeMemoryExtractionTool.execute(ExtractionInput(evidence, structured, null) { text, draft, _ ->

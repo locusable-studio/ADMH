@@ -85,15 +85,16 @@ internal fun MemorySummaryCard(title: String, summary: String, onOpen: () -> Uni
     actionLabel: String = appText(R.string.memory_topic_sources),
     containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainerLow,
     contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+    hasSelfParticipation: Boolean = false,
     metadataLeading: (@Composable () -> Unit)? = null) {
     Card(Modifier.fillMaxWidth().disclosureClick(actionLabel, onOpen),
         shape = AppShapes.container,
         colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = contentColor)) {
         Column(Modifier.padding(com.locusable.admh.ui.components.CollectionCardPadding),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (overline != null || time != null || metadataLeading != null) {
+            if (overline != null || time != null || metadataLeading != null || hasSelfParticipation) {
                 com.locusable.admh.ui.components.CollectionCardMetadata(overline, time,
-                    contentColor.copy(alpha = .7f), leading = metadataLeading)
+                    contentColor.copy(alpha = .7f), hasSelfParticipation, leading = metadataLeading)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -109,13 +110,14 @@ internal fun MemorySummaryCard(title: String, summary: String, onOpen: () -> Uni
 }
 
 @Composable
-internal fun MemoryTopicCard(topic: MemoryTopic, onOpen: () -> Unit) {
+internal fun MemoryTopicCard(topic: MemoryTopic, hasSelfParticipation: Boolean = false, onOpen: () -> Unit) {
     val title = topic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }
     val sameDay = memoryTime(topic.startedAt, "yyyy-MM-dd") == memoryTime(topic.endedAt, "yyyy-MM-dd")
     val pattern = if (sameDay) "HH:mm" else "MM-dd HH:mm"
     val start = memoryTime(topic.startedAt, pattern)
     val end = memoryTime(topic.endedAt, pattern)
     MemorySummaryCard(title, topic.displaySummary, onOpen, time = if (start == end) start else "$start–$end",
+        hasSelfParticipation = hasSelfParticipation,
         metadataLeading = if (topic.needsReview) ({ TopicOrganizingBadge() }) else null)
 }
 

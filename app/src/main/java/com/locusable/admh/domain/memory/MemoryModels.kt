@@ -10,7 +10,7 @@ internal data class MemorySegment(val id: String, val sessionId: String, val sta
         .put("audio_tags", audioTags?.json())
 }
 internal data class SummaryBatch(val id: String, val ids: List<String>, val input: String, val createdAt: Long) {
-    val checkpointKey get() = "cards-v2:$id"
+    val checkpointKey get() = "cards-v3:$id"
 }
 internal data class SummaryStatus(val pending: Boolean = false, val error: String = "")
 
@@ -25,7 +25,8 @@ internal data class MemoryTopic(val id: String, val title: String, val summary: 
     val displaySummary: String get() = if (clipped) "" else summary
     val needsReview: Boolean get() = !closed || summary.isBlank()
 }
-internal data class MemoryTimelineEntry(val id: String, val startedAt: Long, val memory: MemorySegment? = null, val topic: MemoryTopic? = null, val hiddenByShortFilter: Boolean = false, val transcriptParts: List<MemorySegment> = emptyList(), val hasContent: Boolean = true)
+internal data class MemoryTimelineEntry(val id: String, val startedAt: Long, val memory: MemorySegment? = null, val topic: MemoryTopic? = null, val hiddenByShortFilter: Boolean = false, val transcriptParts: List<MemorySegment> = emptyList(), val hasContent: Boolean = true,
+    val hasSelfParticipation: Boolean = false)
 internal const val TOPIC_CONTINUATION_LIMIT = 3
 internal data class TopicContinuation(val topic: MemoryTopic, val evidence: List<MemorySegment>)
 internal data class TopicBatch(val memories: List<MemorySegment>, val recentTopics: List<TopicContinuation> = emptyList(),

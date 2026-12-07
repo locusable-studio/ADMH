@@ -22,10 +22,12 @@ import com.locusable.admh.speech.*
 import com.locusable.admh.speech.ModelState
 import com.locusable.admh.speech.SpeechModelStore
 import com.locusable.admh.symbols.*
+import com.locusable.admh.update.AppUpdateCoordinator
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 class AdmhApplication : Application() {
+    internal val appUpdate by lazy { AppUpdateCoordinator(this) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)

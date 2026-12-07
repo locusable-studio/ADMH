@@ -293,7 +293,12 @@ internal object MemoryTopics {
         return SessionStore.readSnapshot(context) { db ->
             val mode = when (topicsOnly) { true -> 1; false -> 0; null -> -1 }
             db.rawQuery("""
-                SELECT entry_id, started_at, source_id, kind FROM (
+                SELECT entry_id, started_at, source_id, kind,
+                    CASE WHEN kind=1 THEN EXISTS (
+                        SELECT 1 FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id
+                        WHERE s.topic_id=entry.source_id AND ${MemoryStore.matchedSelfSource}
+                    ) ELSE 0 END AS has_self_participation
+                FROM (
                     SELECT 'topic-' || t.id AS entry_id, MAX(t.started_at,CAST(? AS INTEGER)) AS started_at, t.id AS source_id, 1 AS kind FROM memory_topic t
                     WHERE ? != '0' AND t.ended_at>=? AND t.started_at<? AND EXISTS (SELECT 1 FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=t.id AND m.started_at>=? AND m.started_at<?)
                     AND (? = '' OR instr(lower(t.title || ' ' || t.provisional_title || ' ' || t.summary), lower(?)) > 0
@@ -302,7 +307,7 @@ internal object MemoryTopics {
 
                     SELECT 'raw-' || m.id AS entry_id, m.started_at, m.id AS source_id, 0 AS kind FROM ambient_memory m
                     WHERE ? != '1' AND m.started_at>=? AND m.started_at<? AND (? = '0' OR NOT EXISTS (SELECT 1 FROM memory_topic_source s WHERE s.memory_id=m.id)) AND (? = '' OR instr(lower(m.text),lower(?))>0)
-                ) WHERE started_at < CAST(? AS INTEGER) OR (started_at = CAST(? AS INTEGER) AND entry_id < ?)
+                ) AS entry WHERE started_at < CAST(? AS INTEGER) OR (started_at = CAST(? AS INTEGER) AND entry_id < ?)
                 ORDER BY started_at DESC, entry_id DESC LIMIT 50
             """.trimIndent(), arrayOf(after.toString(),mode.toString(),after.toString(),until.toString(),after.toString(),until.toString(),query,query,after.toString(),until.toString(),query,mode.toString(),after.toString(),until.toString(),mode.toString(),query,query,before.toString(),before.toString(),beforeId)).use { c ->
                 buildList {
@@ -325,7 +330,9 @@ internal object MemoryTopics {
                                 }
                                 allShort to hasContent
                             }
-                            add(MemoryTimelineEntry(c.getString(0),topic.startedAt,topic=topic,hiddenByShortFilter=hidden.first,hasContent=hidden.second))
+                            add(MemoryTimelineEntry(c.getString(0), topic.startedAt, topic = topic,
+                                hiddenByShortFilter = hidden.first, hasContent = hidden.second,
+                                hasSelfParticipation = c.getInt(4) == 1))
                         }
                     }
                 }

@@ -25,6 +25,7 @@ import com.locusable.admh.reminders.ReminderManager
 import com.locusable.admh.speech.*
 import com.locusable.admh.ui.AppContent
 import com.locusable.admh.ui.assistant.AgentHomeScreen
+import com.locusable.admh.ui.settings.AppUpdateHost
 import com.locusable.admh.ui.settings.ModelDownloadCard
 import com.locusable.admh.ui.assistant.ConversationViewModel
 import com.locusable.admh.ui.theme.AdmhTheme
@@ -49,6 +50,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
 
     private var awaitingStorage = false
     private val voice by lazy { ViewModelProvider(this)[ConversationViewModel::class.java] }
+    private val appUpdate get() = (application as AdmhApplication).appUpdate
     private var generation by mutableIntStateOf(0)
     private var memoryOpen by mutableStateOf(false)
     private var memoryTopicId by mutableStateOf<String?>(null)
@@ -149,6 +151,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                     initialSettings = intent.action == ACTION_OPEN_SETTINGS,
                     initialNoteId = reminderRecordId(intent),
                     initialLibrary = intent.action in setOf(ACTION_OPEN_NOTES, ACTION_OPEN_RECOLLECTION),
+                    onCheckUpdate = { appUpdate.check(manual = true) },
                     home = { padding, settings, notes, prerequisites ->
                         AgentHomeScreen(voice, padding, settings, notes, { openMemory() }, ::toggleCapture, prerequisites)
                     })
@@ -170,6 +173,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                     if (speechState == ModelState.Ready) toggleCapture(true)
                 }) { Text(appText(if (speechState == ModelState.Ready) R.string.start_recording else R.string.cancel)) } })
             }
+            AppUpdateHost(this@MainActivity, lifecycle, appUpdate, blockedByDialog = showSpeech)
             }
             }
         } }

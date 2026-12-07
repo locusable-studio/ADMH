@@ -183,12 +183,50 @@ class TopicReviewRegressionTest {
             .put("content", "这支点读笔开机后，电脑才能连接。")
             .put("sources", JSONArray(listOf("device", "step")))
             .put("subject_quote", "点读笔").put("fact_quote", "不开机电脑就连不上")
+            .put("retrieval", JSONObject().put("subject", "点读笔").put("question", "电脑识别不到点读笔时怎么办？")
+                .put("answer_quote", "点读笔开机后，电脑才能连接"))
         fun batch(card: JSONObject) = JSONObject().put("cards", JSONArray().put(card))
         val note = tool.execute(batch(card)).single()
         assertEquals("note", note.getString("category"))
         assertFalse(note.has("subject_quote"))
+        assertFalse(note.has("retrieval"))
         assertTrue(runCatching { tool.execute(batch(JSONObject(card.toString()).put("sources", JSONArray(listOf("step"))))) }.isFailure)
         assertTrue(runCatching { tool.execute(batch(JSONObject(card.toString()).put("fact_quote", "必须用原装线"))) }.isFailure)
+    }
+
+    @Test fun recollectionMustContainTheScopeAndAnswerInTheVisibleCard() = runBlocking {
+        val source = JSONObject().put("id", "source").put("text", "订单回调地址要先加入白名单。")
+        val tool = MemoryExtractionTool(mapOf("source" to source), emptyMap()) { _, _, _ -> error("not a structured card") }
+        val card = JSONObject().put("title", "订单回调接入条件").put("content", "订单回调地址要先加入白名单。")
+            .put("sources", JSONArray().put("source")).put("subject_quote", "订单回调地址").put("fact_quote", "先加入白名单")
+            .put("retrieval", JSONObject().put("subject", "订单回调").put("question", "接入订单回调前要配置什么？")
+                .put("answer_quote", "地址要先加入白名单"))
+        fun batch(card: JSONObject) = JSONObject().put("cards", JSONArray().put(card))
+        assertEquals(1, tool.execute(batch(card)).size)
+        val unscoped = JSONObject(card.toString()).put("title", "回调地址要求").put("content", "地址要先加入白名单。")
+        val incomplete = JSONObject(card.toString()).put("content", "讨论了订单回调接入。")
+        val missingCheck = JSONObject(card.toString()).apply { remove("retrieval") }
+        val vagueQuestion = JSONObject(card.toString()).apply { getJSONObject("retrieval").put("question", "当时聊了什么？") }
+        for (invalid in listOf(unscoped, incomplete, missingCheck, vagueQuestion)) {
+            assertTrue(runCatching { tool.execute(batch(invalid)) }.isFailure)
+        }
+        assertTrue(tool.execute(JSONObject().put("cards", JSONArray())).isEmpty())
+    }
+
+    @Test fun shortSingleSourceItemStillQualifies() = runBlocking {
+        val source = JSONObject().put("id", "source").put("started_at", 1_000).put("text", "眼镜在书桌抽屉。")
+        val tool = MemoryExtractionTool(mapOf("source" to source), emptyMap()) { _, draft, _ ->
+            JSONObject().put("category", "item").put("items", draft.getJSONObject("data").getJSONArray("items"))
+        }
+        val card = JSONObject().put("title", "眼镜的位置").put("content", "眼镜在书桌抽屉。")
+            .put("sources", JSONArray().put("source")).put("subject_quote", "眼镜").put("fact_quote", "在书桌抽屉")
+            .put("retrieval", JSONObject().put("subject", "眼镜").put("question", "眼镜放在哪里？")
+                .put("answer_quote", "书桌抽屉"))
+            .put("structured", JSONObject().put("category", "item").put("data", JSONObject().put("items", JSONArray().put(
+                JSONObject().put("name", "眼镜").put("location", "书桌抽屉")))))
+        val item = tool.execute(JSONObject().put("cards", JSONArray().put(card))).single()
+        assertEquals("item", item.getString("category"))
+        assertEquals("书桌抽屉", item.getJSONArray("items").getJSONObject(0).getString("location"))
     }
 
     @Test fun dissolvingTopicKeepsTranscriptAndMarksItStandalone() {

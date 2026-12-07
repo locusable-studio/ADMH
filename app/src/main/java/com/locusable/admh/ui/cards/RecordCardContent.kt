@@ -18,10 +18,11 @@ internal fun RecordCardContent(
     record: CardRecord,
     onArchive: (CardRecord) -> Unit,
     archiveEnabled: Boolean = true,
+    hasSelfParticipation: Boolean = false,
 ) {
     Column(Modifier.padding(com.locusable.admh.ui.components.CollectionCardPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        RecordContent(record)
+        RecordContent(record, hasSelfParticipation)
         if (record.category == "todo" && !record.archived && !record.todoCompleted && record.hasActiveReminder) {
             Text(reminderTimeLabel(record.reminderAt!!), style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary)

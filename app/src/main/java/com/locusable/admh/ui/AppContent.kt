@@ -35,6 +35,7 @@ internal fun AppContent(
     initialSettings: Boolean = false,
     initialNoteId: String? = null,
     initialLibrary: Boolean = false,
+    onCheckUpdate: (() -> Unit)? = null,
     home: (@Composable (PaddingValues, () -> Unit, () -> Unit, (String) -> Unit) -> Unit)? = null,
 ) {
     var libraryRequested by rememberSaveable { mutableStateOf(initialLibrary || initialNoteId != null) }
@@ -107,7 +108,7 @@ when {
 displayProfile != null || displayPage != null || displaySettings ->
     com.locusable.admh.ui.settings.SettingsContent(
         displayProfile, displayPage, displaySettings, padding,
-        settingsAttention, settingsScroll, { settingsPage = it }, { profile = it })
+        settingsAttention, settingsScroll, { settingsPage = it }, { profile = it }, onCheckUpdate)
                 else -> com.locusable.admh.ui.library.NoteLibraryScreen(recordings, false,
                     padding, onArchive, navigateBack,
                     showBack = home != null, targetNoteId = requestedNoteId)

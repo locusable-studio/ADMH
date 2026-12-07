@@ -88,6 +88,25 @@ internal object MemoryStore {
         if (summariesChanged) DailyMemoryStore.changes.update { it + 1 }
         return summariesChanged
     }
+    suspend fun matchedSelfSourceIds(context: Context, sourceIds: Set<String>): Set<String> {
+        if (sourceIds.isEmpty()) return emptySet()
+        return SessionStore.readSnapshot(context) { db ->
+            buildSet {
+                for (ids in sourceIds.chunked(500)) {
+                    val binds = ids.joinToString(",") { "?" }
+                    db.rawQuery("SELECT m.id FROM ambient_memory m WHERE m.id IN ($binds) AND $matchedSelfSource",
+                        ids.toTypedArray()).use { rows ->
+                        while (rows.moveToNext()) add(rows.getString(0))
+                    }
+                }
+            }
+        }
+    }
+
+    internal const val matchedSelfSource = """m.speaker_status='matched' AND m.speaker_id IN (
+        SELECT id FROM speaker_profile WHERE id='${SpeakerStore.SELF_ID}' AND is_self=1 AND model_version='${SpeakerModelStore.VERSION}'
+    )"""
+
     internal fun timelineOriginals(
         db: SQLiteDatabase, after: Long, until: Long, before: Long, beforeId: String, query: String,
     ): List<MemorySegment> = db.rawQuery("""

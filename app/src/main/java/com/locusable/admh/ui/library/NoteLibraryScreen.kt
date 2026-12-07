@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
+import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.ui.cards.RecordCardContent
 import com.locusable.admh.ui.cards.recordContainerColor
@@ -61,6 +62,16 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
         notes.map { java.time.Instant.ofEpochMilli(it.createdAt).atZone(zone).toLocalDate() }.toSet()
     }
     val dayNotes = remember(notes, day) { notes.filter { day.contains(it.createdAt) } }
+    val sourceIds = remember(dayNotes) { dayNotes.flatMap { it.memorySources }.toSet() }
+    val selfSources = if (sourceIds.isEmpty()) emptySet() else {
+        val memoryRevision by MemoryStore.changes.collectAsState()
+        val matched by produceState(emptySet<String>(), calendarContext, sourceIds, memoryRevision) {
+            value = try { MemoryStore.matchedSelfSourceIds(calendarContext, sourceIds) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { emptySet() }
+        }
+        matched
+    }
     val matchingNotes = remember(dayNotes, query) {
         val term = query.trim()
         dayNotes.filter { note ->
@@ -116,7 +127,7 @@ internal fun NoteLibraryScreen(records: List<CardRecord>, archived: Boolean,
                 Surface(Modifier.fillMaxWidth().testTag("note-${note.id}"), shape = com.locusable.admh.ui.components.AppShapes.container,
                     color = recordContainerColor(), contentColor = recordForegroundColor()) {
                     CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
-                        RecordCardContent(note, onArchive)
+                        RecordCardContent(note, onArchive, hasSelfParticipation = note.memorySources.any(selfSources::contains))
                     }
                 }
             }

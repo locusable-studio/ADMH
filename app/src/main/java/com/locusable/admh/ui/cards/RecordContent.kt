@@ -18,7 +18,7 @@ import com.locusable.admh.ui.components.CollectionCardMetadata
 import com.locusable.admh.ui.components.searchHighlight
 
 @Composable
-internal fun RecordContent(record: CardRecord) {
+internal fun RecordContent(record: CardRecord, hasSelfParticipation: Boolean) {
     val label = when (record.category) { "todo" -> appText(R.string.todo); "item" -> appText(R.string.item); "ledger" -> appText(R.string.ledger); "measurement" -> appText(R.string.measurement); "note" -> appText(R.string.note); else -> appText(R.string.records) }
     val icon = when (record.category) { "todo" -> if (record.archived) R.drawable.ic_archive else R.drawable.ic_reminder; "item" -> R.drawable.ic_inventory; "ledger" -> R.drawable.ic_ledger; "measurement" -> R.drawable.ic_measurement; else -> R.drawable.ic_note }
     val heading = cardHeading(record)
@@ -26,7 +26,7 @@ internal fun RecordContent(record: CardRecord) {
     val foreground = recordForegroundColor()
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        CollectionCardMetadata(label, record.timeLabel, secondary) {
+        CollectionCardMetadata(label, record.timeLabel, secondary, hasSelfParticipation) {
             if (record.aiState == "pending" && !record.archived) ClassificationIndicator(size = 16.dp, color = secondary)
             else Icon(painterResource(icon), null, Modifier.size(16.dp), tint = secondary)
         }
