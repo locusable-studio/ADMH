@@ -2,6 +2,8 @@ package com.locusable.admh
 
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -18,6 +20,7 @@ import com.locusable.admh.ui.settings.DangerZone
 import java.nio.file.Files
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
@@ -35,11 +38,16 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.locusable.admh.application.conversation.ConversationController.ResumeResult
+import com.locusable.admh.domain.card.CardRecord
+import com.locusable.admh.domain.card.ItemLocation
+import com.locusable.admh.domain.card.LedgerEntry
+import com.locusable.admh.domain.card.MeasurementEntry
 import com.locusable.admh.domain.conversation.ClarificationPrompt
 import com.locusable.admh.domain.conversation.ClarificationQuestion
 import com.locusable.admh.domain.conversation.ConversationToolStep
@@ -49,7 +57,9 @@ import com.locusable.admh.ui.assistant.ClarificationCard
 import com.locusable.admh.ui.assistant.ConversationProcess
 import com.locusable.admh.ui.assistant.OperationApprovalPanel
 import com.locusable.admh.ui.assistant.PausedChatActions
+import com.locusable.admh.ui.cards.RecordCardContent
 import com.locusable.admh.ui.theme.AdmhTheme
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -60,6 +70,39 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AgentInteractionTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun recollectionCardsUseConsistentStartAlignment() {
+        val location = "In the blue box beside the bookcase"
+        val duplicateTitle = "备用钥匙放在蓝盒里"
+        val ledger = LedgerEntry("34.50", "expense")
+        val measurement = MeasurementEntry("Desk width", "120", "cm")
+        val base = CardRecord("card", File("unused"), "", 0)
+        val cards = listOf(
+            base.copy(title = "Power cable", text = "Choose a cable with a bent connector."),
+            base.copy(category = "item", items = listOf(ItemLocation("Spare keys", location), ItemLocation("Glasses", ""))),
+            base.copy(category = "item", title = duplicateTitle, memorySources = listOf("source"),
+                items = listOf(ItemLocation("备用钥匙", "蓝盒里"))),
+            base.copy(category = "ledger", ledgerEntry = ledger),
+            base.copy(category = "measurement", measurementEntry = measurement),
+            base.copy(category = "todo", reminderText = "Replace batteries"),
+        )
+        compose.setContent {
+            AdmhTheme {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    cards.forEach { RecordCardContent(it, onArchive = {}) }
+                }
+            }
+        }
+        fun textNode(text: String) = compose.onNodeWithText(text, useUnmergedTree = true)
+        fun left(text: String) = textNode(text).performScrollTo().fetchSemanticsNode().boundsInRoot.left
+        val start = left("Power cable")
+        listOf("Choose a cable with a bent connector.", ledger.amountLabel, measurement.metric,
+            measurement.quantity, "Replace batteries").forEach { assertEquals(start, left(it), 0.5f) }
+        assertEquals(left("Spare keys"), left(location), 0.5f)
+        assertEquals(left("Glasses"), left(appText(R.string.missing_location)), 0.5f)
+        assertEquals(left("备用钥匙"), left("蓝盒里"), 0.5f)
+        textNode(duplicateTitle).assertDoesNotExist()
+    }
 
     @Test fun dangerZoneSwitchesConfirmAndPersistIndependently() {
         val app = ApplicationProvider.getApplicationContext<Context>()

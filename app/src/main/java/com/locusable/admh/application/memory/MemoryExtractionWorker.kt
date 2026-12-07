@@ -18,7 +18,7 @@ internal object MemoryCardProcessing {
         val batch = MemoryStore.nextBatch(context,cutoff)
         if (batch == null) true
         else try {
-            val journal = ProcessingCheckpoint(context, "cards:${batch.id}")
+            val journal = ProcessingCheckpoint(context, batch.checkpointKey)
             MemoryExtractionSkill.summarize(context, batch, config, execution = TaskExecution(
                 history = journal.read(), checkpoint = journal::write, tools = com.locusable.admh.application.memory.processingTools(context, cutoff), commit = { value, receipt ->
                     checkConfig()

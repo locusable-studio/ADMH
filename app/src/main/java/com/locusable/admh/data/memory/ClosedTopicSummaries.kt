@@ -8,9 +8,11 @@ import com.locusable.admh.domain.memory.ClosedTopicBatch
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_ROWS
 import com.locusable.admh.domain.memory.SUMMARY_BATCH_MAX_CHARACTERS
+import com.locusable.admh.domain.memory.TopicEvidence
 import com.locusable.admh.domain.memory.TopicReview
 import com.locusable.admh.domain.memory.TopicText
 import com.locusable.admh.domain.memory.topicSummarySource
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal object ClosedTopicSummaries {
@@ -23,10 +25,14 @@ internal object ClosedTopicSummaries {
         }
         var at = -1L
         var id = ""
-        val previous = db.rawQuery("SELECT cursor_at,cursor_id,title,summary FROM memory_topic_draft WHERE topic_id=?",arrayOf(topic.id)).use {
+        val previous = db.rawQuery("SELECT cursor_at,cursor_id,title,summary,progress FROM memory_topic_draft WHERE topic_id=?",arrayOf(topic.id)).use {
             if (it.moveToFirst()) {
                 at = it.getLong(0); id = it.getString(1)
-                TopicText(it.getString(2),it.getString(3))
+                val progress = JSONArray(it.getString(4))
+                TopicReview.Draft(TopicText(it.getString(2), it.getString(3)), List(progress.length()) { index ->
+                    val anchor = progress.getJSONObject(index)
+                    TopicEvidence(anchor.getString("source"), anchor.getString("quote"))
+                })
             } else null
         }
         val candidates = db.rawQuery("""
@@ -43,18 +49,18 @@ internal object ClosedTopicSummaries {
         var tokens = 0
         var characters = 0
         for (row in candidates.take(SUMMARY_BATCH_MAX_ROWS)) {
-            val size = ContextTokens.count(JSONObject.quote(row.topicSummarySource(topic.startedAt).toString())) + 1
+            val size = ContextTokens.count(JSONObject.quote(row.topicSummarySource(topic.startedAt, "s${rows.size + 1}").toString())) + 1
             if (rows.isNotEmpty() && (tokens + size > SOURCE_TOKEN_BUDGET ||
                         characters + row.text.length > SUMMARY_BATCH_MAX_CHARACTERS)) break
             rows += row
             tokens += size
             characters += row.text.length
         }
-        ClosedTopicBatch(topic,rows,previous,at,id,rows.size == candidates.size)
+        ClosedTopicBatch(topic, rows, previous?.text, at, id, rows.size == candidates.size, previous?.progress.orEmpty())
     }
 
     suspend fun commit(context: Context, batch: ClosedTopicBatch, review: TopicReview, onCommitted: android.database.sqlite.SQLiteDatabase.() -> Unit = {}) = SessionStore.locked(context) { db ->
-        if (review is TopicText) review.validate() else require(batch.last)
+        require(batch.last == (review !is TopicReview.Draft))
         db.inTransaction {
             val current = MemoryTopics.topic(db, batch.topic.id)
             if (current == null || current.summary.isNotBlank() || current.revision != batch.topic.revision) {
@@ -68,14 +74,21 @@ internal object ClosedTopicSummaries {
             }
             when (review) {
                 TopicReview.Dissolve -> TopicChanges.dissolve(this, current.id)
-                is TopicText -> if (batch.last) {
+                is TopicText -> {
+                    review.validate()
                     execSQL("UPDATE memory_topic SET title=CASE WHEN title='' THEN ? ELSE title END,summary=? WHERE id=? AND closed=1 AND revision=?",
                         arrayOf(review.title,review.summary,current.id,current.revision))
                     execSQL("DELETE FROM memory_topic_draft WHERE topic_id=?",arrayOf(current.id))
-                } else {
+                }
+                is TopicReview.Draft -> {
+                    review.text.validate()
                     val last = batch.rows.last()
-                    execSQL("INSERT INTO memory_topic_draft(topic_id,cursor_at,cursor_id,title,summary) VALUES (?,?,?,?,?) ON CONFLICT(topic_id) DO UPDATE SET cursor_at=excluded.cursor_at,cursor_id=excluded.cursor_id,title=excluded.title,summary=excluded.summary",
-                        arrayOf(current.id,last.startedAt,last.id,review.title,review.summary))
+                    execSQL("""
+                        INSERT INTO memory_topic_draft(topic_id,cursor_at,cursor_id,title,summary,progress) VALUES (?,?,?,?,?,?)
+                        ON CONFLICT(topic_id) DO UPDATE SET cursor_at=excluded.cursor_at,cursor_id=excluded.cursor_id,
+                            title=excluded.title,summary=excluded.summary,progress=excluded.progress
+                    """.trimIndent(), arrayOf(current.id, last.startedAt, last.id, review.text.title, review.text.summary,
+                        JSONArray(review.progress.map { it.json() }).toString()))
                 }
             }
             onCommitted()

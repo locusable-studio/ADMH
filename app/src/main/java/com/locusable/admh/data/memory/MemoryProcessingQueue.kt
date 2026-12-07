@@ -8,7 +8,7 @@ internal fun SQLiteDatabase.createMemoryProcessingQueue() {
     execSQL("CREATE TABLE memory_processing_queue (id INTEGER PRIMARY KEY AUTOINCREMENT, slot INTEGER NOT NULL UNIQUE, cutoff INTEGER NOT NULL, last_error TEXT NOT NULL DEFAULT '', stage TEXT NOT NULL DEFAULT 'partition' CHECK(stage IN ('partition','titles','cards','daily','done')))")
     execSQL("CREATE INDEX memory_processing_pending ON memory_processing_queue(id) WHERE stage!='done'")
     execSQL("CREATE INDEX memory_topic_titles_pending ON memory_topic(started_at,id) WHERE closed=1 AND title=''")
-    execSQL("CREATE TABLE memory_topic_draft (topic_id TEXT PRIMARY KEY NOT NULL REFERENCES memory_topic(id) ON DELETE CASCADE, cursor_at INTEGER NOT NULL, cursor_id TEXT NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL)")
+    execSQL("CREATE TABLE memory_topic_draft (topic_id TEXT PRIMARY KEY NOT NULL REFERENCES memory_topic(id) ON DELETE CASCADE, cursor_at INTEGER NOT NULL, cursor_id TEXT NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, progress TEXT NOT NULL DEFAULT '[]')")
 }
 
 internal data class MemoryProcessingJob(val id: Long, val cutoff: Long, val stage: String)

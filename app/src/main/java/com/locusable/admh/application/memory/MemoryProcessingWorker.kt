@@ -50,7 +50,8 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                     } else {
                         val input = if (deferred) batch.copy(canDeferTail = false, overflow = null) else batch
                         partitionWithContextFallback(input) { candidate ->
-                            val journal = ProcessingCheckpoint(applicationContext, "partition-v8:${candidate.previous?.id}:${candidate.previous?.revision}:${candidate.endsAtSilence}:${candidate.memories.map { it.id }}")
+                            val revisions = candidate.recentTopics.map { "${it.topic.id}:${it.topic.revision}" }
+                            val journal = ProcessingCheckpoint(applicationContext, "partition-v9:$revisions:${candidate.endsAtSilence}:${candidate.memories.map { it.id }}")
                             val diagnostics = TopicPartitionDiagnostics(applicationContext, journal.id, job.id, candidate.memories.size)
                             var validated = false
                             val partition = TopicPartitionSkill.partition(candidate, config, request = { ai, profile, request ->
@@ -84,7 +85,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                             val topics = partition.topics
                             journal.complete()
                             TopicSummaryWorker.enqueue(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
-                            Log.i("MemoryProcessing", "partition sources=${candidate.memories.size} groups=${topics.size} continues=${topics.firstOrNull()?.continues == true} endsAtSilence=${candidate.endsAtSilence}")
+                            Log.i("MemoryProcessing", "partition sources=${candidate.memories.size} groups=${topics.size} continues=${topics.count { it.continuationId != null }} endsAtSilence=${candidate.endsAtSilence}")
                             candidate.memories.size == batch.memories.size &&
                                 partition.pendingFrom != null && candidate.overflow == null
                         }

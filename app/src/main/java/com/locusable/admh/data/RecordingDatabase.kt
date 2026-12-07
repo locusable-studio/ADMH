@@ -122,6 +122,10 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
             db.createReusableReadIndex()
             createTopicSearchGeneration(db)
         }
+        if (oldVersion < 30) {
+            db.execSQL("ALTER TABLE memory_topic_draft ADD COLUMN progress TEXT NOT NULL DEFAULT '[]'")
+            db.execSQL("DELETE FROM memory_topic_draft")
+        }
         db.createConversationMemory()
     }
 
@@ -282,7 +286,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     companion object {
-        const val VERSION = 29
+        const val VERSION = 30
         private val booleanFields = setOf("archived", "automaticColor", "vectorEligible", "deleted")
         private val cardFields = setOf("text", "category", "aiState", "aiError", "reminderText", "reminderAt",
             "reminderState", "revision", "zoneId", "colorIndex") + booleanFields

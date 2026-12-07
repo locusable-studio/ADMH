@@ -29,7 +29,7 @@ class TopicSummaryWorker(context: Context, params: WorkerParameters) : Coroutine
             val original = ClosedTopicSummaries.next(context) ?: return@withLock true
             processSummaryPrefix(original.rows.size) { size ->
                 val batch = if (size == original.rows.size) original else original.copy(rows = original.rows.take(size), last = false)
-                val journal = ProcessingCheckpoint(context, "topic-v6:$size:${batch.topic.id}:${batch.topic.revision}:${batch.cursorAt}:${batch.cursorId}")
+                val journal = ProcessingCheckpoint(context, "topic-v7:$size:${batch.topic.id}:${batch.topic.revision}:${batch.cursorAt}:${batch.cursorId}")
                 TopicSummarySkill.summarize(batch, config, execution = TaskExecution(
                     history = journal.read(),
                     checkpoint = journal::write,

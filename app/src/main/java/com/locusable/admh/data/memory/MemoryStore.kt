@@ -45,7 +45,7 @@ internal object MemoryStore {
                 it.executeUpdateDelete()
             }
             if (changed == 0 || !shrink) return@inTransaction
-            val checkpoint = UUID.nameUUIDFromBytes(("cards:" + batch.id).toByteArray()).toString()
+            val checkpoint = UUID.nameUUIDFromBytes(batch.checkpointKey.toByteArray(Charsets.UTF_8)).toString()
             execSQL("DELETE FROM agent_task_session WHERE id=? AND receipt IS NULL", arrayOf(checkpoint))
             if (batch.ids.size < 2) return@inTransaction
             val keep = batch.ids.take(batch.ids.size / 2)

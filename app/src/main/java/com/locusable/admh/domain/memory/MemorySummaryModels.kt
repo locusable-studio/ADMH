@@ -10,6 +10,11 @@ internal data class DailyMemoryBatch(val day: MemoryDay, val queueId: Long, val 
 
 internal sealed interface TopicReview {
     data object Dissolve : TopicReview
+    data class Draft(val text: TopicText, val progress: List<TopicEvidence>) : TopicReview
+}
+
+internal data class TopicEvidence(val sourceId: String, val quote: String) {
+    fun json() = JSONObject().put("source", sourceId).put("quote", quote)
 }
 
 internal data class TopicText(val title: String, val summary: String) : TopicReview {
@@ -19,10 +24,11 @@ internal data class TopicText(val title: String, val summary: String) : TopicRev
     }
 }
 internal data class ClosedTopicBatch(val topic: MemoryTopic, val rows: List<MemorySegment>,
-    val previous: TopicText?, val cursorAt: Long, val cursorId: String, val last: Boolean)
+    val previous: TopicText?, val cursorAt: Long, val cursorId: String, val last: Boolean,
+    val priorProgress: List<TopicEvidence> = emptyList())
 
-internal fun MemorySegment.topicSummarySource(topicStart: Long): JSONArray =
-    JSONArray().put((startedAt - topicStart) / 1000)
+internal fun MemorySegment.topicSummarySource(topicStart: Long, label: String): JSONArray =
+    JSONArray().put(label).put((startedAt - topicStart) / 1000)
         .put(speakerName?.takeIf { speaker.status == "matched" } ?: JSONObject.NULL)
         .put(text)
         .apply {

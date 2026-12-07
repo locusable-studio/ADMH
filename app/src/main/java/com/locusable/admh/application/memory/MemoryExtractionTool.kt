@@ -7,6 +7,7 @@ import com.locusable.admh.tools.canonicalJson
 import com.locusable.admh.application.intake.IntakeMemoryExtractionTool
 import com.locusable.admh.application.intake.ExtractionInput
 import com.locusable.admh.domain.card.NoteText
+import com.locusable.admh.domain.text.hasTranscriptContent
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.application.agent.ResultTool
 import org.json.JSONArray
@@ -33,7 +34,9 @@ internal class MemoryExtractionTool(
     private val draftSchema = JSONObject(IntakeMemoryExtractionTool.outputSchema.toString()).apply { put("anyOf", remove("oneOf")) }
     override val outputSchema = JsonSchema.obj("cards" to JsonSchema.array(JsonSchema.obj(
             "title" to JsonSchema.string(), "content" to JsonSchema.string(), "sources" to JsonSchema.array(JsonSchema.string()),
-            "target_id" to JsonSchema.string(), "structured" to draftSchema, required = listOf("title", "content", "sources"))))
+            "subject_quote" to JsonSchema.string(), "fact_quote" to JsonSchema.string(),
+            "target_id" to JsonSchema.string(), "structured" to draftSchema,
+            required = listOf("title", "content", "sources", "subject_quote", "fact_quote"))))
 
     override suspend fun execute(input: JSONObject): List<JSONObject> {
         JsonSchema.validate(id, outputSchema, input, "result")
@@ -53,9 +56,21 @@ internal class MemoryExtractionTool(
             val selected = (0 until sources.length()).map {
                 requireNotNull(byId[sources.getString(it)]) { "来源必须是本批原文 ID" }
             }
-            val evidence = listOfNotNull(previous?.optString("text"), selected.joinToString("\n") { it.getString("text") }).joinToString("\n")
+            val selectedTexts = selected.map { it.getString("text") }
+            val subject = card.getString("subject_quote").trim()
+            val fact = card.getString("fact_quote").trim()
+            require(subject.length <= 160 && hasTranscriptContent(subject) &&
+                (selectedTexts + previous?.optString("text").orEmpty() + previous?.optString("title").orEmpty()).any { subject in it }) {
+                "事项对象必须逐字引用已选原文或正在更新的卡片"
+            }
+            require(fact.length <= 160 && hasTranscriptContent(fact) && selectedTexts.any { fact in it }) {
+                "关键信息必须逐字引用已选的本批原文"
+            }
+            val evidence = listOfNotNull(previous?.optString("text"), selectedTexts.joinToString("\n")).joinToString("\n")
+            val title = card.getString("title").trim()
             val content = card.getString("content").trim()
-            require(card.getString("title").length <= 200 && content.length <= 30_000)
+            require(title.length in 1..200 && content.length <= 30_000)
+            NoteText.validate(title, evidence)
             NoteText.validate(content, evidence)
             val structured = card.optJSONObject("structured")
             val root = if (structured == null || structured.optString("category") == "note") JSONObject().put("category", "note").put("noteText", content)
@@ -68,7 +83,7 @@ internal class MemoryExtractionTool(
             }
             if (root.optString("category") == "todo") root.put("suggestedReminderAt", root.optLong("reminderAt"))
             root.put("reminderAt", 0).put("reminderState", "none").put("text", content)
-                .put("title", card.getString("title")).put("memorySources", sources)
+                .put("title", title).put("memorySources", sources)
         }
     }
 }

@@ -110,8 +110,9 @@ internal fun MemoryTopicCard(topic: MemoryTopic, onOpen: () -> Unit) {
     val title = topic.displayTitle.ifBlank { appText(R.string.memory_topic_untitled) }
     val sameDay = memoryTime(topic.startedAt, "yyyy-MM-dd") == memoryTime(topic.endedAt, "yyyy-MM-dd")
     val pattern = if (sameDay) "HH:mm" else "MM-dd HH:mm"
-    val time = memoryTime(topic.startedAt, pattern) + "–" + memoryTime(topic.endedAt, pattern)
-    MemorySummaryCard(title, topic.summary, onOpen, time = time)
+    val start = memoryTime(topic.startedAt, pattern)
+    val end = memoryTime(topic.endedAt, pattern)
+    MemorySummaryCard(title, topic.summary, onOpen, time = if (start == end) start else "$start–$end")
 }
 
 @Composable
