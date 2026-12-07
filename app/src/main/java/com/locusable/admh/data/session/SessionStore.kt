@@ -163,6 +163,8 @@ internal object SessionStore {
                 val turn = turns.getJSONObject(index)
                 appendLocked(db, session, id, JSONObject().put("role", "user").put("content", turn.getString("text"))
                     .put("at", turn.getLong("at")).apply {
+                        val turnId = turn.optString("id").ifBlank { source.id.takeIf { index == 0 }.orEmpty() }
+                        if (turnId.isNotBlank()) put("turnId", turnId)
                         turn.optJSONObject("clarificationAnswer")?.let { put("clarificationAnswer", it) }
                     })
             }

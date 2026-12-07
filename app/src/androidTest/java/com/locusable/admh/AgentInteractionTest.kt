@@ -156,16 +156,29 @@ class AgentInteractionTest {
             compose.setContent {
                 AdmhTheme {
                     CompositionLocalProvider(LocalContext provides context) {
-                        com.locusable.admh.ui.assistant.AgentHomeScreen(voice, androidx.compose.foundation.layout.PaddingValues(),
-                            onOpenSettings = {}, onOpenNotes = {}, onOpenMemories = {}, onCapture = {})
+                        com.locusable.admh.ui.settings.SettingsScaffold { padding ->
+                            com.locusable.admh.ui.assistant.AgentHomeScreen(voice, padding,
+                                onOpenSettings = {}, onOpenNotes = {}, onOpenMemories = {}, onCapture = {})
+                        }
                     }
                 }
             }
             val send = compose.onNodeWithTag("chat-send")
             compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat-send") and isEnabled()).fetchSemanticsNodes().size == 1 }
             val text = "/compact session"
-            compose.onNodeWithTag("chat-input").performTextInput(text)
-            send.performClick()
+            val sentText = hasText(text) and !hasSetTextAction()
+            val input = compose.onNodeWithTag("chat-input")
+            kotlinx.coroutines.runBlocking { RecordStorage.mutex.lock() }
+            try {
+                input.performTextInput(text)
+                send.performClick()
+                compose.onNode(sentText).assertIsDisplayed()
+                compose.onNode(hasText(text) and hasSetTextAction()).assertDoesNotExist()
+                compose.onNodeWithText(appText(R.string.chat_saving)).assertIsDisplayed()
+                send.assertIsNotEnabled()
+            } finally {
+                RecordStorage.mutex.unlock()
+            }
             fun journal() = kotlinx.coroutines.runBlocking {
                 SessionStore.locked(context) { db ->
                     val session = SessionStore.currentSessionLocked(context) ?: return@locked emptyList()
@@ -173,9 +186,8 @@ class AgentInteractionTest {
                     List(events.length(), events::getJSONObject)
                 }
             }
-            val sentText = hasText(text) and !hasSetTextAction()
             compose.waitUntil(5_000) {
-                compose.onAllNodes(sentText).fetchSemanticsNodes().size == 1 &&
+                voice.outgoingMessages.value.isEmpty() && compose.onAllNodes(sentText).fetchSemanticsNodes().size == 1 &&
                     compose.onAllNodes(hasTestTag("chat-send") and isEnabled()).fetchSemanticsNodes().size == 1
             }
             val events = journal()
@@ -183,6 +195,58 @@ class AgentInteractionTest {
             assertEquals("", events.single { it.optBoolean("taskEnded") }.getString("content"))
             compose.onNode(sentText).assertExists()
             compose.onNodeWithText(appText(R.string.chat_ai_setup_required)).assertDoesNotExist()
+        } finally {
+            RecordStorage.database(context).close()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun failedChatSendKeepsBubbleAndRetriesWithoutDuplicatingIt() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val root = Files.createTempDirectory(app.cacheDir.toPath(), "chat-retry-ui-").toFile()
+        val context = object : ContextWrapper(app) {
+            override fun getFilesDir() = root
+            override fun getNoBackupFilesDir() = root
+        }
+        val voice = com.locusable.admh.ui.assistant.ConversationViewModel(app, context)
+        try {
+            kotlinx.coroutines.runBlocking { SessionStore.locked(context) { db ->
+                db.execSQL("CREATE TRIGGER test_send_failure BEFORE INSERT ON recording BEGIN SELECT RAISE(ABORT, 'test send failure'); END")
+            } }
+            compose.setContent {
+                AdmhTheme {
+                    CompositionLocalProvider(LocalContext provides context) {
+                        com.locusable.admh.ui.settings.SettingsScaffold { padding ->
+                            com.locusable.admh.ui.assistant.AgentHomeScreen(voice, padding,
+                                onOpenSettings = {}, onOpenNotes = {}, onOpenMemories = {}, onCapture = {})
+                        }
+                    }
+                }
+            }
+            val text = "Keep this if sending fails"
+            val sentText = hasText(text) and !hasSetTextAction()
+            val retry = hasTestTag("chat-retry-send") and isEnabled()
+            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat-send") and isEnabled()).fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithTag("chat-input").performTextInput(text)
+            compose.onNodeWithTag("chat-send").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodes(retry).fetchSemanticsNodes().size == 1 }
+            compose.onNode(sentText).assertIsDisplayed()
+            compose.onNodeWithText(appText(R.string.chat_send_failed)).assertIsDisplayed()
+            val failedTurn = voice.outgoingMessages.value.single()
+            kotlinx.coroutines.runBlocking { SessionStore.locked(context) { it.execSQL("DROP TRIGGER test_send_failure") } }
+            compose.onNode(retry).performClick()
+            compose.waitUntil(5_000) {
+                voice.outgoingMessages.value.isEmpty() && compose.onAllNodes(sentText).fetchSemanticsNodes().size == 1
+            }
+            compose.onNode(sentText).assertIsDisplayed()
+            compose.onNodeWithTag("chat-retry-send").assertDoesNotExist()
+            val userTurns = kotlinx.coroutines.runBlocking { SessionStore.locked(context) { db ->
+                val session = checkNotNull(SessionStore.currentSessionLocked(context))
+                val events = SessionStore.eventsLocked(db, session)
+                List(events.length(), events::getJSONObject).filter { it.optString("role") == "user" }
+            } }
+            assertEquals(failedTurn.id, userTurns.single().getString("turnId"))
+            assertEquals(text, userTurns.single().getString("content"))
         } finally {
             RecordStorage.database(context).close()
             root.deleteRecursively()

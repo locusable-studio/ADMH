@@ -314,8 +314,7 @@ internal object MemoryTopics {
                         } else {
                             val original=checkNotNull(topic(db,id))
                             val clipped=original.startedAt < after || original.endedAt > until
-                            val topic=original.copy(startedAt=maxOf(original.startedAt,after),endedAt=minOf(original.endedAt,until),
-                                title=if(clipped) "" else original.title,provisionalTitle=if(clipped) "" else original.provisionalTitle,summary=if(clipped) "" else original.summary)
+                            val topic=original.copy(startedAt=maxOf(original.startedAt,after),endedAt=minOf(original.endedAt,until),clipped=clipped)
                             val hidden=db.rawQuery("SELECT m.text FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id WHERE s.topic_id=? AND m.started_at>=? AND m.started_at<?",arrayOf(id,after.toString(),until.toString())).use { rows ->
                                 var allShort=true
                                 var hasContent=false

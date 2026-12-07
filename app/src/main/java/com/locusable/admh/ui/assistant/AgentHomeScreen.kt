@@ -48,6 +48,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     onCapture: (Boolean) -> Unit, onOpenPrerequisite: (String) -> Unit = { onOpenSettings() }) {
     val content by voice.homeAssistantContent.collectAsState(initial = AssistantContentState())
     val chatPreviews by voice.chatPreviews.collectAsState(initial = emptyList())
+    val outgoingMessages by voice.outgoingMessages.collectAsState()
     val showReasoning = ChatReasoningPreferences.rememberEnabled()
     val capture by AmbientRecorder.state.collectAsState()
     val typing = WindowInsets.isImeVisible
@@ -79,7 +80,8 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             }
         }
     }
-    var sending by remember { mutableStateOf(false) }
+    var sendingAnswer by remember { mutableStateOf(false) }
+    val sending by remember(voice) { derivedStateOf { sendingAnswer || outgoingMessages.any { it.delivery == ChatDelivery.SAVING } } }
     var voiceError by remember { mutableStateOf<String?>(null) }
     var sendFailed by remember { mutableStateOf(false) }
     var cancelling by remember { mutableStateOf(false) }
@@ -88,7 +90,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     LaunchedEffect(sentTurnAt, content.completedReplyTo) {
         if (sentTurnAt != null && sentTurnAt == content.completedReplyTo) {
             sentTurnAt = null
-            vibrateChatFeedback(view, durationMillis = 48)
+            vibrateChatFeedback(context, view, durationMillis = 48)
         }
     }
     val scope = rememberCoroutineScope()
@@ -114,11 +116,23 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             content.clarification?.options?.isNotEmpty() == true }
         else -> null
     }
-    val messages = content.completedMessages + content.conversationMessages +
-        if (status != null && current != null) listOf(ConversationMessage(status, false, key = "status:${current.id}",
+    val storedMessages = content.completedMessages + content.conversationMessages
+    val storedKeys = storedMessages.mapTo(hashSetOf()) { it.key }
+    val localMessages = outgoingMessages.filterNot { it.key in storedKeys }.associateBy { it.key }
+    LaunchedEffect(outgoingMessages, storedKeys) {
+        if (outgoingMessages.any { it.key in storedKeys && it.delivery != ChatDelivery.SAVING }) {
+            voice.acknowledgeMessages(storedKeys)
+        }
+    }
+    val messages = buildList {
+        addAll(storedMessages)
+        for ((key, outgoing) in localMessages) {
+            add(indexOfLast { it.at <= outgoing.at } + 1, ConversationMessage(outgoing.text, true, key = key, at = outgoing.at))
+        }
+        if (status != null && current != null) add(ConversationMessage(status, false, key = "status:${current.id}",
             reasoningSummary = liveReasoning.orEmpty(), toolSteps = liveToolSteps,
             processId = "${current.id}:${current.revision}"))
-        else emptyList()
+    }
     val scroll = remember { androidx.compose.foundation.lazy.LazyListState() }
     val showScrollToBottom by remember { derivedStateOf { scroll.canScrollBackward } }
     val messageKeys = messages.mapIndexed { index, message -> message.key.ifBlank { "message:$index" } }
@@ -165,6 +179,18 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         }
     }
 
+    fun followTurn(at: Long?) {
+        vibrateChatFeedback(context, view, durationMillis = 32)
+        sentTurnAt = at
+        followSentConversation = true
+    }
+
+    fun clearDraft() {
+        input = ""
+        inputQuestionId = null
+        inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
+    }
+
     fun send(option: String? = null, approve: Boolean? = null, replies: List<QuestionReply>? = null) {
         if (!content.loaded || sending || cancelling || (voiceInputOpen && approve == null && replies == null)) return
         if (running || canResume) return
@@ -186,25 +212,26 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             else if (option != null) content.clarification?.id ?: return
             else inputQuestionId ?: content.clarification?.id
         val answer = questionId?.let { ClarificationAnswer(it, selected = option != null || approve != null, approve = approve, replies = replies) }
-        val turnId = if (option == null && approve == null && replies == null) inputId else "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
-        sending = true
+        val fromDraft = option == null && approve == null && replies == null
         sendFailed = false
         taskActionError = null
+        if (answer == null) {
+            val at = voice.sendMessage(text) ?: return
+            clearDraft()
+            followTurn(at)
+            return
+        }
+        val turnId = if (fromDraft) inputId else "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
+        sendingAnswer = true
         scope.launch {
             try {
                 if (voice.sendText(text, turnId, answer)) {
-                    vibrateChatFeedback(view, durationMillis = 32)
-                    sentTurnAt = turnId.substringBefore('-').toLongOrNull()
-                    followSentConversation = true
-                    if (option == null && approve == null && replies == null) {
-                        input = ""
-                        inputQuestionId = null
-                        inputId = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
-                    }
+                    followTurn(turnId.substringBefore('-').toLongOrNull())
+                    if (fromDraft) clearDraft()
                 } else sendFailed = true
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { sendFailed = true }
-            finally { sending = false }
+            finally { sendingAnswer = false }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
@@ -316,6 +343,22 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                                 ConversationMessageText(message.text, message.fromUser,
                                     style = MaterialTheme.typography.bodyMedium,
                                     streaming = preview != null && message.key == "status:${current?.id}")
+                            }
+                            val outgoing = localMessages[message.key]
+                            when (outgoing?.delivery) {
+                                ChatDelivery.SAVING -> Text(appText(R.string.chat_saving),
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                ChatDelivery.FAILED -> {
+                                    Text(appText(R.string.chat_send_failed),
+                                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+                                    TextButton(
+                                        onClick = { voice.retryMessage(outgoing.id)?.let(::followTurn) },
+                                        enabled = content.loaded && !sending && !cancelling && !voiceInputOpen && !running &&
+                                            !canResume && approval == null && content.clarification == null,
+                                        modifier = Modifier.testTag("chat-retry-send"),
+                                    ) { Text(appText(R.string.retry_action)) }
+                                }
+                                else -> Unit
                             }
                             val options = content.clarification?.options.orEmpty()
                             if (current?.aiState == "needs_confirmation" && message.key == "status:${current.id}" &&

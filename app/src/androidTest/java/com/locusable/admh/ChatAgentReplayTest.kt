@@ -20,6 +20,7 @@ import com.locusable.admh.application.memory.MemoryContextTools
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.RecordStorage
 import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.memory.MemoryTopics
 import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.settings.CustomVocabulary
@@ -147,14 +148,22 @@ class ChatAgentReplayTest {
             db.execSQL("DROP INDEX harness_call_reuse")
             db.execSQL("ALTER TABLE harness_call DROP COLUMN decision_position")
             db.execSQL("ALTER TABLE harness_call DROP COLUMN reuse_key")
+            db.execSQL("ALTER TABLE memory_topic_draft DROP COLUMN progress")
+            db.execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed) VALUES ('draft','','',1,2,1,1)")
+            db.execSQL("INSERT INTO ambient_memory(id,session_id,started_at,ended_at,text) VALUES ('original','session',1,2,'旧主题的原文')")
+            db.execSQL("INSERT INTO memory_topic_source VALUES ('original','draft')")
+            db.execSQL("INSERT INTO memory_topic_draft(topic_id,cursor_at,cursor_id,title,summary) VALUES ('draft',1,'original','旧标题','旧草稿')")
             db.version = 28
             history
         }
         database.close()
         SessionStore.locked(context) { db ->
-            assertEquals(29, db.version)
+            assertEquals(30, db.version)
             assertEquals(previous, SessionStore.eventsLocked(db, turn.agentSessionId).toString())
             db.rawQuery("SELECT decision_position,reuse_key FROM harness_call LIMIT 0", null).use { assertEquals(2, it.columnCount) }
+            db.rawQuery("SELECT progress FROM memory_topic_draft", null).use { assertFalse(it.moveToFirst()) }
+            assertEquals(listOf("original"), MemoryTopics.sourceIds(db, "draft"))
+            assertEquals("旧主题的原文", MemoryStore.read(db, "original")?.text)
             db.execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision) VALUES ('new','New','Text',1,2,1)")
             db.rawQuery("SELECT generation FROM topic_search_generation", null).use { assertTrue(it.moveToFirst()); assertEquals(1, it.getInt(0)) }
         }

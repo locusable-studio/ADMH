@@ -336,6 +336,7 @@
     <string name="chat_resume_model_required">Set up a model in Settings → Models, then continue the task.</string>
     <string name="chat_end_failed">Could not end the task. Try again.</string>
     <string name="chat_send">Send</string>
+    <string name="chat_saving">Sending…</string>
     <string name="chat_send_failed">Could not send. Your text is still here.</string>
     <string name="memory_short_filter">Hide short entries</string>
     <string name="memory_short_filter_hint">Hide single or repeated characters, single words in English, Russian, French and similar languages, and Japanese or Korean entries of up to two characters, excluding punctuation</string>

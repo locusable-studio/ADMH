@@ -8,7 +8,7 @@ import org.json.JSONObject
 
 internal data class HistoryMessage(val position: Long, val text: String, val fromUser: Boolean, val at: Long = 0L,
     val responseCompleted: Boolean = false, val reasoningSummary: String = "",
-    val toolSteps: List<ConversationToolStep> = emptyList(), val processId: String = "")
+    val toolSteps: List<ConversationToolStep> = emptyList(), val processId: String = "", val turnId: String = "")
 internal data class HistoryPage(val messages: List<HistoryMessage>, val hasOlder: Boolean)
 
 internal object ConversationHistory {
@@ -39,7 +39,7 @@ internal object ConversationHistory {
                     }
                     add(HistoryMessage(position, if (fromUser) userText(db, event, text) else assistantText(event), fromUser,
                         event.optLong("at"), event.optBoolean("responseCompleted"), event.optString("reasoningSummary"),
-                        steps, event.optString("processId")))
+                        steps, event.optString("processId"), event.optString("turnId")))
                 }
             }
         }

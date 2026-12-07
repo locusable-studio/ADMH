@@ -1,6 +1,7 @@
 package com.locusable.admh.ui.memory
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -83,14 +84,16 @@ internal fun MemorySummaryCard(title: String, summary: String, onOpen: () -> Uni
     summaryMaxLines: Int = 3,
     actionLabel: String = appText(R.string.memory_topic_sources),
     containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface) {
+    contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+    metadataLeading: (@Composable () -> Unit)? = null) {
     Card(Modifier.fillMaxWidth().disclosureClick(actionLabel, onOpen),
         shape = AppShapes.container,
         colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = contentColor)) {
         Column(Modifier.padding(com.locusable.admh.ui.components.CollectionCardPadding),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (overline != null || time != null) {
-                com.locusable.admh.ui.components.CollectionCardMetadata(overline, time, contentColor.copy(alpha = .7f))
+            if (overline != null || time != null || metadataLeading != null) {
+                com.locusable.admh.ui.components.CollectionCardMetadata(overline, time,
+                    contentColor.copy(alpha = .7f), leading = metadataLeading)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -112,7 +115,17 @@ internal fun MemoryTopicCard(topic: MemoryTopic, onOpen: () -> Unit) {
     val pattern = if (sameDay) "HH:mm" else "MM-dd HH:mm"
     val start = memoryTime(topic.startedAt, pattern)
     val end = memoryTime(topic.endedAt, pattern)
-    MemorySummaryCard(title, topic.summary, onOpen, time = if (start == end) start else "$start–$end")
+    MemorySummaryCard(title, topic.displaySummary, onOpen, time = if (start == end) start else "$start–$end",
+        metadataLeading = if (topic.needsReview) ({ TopicOrganizingBadge() }) else null)
+}
+
+@Composable
+private fun TopicOrganizingBadge() {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
+        Text(appText(R.string.memory_topic_organizing), Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall)
+    }
 }
 
 @Composable
@@ -182,9 +195,16 @@ com.locusable.admh.ui.settings.SettingsScaffold(onBack = back) { padding ->
         com.locusable.admh.ui.components.AppSearchField(query, { query = it.take(300) }, appText(R.string.collection_search))
     }) {
         item(key = "topic-time") {
-            Text(time, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (topic.needsReview) TopicOrganizingBadge()
+                    Text(time, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (topic.needsReview) Text(appText(R.string.memory_topic_organizing_hint),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        if (topic.summary.isNotBlank()) {
+        if (topic.displaySummary.isNotBlank()) {
             item(key = "topic-summary") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -197,7 +217,7 @@ com.locusable.admh.ui.settings.SettingsScaffold(onBack = back) { padding ->
                         Text(appText(R.string.memory_topic_summary), Modifier.semantics { heading() },
                             style = MaterialTheme.typography.titleSmall)
                         SelectionContainer {
-                            Text(com.locusable.admh.ui.components.searchHighlight(topic.summary), style = MaterialTheme.typography.bodyMedium)
+                            Text(com.locusable.admh.ui.components.searchHighlight(topic.displaySummary), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }

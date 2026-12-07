@@ -21,6 +21,7 @@ import com.locusable.admh.domain.conversation.ClarificationAnswer
 import com.locusable.admh.domain.conversation.ClarificationPrompt
 import com.locusable.admh.domain.conversation.ClarificationQuestion
 import com.locusable.admh.domain.conversation.OperationApproval
+import com.locusable.admh.domain.conversation.userTurnKey
 import com.locusable.admh.domain.text.hasTranscriptContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
@@ -48,7 +49,8 @@ internal object ConversationCoordinator {
         val page = com.locusable.admh.data.session.ConversationHistory.page(db, session,
             oldest = oldest.takeIf { session == windowSession })
         val messages = page.messages.mapTo(mutableListOf()) {
-            Message(it.text, it.fromUser, key = "event:${it.position}", at = it.at,
+            val key = it.turnId.takeIf(String::isNotBlank)?.let(::userTurnKey) ?: "event:${it.position}"
+            Message(it.text, it.fromUser, key = key, at = it.at,
                 reasoningSummary = it.reasoningSummary, toolSteps = it.toolSteps, processId = it.processId)
         }
         if (current?.agentSessionId == session) {
@@ -59,7 +61,9 @@ internal object ConversationCoordinator {
                 for (index in consumed until turns.length()) {
                     val turn = turns.getJSONObject(index)
                     val text = ConversationHistory.userText(db, turn, turn.getString("text"))
-                    messages.add(Message(text, true, key = "pending:${current.id}:$index", at = turn.optLong("at", root.optLong("createdAt"))))
+                    val turnId = turn.optString("id").ifBlank { current.id.takeIf { index == 0 }.orEmpty() }
+                    val key = turnId.takeIf(String::isNotBlank)?.let(::userTurnKey) ?: "pending:${current.id}:$index"
+                    messages.add(Message(text, true, key = key, at = turn.optLong("at", root.optLong("createdAt"))))
                 }
             }
         }

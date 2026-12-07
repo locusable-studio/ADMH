@@ -336,6 +336,7 @@
     <string name="chat_resume_model_required">请先在「设置 → 模型」中配置模型，再继续任务。</string>
     <string name="chat_end_failed">无法结束任务，请重试。</string>
     <string name="chat_send">发送</string>
+    <string name="chat_saving">正在发送…</string>
     <string name="chat_send_failed">发送失败，输入内容已保留。</string>
     <string name="memory_short_filter">短句屏蔽</string>
     <string name="memory_short_filter_hint">隐藏单字、同字重复、英语/俄语/法语等语言的单个词及两字以内的日语和韩语记录，标点不计</string>

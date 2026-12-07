@@ -17,10 +17,10 @@ internal val CollectionCardPadding = PaddingValues(horizontal = 20.dp, vertical 
 
 @Composable
 internal fun CollectionCardMetadata(label: String?, time: String?, color: Color,
-    icon: (@Composable () -> Unit)? = null) {
+    leading: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        icon?.invoke()
+        leading?.invoke()
         if (!label.isNullOrBlank()) Text(label, Modifier.weight(1f),
             style = MaterialTheme.typography.labelMedium, color = color)
         else Spacer(Modifier.weight(1f))
