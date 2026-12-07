@@ -8,6 +8,21 @@ ADMH (All-Day-Memory Harness) is an Android app for finding what was said, decid
 
 [**Download the latest APK**](https://github.com/locusable-studio/ADMH/releases/latest)
 
+## Screenshots
+
+Light theme with fictional sample data from a film club’s diner conversation.
+
+<table>
+  <tr>
+    <td align="center"><img src="assets/screenshots/home.png" width="280" alt="Home chat answering questions about a screening and a projector adapter"><br><strong>Home</strong></td>
+    <td align="center"><img src="assets/screenshots/memory-topics.png" width="280" alt="Memory overview with grouped conversation topics and summaries"><br><strong>Memory: Topics</strong></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="assets/screenshots/memory-original.png" width="280" alt="Original memory transcript with timestamps and the recorded user’s speech marked Me"><br><strong>Memory: Original transcript</strong></td>
+    <td align="center"><img src="assets/screenshots/recollections.png" width="280" alt="Recollection cards for an expense, a screening, and an item location"><br><strong>Recollections</strong></td>
+  </tr>
+</table>
+
 ## Features
 
 - **Memory** puts timestamped transcripts, conversation topics, and daily summaries in a searchable timeline.
@@ -48,8 +63,7 @@ Debug builds use a different signing key from official releases. They cannot ove
 
 ## How it works
 
-<details>
-<summary>Capture and organization</summary>
+### Capture and organization
 
 ```mermaid
 flowchart TD
@@ -74,10 +88,7 @@ flowchart TD
 
 Recorded audio is queued before transcription so interrupted work can resume. Optional speaker matching aligns speech with the enrolled voiceprint. Separate workers group continuous discussions, review closed topics, extract cards, and build daily summaries from the recorded sources.
 
-</details>
-
-<details>
-<summary>Chat and retrieval</summary>
+### Chat and retrieval
 
 ```mermaid
 flowchart LR
@@ -103,8 +114,6 @@ Search combines keyword matches with on-device embeddings. Background jobs store
 In **Danger Zone**, **Allow dangerous operations** enables deletions, bulk overwrites, and dissolving topics, but does not bypass approval. **Fully automatic execution** skips approval for permitted changes, not permission checks. When a task reaches its execution limit, **Continue task** can resume from a checkpoint in manual mode; **End current task** stops pending work without undoing changes already made.
 
 **User Preferences** is an editable field of up to 500 characters. You can edit it yourself or ask the assistant to remember a preference and review the proposed change. ADMH adds the saved preferences to chat requests.
-
-</details>
 
 ## Contributing
 
