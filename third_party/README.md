@@ -1,7 +1,4 @@
-The instrumentation-only Chinese WAV fixture comes from FunASR's public tutorial:
-https://modelscope.github.io/FunASR/tutorial.html
-https://isv-data.oss-cn-hangzhou.aliyuncs.com/ics/MaaS/ASR/test_audio/asr_example_zh.wav
-It is not included in the production APK.
+# Third-party components
 
 ## Default Android recognizer: SenseVoice Small INT8
 
@@ -11,18 +8,17 @@ Official AAR: https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/she
 AAR SHA-256: a8d09d1d32f3eb8520482c6d3d43fae674681c5b050385967c70a3c2c9bf0ee7
 Upstream model: https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17
 Download mirror: https://modelscope.cn/models/WEAAEW/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17
-The two pinned revisions, sizes and SHA-256 hashes are in ModelStore.kt. Model files are downloaded after installation, not included in the APK.
+[`SpeechModelStore.kt`](../app/src/main/java/com/locusable/admh/speech/SpeechModelStore.kt) pins the revisions, sizes, and SHA-256 hashes. Setup downloads the model files; they are not packaged in the APK.
 
 SenseVoice Small: FunAudioLLM / Alibaba Group. Model license is the FunASR Model Open Source License Agreement linked by the upstream model card (not the code license).
 https://huggingface.co/FunAudioLLM/SenseVoiceSmall
 https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE
-Runtime and model licenses are packaged in assets/licenses. JNI classes are retained by app/proguard-rules.pro.
 
-Models preload while recording and remain cached for two idle minutes. Native access and eviction are serialized. Android microphone recordings and transcripts are not persisted.
+See the [license notices packaged in the APK](../app/src/main/assets/licenses/). For how ADMH stores pending audio and transcripts, see [Data and privacy](../README.md#data-and-privacy).
 
-## Local item symbols (2026-11-07)
+## Local embeddings and item symbols
 
-The APK includes the complete Google Material Symbols Rounded metadata snapshot: 3,940 canonical symbols. Every codepoint was checked against the bundled static font, including supplementary-plane glyphs. Existing 18-icon identifiers returned by cloud AI are no longer used. Without a downloaded model, every item uses the package fallback.
+The APK bundles Google Material Symbols Rounded metadata, a static font, and a vector index for matching item names to symbols. The same downloaded embedding model also supports local text retrieval.
 
 Sources:
 - Font (24px, weight 400, FILL 0, GRAD 0, v384): https://fonts.gstatic.com/s/materialsymbolsrounded/v384/syl0-zNym6YjUruM-QrEh7-nyTnjDwKNJ_190FjpZIvDmUSVOK7BDB_Qb9vUSzq3wzLK-P0J-V_Zs-QtQth3-jOcbTCVpeRL2w5rwZu2rIelXxI.ttf
@@ -31,19 +27,14 @@ Sources:
 - INT8 ONNX export: https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2
 - Tokenizer: https://github.com/google/sentencepiece/releases/tag/v0.2.1
 
-Model + tokenizer download: 123,377,177 bytes. Neither file is packaged in the APK. Downloads use pinned revisions and SHA-256 verification before activation. The settings button is opt-in; cancellation/failure removes incomplete files. Removing the model disables matching for new items; saved symbols remain visible. Matching runs once during item analysis, before the final item metadata write. Lists render saved symbols without loading the embedding model. Startup and model downloads never scan or rematch historical records; the legacy refresh job is cancelled on startup.
+Setup downloads the pinned model and tokenizer (123,377,177 bytes) and verifies them with SHA-256. Neither file is packaged in the APK. Item matching runs during item analysis. If the model is unavailable or no match is confident enough, ADMH uses a fallback package icon. Lists render previously saved symbols without running item matching.
 
-The bundled index has 4,106 normalized 384-dimensional float32 vectors (6,306,816 bytes), including individual Chinese aliases. The font is 1,220,312 bytes. All model/index/tokenizer/font hashes and pooling details are recorded in assets/symbols/manifest.json. Both Android and the offline generator use mean pooling, L2 normalization, and a maximum of 64 tokens. Android uses the original SentencePiece model with XLM-R token ID offsets, not a handwritten approximation.
+The bundled symbol index has 4,106 normalized 384-dimensional float32 vectors (6,306,816 bytes), including individual Chinese aliases. See the [asset manifest](../app/src/main/assets/symbols/manifest.json) for the symbol assets, model, and tokenizer hashes. The native bridge uses SentencePiece with XLM-R token ID offsets, mean pooling, and L2 normalization. Symbol matching uses a single input of at most 64 tokens; content embeddings process longer text in chunks.
 
-The native bridge dynamically loads the existing sherpa-onnx AAR's libonnxruntime.so with C API v17. No second ONNX runtime or additional Java ML runtime is bundled. SentencePiece v0.2.1 is statically linked into libadmh-embedding.so (approximately 1.9 MB per ABI). Its upstream CMake macro-prefix-map flag was changed to a quoted compile option to support paths with spaces; only the embedding and Whisper Android targets are built.
+The native bridge uses `libonnxruntime.so` from the bundled sherpa-onnx AAR. SentencePiece v0.2.1 is statically linked into `libadmh-embedding.so`. Its upstream CMake macro-prefix-map flag was changed to a quoted compile option to support paths with spaces.
 
-Resource bounds:
-- At most 20 item names per invocation; two CPU threads; CPU arena/memory pattern disabled.
-- The recognizer is released before embedding, under its inference mutex; speech and embedding sessions do not overlap.
-- Tokenizer, tensors, session and environment are released on both success and failure.
-- Vector index is memory-mapped; no HNSW graph, Room migration or vector database dependency. Matching happens in background workers, not Compose.
-- A low-confidence result uses the package symbol. Thresholds (0.86 absolute, or 0.70 with a 0.06 distinct-icon margin) are initial heuristics validated on a small fixture, not a general accuracy guarantee.
+The embedding bridge accepts up to 20 texts per invocation. ONNX Runtime uses sequential execution with one intra-op thread and disables the CPU memory arena and memory pattern optimization. The embedding session can stay warm while recording or be released after idle time or under memory pressure. Symbol matching scans a memory-mapped index in a background worker. The confidence thresholds (0.86 absolute, or 0.70 with a 0.06 distinct-icon margin) are heuristics, not an accuracy guarantee.
 
-Device evidence: Xiaomi lancelot / LineageOS 24 API 37, debug instrumentation, 9 Chinese phrases. Cold model initialization + all 9 embeddings: 4,548 ms. Total process PSS: baseline 75,429 KiB, sampled peak 352,755 KiB, after session release 136,128 KiB. These are whole-test-process PSS measurements, not model weight size or a guarantee for every workload. Every Android embedding had cosine similarity > 0.99 with desktop reference inference. Real matching tests include modified names and a low-confidence fallback. Model resources do not remain loaded while browsing.
+A November 2026 debug instrumentation test on Xiaomi lancelot / LineageOS 24 (API 37) measured 4,548 ms for cold initialization and embedding nine Chinese phrases. Whole-process PSS was 75,429 KiB at baseline, 352,755 KiB at sampled peak, and 136,128 KiB after session release. Each embedding had cosine similarity above 0.99 with its desktop reference. These are historical measurements on one device, not current performance guarantees.
 
 Research alternatives checked against primary documentation: multilingual E5, BGE-small-zh, Google's EmbeddingGemma family, Jina v5 nano, Qwen3-Embedding; ObjectBox HNSW and sqlite-vec for storage. MiniLM is a mature multilingual baseline, not the newest model. For this bounded static icon index, exact scans avoid graph metadata and native SQLite integration. A future model choice must ship its own matching precomputed vectors; indices from different models cannot be mixed.

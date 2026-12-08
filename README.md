@@ -26,24 +26,26 @@ Light theme with fictional sample data from a film club’s diner conversation.
 ## Features
 
 - **Memory** puts timestamped transcripts, conversation topics, and daily summaries in a searchable timeline.
-- **Recall** keeps useful details as notes, tasks, item locations, income and expenses, or measurements. Topics and recall cards can indicate when a source matches your enrolled voice.
+- **Recollections** keep useful details as notes, tasks, item locations, income and expenses, or measurements. Topics and recollections can indicate when a source matches your enrolled voice.
 - **Chat** searches transcripts, topics, cards, and earlier chats. It can also manage cards, reminders, vocabulary, topics, and saved preferences. By default, it asks you to approve changes before applying them.
 
 ## Install and set up
 
 ADMH requires an ARM64 device running Android 11 or later. Download the APK from the **Assets** section of the latest release and open it. Android may ask you to allow installation from the app that opened the file.
 
-1. Grant microphone and shared storage access. If you want continuous capture, follow the setup prompt to allow unrestricted battery use.
-2. Download the on-device models during setup.
-3. Configure a model provider that supports the OpenAI Responses API with function calling. Enroll your voice if you want ADMH to identify your speech in transcripts.
+1. Grant microphone access and **All files access**, and allow unrestricted battery use. Setup requires all three.
+2. Download the on-device speech recognition, embedding, and speaker recognition models.
+3. Configure and verify a model provider that supports the OpenAI Responses API with function calling.
 
-Once setup is complete, ADMH checks for updates at most once per day when brought to the foreground. You can also check manually in **Settings → About**. ADMH only downloads after you choose to, verifies the APK, and opens Android’s installer so you can confirm. The updater requires an official ADMH build and public access to GitHub Releases.
+Voice enrollment is optional. Enroll your voice if you want ADMH to mark your speech in transcripts.
+
+After setup, official builds can check GitHub Releases for updates at most once per day when brought to the foreground. You can also check manually in **Settings → About**. ADMH only downloads after you choose to, verifies the APK, and opens Android’s installer so you can confirm.
 
 ## Data and privacy
 
-Transcription, speaker matching, and embedding generation run on your device. Chat and background organization send the text needed for the task to the provider you configure. This can include transcript excerpts, cards, chat history, or saved preferences. Only record conversations you have permission to record.
+Voice activity detection, transcription, speaker matching, and embedding generation run on your device. Chat and background organization send relevant text to the provider you configure, not microphone audio. Depending on the task, that text can include transcript excerpts, recollections, chat history, or saved preferences. Only record conversations you have permission to record.
 
-The shared `ADMH/` directory contains the SQLite database (`memory/admh.db`), downloaded models (`models/`), and pending or retained recordings (`recordings/`). Files in this directory can remain after uninstalling the app. API credentials are encrypted with Android Keystore and stored privately.
+The shared `ADMH/` directory holds the SQLite database (`memory/admh.db`), downloaded models (`models/`), and pending or retained recordings (`recordings/`). Files in that directory can remain after uninstalling the app. ADMH keeps provider settings and API credentials separate in app-private storage, encrypted with a key managed by Android Keystore.
 
 ## Build from source
 
@@ -67,67 +69,59 @@ Debug builds use a different signing key from official releases. They cannot ove
 
 ```mermaid
 flowchart TD
-    Mic[Microphone] --> VAD[Local voice activity detection]
-    VAD --> Audio[(Pending audio on device)]
-    Audio --> ASR[Local transcription and time alignment]
-    Audio --> Speaker[Optional local speaker matching]
-    ASR --> Raw[(Timestamped transcripts)]
-    Speaker -->|Align or backfill labels| Raw
+    Mic["Microphone"] --> VAD["On-device voice activity detection"]
+    VAD -->|Speech or split continuation| Audio[("Pending audio chunks")]
+    Audio --> ASR["On-device transcription"]
+    Audio --> Speaker["On-device speaker matching"]
+    ASR --> Raw[("Timestamped transcripts")]
+    Speaker -->|Optional speaker labels| Raw
 
-    Raw --> Queue[Persistent topic grouping queue]
-    Queue --> Topics[(Conversation topics)]
-    Topics -->|When closed| TopicSummary[Topic review and summary]
-    TopicSummary -->|Save title and summary| Topics
-    Raw --> Extract[Card extraction worker]
-    Extract --> Cards[(Recall cards)]
-    Topics -->|Day overview| Review[Daily summary worker]
-    Cards -->|Day overview| Review
-    Raw -->|Source transcripts| Review
-    Review --> Daily[(Daily summaries)]
+    Raw --> Group
+    Raw --> Extract
+    Raw -->|Primary evidence| DailyReview
+
+    subgraph Organization["Background workers using the configured provider"]
+        Group["Topic grouping"] --> Topics[("Conversation topics")]
+        Topics -->|Closed topics and source excerpts| TopicReview["Topic review"]
+        TopicReview -->|Titles and summaries| Topics
+        Extract["Recollection extraction"] --> Cards[("Recollections")]
+        Topics -.->|Optional context| DailyReview["Daily summarization"]
+        Cards -.->|Optional context| DailyReview
+        DailyReview --> Daily[("Daily summaries")]
+    end
 ```
 
-Recorded audio is queued before transcription so interrupted work can resume. Optional speaker matching aligns speech with the enrolled voiceprint. Separate workers group continuous discussions, review closed topics, extract cards, and build daily summaries from the recorded sources.
+During all-day capture, quiet audio is buffered in memory. ADMH writes a chunk to disk when it detects speech or needs to continue a split recording. Pending chunks allow interrupted transcription to resume. If you enroll your voice, local speaker matching can also label segments after transcription.
+
+Background workers call the configured provider for topic grouping, closed-topic review, recollection extraction, and daily summarization. Daily summaries use transcript excerpts as their primary evidence; topic and recollection overviews are optional context. SQLite stores transcripts and processing checkpoints so workers can resume without reapplying committed changes.
 
 ### Chat and retrieval
 
 ```mermaid
-flowchart LR
-    Home[Home chat] --> Agent[Agent tool loop]
-    Preferences[(User preferences)] -->|Request context| Agent
-    Agent -->|Read or update preferences| Preferences
-    Agent -->|All-day memory| Memory[Search transcripts and topics]
-    Agent -->|Saved cards| Recall[Search cards]
-    Agent -->|Earlier chats| Chat[Search chat history]
+flowchart TD
+    Home["Home chat"] --> Agent["On-device tool loop"]
+    Agent <-->|Model requests and responses| Provider["Configured model provider"]
+    Agent -->|Tool calls and results| Journal[("SQLite execution journal")]
 
-    Memory -->|Keywords and vectors| Transcripts[(Transcripts and transcript index)]
-    Memory -->|Keywords in titles, summaries and transcripts| Topics[(Memory topics)]
-    Topics -->|Embed topic text on device| TopicIndex[(Topic vector index)]
-    Memory -->|Semantic matches| TopicIndex
-    Recall -->|Keywords and vectors| Cards[(Cards and card index)]
-    Chat -->|Keywords and vectors| History[(Chat events and chat index)]
-    Agent -->|Apply or undo changes| Write[Validate and commit]
-    Write --> Cards
+    Agent <-->|Read tools and results| Search["Local retrieval"]
+    Search --> Keywords["Keyword matching"]
+    Search --> Vectors["On-device embeddings and vector matching"]
+    Keywords --> Sources[("Transcripts, topics, recollections, and chat history")]
+    Vectors --> Sources
+
+    Agent -->|Proposed changes| Policy["Permission checks, validation, and approval"]
+    Policy -->|Apply permitted changes| Writes["Cards and reminders, topics, vocabulary, or preferences"]
 ```
 
-Search combines keyword matches with on-device embeddings. Background jobs store progress and commit receipts in SQLite so work can resume without reapplying committed changes.
+ADMH runs tools and searches local data on the device. Search combines keyword matches with semantic matches when embeddings are available. Topic keywords can match the title, summary, or linked transcripts. The execution journal records tool calls and results separately from the searchable chat history. Model requests can include retrieved excerpts and saved preferences.
 
-In **Danger Zone**, **Allow dangerous operations** enables deletions, bulk overwrites, and dissolving topics, but does not bypass approval. **Fully automatic execution** skips approval for permitted changes, not permission checks. When a task reaches its execution limit, **Continue task** can resume from a checkpoint in manual mode; **End current task** stops pending work without undoing changes already made.
+In **Danger Zone**, **Allow dangerous operations** enables deletions, bulk overwrites, and dissolving topics, but does not bypass approval. **Fully automatic execution** skips approval for permitted changes, not permission or validation checks. In manual mode, **Continue task** can resume a paused task from its checkpoint after it reaches an execution limit. **End current task** stops pending work without undoing committed changes.
 
-**User Preferences** is an editable field of up to 500 characters. You can edit it yourself or ask the assistant to remember a preference and review the proposed change. ADMH adds the saved preferences to chat requests.
+**User Preferences** is an editable field of up to 500 characters. You can edit it yourself or explicitly ask the assistant to save a preference. Changes proposed by the assistant require your approval by default. ADMH adds the saved preferences to chat requests.
 
 ## Contributing
 
 Open an [issue](https://github.com/locusable-studio/ADMH/issues) for bug reports or feature requests. For bugs, include the app version, Android version, and steps to reproduce. Remove recordings, transcripts, credentials, and other private data before attaching logs or screenshots. For code changes, include a short description and how you tested them in your pull request.
-
-## Releasing
-
-1. Increase `versionCode`, set `versionName`, and update the [version badge](assets/badges/version.svg).
-2. Add non-empty release notes at `.github/release-notes/vX.Y.Z.md` and commit the release changes.
-3. Push a matching `vX.Y.Z` tag on the commit to release. The [release workflow](.github/workflows/android-release.yml) builds exactly that commit, regardless of branch, then verifies the signature and publishes the APK and `update.json` with the versioned notes.
-
-Configure the GitHub Actions secrets `ADMH_RELEASE_KEYSTORE` (the existing keystore file, base64-encoded), `ADMH_RELEASE_STORE_PASSWORD`, `ADMH_RELEASE_KEY_ALIAS`, and `ADMH_RELEASE_KEY_PASSWORD`. Keep the same signing key so existing installations can upgrade without uninstalling.
-
-Protect `v*` tags against modification or deletion where GitHub repository rules are available. Do not move a pushed tag or create the release manually. If a run failed after creating a draft, resolve the error and remove only that unpublished draft before rerunning the failed job.
 
 ## License
 
