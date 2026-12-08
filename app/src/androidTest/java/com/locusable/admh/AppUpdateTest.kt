@@ -71,6 +71,20 @@ class AppUpdateTest {
         assertEquals(listOf("https://api.github.com/repos/locusable-studio/ADMH/releases/latest", "${origin}update.json"), requests)
     }
 
+    @Test fun fourPartReleaseTagsAndRestoredUpdatesAreSupported() {
+        val fourPart = "$version.1"
+        val expected = update.copy(versionName = fourPart,
+            apkUrl = URI("https://github.com/locusable-studio/ADMH/releases/download/v$fourPart/ADMH-$fourPart.apk"))
+        val client = ReleaseUpdateClient(app) { uri ->
+            val body = if (uri.host == "api.github.com") release() else metadata()
+            response(uri, body.toString().replace(version, fourPart).toByteArray())
+        }
+        assertEquals(expected, client.latest())
+        assertEquals(expected, ReleaseUpdate.restore(expected.toJson()))
+        val invalid = expected.toJson().replace(fourPart, "$fourPart.2")
+        assertThrows(IllegalStateException::class.java) { ReleaseUpdate.restore(invalid) }
+    }
+
     @Test fun prereleasesAndMismatchedApkUrlsAreNotOffered() {
         val prerelease = ReleaseUpdateClient(app) { uri -> response(uri, release(prerelease = true).toString().toByteArray()) }
         val mismatched = ReleaseUpdateClient(app) { uri ->

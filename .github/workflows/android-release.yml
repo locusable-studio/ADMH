@@ -27,8 +27,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ ! "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo '::error::Release tags must use vX.Y.Z.'
+          if [[ ! "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo '::error::Release tags must use vX.Y.Z or vX.Y.Z.N.'
             exit 1
           fi
           git init -q .
@@ -126,7 +126,7 @@ jobs:
           verify_version() {
             local response tag code
             if response=$(gh api --include "repos/$GITHUB_REPOSITORY/releases/latest" 2>/dev/null); then
-              tag=$(sed '1,/^[[:space:]]*$/d' <<< "$response" | jq -er '.tag_name | select(type == "string" and test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))')
+              tag=$(sed '1,/^[[:space:]]*$/d' <<< "$response" | jq -er '.tag_name | select(type == "string" and test("^v[0-9]+\\.[0-9]+\\.[0-9]+(\\.[0-9]+)?$"))')
               code=$(gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern update.json --output - |
                 jq -er '.versionCode | select(type == "number" and . > 0 and . <= 2100000000 and floor == .)')
               if (( RELEASE_CODE <= code )); then

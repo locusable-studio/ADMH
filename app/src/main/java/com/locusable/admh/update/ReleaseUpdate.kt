@@ -18,7 +18,7 @@ import java.security.MessageDigest
 private const val REPOSITORY = "locusable-studio/ADMH"
 private const val OFFICIAL_CERTIFICATE = "78bf51fe89dd58aec4872544f6affd456dcc2532909be9c2e9f227261b31efb3"
 private val LATEST = URI("https://api.github.com/repos/$REPOSITORY/releases/latest")
-private val VERSION_TAG = Regex("v[0-9]+\\.[0-9]+\\.[0-9]+")
+private val VERSION_TAG = Regex("v[0-9]+\\.[0-9]+\\.[0-9]+(?:\\.[0-9]+)?")
 private val SHA256 = Regex("[0-9a-f]{64}")
 private val RELEASE_HOSTS = setOf("api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
 private const val MAX_RELEASE_BYTES = 512 * 1024L
