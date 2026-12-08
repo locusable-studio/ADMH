@@ -33,7 +33,7 @@ android {
         externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release"; targets += "admh-embedding" } }
         targetSdk = 37
         versionCode = 1409
-        versionName = "2026.12.9"
+        versionName = "2026.12.8.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     }
