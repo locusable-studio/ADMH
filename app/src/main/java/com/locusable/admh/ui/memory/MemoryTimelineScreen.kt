@@ -16,7 +16,7 @@ import com.locusable.admh.data.memory.MemoryTopics
 import com.locusable.admh.data.settings.HIDE_SHORT_MEMORIES
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemoryTimelineEntry
-import com.locusable.admh.domain.memory.isSingleCharacterMemory
+import com.locusable.admh.domain.memory.visibleOriginalEntries
 import com.locusable.admh.ui.settings.SettingsPageTitle
 import com.locusable.admh.ui.settings.SettingsScaffold
 import kotlinx.coroutines.CancellationException
@@ -109,20 +109,7 @@ internal fun MemoryTimelineScreen(initialTopicId: String? = null, onTopicDismiss
         val rowsToShow = withContext(Dispatchers.Default) {
             val (rows, hideShortRows) = displayInput
             val mergeTurns = speakerRecognition && !topicsOnly && query.isBlank()
-            val entries = groupMemoryTimeline(rows.filter { entry ->
-                entry.hasContent && (mergeTurns || !hideShortRows || !entry.hiddenByShortFilter) &&
-                    (entry.memory?.let { com.locusable.admh.domain.text.hasTranscriptContent(it.text) } ?: true)
-            })
-            if (!mergeTurns) entries
-            else groupTranscriptTurns(entries) { it.memory }.mapNotNull { turn ->
-                val visible = if (!hideShortRows) turn else turn.mapNotNull { entry ->
-                    val parts = entry.transcriptParts.filterNot { isSingleCharacterMemory(it.text) }
-                    entry.copy(transcriptParts = parts).takeIf { parts.isNotEmpty() || entry.topic != null }
-                }
-                visible.firstOrNull()?.let { newest ->
-                    newest.copy(transcriptParts = visible.asReversed().flatMap { it.transcriptParts })
-                }
-            }
+            visibleOriginalEntries(rows, hideShortRows, mergeTurns)
         }
         val stayAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
         if (rowsToShow.isNotEmpty() && (positionAtTop || stayAtTop)) {

@@ -349,7 +349,8 @@ internal class ChatAgent(
             val queryWindow = if (call.name in QueryWindow.searchTools && !(call.name == "recall_conversation" && call.arguments.optLong("event_position") > 0))
                 QueryWindow.resolve(call.arguments, turnAt, queryZone, currentWindow, previousWindow)
                 else currentWindow ?: QueryWindow.default(turnAt, queryZone)
-            val topicPage = if (call.name == "search_topics") TopicSearchPage(call.arguments.getString("query").trim(),
+            val orderedQuery = com.locusable.admh.application.memory.OrderedSearch.requested(call.arguments)
+            val topicPage = if (call.name == "search_topics" && !orderedQuery) TopicSearchPage(call.arguments.getString("query").trim(),
                 queryWindow) else null
             val reused = topicPage?.let { page ->
                 SessionStore.executeIf(context, run, call, displayStep = displayStep) { db, active ->
@@ -370,9 +371,19 @@ internal class ChatAgent(
             val memorySearch = if (call.name == "search_memory") {
                 val args = call.arguments
                 val query = args.getString("query").trim()
-                val matches = MemoryVectors.search(context, query, queryWindow.after, queryWindow.before,
-                    limit = MemoryContextTools.SEARCH_LIMIT + 1, speaker = args.optString("speaker"))
-                MemoryContextTools.searchCandidates(matches, query, queryWindow)
+                if (args.has("position") || args.has("order") || args.has("page_size") || args.has("source_offset") || args.has("source_anchor") || args.has("query_anchor")) {
+                    fun safeInt(name: String, default: Int): Int {
+                        val value = args.optLong(name, default.toLong())
+                        return if (value in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) value.toInt() else -1
+                    }
+                    MemoryContextTools.ordinal(context, queryWindow, safeInt("position", 1),
+                        args.optString("order", "asc"), query, args.optString("speaker"), safeInt("source_offset", 0),
+                        args.optString("source_anchor"), safeInt("page_size", 1), args.optString("query_anchor"))
+                } else {
+                    val matches = MemoryVectors.search(context, query, queryWindow.after, queryWindow.before,
+                        limit = MemoryContextTools.SEARCH_LIMIT + 1, speaker = args.optString("speaker"))
+                    MemoryContextTools.searchCandidates(matches, query, queryWindow)
+                }
             } else null
             val queryVector = when {
                 topicPage != null -> ConversationVectors.embedQuery(context, JSONObject().put("query", topicPage.query))
@@ -380,7 +391,9 @@ internal class ChatAgent(
                     ConversationVectors.embedQuery(context, call.arguments)
                 else -> null
             }
-            val search = if (call.name == "search_notes") search(call.arguments, queryWindow) else null
+            val search = if (call.name == "search_notes") {
+                if (orderedQuery) orderedNotes(call.arguments, queryWindow) else search(call.arguments, queryWindow)
+            } else null
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
                 SessionStore.execute(context, run, call, displayStep = displayStep) { db, active ->
@@ -427,6 +440,7 @@ internal class ChatAgent(
                         }
                         "skill" -> ToolResult(SkillTool.load(ChatAgentProtocol.skills, call.arguments))
                         "search_topics" -> {
+                            if (orderedQuery) return@execute ToolResult(MemoryTopicTools.ordered(db, call.arguments, queryWindow))
                             val page = checkNotNull(topicPage)
                             val output = MemoryTopicTools.candidates(db, page, queryVector)
                             val stable = page.query.isEmpty() || queryVector != null ||
@@ -551,8 +565,9 @@ internal class ChatAgent(
                     }.also { result ->
                         if (call.name in QueryWindow.searchTools || call.name in setOf("read_memory", "read_topic", "read_note")) {
                             if (call.name == "search_notes") {
-                                val notes = result.output.getJSONArray("notes")
-                                for (i in 0 until notes.length()) CardQueryMetadata.add(context, db, notes.getJSONObject(i))
+                                val notes = result.output.optJSONArray("notes")
+                                if (notes != null) for (i in 0 until notes.length()) CardQueryMetadata.add(context, db, notes.getJSONObject(i))
+                                result.output.optJSONObject("note")?.let { CardQueryMetadata.add(context, db, it) }
                             } else if (call.name == "read_note") CardQueryMetadata.add(context, db, result.output)
                             if (call.name != "search_memory") QueryWindow.annotate(result.output, queryWindow)
                             if (call.name in QueryWindow.searchTools && !(call.name == "recall_conversation" && call.arguments.optLong("event_position") > 0)) currentWindow = queryWindow
@@ -596,12 +611,27 @@ internal class ChatAgent(
         return step.copy(status = status, resultCount = counts.takeIf { it.isNotEmpty() }?.sum())
     }
 
+    private suspend fun orderedNotes(args: JSONObject, range: QueryWindow): JSONObject {
+        val query = args.getString("query").trim()
+        val cards = CardRepository.list(context).filter { note ->
+            note.intakeComplete && !note.archived && note.id != source.id && range.contains(note.createdAt) &&
+                (query.isBlank() || com.locusable.admh.ui.cards.cardSearchText(note).any { it.contains(query, ignoreCase = true) })
+        }.map { note ->
+            JSONObject().put("id", note.id).put("revision", note.revision).put("category", note.category)
+                .put("created_at", note.createdAt).put("title", note.title).put("tags", JSONArray(note.tags))
+                .put("excerpt", ContentVectors.source(note).take(300))
+        }
+        return com.locusable.admh.application.memory.OrderedSearch.select(args, range, "note", cards, "created_at")
+    }
+
     private suspend fun search(args: JSONObject, queryWindow: QueryWindow): JSONObject {
         val query = args.getString("query").trim()
         require(query.length <= 300)
-        val offset = args.optInt("offset", 0)
+        val offsetValue = args.optLong("offset", 0)
         val limit = args.optInt("limit", 10)
-        require(offset in 0..100_000 && limit in 1..100)
+        if (offsetValue !in 0..MemoryContextTools.MAX_QUERY_INDEX.toLong() || limit !in 1..100)
+            return JSONObject().put("status", "unsupported").put("reason", "unsupported_query_parameters")
+        val offset = offsetValue.toInt()
         val cards = CardRepository.list(context).filter { it.intakeComplete && !it.archived && it.id != source.id && queryWindow.contains(it.createdAt) }
         val hybrid = if (query.isBlank()) emptyList() else CardMemoryRepository.search(context, query, source.id, queryWindow.after, queryWindow.before).map { it.id }
         val terms = CardMemoryRepository.terms(query)
@@ -611,12 +641,14 @@ internal class ChatAgent(
         }.map { it.id }
         val byId = cards.associateBy { it.id }
         val ids = (hybrid + lexical).distinct().filter { it in byId }
-        val selected = ids.drop(offset).take(limit)
+        val selected = ids.drop(offset).take(minOf(limit, MemoryContextTools.MAX_QUERY_INDEX - offset + 1))
+        val next = offset + selected.size
         return JSONObject().put("status", "ok").put("notes", JSONArray(selected.map { id ->
             val note = byId.getValue(id)
             JSONObject().put("id", id).put("revision", note.revision).put("category", note.category).put("archived", note.archived)
                 .put("title", note.title).put("tags", JSONArray(note.tags)).put("excerpt", ContentVectors.source(note).take(600))
-        })).put("has_more", ids.size > offset + selected.size).put("next_offset", offset + selected.size)
+        })).put("has_more", ids.size > next).put("next_offset", if (next <= MemoryContextTools.MAX_QUERY_INDEX) next else JSONObject.NULL)
+            .put("pagination_limited", ids.size > next && next > MemoryContextTools.MAX_QUERY_INDEX)
             .put("retrieval", if (query.isBlank()) "all_notes" else "hybrid_candidates")
     }
 

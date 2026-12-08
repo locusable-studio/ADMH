@@ -22,6 +22,8 @@ import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.MemoryTopic
 import com.locusable.admh.domain.memory.isSingleCharacterMemory
+import com.locusable.admh.domain.memory.memoryTranscriptGroups
+import com.locusable.admh.domain.memory.groupTranscriptTurns
 import com.locusable.admh.ui.components.AppShapes
 import com.locusable.admh.ui.components.disclosureClick
 import java.time.Instant
