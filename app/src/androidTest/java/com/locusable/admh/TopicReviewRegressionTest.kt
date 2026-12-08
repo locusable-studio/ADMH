@@ -9,6 +9,7 @@ import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.application.agent.TaskExecution
 import com.locusable.admh.application.memory.MemoryExtractionTool
 import com.locusable.admh.application.memory.TopicPartitionSkill
+import com.locusable.admh.application.memory.TopicSummarySkill
 import com.locusable.admh.application.memory.parseTopicReview
 import com.locusable.admh.data.RecordStorage
 import com.locusable.admh.data.memory.ClosedTopicSummaries
@@ -16,6 +17,7 @@ import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.memory.MemoryTopics
 import com.locusable.admh.data.memory.TopicChanges
 import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.domain.memory.AudioTags
 import com.locusable.admh.domain.memory.ClosedTopicBatch
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.MemoryTopic
@@ -26,6 +28,7 @@ import com.locusable.admh.domain.memory.TopicDraft
 import com.locusable.admh.domain.memory.TopicPartition
 import com.locusable.admh.domain.memory.TopicReview
 import com.locusable.admh.domain.memory.TopicText
+import com.locusable.admh.speaker.SpeakerMatch
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -45,6 +48,38 @@ class TopicReviewRegressionTest {
     private fun result(action: String, vararg excerpts: Pair<String, String>, title: String = "", summary: String = "") =
         JSONObject().put("action", action).put("title", title).put("summary", summary)
             .put("progress", JSONArray(excerpts.map { (source, quote) -> JSONObject().put("source", source).put("quote", quote) }))
+
+    @Test fun topicSummaryRequestUsesFirstPersonOnlyForFullyMatchedSelf() = runBlocking {
+        val self = row.copy(speaker = SpeakerMatch("self", "matched", selfCoverage = 1f), speakerName = "本人", speakerIsSelf = true,
+            audioTags = AudioTags(null, "Speech"))
+        val other = row.copy(id = "other", speaker = SpeakerMatch("other", "matched"), speakerName = "同事")
+        val unidentified = self.copy(id = "unknown", speaker = SpeakerMatch(status = "unidentified"))
+        val mixed = self.copy(id = "mixed", speaker = self.speaker.copy(selfCoverage = .4f))
+        val unknownCoverage = self.copy(id = "unknown-coverage", speaker = self.speaker.copy(selfCoverage = null))
+        assertTrue(mixed.isOwnSpeech())
+        val result = TopicSummarySkill.summarize(batch().copy(rows = listOf(self, other, unidentified, mixed, unknownCoverage)),
+            AiConfig(model = "replay-only"), execution = TaskExecution(commit = { _, _ -> })) { _, _, body ->
+            assertTrue(body.getString("instructions").contains("用第一人称"))
+            val content = body.getJSONArray("input").getJSONObject(0).getString("content")
+            val sources = JSONObject(content).getJSONArray("sources")
+            val source = sources.getJSONArray(0)
+            assertEquals("本人", source.getString(2))
+            assertEquals(row.text, source.getString(3))
+            assertTrue(source.getBoolean(4))
+            assertTrue(source.isNull(5))
+            assertEquals("Speech", source.getString(6))
+            assertEquals("同事", sources.getJSONArray(1).getString(2))
+            assertFalse(sources.getJSONArray(1).getBoolean(4))
+            for (index in 2..4) {
+                assertTrue(sources.getJSONArray(index).isNull(2))
+                assertFalse(sources.getJSONArray(index).getBoolean(4))
+            }
+            JSONObject().put("status", "completed").put("output", JSONArray().put(JSONObject()
+                .put("type", "function_call").put("name", "summarize_topic").put("call_id", "test-summary")
+                .put("arguments", result("dissolve").toString()))).toString()
+        }
+        assertEquals(TopicReview.Dissolve, result)
+    }
 
     @Test fun finalReviewRequiresOrderedNonOverlappingTranscriptExcerpts() {
         val exchange = row.copy(text = "手机壳会发光吗？我们一起到暗处试一下。试过了，这个不发光。")
@@ -150,6 +185,25 @@ class TopicReviewRegressionTest {
                 endedAt = returning.endedAt + TOPIC_SILENCE_MILLIS + 1)
             MemoryStore.save(context, late)
             assertTrue(checkNotNull(MemoryTopics.next(context, late.endedAt)).recentTopics.isEmpty())
+        }
+    }
+
+    @Test fun undoDissolveRequeuesTheRestoredAutomaticSummary() = runBlocking {
+        withTopicStore { context ->
+            MemoryStore.save(context, row)
+            SessionStore.locked(context) { db ->
+                db.execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed,summary_origin) VALUES (?,?,?,?,?,1,1,'generated')",
+                    arrayOf(topic.id, "已保存的标题", "已保存的正文", row.startedAt, row.endedAt))
+                db.execSQL("INSERT INTO memory_topic_source VALUES (?,?)", arrayOf(row.id, topic.id))
+                val dissolve = TopicChanges.plan(db, topic.id, 1, title = null)
+                TopicChanges.apply(db, dissolve)
+                assertNull(MemoryTopics.topic(db, topic.id))
+                TopicChanges.apply(db, TopicChanges.undo(db, dissolve))
+            }
+            val restored = checkNotNull(ClosedTopicSummaries.next(context))
+            assertEquals("已保存的正文", restored.topic.summary)
+            assertNull(restored.previous)
+            assertEquals(listOf(row.id), restored.rows.map { it.id })
         }
     }
 

@@ -6,9 +6,12 @@ import java.io.File
 
 internal object AppStorage {
     fun available() = Environment.isExternalStorageManager()
+    fun available(context: Context) = usesPrivateStorage(context) || available()
+
+    private fun usesPrivateStorage(context: Context) = context.filesDir != context.applicationContext.filesDir
 
     fun path(context: Context, category: String): File {
-        val root = if (context.filesDir != context.applicationContext.filesDir) File(context.filesDir, "ADMH")
+        val root = if (usesPrivateStorage(context)) File(context.filesDir, "ADMH")
             else File(Environment.getExternalStorageDirectory(), "ADMH")
         return File(root, category)
     }

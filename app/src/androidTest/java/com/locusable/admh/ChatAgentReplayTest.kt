@@ -149,6 +149,7 @@ class ChatAgentReplayTest {
             db.execSQL("ALTER TABLE harness_call DROP COLUMN decision_position")
             db.execSQL("ALTER TABLE harness_call DROP COLUMN reuse_key")
             db.execSQL("ALTER TABLE memory_topic_draft DROP COLUMN progress")
+            db.execSQL("ALTER TABLE memory_topic DROP COLUMN summary_origin")
             db.execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed) VALUES ('draft','','',1,2,1,1)")
             db.execSQL("INSERT INTO ambient_memory(id,session_id,started_at,ended_at,text) VALUES ('original','session',1,2,'旧主题的原文')")
             db.execSQL("INSERT INTO memory_topic_source VALUES ('original','draft')")
@@ -158,7 +159,7 @@ class ChatAgentReplayTest {
         }
         database.close()
         SessionStore.locked(context) { db ->
-            assertEquals(30, db.version)
+            assertEquals(31, db.version)
             assertEquals(previous, SessionStore.eventsLocked(db, turn.agentSessionId).toString())
             db.rawQuery("SELECT decision_position,reuse_key FROM harness_call LIMIT 0", null).use { assertEquals(2, it.columnCount) }
             db.rawQuery("SELECT progress FROM memory_topic_draft", null).use { assertFalse(it.moveToFirst()) }
@@ -198,7 +199,7 @@ class ChatAgentReplayTest {
         ))
         val steps = ConversationController(context).homeAssistantContent.first().completedMessages.last().toolSteps
         assertEquals(listOf("completed", "reused", "reused"), steps.map { it.status })
-        assertEquals(RunState.COMPLETED, replay(input("再查一次主题。"),
+        assertEquals(RunState.COMPLETED, replay(input("再查一次主题。", at = turn.createdAt + 1_000),
             { lookup("new-user-request") },
             { body ->
                 assertEquals("ok", result(body, "new-user-request").getString("status"))
@@ -560,19 +561,20 @@ class ChatAgentReplayTest {
     @Test fun creatingCardWaitsForConfirmationAndThenWritesOnce() = runBlocking {
         val input = input("记下一条测试卡片")
         assertEquals(RunState.WAITING_USER, replay(input, { body ->
-            assertTrue("apply_changes" in tools(body))
-            tool("create", "apply_changes", createChanges("测试卡片正文"))
+            val writeTool = objects(body.getJSONArray("tools")).single { it.optString("name") == "apply_changes" }
+            assertTrue(writeTool.getString("description").contains("用第一人称"))
+            tool("create", "apply_changes", createChanges("我提交了签字页。"))
         }))
         assertEquals(0L, changes())
         assertTrue(checkNotNull(ConversationController(context).homeAssistantContent.first().approval)
-            .changes.single().contains("测试卡片正文"))
+            .changes.single().contains("我提交了签字页。"))
 
         assertEquals(RunState.COMPLETED, replay(decide(input, approve = true), { body ->
             assertEquals("committed", result(body, "authorization:create:2").getString("status"))
             text("卡片已保存。")
         }))
         assertEquals(1L, changes())
-        assertTrue(CardRepository.list(context).any { it.category == "note" && it.text == "测试卡片正文" })
+        assertTrue(CardRepository.list(context).any { it.category == "note" && it.text == "我提交了签字页。" })
     }
 
     @Test fun automaticExecutionSkipsConfirmationAndTurningItOffRestoresApproval() = runBlocking {

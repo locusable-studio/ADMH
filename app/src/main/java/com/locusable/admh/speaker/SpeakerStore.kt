@@ -31,6 +31,8 @@ internal data class SpeakerMatch(
     val isSelf: Boolean = false,
     val selfCoverage: Float? = null,
 ) {
+    val hasFullSelfCoverage get() = selfCoverage == 1f
+
     fun json() = JSONObject().put("id", id ?: JSONObject.NULL).put("status", status).put("score", score)
         .put("self_coverage", selfCoverage)
     companion object {

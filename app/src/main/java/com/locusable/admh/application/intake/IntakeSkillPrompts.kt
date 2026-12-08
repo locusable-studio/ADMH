@@ -1,5 +1,7 @@
 package com.locusable.admh.application.intake
 
+import com.locusable.admh.prompts.AppPrompts.Common
+
 internal object IntakeSkillPrompts {
     fun intent(): String = """
         【任务】
@@ -23,7 +25,7 @@ internal object IntakeSkillPrompts {
         本次录入的用户原文和多轮会话。单轮取本次发言，多轮按事项结合此前原话、澄清回答及来源时间。时间解析使用来源时间和时区。
         【规则】
         entry.evidence只选择与当前事项有关的用户原文片段，允许跨轮次，不要求覆盖整段对话。每个entry都必须输出intent，自动判断时mode/category为auto、quote为空。
-        note的contentParts按顺序引用需保存的原文，排除控制指令，不改写、不重复转义。其他类型只提取有依据的字段。
+        note的contentParts按顺序引用需保存的原文，排除控制指令，不改写、不重复转义。其他类型只提取有依据的字段。${Common.personalRecordVoice} 视角要求用于生成的正文（如待办的content），不改写引用、物品名、位置或其他结构化事实。
         仅当前目标所需的必填事实缺失时用clarify，不能编造结构化字段；多轮已补齐的事实无需重复追问。用户未指定类型且明确要求直接保存时，遵循意图规则将现有内容保存为note，不再为其他类型补问字段。
         【输出】
         新建调用 submit，提交 {"entries":[{"evidence":[原文片段],"intent":{mode,category,quote},"operation":"create","draft":{category,data}}]}，一次处理 1～12 个事项。修改或完成旧记忆条目使用 mutate_card 的规则。

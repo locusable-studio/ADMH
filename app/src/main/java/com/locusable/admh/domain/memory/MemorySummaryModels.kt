@@ -29,8 +29,9 @@ internal data class ClosedTopicBatch(val topic: MemoryTopic, val rows: List<Memo
 
 internal fun MemorySegment.topicSummarySource(topicStart: Long, label: String): JSONArray =
     JSONArray().put(label).put((startedAt - topicStart) / 1000)
-        .put(speakerName?.takeIf { speaker.status == "matched" } ?: JSONObject.NULL)
+        .put(speakerName?.takeIf { speaker.status == "matched" && (!speakerIsSelf || hasConfirmedSelfSpeech) } ?: JSONObject.NULL)
         .put(text)
+        .put(hasConfirmedSelfSpeech)
         .apply {
             audioTags?.let { put(it.emotion ?: JSONObject.NULL).put(it.event ?: JSONObject.NULL) }
         }

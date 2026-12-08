@@ -19,8 +19,27 @@ internal object ClosedTopicSummaries {
     private const val SOURCE_TOKEN_BUDGET = ContextTokens.CONTEXT_WINDOW -
         ContextTokens.DEFAULT_TASK_OUTPUT_TOKENS - ContextTokens.COMPACTION_HEADROOM
 
+    fun refreshAfterSelfRecognition(db: android.database.sqlite.SQLiteDatabase, sourceIds: List<String>): Boolean {
+        val topics = buildSet {
+            for (ids in sourceIds.chunked(500)) {
+                val binds = ids.joinToString(",") { "?" }
+                db.rawQuery("""SELECT DISTINCT t.id FROM memory_topic_source s JOIN memory_topic t ON t.id=s.topic_id
+                    WHERE s.memory_id IN ($binds) AND t.closed=1
+                    AND (t.summary='' OR t.summary_origin IN ('generated','refresh'))""", ids.toTypedArray()).use { rows ->
+                    while (rows.moveToNext()) add(rows.getString(0))
+                }
+            }
+        }
+        for (id in topics) {
+            db.execSQL("""UPDATE memory_topic SET revision=revision+1,
+                summary_origin=CASE WHEN summary='' THEN '' ELSE 'refresh' END WHERE id=?""", arrayOf(id))
+            db.execSQL("DELETE FROM memory_topic_draft WHERE topic_id=?", arrayOf(id))
+        }
+        return topics.isNotEmpty()
+    }
+
     suspend fun next(context: Context): ClosedTopicBatch? = SessionStore.locked(context) { db ->
-        val topic = db.rawQuery("SELECT id FROM memory_topic WHERE closed=1 AND summary='' ORDER BY started_at,id LIMIT 1",null).use {
+        val topic = db.rawQuery("SELECT id FROM memory_topic WHERE closed=1 AND (summary='' OR summary_origin='refresh') ORDER BY started_at,id LIMIT 1",null).use {
             if (it.moveToFirst()) checkNotNull(MemoryTopics.topic(db,it.getString(0))) else return@locked null
         }
         var at = -1L
@@ -63,7 +82,7 @@ internal object ClosedTopicSummaries {
         require(batch.last == (review !is TopicReview.Draft))
         db.inTransaction {
             val current = MemoryTopics.topic(db, batch.topic.id)
-            if (current == null || current.summary.isNotBlank() || current.revision != batch.topic.revision) {
+            if (current == null || current.summary != batch.topic.summary || current.revision != batch.topic.revision) {
                 onCommitted()
                 return@inTransaction
             }
@@ -73,10 +92,13 @@ internal object ClosedTopicSummaries {
                 else check(batch.cursorAt == -1L && batch.cursorId.isEmpty())
             }
             when (review) {
-                TopicReview.Dissolve -> TopicChanges.dissolve(this, current.id)
+                TopicReview.Dissolve -> if (current.summary.isBlank()) TopicChanges.dissolve(this, current.id) else {
+                    execSQL("UPDATE memory_topic SET summary_origin='generated' WHERE id=?", arrayOf(current.id))
+                    execSQL("DELETE FROM memory_topic_draft WHERE topic_id=?", arrayOf(current.id))
+                }
                 is TopicText -> {
                     review.validate()
-                    execSQL("UPDATE memory_topic SET title=CASE WHEN title='' THEN ? ELSE title END,summary=? WHERE id=? AND closed=1 AND revision=?",
+                    execSQL("UPDATE memory_topic SET title=CASE WHEN title='' THEN ? ELSE title END,summary=?,summary_origin='generated' WHERE id=? AND closed=1 AND revision=?",
                         arrayOf(review.title,review.summary,current.id,current.revision))
                     execSQL("DELETE FROM memory_topic_draft WHERE topic_id=?",arrayOf(current.id))
                 }

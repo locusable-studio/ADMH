@@ -44,7 +44,7 @@ internal object ChatAgentProtocol {
         "search_vocabulary" to "查询设置里的词表。custom 是用于后续转写纠错的自定义词汇，highlight 是用于页面高亮的词汇，查询时会返回颜色。空 query 可分页列出词条。",
         "change_vocabulary" to "按用户明确请求新增、修改或删除设置里的词条。custom 用于后续转写纠错，已保存的转写原文保持原样；highlight 用于页面高亮。新增用 create，修改用 edit，单项或批量删除用 delete。修改或删除前先用 search_vocabulary 查到准确词条。多项删除用 terms 一次提交，由应用决定是否需要确认。",
         "remember_preference" to "用合并、去重和压缩后的完整文本替换长期记忆。先读取最新版本，全文最多500字。",
-        "apply_changes" to "按用户明确请求提交卡片变更，由应用决定是否需要确认。",
+        "apply_changes" to "按用户明确请求提交卡片变更，由应用决定是否需要确认。${AppPrompts.Common.personalRecordVoice} 根据环境转写写卡片时，只有 speaker 为 matched、is_self=true 且 self_coverage=1 才能把发言归为本人。物品、测量等专用回忆在归属影响含义时，将本人角色写进可见标题，不改写结构化事实。",
         "set_reminder" to "按卡片 ID 和版本提交提醒变更。",
         "undo_changes" to "按变更 ID 请求撤销。",
         "list_changes" to "分页查看已记录的变更。",

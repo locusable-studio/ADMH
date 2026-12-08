@@ -41,7 +41,7 @@ internal object DailyMemoryStore {
         }
     }
 
-    private fun request(db: SQLiteDatabase, day: MemoryDay, cutoff: Long): Boolean {
+    private fun request(db: SQLiteDatabase, day: MemoryDay, cutoff: Long, selfSpeechChanged: Boolean = false): Boolean {
         require(cutoff >= day.start)
         val (count, maxRowId) = db.rawQuery("SELECT COUNT(*),COALESCE(MAX(rowid),0) FROM ambient_memory WHERE started_at>=? AND started_at<? AND ended_at<=?",
             arrayOf(day.start.toString(), day.end.toString(), cutoff.toString())).use { it.moveToFirst(); it.getLong(0) to it.getLong(1) }
@@ -52,13 +52,14 @@ internal object DailyMemoryStore {
             cutoff=excluded.cutoff,source_count=excluded.source_count,max_rowid=excluded.max_rowid,
             revision=memory_day_summary.revision+1,state='pending',cursor_at=-1,cursor_id='',draft=NULL,error=''
             WHERE memory_day_summary.cutoff<>excluded.cutoff OR memory_day_summary.source_count<>excluded.source_count
-                OR memory_day_summary.max_rowid<>excluded.max_rowid
-        """.trimIndent(), arrayOf(day.date.toString(), day.zone.id, cutoff, cutoff, count, maxRowId))
+                OR memory_day_summary.max_rowid<>excluded.max_rowid OR ?=1
+        """.trimIndent(), arrayOf(day.date.toString(), day.zone.id, cutoff, cutoff, count, maxRowId, if (selfSpeechChanged) 1 else 0))
         return android.database.DatabaseUtils.longForQuery(db, "SELECT changes()", null) != 0L
     }
 
     // Called in the same transaction as the transcript insert, so a crash cannot lose the refresh.
-    internal fun refreshAfterTranscription(db: SQLiteDatabase, rows: List<MemorySegment>, now: Long, zone: ZoneId): Boolean {
+    internal fun refreshAfterTranscription(db: SQLiteDatabase, rows: List<MemorySegment>, now: Long, zone: ZoneId,
+        selfSpeechChanged: Boolean = false): Boolean {
         if (rows.isEmpty()) return false
         val windows = linkedMapOf<MemoryDay, Long>()
         for (row in rows) {
@@ -78,7 +79,7 @@ internal object DailyMemoryStore {
             }
         }
         var changed = false
-        for ((day, cutoff) in windows) if (request(db, day, cutoff)) changed = true
+        for ((day, cutoff) in windows) if (request(db, day, cutoff, selfSpeechChanged)) changed = true
         return changed
     }
 

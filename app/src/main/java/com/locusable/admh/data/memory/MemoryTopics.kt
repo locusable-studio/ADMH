@@ -51,7 +51,7 @@ internal fun SQLiteDatabase.createDeferredTopicTail() {
 }
 
 internal fun SQLiteDatabase.createMemoryTopics() {
-    execSQL("CREATE TABLE memory_topic (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, revision INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0, provisional_title TEXT NOT NULL DEFAULT '')")
+    execSQL("CREATE TABLE memory_topic (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, revision INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0, provisional_title TEXT NOT NULL DEFAULT '', summary_origin TEXT NOT NULL DEFAULT '')")
     execSQL("CREATE INDEX memory_topic_time ON memory_topic(started_at, id)")
     execSQL("CREATE TABLE memory_topic_source (memory_id TEXT PRIMARY KEY NOT NULL REFERENCES ambient_memory(id) ON DELETE CASCADE, topic_id TEXT NOT NULL REFERENCES memory_topic(id) ON DELETE CASCADE)")
     execSQL("CREATE INDEX memory_topic_source_topic ON memory_topic_source(topic_id, memory_id)")
@@ -88,7 +88,7 @@ internal object MemoryTopics {
                 val end = sources.maxOf { it.endedAt }
                 val id = if (index == 0) original.id else sources.first().id
                 if (index == 0) {
-                    execSQL("UPDATE memory_topic SET title='',summary='',started_at=?,ended_at=?,revision=revision+1,provisional_title=? WHERE id=?",
+                    execSQL("UPDATE memory_topic SET title='',summary='',summary_origin='',started_at=?,ended_at=?,revision=revision+1,provisional_title=? WHERE id=?",
                         arrayOf(start, end, draft.provisionalTitle, id))
                 } else {
                     execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed,provisional_title) VALUES (?,'','',?,?,1,1,?)",

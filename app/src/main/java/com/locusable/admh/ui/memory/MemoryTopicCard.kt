@@ -75,8 +75,6 @@ internal fun MemoryTranscriptContent(memory: MemorySegment, parts: List<MemorySe
     }
 }
 
-private fun MemorySegment.isOwnSpeech(): Boolean = speakerIsSelf && speaker.status == "matched"
-
 @Composable
 internal fun MemorySummaryCard(title: String, summary: String, onOpen: () -> Unit,
     overline: String? = null,

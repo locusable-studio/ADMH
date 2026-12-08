@@ -126,6 +126,12 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
             db.execSQL("ALTER TABLE memory_topic_draft ADD COLUMN progress TEXT NOT NULL DEFAULT '[]'")
             db.execSQL("DELETE FROM memory_topic_draft")
         }
+        if (oldVersion < 31) {
+            db.execSQL("ALTER TABLE memory_topic ADD COLUMN summary_origin TEXT NOT NULL DEFAULT ''")
+            db.execSQL("DELETE FROM memory_topic_draft")
+            db.execSQL("""UPDATE memory_day_summary SET cursor_at=-1,cursor_id='',draft=NULL,
+                revision=revision+1,error='' WHERE state='pending' AND draft IS NOT NULL""")
+        }
         db.createConversationMemory()
     }
 
@@ -286,7 +292,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     companion object {
-        const val VERSION = 30
+        const val VERSION = 31
         private val booleanFields = setOf("archived", "automaticColor", "vectorEligible", "deleted")
         private val cardFields = setOf("text", "category", "aiState", "aiError", "reminderText", "reminderAt",
             "reminderState", "revision", "zoneId", "colorIndex") + booleanFields

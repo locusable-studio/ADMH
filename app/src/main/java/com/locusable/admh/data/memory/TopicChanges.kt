@@ -18,7 +18,7 @@ internal object TopicChanges {
             val text = summary.trim()
             require(text.length in 1..2000) { "主题摘要须为 1 至 2000 个字符" }
             require(text != before.getString("summary")) { "新摘要与当前摘要相同" }
-            after.put("summary", text)
+            after.put("summary", text).put("draft", JSONObject.NULL).remove("summary_origin")
         } else if (title == null) after.put("present", false).put("dissolve_token", UUID.randomUUID().toString())
         else {
             val name = title.trim()
@@ -35,6 +35,10 @@ internal object TopicChanges {
         val after = JSONObject(change.getJSONObject("before").toString())
             .put("revision", before.getInt("revision") + 1)
         if (!after.getBoolean("present")) after.put("dissolve_token", UUID.randomUUID().toString())
+        if (!before.getBoolean("present") || before.getString("summary") != after.getString("summary")) {
+            after.put("draft", JSONObject.NULL)
+            if (after.optString("summary_origin") == "generated") after.put("summary_origin", "refresh")
+        }
         return change(change.getString("id"), before, after)
     }
 
@@ -76,8 +80,9 @@ internal object TopicChanges {
             require(token.isNotBlank()) { "解散提案需要重新生成，请重新提出解散" }
             dissolve(db, id, token)
         } else if (before.getBoolean("present")) {
-            db.execSQL("UPDATE memory_topic SET title=?,summary=?,revision=? WHERE id=?",
-                arrayOf<Any>(after.getString("title"), after.getString("summary"), after.getInt("revision"), id))
+            db.execSQL("UPDATE memory_topic SET title=?,summary=?,revision=?,summary_origin=? WHERE id=?",
+                arrayOf<Any>(after.getString("title"), after.getString("summary"), after.getInt("revision"),
+                    after.optString("summary_origin"), id))
         } else {
             if (!after.getBoolean("closed")) {
                 require(!db.rawQuery(
@@ -86,20 +91,18 @@ internal object TopicChanges {
                 ).use { it.moveToFirst() }) { "已有后续主题，不能恢复为进行中的主题" }
             }
             db.execSQL("""
-                INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed,provisional_title)
-                VALUES(?,?,?,?,?,?,?,?)
+                INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed,provisional_title,summary_origin)
+                VALUES(?,?,?,?,?,?,?,?,?)
             """.trimIndent(), arrayOf<Any>(id, after.getString("title"), after.getString("summary"),
                 after.getLong("started_at"), after.getLong("ended_at"), after.getInt("revision"),
-                if (after.getBoolean("closed")) 1 else 0, after.getString("provisional_title")))
+                if (after.getBoolean("closed")) 1 else 0, after.getString("provisional_title"), after.optString("summary_origin")))
             for (source in sources(after)) {
                 db.execSQL("DELETE FROM memory_topic_standalone WHERE memory_id=?", arrayOf(source))
                 db.execSQL("INSERT INTO memory_topic_source(memory_id,topic_id) VALUES(?,?)", arrayOf(source, id))
             }
-            after.optJSONObject("draft")?.takeIf { it.has("progress") }?.let { draft ->
-                db.execSQL("INSERT INTO memory_topic_draft(topic_id,cursor_at,cursor_id,title,summary,progress) VALUES(?,?,?,?,?,?)",
-                    arrayOf<Any>(id, draft.getLong("cursor_at"), draft.getString("cursor_id"),
-                        draft.getString("title"), draft.getString("summary"), draft.getJSONArray("progress").toString()))
-            }
+        }
+        if (present && before.optJSONObject("draft") != null && after.isNull("draft")) {
+            db.execSQL("DELETE FROM memory_topic_draft WHERE topic_id=?", arrayOf(id))
         }
         MemoryTopics.changes.value++
         return JSONObject().put("id", id).put("title", displayTitle(after))
@@ -137,9 +140,13 @@ internal object TopicChanges {
             if (it.moveToFirst()) JSONObject().put("cursor_at", it.getLong(0)).put("cursor_id", it.getString(1))
                 .put("title", it.getString(2)).put("summary", it.getString(3)).put("progress", JSONArray(it.getString(4))) else JSONObject.NULL
         }
+        val origin = db.rawQuery("SELECT summary_origin FROM memory_topic WHERE id=?", arrayOf(id)).use {
+            check(it.moveToFirst()); it.getString(0)
+        }
         return JSONObject().put("present", true).put("title", topic.title).put("summary", topic.summary)
             .put("started_at", topic.startedAt).put("ended_at", topic.endedAt).put("revision", topic.revision)
             .put("closed", topic.closed).put("provisional_title", topic.provisionalTitle)
             .put("source_ids", JSONArray(MemoryTopics.sourceIds(db, id))).put("draft", draft)
+            .apply { if (origin.isNotBlank()) put("summary_origin", origin) }
     }
 }

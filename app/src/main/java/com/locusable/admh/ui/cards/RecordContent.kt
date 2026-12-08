@@ -65,6 +65,10 @@ internal fun RecordContent(record: CardRecord, hasSelfParticipation: Boolean) {
                 Text(searchHighlight(record.displayText), style = typography.bodyMedium, color = foreground)
             }
         }
+        if (record.memorySources.isNotEmpty() && (record.category == "item" || record.category == "measurement")) {
+            val supporting = cardSupportingText(record)
+            if (supporting.isNotBlank()) Text(searchHighlight(supporting), style = typography.bodyMedium, color = secondary)
+        }
         val tags = record.tags.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         if (tags.isNotEmpty()) Text(searchHighlight(tags.joinToString("  ") { "#$it" }),
             style = typography.labelSmall, color = secondary)

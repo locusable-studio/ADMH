@@ -27,8 +27,10 @@ internal object DailySummarySkill {
                 JSONObject().put("id", row.id).put("text", row.text)
                     .put("local_started_at", java.time.Instant.ofEpochMilli(row.startedAt).atZone(batch.day.zone).toLocalTime().toString())
                     .apply {
-                        if (row.speaker.status == "matched") put("speaker", JSONObject().put("status", "matched")
-                            .put("name", row.speakerName).put("is_self", row.speakerIsSelf))
+                        if (row.speaker.status == "matched" && (!row.speakerIsSelf || row.hasConfirmedSelfSpeech)) {
+                            put("speaker", JSONObject().put("status", "matched")
+                                .put("name", row.speakerName).put("is_self", row.hasConfirmedSelfSpeech))
+                        }
                         row.audioTags?.let { put("emotion", it.emotion).put("event", it.event) }
                     }
             })).toString()))
