@@ -21,7 +21,7 @@ internal data class TopicSearchPage(val query: String, val range: QueryWindow) {
 }
 
 internal object MemoryTopicTools {
-    private fun metadata(db: SQLiteDatabase, topic: MemoryTopic): JSONObject {
+    internal fun metadata(db: SQLiteDatabase, topic: MemoryTopic): JSONObject {
         val count = db.rawQuery("SELECT COUNT(*) FROM memory_topic_source WHERE topic_id=?", arrayOf(topic.id)).use {
             it.moveToFirst(); it.getLong(0)
         }
@@ -56,6 +56,42 @@ internal object MemoryTopicTools {
         return JSONObject().put("status", "ok")
             .put("topics", JSONArray(ids.take(limit).map { metadata(db, checkNotNull(MemoryTopics.topic(db, it))) }))
             .put("has_more", ids.size > limit).put("next_offset", offset + minOf(limit, ids.size))
+    }
+
+    fun ordered(db: SQLiteDatabase, args: JSONObject, range: QueryWindow): JSONObject {
+        val query = args.getString("query").trim()
+        val ids = db.rawQuery("""
+            SELECT t.id FROM memory_topic t WHERE t.started_at<? AND t.ended_at>=?
+              AND EXISTS (SELECT 1 FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id
+                  WHERE s.topic_id=t.id AND m.started_at>=? AND m.started_at<?)
+              AND (?='' OR instr(lower(t.title || ' ' || t.provisional_title || ' ' || t.summary),lower(?))>0
+                  OR EXISTS (SELECT 1 FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id
+                      WHERE s.topic_id=t.id AND m.started_at>=? AND m.started_at<? AND instr(lower(m.text),lower(?))>0))
+        """.trimIndent(), arrayOf(range.before.toString(), range.after.toString(), range.after.toString(), range.before.toString(),
+            query, query, range.after.toString(), range.before.toString(), query)).use { rows ->
+            buildList { while (rows.moveToNext()) add(rows.getString(0)) }
+        }
+        val topics = ids.mapNotNull { id ->
+            val visible = db.rawQuery("""SELECT m.text FROM memory_topic_source s JOIN ambient_memory m ON m.id=s.memory_id
+                WHERE s.topic_id=? AND m.started_at>=? AND m.started_at<?""", arrayOf(id, range.after.toString(), range.before.toString())).use { rows ->
+                var hasContent = false
+                var hasLong = false
+                while (rows.moveToNext()) {
+                    val text = rows.getString(0)
+                    if (com.locusable.admh.domain.text.hasTranscriptContent(text)) hasContent = true
+                    if (!com.locusable.admh.domain.memory.isSingleCharacterMemory(text)) hasLong = true
+                }
+                hasContent && (!com.locusable.admh.data.settings.HIDE_SHORT_MEMORIES || hasLong)
+            }
+            if (!visible) null else MemoryTopics.topic(db, id)?.let { topic ->
+                metadata(db, topic).apply {
+                    val summary = getString("summary")
+                    val excerpt = com.locusable.admh.agent.ContextTokens.take(summary, 120)
+                    if (excerpt != summary) put("summary", excerpt).put("summary_truncated", true)
+                }
+            }
+        }
+        return OrderedSearch.select(args, range, "topic", topics, "started_at")
     }
 
     private const val CHAT_SEARCH_LIMIT = 10

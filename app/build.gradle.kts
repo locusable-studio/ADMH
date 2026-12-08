@@ -32,8 +32,8 @@ android {
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release"; targets += "admh-embedding" } }
         targetSdk = 37
-        versionCode = 1408
-        versionName = "2026.12.8"
+        versionCode = 1409
+        versionName = "2026.12.9"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     }

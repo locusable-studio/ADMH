@@ -84,6 +84,174 @@ class ChatAgentReplayTest {
         assertEquals(0L, changes())
     }
 
+    @Test fun ordinalOriginalSearchFiltersBeforeCountingAndTraversesPages() = runBlocking {
+        val now = testNoon()
+        val range = QueryWindow.resolve(JSONObject().put("time_scope", "today"), now, ZoneId.systemDefault().id)
+        memory("first", now - 100_000, "第一条有效原文")
+        memory("tie-a", now - 90_000, "同一时间的甲")
+        memory("tie-b", now - 90_000, "同一时间的乙")
+        repeat(55) { memory("short-$it", now - 80_000 + it, "嗯") }
+        memory("outside", now + 100, "范围之外的原文")
+        val last = MemoryContextTools.ordinal(context, range, 1, "desc", "", "")
+        assertEquals(3, last.getInt("count"))
+        assertEquals("tie-b", last.getJSONObject("memory").getJSONArray("source_ids").getString(0))
+        val third = MemoryContextTools.ordinal(context, range, 3, "desc", "", "")
+        assertEquals("first", third.getJSONObject("memory").getJSONArray("source_ids").getString(0))
+        val second = MemoryContextTools.ordinal(context, range, 2, "asc", "", "")
+        assertEquals("tie-a", second.getJSONObject("memory").getJSONArray("source_ids").getString(0))
+        assertTrue(MemoryContextTools.ordinal(context, range, 4, "asc", "", "").isNull("memory"))
+        assertEquals("tie-b", MemoryContextTools.ordinal(context, range, 1, "desc", "时间", "")
+            .getJSONObject("memory").getJSONArray("source_ids").getString(0))
+    }
+
+    @Test fun ordinalOriginalSearchGroupsSpeakerTurnsAndPagesTheirSources() = runBlocking {
+        val now = testNoon()
+        val self = com.locusable.admh.speaker.SpeakerStore.SELF_ID
+        val model = com.locusable.admh.speaker.SpeakerModelStore.VERSION
+        SessionStore.locked(context) { db ->
+            db.execSQL("INSERT INTO speaker_profile VALUES (?,?,'',?,1,0)", arrayOf(self, "本人", model))
+        }
+        com.locusable.admh.data.settings.SpeakerRecognitionPreferences.setEnabled(context, true)
+        val speaker = com.locusable.admh.speaker.SpeakerMatch(self, "matched", selfCoverage = 1f)
+        repeat(25) { i ->
+            val at = now - (30 - i) * 1000
+            MemoryStore.save(context, MemorySegment("turn-$i", "test-audio", at, at + 1, "有效原文$i", speaker))
+        }
+        MemoryStore.save(context, MemorySegment("short", "test-audio", now - 1000, now - 999, "嗯", speaker))
+        val range = QueryWindow.resolve(JSONObject().put("time_scope", "today"), now, ZoneId.systemDefault().id)
+        val first = MemoryContextTools.ordinal(context, range, 1, "desc", "", "self")
+        assertEquals(1, first.getInt("count"))
+        val hit = first.getJSONObject("memory")
+        assertEquals(now - 30_000, hit.getLong("started_at"))
+        assertEquals(now - 5_999, hit.getLong("ended_at"))
+        assertEquals(25, hit.getInt("source_count"))
+        assertEquals(20, hit.getJSONArray("source_ids").length())
+        assertEquals(20, hit.getInt("next_source_offset"))
+        val next = MemoryContextTools.ordinal(context, range, 1, "desc", "", "self", 20, hit.getString("source_anchor")).getJSONObject("memory")
+        assertEquals(5, next.getJSONArray("source_ids").length())
+        assertTrue(next.isNull("next_source_offset"))
+        MemoryStore.save(context, MemorySegment("new", "test-audio", now - 500, now - 499, "新的有效原文", speaker))
+        val changed = MemoryContextTools.ordinal(context, range, 1, "desc", "", "self", 20, hit.getString("source_anchor"))
+        assertEquals("changed", changed.getString("status"))
+    }
+
+    @Test fun orderedOriginalPagesDetectChanges() = runBlocking {
+        val now = testNoon()
+        val range = QueryWindow.resolve(JSONObject().put("time_scope", "today"), now, ZoneId.systemDefault().id)
+        repeat(5) { memory("page-$it", now - 10_000 + it, "有效原文编号$it") }
+        val first = MemoryContextTools.ordinal(context, range, 1, "asc", "", "", pageSize = 2)
+        assertEquals(5, first.getInt("count"))
+        assertEquals(3, first.getInt("next_position"))
+        assertEquals("page-0", first.getJSONArray("memories").getJSONObject(0).getJSONArray("source_ids").getString(0))
+        val second = MemoryContextTools.ordinal(context, range, 3, "asc", "", "", pageSize = 2,
+            queryAnchor = first.getString("query_anchor"))
+        assertEquals("page-2", second.getJSONArray("memories").getJSONObject(0).getJSONArray("source_ids").getString(0))
+        val full = MemoryContextTools.ordinal(context, range, 3, "asc", "", "", queryAnchor = first.getString("query_anchor"))
+        assertEquals("page-2", full.getJSONObject("memory").getJSONArray("source_ids").getString(0))
+        val descending = MemoryContextTools.ordinal(context, range, 1, "desc", "", "", pageSize = 2)
+        assertEquals("page-4", descending.getJSONArray("memories").getJSONObject(0).getJSONArray("source_ids").getString(0))
+        memory("added", now - 20_000, "后来插入的原文")
+        val changed = MemoryContextTools.ordinal(context, range, 3, "asc", "", "", pageSize = 2,
+            queryAnchor = first.getString("query_anchor"))
+        assertEquals("changed", changed.getString("status"))
+        assertFalse(changed.has("memories"))
+    }
+
+    @Test fun ordinalQueryLimitIsEnforcedWithoutExposingItsValue() = runBlocking {
+        val now = testNoon()
+        val range = QueryWindow.resolve(JSONObject().put("time_scope", "today"), now, ZoneId.systemDefault().id)
+        val rows = List(2051) { i ->
+            val at = now - 10_000 + i
+            MemorySegment("limit-$i", "test-audio", at, at + 1, "有效原文编号$i")
+        }
+        MemoryStore.saveSegments(context, rows)
+        val edge = MemoryContextTools.ordinal(context, range, 2048, "desc", "", "")
+        assertEquals("ok", edge.getString("status"))
+        assertEquals("limit-3", edge.getJSONObject("memory").getJSONArray("source_ids").getString(0))
+        val beyond = MemoryContextTools.ordinal(context, range, 2049, "desc", "", "")
+        assertEquals("unsupported", beyond.getString("status"))
+        assertEquals("unsupported_query_parameters", beyond.getString("reason"))
+        assertFalse(beyond.has("message"))
+        val sourceBeyond = MemoryContextTools.ordinal(context, range, 1, "desc", "", "", sourceOffset = 2049, sourceAnchor = "test")
+        assertEquals("unsupported", sourceBeyond.getString("status"))
+        val page = MemoryContextTools.ordinal(context, range, 2047, "desc", "", "", pageSize = 10)
+        assertEquals(2, page.getJSONArray("memories").length())
+        assertTrue(page.getBoolean("pagination_limited"))
+        assertTrue(page.isNull("next_position"))
+    }
+
+    @Test fun oversizedOrdinalToolArgumentsProduceGenericUnsupportedResult() = runBlocking {
+        val turn = input("查找某条原文", at = testNoon())
+        assertEquals(RunState.COMPLETED, replay(turn,
+            { tool("too-large", "search_memory", JSONObject().put("query", "").put("time_scope", "today")
+                .put("position", 4294967297L).put("order", "desc")) },
+            { body ->
+                val output = result(body, "too-large")
+                assertEquals("unsupported", output.getString("status"))
+                assertEquals("unsupported_query_parameters", output.getString("reason"))
+                assertFalse(output.has("message"))
+                text("当前查询参数不受支持。")
+            }))
+    }
+
+    @Test fun orderedTopicAndRecollectionQueriesUseTheirOwnVisibleSources() = runBlocking {
+        val now = testNoon()
+        val turn = input("查询今天的主题和回忆", at = now)
+        repeat(3) { i -> memory("topic-source-$i", now - 20_000 + i, if (i == 2) "嗯" else "主题原文$i") }
+        SessionStore.locked(context) { db ->
+            repeat(3) { i ->
+                val at = now - 20_000 + i
+                db.execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed) VALUES (?,?,?,?,?,1,1)",
+                    arrayOf("ordered-topic-$i", "主题$i", "主题摘要$i", at, at + 1))
+                db.execSQL("INSERT INTO memory_topic_source(memory_id,topic_id) VALUES (?,?)", arrayOf("topic-source-$i", "ordered-topic-$i"))
+            }
+        }
+        val cards = List(3) { i ->
+            val cardId = checkNotNull(CardRepository.save(context, floatArrayOf(0f), "回忆内容$i", id(now - 10_000 + i), typedInput = true))
+            assertTrue(CardRepository.update(context, cardId) { it.put("category", "note").put("aiState", "ready").put("title", "回忆$i") })
+            cardId
+        }
+        assertTrue(CardRepository.update(context, cards[2]) { it.put("archived", true) })
+        val range = QueryWindow.resolve(JSONObject().put("time_scope", "today"), now, ZoneId.systemDefault().id)
+        val unsupported = com.locusable.admh.application.memory.OrderedSearch.select(
+            JSONObject().put("query", "").put("position", 2049), range, "topic", emptyList(), "started_at")
+        assertEquals("unsupported", unsupported.getString("status"))
+        lateinit var topicsResult: JSONObject
+        lateinit var notesResult: JSONObject
+        assertEquals(RunState.COMPLETED, replay(turn,
+            { tool("topics-order", "search_topics", JSONObject().put("query", "").put("time_scope", "today")
+                .put("position", 1).put("order", "desc")) },
+            { body ->
+                topicsResult = result(body, "topics-order")
+                tool("notes-order", "search_notes", JSONObject().put("query", "").put("time_scope", "today")
+                    .put("position", 2).put("order", "desc"))
+            },
+            { body ->
+                notesResult = result(body, "notes-order")
+                text("已查询。")
+            }))
+        assertEquals(topicsResult.toString(), 2, topicsResult.getInt("count"))
+        assertEquals("ordered-topic-1", topicsResult.getJSONObject("topic").getString("id"))
+        assertTrue(notesResult.toString(), notesResult.has("count"))
+        assertEquals(notesResult.toString(), 2, notesResult.getInt("count"))
+        assertEquals(cards[0], notesResult.getJSONObject("note").getString("id"))
+    }
+
+    @Test fun chatCanRequestTheLastVisibleOriginal() = runBlocking {
+        val turn = input("今天最后一条原文是什么？", at = testNoon())
+        memory("visible-original", turn.createdAt - 2, "这是最后一条有效原文")
+        memory("filtered-original", turn.createdAt - 1, "嗯")
+        assertEquals(RunState.COMPLETED, replay(turn,
+            { tool("ordinal", "search_memory", JSONObject().put("query", "").put("time_scope", "today")
+                .put("position", 1).put("order", "desc")) },
+            { body ->
+                val page = result(body, "ordinal")
+                assertEquals(1, page.getInt("count"))
+                assertEquals("visible-original", page.getJSONObject("memory").getJSONArray("source_ids").getString(0))
+                text("这是最后一条有效原文")
+            }))
+    }
+
     @Test fun transcriptSearchReturnsBoundedCandidatesAndCanReadOneExactSource() = runBlocking {
         val turn = input("查找今天提到预算确认的片段。", at = testNoon())
         val keyword = "预算已确认"
