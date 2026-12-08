@@ -12,6 +12,8 @@ import com.locusable.admh.application.agent.StructuredResultTool
 import com.locusable.admh.application.agent.TaskExecution
 import com.locusable.admh.application.agent.runTaskAgent
 import com.locusable.admh.application.memory.DAILY_OVERVIEW_MAX_TOKENS
+import com.locusable.admh.application.memory.DailySummarySkill
+import com.locusable.admh.application.memory.MemoryExtractionSkill
 import com.locusable.admh.application.memory.boundedDailyOverview
 import com.locusable.admh.application.memory.drainMemoryQueue
 import com.locusable.admh.application.memory.processDailySummaryPrefix
@@ -20,15 +22,22 @@ import com.locusable.admh.capture.drainAmbientChunks
 import com.locusable.admh.capture.recoverTranscriptionOnModelReady
 import com.locusable.admh.capture.shouldRetryAmbientTranscription
 import com.locusable.admh.data.RecordStorage
+import com.locusable.admh.data.memory.ClosedTopicSummaries
 import com.locusable.admh.data.memory.DailyMemoryStore
 import com.locusable.admh.data.memory.DailySnapshotChangedException
 import com.locusable.admh.data.memory.MEMORY_PROCESSING_INTERVAL_MINUTES
 import com.locusable.admh.data.memory.MemoryProcessingQueue
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.data.settings.SpeakerRecognitionPreferences
+import com.locusable.admh.domain.memory.TopicText
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.speech.ModelState
+import com.locusable.admh.speaker.MemorySpeakerJobs
+import com.locusable.admh.speaker.SpeakerMatch
+import com.locusable.admh.speaker.SpeakerModelStore
+import com.locusable.admh.speaker.SpeakerStore
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.tools.ToolDefinition
 import java.io.File
@@ -403,6 +412,103 @@ class MemoryRecoveryRegressionTest {
         assertEquals(3, requests)
         assertEquals(1, probes)
         assertEquals(1, failures)
+    }
+
+    @Test fun dailyAndRecollectionRequestsReceiveFirstPersonEvidenceRules() = runBlocking {
+        val self = SpeakerStore.SELF_ID
+        SessionStore.locked(context) { db ->
+            db.execSQL("INSERT INTO speaker_profile VALUES (?,?,'',?,1,0)", arrayOf(self, "本人", SpeakerModelStore.VERSION))
+        }
+        val full = transcript("full", -4000).copy(speaker = SpeakerMatch(self, "matched", selfCoverage = 1f))
+        val mixed = transcript("mixed", -2500).copy(speaker = full.speaker.copy(selfCoverage = .4f))
+        MemoryStore.saveSegments(context, listOf(full, mixed))
+        val config = AiConfig(model = "replay-only")
+        val daily = checkNotNull(DailyMemoryStore.next(context, day.summaryCutoff))
+        DailySummarySkill.summarize(daily, config, execution = TaskExecution(commit = { _, _ -> })) { _, _, body ->
+            assertTrue(body.getString("instructions").contains("用第一人称"))
+            val sources = JSONObject(body.getJSONArray("input").getJSONObject(0).getString("content")).getJSONArray("sources")
+            assertTrue(sources.getJSONObject(0).getJSONObject("speaker").getBoolean("is_self"))
+            assertFalse(sources.getJSONObject(1).has("speaker"))
+            workerTurn(workerCall("daily", "summarize_day", result("日总结").toString()))
+        }
+        val cards = checkNotNull(MemoryStore.nextBatch(context, day.summaryCutoff))
+        val result = MemoryExtractionSkill.summarize(context, cards, config, execution = TaskExecution(commit = { _, _ -> })) { _, _, body ->
+            val instructions = body.getString("instructions")
+            assertTrue(instructions.contains("用第一人称"))
+            assertTrue(instructions.contains("speaker.self_coverage=1"))
+            assertTrue(instructions.contains("候选不是本人承诺"))
+            val sources = JSONArray(body.getJSONArray("input").getJSONObject(0).getString("content"))
+            assertEquals(1.0, sources.getJSONObject(0).getJSONObject("speaker").getDouble("self_coverage"), 0.0001)
+            assertEquals(.4, sources.getJSONObject(1).getJSONObject("speaker").getDouble("self_coverage"), 0.0001)
+            workerTurn(workerCall("recollection", "extract_memories", "{\"cards\":[]}"))
+        }
+        assertTrue(result.isEmpty())
+    }
+
+    @Test fun upgradingRestartsOnlyUnfinishedSummaryDrafts() = runBlocking {
+        val first = transcript("first", -4000)
+        val second = transcript("second", -2000)
+        MemoryStore.saveSegments(context, listOf(first, second))
+        val pending = checkNotNull(DailyMemoryStore.next(context, day.summaryCutoff))
+        DailyMemoryStore.commit(context, pending.copy(rows = pending.rows.take(1), last = false), result("Old daily draft"))
+        val database = RecordStorage.database(context)
+        SessionStore.locked(context) { db ->
+            db.execSQL("UPDATE memory_day_summary SET result=?", arrayOf(result("Published day").toString()))
+            db.execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed) VALUES ('pending','','',?,?,1,1)",
+                arrayOf(first.startedAt, second.endedAt))
+            db.execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed) VALUES ('published','标题','Published topic',?,?,1,1)",
+                arrayOf(first.startedAt, first.endedAt))
+            listOf(first, second).forEach { db.execSQL("INSERT INTO memory_topic_source VALUES (?,'pending')", arrayOf(it.id)) }
+            db.execSQL("INSERT INTO memory_topic_draft(topic_id,cursor_at,cursor_id,title,summary) VALUES ('pending',?,?,'Old title','Old topic draft')",
+                arrayOf(first.startedAt, first.id))
+            db.execSQL("ALTER TABLE memory_topic DROP COLUMN summary_origin")
+            db.version = 30
+        }
+        database.close()
+        val resumedDaily = checkNotNull(DailyMemoryStore.next(context, day.summaryCutoff))
+        assertNull(resumedDaily.previous)
+        assertEquals(listOf(first.id, second.id), resumedDaily.rows.map { it.id })
+        assertEquals("Published day", DailyMemoryStore.read(context, day)?.result?.getString("title"))
+        val resumedTopic = checkNotNull(ClosedTopicSummaries.next(context))
+        assertNull(resumedTopic.previous)
+        assertEquals(listOf(first.id, second.id), resumedTopic.rows.map { it.id })
+        SessionStore.locked(context) { db ->
+            assertEquals("Published topic", com.locusable.admh.data.memory.MemoryTopics.topic(db, "published")?.summary)
+        }
+    }
+
+    @Test fun lateConfirmedSelfRequeuesDailyAndAutomaticTopicButKeepsManualSummary() = runBlocking {
+        val first = transcript("first", -4000)
+        val second = transcript("second", -2500)
+        val third = transcript("mixed", -1100)
+        val self = SpeakerStore.SELF_ID
+        SpeakerRecognitionPreferences.preferences(context).edit().putLong(SpeakerRecognitionPreferences.KEY, 0).apply()
+        MemoryStore.saveSegments(context, listOf(first, second, third))
+        SessionStore.locked(context) { db ->
+            db.execSQL("INSERT INTO speaker_profile VALUES (?,?,'',?,1,0)", arrayOf(self, "本人", SpeakerModelStore.VERSION))
+            for ((id, row, origin) in listOf(Triple("automatic", first, "generated"), Triple("manual", second, ""))) {
+                db.execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision,closed,summary_origin) VALUES (?,?,?, ?,?,1,1,?)",
+                    arrayOf(id, "标题", "旧摘要 $id", row.startedAt, row.endedAt, origin))
+                db.execSQL("INSERT INTO memory_topic_source VALUES (?,?)", arrayOf(row.id, id))
+            }
+        }
+        val before = checkNotNull(DailyMemoryStore.next(context, day.summaryCutoff))
+        DailyMemoryStore.commit(context, before, result("Published day"))
+        val full = SpeakerMatch(self, "matched", selfCoverage = 1f)
+        assertEquals(false to false, MemorySpeakerJobs.storeMatches(context, listOf(third.id to full.copy(selfCoverage = .4f)), 0))
+        assertNull(DailyMemoryStore.next(context, day.summaryCutoff))
+        assertEquals(true to true, MemorySpeakerJobs.storeMatches(context, listOf(first.id to full, second.id to full), 0))
+        val renewed = checkNotNull(DailyMemoryStore.next(context, day.summaryCutoff))
+        assertEquals(before.revision + 1, renewed.revision)
+        assertEquals(listOf(true, true, false), renewed.rows.map { it.hasConfirmedSelfSpeech })
+        assertEquals("Published day", DailyMemoryStore.read(context, day)?.result?.getString("title"))
+        val topic = checkNotNull(ClosedTopicSummaries.next(context))
+        assertEquals("automatic", topic.topic.id)
+        assertEquals("旧摘要 automatic", topic.topic.summary)
+        assertTrue(topic.rows.single().hasConfirmedSelfSpeech)
+        ClosedTopicSummaries.commit(context, topic, TopicText("标题", "我参加了讨论。"))
+        assertNull(ClosedTopicSummaries.next(context))
+        assertEquals(false to false, MemorySpeakerJobs.storeMatches(context, listOf(first.id to full), 0))
     }
 
     @Test fun workerEvidenceSearchAndExactReadShareACutoff() = runBlocking {

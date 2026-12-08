@@ -15,7 +15,7 @@ import com.locusable.admh.ui.settings.settingLabel
 @Composable
 internal fun LedgerCardContent(record: CardRecord) {
     val entry = record.ledgerEntry ?: return
-    val supporting = ledgerSupportingText(record)
+    val supporting = cardSupportingText(record)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

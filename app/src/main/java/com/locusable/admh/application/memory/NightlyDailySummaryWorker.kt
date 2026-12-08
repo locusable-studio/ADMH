@@ -54,7 +54,7 @@ class NightlyDailySummaryWorker(context: Context, params: WorkerParameters) : Co
                 processDailySummaryPrefix(prepared) { batch ->
                     val noOverview = if (prepared.overview.length() != 0 && batch.overview.length() == 0) ":no-overview" else ""
                     val journal = ProcessingCheckpoint(context,
-                        "daily-v2:${batch.rows.size}:${batch.day}:${batch.revision}:${batch.cursorAt}:${batch.cursorId}$noOverview")
+                        "daily-v3:${batch.rows.size}:${batch.day}:${batch.revision}:${batch.cursorAt}:${batch.cursorId}$noOverview")
                     try {
                         DailySummarySkill.summarize(batch, config, execution = TaskExecution(
                             history = journal.read(), checkpoint = journal::write,

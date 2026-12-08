@@ -30,7 +30,7 @@ internal fun cardHeading(record: CardRecord): String {
     return title.takeUnless { candidate -> displayed.any { comparableCardText(it) == comparableCardText(candidate) } }.orEmpty()
 }
 
-internal fun ledgerSupportingText(record: CardRecord): String {
+internal fun cardSupportingText(record: CardRecord): String {
     val text = record.text.trim()
     val displayed = cardStructuredText(record) + cardHeading(record)
     return text.takeUnless { candidate -> displayed.any { comparableCardText(it) == comparableCardText(candidate) } }.orEmpty()
@@ -38,7 +38,8 @@ internal fun ledgerSupportingText(record: CardRecord): String {
 
 internal fun cardSearchText(record: CardRecord): List<String> =
     listOf(if (record.category == "item") record.title else cardHeading(record)) + cardStructuredText(record) + record.tags + when (record.category) {
-        "ledger" -> listOf(ledgerSupportingText(record))
-        "todo", "item", "measurement" -> emptyList()
+        "ledger" -> listOf(cardSupportingText(record))
+        "item", "measurement" -> if (record.memorySources.isNotEmpty()) listOf(cardSupportingText(record)) else emptyList()
+        "todo" -> emptyList()
         else -> listOf(record.displayText)
     }

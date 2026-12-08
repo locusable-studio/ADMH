@@ -26,6 +26,7 @@ import com.locusable.admh.data.memory.MemoryTopics
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.card.ItemLocation
+import com.locusable.admh.domain.card.MeasurementEntry
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.MemoryTopic
 import com.locusable.admh.domain.memory.TopicBatch
@@ -52,6 +53,31 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class MemoryTopicCardTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun measurementRecollectionDisplaysFirstPersonSupportingText() {
+        val record = CardRecord("measurement", File("unused"), "我测得的水温是 22 °C。", System.currentTimeMillis(),
+            category = "measurement", title = "水温", measurementEntry = MeasurementEntry("水温", "22", "°C"),
+            memorySources = listOf("source"))
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(app.cacheDir.toPath(), "measurement-voice-ui-").toFile()
+        val context = object : ContextWrapper(app) { override fun getFilesDir() = root }
+        try {
+            compose.setContent {
+                AdmhTheme {
+                    CompositionLocalProvider(LocalContext provides context) {
+                        SettingsScaffold { padding ->
+                            NoteLibraryScreen(listOf(record), false, padding, onArchive = {}, onBack = {})
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithText(record.text, useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText("22 °C", useUnmergedTree = true).assertIsDisplayed()
+        } finally {
+            RecordStorage.database(context).close()
+            root.deleteRecursively()
+        }
+    }
 
     @Test fun participationFollowsOnlyLinkedSourcesAndRefreshesWhenVoiceprintChanges() {
         val app = ApplicationProvider.getApplicationContext<Context>()

@@ -96,7 +96,7 @@ internal object AmbientRecorder {
     }
     suspend fun stop(context: Context) {
         try {
-            if (AppStorage.available()) rememberEnabled(context, false)
+            if (AppStorage.available(context)) rememberEnabled(context, false)
         } catch (error: Exception) {
             Log.e("MemoryCapture", "Could not save recording stop", error)
         }
