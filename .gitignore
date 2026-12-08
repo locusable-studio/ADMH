@@ -3,6 +3,7 @@
 *.iml
 .DS_Store
 local.properties
+/CLAUDE.md
 
 # Android / Kotlin build outputs
 .gradle/
