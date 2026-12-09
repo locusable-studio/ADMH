@@ -125,4 +125,6 @@ Open an [issue](https://github.com/locusable-studio/ADMH/issues) for bug reports
 
 ## License
 
+Copyright © 2026 Locusable Studio
+
 ADMH is licensed under the [Apache License, Version 2.0](LICENSE). Third-party components are covered by their [respective licenses](third_party/README.md).
