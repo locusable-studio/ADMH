@@ -40,10 +40,10 @@ internal object ChatAgentProtocol {
         "read_memory" to "按单个 ID 核实一条原文。核实长原文的指定位置时可提供字符起点；不适用于批量读取。",
         "search_notes" to "查找笔记或事项，返回可用于后续读取的卡片。",
         "read_note" to "按 ID 分页读取卡片及其当前版本。",
-        "read_long_term_memory" to "读取设置中的完整长期记忆及其版本。",
+        "read_long_term_memory" to "查看用户偏好（也叫长期记忆）：读取主题和回忆自动收录所用的偏好全文及当前版本。用于用户明确请求查看或修改这项设置时，不用于查询历史记忆或回忆卡片。",
         "search_vocabulary" to "查询设置里的词表。custom 是用于后续转写纠错的自定义词汇，highlight 是用于页面高亮的词汇，查询时会返回颜色。空 query 可分页列出词条。",
         "change_vocabulary" to "按用户明确请求新增、修改或删除设置里的词条。custom 用于后续转写纠错，已保存的转写原文保持原样；highlight 用于页面高亮。新增用 create，修改用 edit，单项或批量删除用 delete。修改或删除前先用 search_vocabulary 查到准确词条。多项删除用 terms 一次提交，由应用决定是否需要确认。",
-        "remember_preference" to "用合并、去重和压缩后的完整文本替换长期记忆。先读取最新版本，全文最多500字。",
+        "remember_preference" to "保存或修改用户偏好（也叫长期记忆），用于后续自动收录主题和回忆。仅在本轮有明确保存、修改或清空意图时调用。先读取最新版本，提交合并去重后的全文，最多500字。",
         "apply_changes" to "按用户明确请求提交卡片变更，由应用决定是否需要确认。${AppPrompts.Common.personalRecordVoice} 根据环境转写写卡片时，只有 speaker 为 matched、is_self=true 且 self_coverage=1 才能把发言归为本人。物品、测量等专用回忆在归属影响含义时，将本人角色写进可见标题，不改写结构化事实。",
         "set_reminder" to "按卡片 ID 和版本提交提醒变更。",
         "undo_changes" to "按变更 ID 请求撤销。",
@@ -159,8 +159,8 @@ internal object ChatAgentProtocol {
     fun request(config: AiConfig, history: JSONArray, now: Long, zone: String,
         advertisedTools: JSONArray,
         finalAnswer: Boolean,
+        activePreferenceAfter: Long?,
         queryContext: JSONObject = JSONObject(),
-        longTermMemory: String = "",
         task: JSONObject = JSONObject(),
         automatic: Boolean = false,
         dangerousOperations: Boolean = false,
@@ -177,17 +177,19 @@ internal object ChatAgentProtocol {
             else AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(),
                 if (finalAnswer) "" else skillCatalog(loadedSkills),
                 finalAnswer = finalAnswer, automatic = automatic, dangerousOperations = dangerousOperations))
-        .put("input", AgentTranscript.appendLongTermMemory(historyInput(config, history).apply {
+        .put("input", historyInput(config, history, activePreferenceAfter).apply {
             val timing = JSONObject(queryContext.toString())
                 .put("turn_local_time", java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString())
             put(JSONObject().put("role", "system").put("content",
                 "【检索时间上下文】\n$timing\n【任务状态】\n当前任务工作状态（可用 update_task 更新）：$task"))
-        }, longTermMemory))
+        })
 
-    fun historyInput(config: AiConfig, history: JSONArray): JSONArray = ResponsesCompatibility(config).input(
-        JSONArray(List(history.length(), history::getJSONObject).filterNot(ConversationHistory::isRetiredContextNotice)
-            .map(ChatToolPolicy::modelEvent)),
-    )
+    fun historyInput(config: AiConfig, history: JSONArray, activePreferenceAfter: Long?): JSONArray =
+        ResponsesCompatibility(config).input(JSONArray(List(history.length(), history::getJSONObject)
+            .filterNot(ConversationHistory::isRetiredContextNotice).map(ChatToolPolicy::modelEvent))) { event, name ->
+            (name == "read_long_term_memory" || name == "remember_preference") &&
+                (activePreferenceAfter == null || event.optLong("journal_position") <= activePreferenceAfter)
+        }
 
     val skills = SkillRegistry(listOf(
             SkillDefinition("memory-assistant", "检索记忆、管理回忆卡片、来源核实与变更撤销",

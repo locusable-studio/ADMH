@@ -123,7 +123,6 @@ internal class ChatAgent(
                 AgentLoop.create(this@ChatAgent, next = { history ->
                     checkSettings()
                     val task = SessionStore.modelTask(context, run)
-                    val memory = com.locusable.admh.data.session.ConversationMemory.read(context)
                     val historyTailIsTool = (history.length() - 1 downTo 0).asSequence().map(history::getJSONObject)
                         .map { it.optString("role") }.firstOrNull { it.isNotBlank() } == "tool"
                     val queryContext = JSONObject().put("default", QueryWindow.default(turnAt, queryZone).json())
@@ -136,13 +135,13 @@ internal class ChatAgent(
                     val evidence = ChatAgentProtocol.readEvidence(history, finishing = finalAnswer || recallAnswer)
                     val automatic = AgentExecutionPreferences.isAutomatic(context)
                     val advertisedTools = tools.schemas { ChatToolPolicy.permits(it) && (!automatic || it != "ask_user") }
-                    val buildRequest = { messages: JSONArray -> ChatAgentProtocol.request(config,
+                    fun buildRequest(messages: JSONArray, activePreferenceAfter: Long? = evidence.userPosition) = ChatAgentProtocol.request(config,
                         messages, turnAt, queryZone, queryContext = queryContext,
                         advertisedTools = advertisedTools, finalAnswer = finalAnswer, automatic = automatic,
                         dangerousOperations = AgentExecutionPreferences.allowsDangerousOperations(context),
-                        longTermMemory = memory.text, task = task, recallAnswer = recallAnswer,
+                        activePreferenceAfter = activePreferenceAfter, task = task, recallAnswer = recallAnswer,
                         loadedSkills = loadedSkills.keys).put("_usage_purpose",
-                            if (historyTailIsTool) "conversation_tool_step" else "conversation") }
+                            if (historyTailIsTool) "conversation_tool_step" else "conversation")
                     val build = { messages: JSONArray -> buildRequest(ChatAgentProtocol.preserveReadEvidence(messages, evidence)) }
                     val call = request ?: ResponsesClient::request
                     val persist: suspend (JSONArray) -> Unit = { SessionStore.appendCompaction(context, run, history.length(), it) }
@@ -160,8 +159,7 @@ internal class ChatAgent(
                             .put("tools", JSONArray(body.getJSONArray("tools").toString()))
                             .put("finalAnswer", finalAnswer)
                             .put("queryContext", queryContext).put("turnAt", turnAt).put("zone", queryZone)
-                            .put("task", JSONObject(task.toString())).put("longTermMemory", JSONObject()
-                                .put("text", memory.text).put("revision", memory.revision).put("through", memory.through).put("offset", memory.offset))
+                            .put("task", JSONObject(task.toString()))
                             .put("max_output_tokens", body.getInt("max_output_tokens"))
                         return requestWithOptionalReasoning(body).also {
                             compactMode = compactAttempt?.takeIf { it.first === body }?.second
@@ -172,8 +170,8 @@ internal class ChatAgent(
                         val response = if (mode == null) SessionCompaction.complete(history, build, persist, summarize,
                             chatContextWindow = config.chatContextWindow(), canPruneRead = ChatToolPolicy::isReadResult,
                             chatHistoryTokens = { messages ->
-                                ContextTokens.inputItems(ChatAgentProtocol.historyInput(config, messages))
-                            }, continuation = ::continuation, call = ::decide)
+                                ContextTokens.inputItems(ChatAgentProtocol.historyInput(config, messages, evidence.userPosition))
+                            }, compactionRequest = { buildRequest(it, null) }, continuation = ::continuation, call = ::decide)
                         else {
                             // Stay on a smaller projection for subsequent decisions in this turn.
                             val body = continuation(mode)
@@ -399,7 +397,7 @@ internal class ChatAgent(
                 SessionStore.execute(context, run, call, displayStep = displayStep) { db, active ->
                     when (call.name) {
                         "read_long_term_memory" -> {
-                            val memory = com.locusable.admh.data.session.ConversationMemory.read(context)
+                            val memory = ConversationMemory.read(context)
                             ToolResult(JSONObject().put("text", memory.text).put("revision", memory.revision))
                         }
                         "search_vocabulary" -> VocabularyTools(context).search(call.arguments)
@@ -419,7 +417,7 @@ internal class ChatAgent(
                             require(ChatToolPolicy.matchesPreferenceEvidence(db, active.sessionId, active.id, evidence)) {
                                 "evidence 必须逐字匹配本轮用户发言，引用明确要求保存或更新偏好的原话。"
                             }
-                            require(ConversationMemory.fits(memory)) { "长期记忆全文不能超过500字，请压缩后重试" }
+                            require(ConversationMemory.fits(memory)) { "用户偏好全文不能超过500字，请压缩后重试" }
                             val previous = ConversationMemory.read(context)
                             when {
                                 previous.revision != revision -> preferenceResult(saved = false)

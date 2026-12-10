@@ -432,7 +432,7 @@
     <string name="capture_stopping_status">Stopping recording…</string>
     <string name="chat_voice_finish">Finish voice input</string>
     <string name="long_term_memory">User Preferences</string>
-    <string name="long_term_memory_description">Describe how you want the assistant to respond in future chats. For example, give the conclusion first, then the details.</string>
+    <string name="long_term_memory_description">Choose what to prioritize or skip when topics and recollections are saved automatically. For example, keep device troubleshooting findings and skip routine status updates.</string>
     <string name="long_term_memory_limit">%1$d / %2$d</string>
     <string name="long_term_memory_conflict">Preferences changed while you were editing. Save again to replace the latest version with your draft.</string>
     <string name="open_search">Open search</string>

@@ -71,6 +71,7 @@ internal fun parseTopicReview(batch: ClosedTopicBatch, json: JSONObject): TopicR
 internal object TopicSummarySkill {
     suspend fun summarize(batch: ClosedTopicBatch, config: AiConfig,
         execution: TaskExecution<TopicReview> = TaskExecution(),
+        collectionPreferences: String = "",
         request: suspend (AiConfig,AiProfile,JSONObject) -> String = ResponsesClient::request): TopicReview {
         require(batch.topic.closed)
         val action = if (batch.last) JsonSchema.string("keep", "dissolve") else JsonSchema.string("draft")
@@ -88,6 +89,8 @@ internal object TopicSummarySkill {
         val skill = StructuredResultTool("summarize_topic", MemorySkillPrompts.topicSummary(), schema) { json ->
             parseTopicReview(batch, json)
         }
-        return runTaskAgent(config, input, skill, execution = execution.copy(maxRequests = MEMORY_REQUESTS_PER_BATCH), fixedInput = true, request = request)
+        val preferenceInput = if (batch.topic.summary.isBlank()) MemorySkillPrompts.collectionPreferenceInput(collectionPreferences) else null
+        return runTaskAgent(config, input, skill, execution = execution.copy(maxRequests = MEMORY_REQUESTS_PER_BATCH),
+            fixedInput = true, trailingInput = preferenceInput, request = request)
     }
 }

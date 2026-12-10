@@ -115,10 +115,11 @@ internal object SessionCompaction {
         canPruneRead: (tool: String) -> Boolean = { false },
         continuation: ((Boolean) -> JSONObject)? = null,
         chatHistoryTokens: ((JSONArray) -> Int)? = null,
+        compactionRequest: (JSONArray) -> JSONObject,
         call: suspend (JSONObject) -> String,
     ): String {
         suspend fun prepare(overflow: Boolean = false, pruneOnly: Boolean = false) =
-            prepare(log, request, persist, summarize, chatContextWindow, canPruneRead, chatHistoryTokens, overflow, pruneOnly)
+            prepare(log, request, persist, summarize, chatContextWindow, canPruneRead, chatHistoryTokens, compactionRequest, overflow, pruneOnly)
         var body = prepare()
         var failure = try {
             return call(body)
@@ -164,6 +165,7 @@ internal object SessionCompaction {
         chatContextWindow: Int?,
         canPruneRead: (tool: String) -> Boolean,
         chatHistoryTokens: ((JSONArray) -> Int)?,
+        compactionRequest: (JSONArray) -> JSONObject,
         overflow: Boolean = false,
         pruneOnly: Boolean = false,
     ): JSONObject {
@@ -308,7 +310,7 @@ internal object SessionCompaction {
             size - lastEnd.optLong(sizeField) < FAILED_RETRY_GROWTH
         ) return prunedBody
 
-        fun summaryRequest(start: Int, end: Int): JSONObject = request(messages(start, end)).apply {
+        fun summaryRequest(start: Int, end: Int): JSONObject = compactionRequest(messages(start, end)).apply {
             getJSONArray("input").put(JSONObject().put("role", "system").put("content", instruction))
             put("tools", JSONArray()).remove("parallel_tool_calls")
             put("tool_choice", "none").put("max_output_tokens", HEADROOM)

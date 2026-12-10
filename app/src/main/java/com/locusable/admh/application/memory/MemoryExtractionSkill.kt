@@ -36,6 +36,7 @@ internal object MemoryExtractionSkill {
     }
 
     suspend fun summarize(context: Context, batch: SummaryBatch, config: AiConfig,
+        collectionPreferences: String,
         execution: TaskExecution<List<JSONObject>> = TaskExecution(),
         request: suspend (AiConfig, AiProfile, JSONObject) -> String = ResponsesClient::request): List<JSONObject> {
         val memories = JSONArray(batch.input)
@@ -70,6 +71,8 @@ internal object MemoryExtractionSkill {
             DraftPreparer.prepare(context, CardRecord("source", File("unused"), text, startedAt), draft)
         }
         return runTaskAgent(config, input, skill, context = mapOf("sources" to memories,
-            "existing_cards" to JSONArray(existing.map { (id, root) -> JSONObject(root.toString()).put("id", id) })), execution = execution.copy(maxRequests = MEMORY_REQUESTS_PER_BATCH), request = request)
+            "existing_cards" to JSONArray(existing.map { (id, root) -> JSONObject(root.toString()).put("id", id) })),
+            execution = execution.copy(maxRequests = MEMORY_REQUESTS_PER_BATCH),
+            trailingInput = MemorySkillPrompts.collectionPreferenceInput(collectionPreferences), request = request)
     }
 }

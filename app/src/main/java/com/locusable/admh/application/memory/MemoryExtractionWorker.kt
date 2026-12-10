@@ -6,6 +6,7 @@ import java.util.concurrent.TimeUnit
 import com.locusable.admh.ai.*
 import com.locusable.admh.application.agent.TaskExecution
 import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.data.session.ProcessingCheckpoint
 import com.locusable.admh.work.WorkQueue
 import kotlinx.coroutines.CancellationException
@@ -18,8 +19,9 @@ internal object MemoryCardProcessing {
         val batch = MemoryStore.nextBatch(context,cutoff)
         if (batch == null) true
         else try {
-            val journal = ProcessingCheckpoint(context, batch.checkpointKey)
-            MemoryExtractionSkill.summarize(context, batch, config, execution = TaskExecution(
+            val collectionPreferences = ConversationMemory.read(context)
+            val journal = ProcessingCheckpoint(context, batch.checkpointKey, inputRevision = collectionPreferences.revision)
+            MemoryExtractionSkill.summarize(context, batch, config, collectionPreferences = collectionPreferences.text, execution = TaskExecution(
                 history = journal.read(), checkpoint = journal::write, tools = com.locusable.admh.application.memory.processingTools(context, cutoff), commit = { value, receipt ->
                     checkConfig()
                     receipt.put("batch_id", batch.id).put("cards", value.size)

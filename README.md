@@ -117,7 +117,7 @@ ADMH runs tools and searches local data on the device. Search combines keyword m
 
 In **Danger Zone**, **Allow dangerous operations** enables deletions, bulk overwrites, and dissolving topics, but does not bypass approval. **Fully automatic execution** skips approval for permitted changes, not permission or validation checks. In manual mode, **Continue task** can resume a paused task from its checkpoint after it reaches an execution limit. **End current task** stops pending work without undoing committed changes.
 
-**User Preferences** is an editable field of up to 500 characters. You can edit it yourself or explicitly ask the assistant to save a preference. Changes proposed by the assistant require your approval by default. ADMH adds the saved preferences to chat requests.
+**User Preferences** is an editable field of up to 500 characters on the home screen. It tells ADMH what to prioritize or skip when automatically collecting topics and recollections. You can edit it yourself or explicitly ask the assistant to update your user preferences (also called long-term memory). Changes proposed by the assistant require your approval by default. Saved preferences are not automatically included in ordinary chat requests.
 
 ## Contributing
 

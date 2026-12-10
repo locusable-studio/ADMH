@@ -21,6 +21,7 @@ internal suspend fun <T : Any> runTaskAgent(
     context: Map<String, Any> = emptyMap(),
     execution: TaskExecution<T> = TaskExecution(),
     fixedInput: Boolean = false,
+    trailingInput: JSONObject? = null,
     request: suspend (AiConfig, AiProfile, JSONObject) -> String = ResponsesClient::request,
 ): T {
     val compatibility = ResponsesCompatibility(config)
@@ -163,23 +164,24 @@ internal suspend fun <T : Any> runTaskAgent(
             }
             if (!fixedInput && context.isNotEmpty()) append("\n可读取的上下文：").append(context.keys.joinToString())
         }
-        val build = { messages: JSONArray -> JSONObject()
+        fun build(messages: JSONArray, tail: JSONObject? = trailingInput): JSONObject = JSONObject()
             .put("_usage_purpose", "background:${skill.id}")
             .put("model", config.model).put("store", false)
             .put("max_output_tokens", execution.maxOutputTokens)
             .put("input", (fixedModelInput ?: compatibility.input(messages)).apply {
                 if (taskContext.isNotBlank()) put(JSONObject().put("role", "system").put("content", taskContext.trim()))
+                if (tail != null) put(tail)
             })
             .put("instructions", AppPrompts.Agents.background(com.locusable.admh.AppLanguage.generationInstructions(),
                 commit != null, skill.id, fixedInput, execution.tools.keys.joinToString(), taskRules))
             .put("tools", advertised).put("parallel_tool_calls", false).put("tool_choice", "required")
-            .put("include", JSONArray().put("reasoning.encrypted_content")) }
+            .put("include", JSONArray().put("reasoning.encrypted_content"))
         val response = if (fixedInput) call(build(history))
-        else SessionCompaction.complete(history, build, { events ->
+        else SessionCompaction.complete(history, { build(it) }, { events ->
             val snapshot = JSONArray(history.toString())
             for (index in 0 until events.length()) snapshot.put(events.getJSONObject(index))
             execution.checkpoint(snapshot)
-        }, call, call = call)
+        }, call, compactionRequest = { build(it, null) }, call = call)
         val (items, calls) = ResponsesOutput.readTurn(response)
         ToolDecision.response(items, calls, compatibility.route, advertised)
     }, maxSteps = execution.maxSteps, onToolError = {

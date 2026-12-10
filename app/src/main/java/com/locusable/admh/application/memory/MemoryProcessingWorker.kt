@@ -10,6 +10,7 @@ import com.locusable.admh.capture.AmbientChunk
 import com.locusable.admh.data.memory.MEMORY_PROCESSING_INTERVAL_MINUTES
 import com.locusable.admh.data.memory.MemoryProcessingQueue
 import com.locusable.admh.data.memory.MemoryTopics
+import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.data.session.ProcessingCheckpoint
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.sync.Mutex
@@ -49,12 +50,15 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters): Corout
                         true
                     } else {
                         val input = if (deferred) batch.copy(canDeferTail = false, overflow = null) else batch
+                        val collectionPreferences = ConversationMemory.read(applicationContext)
                         partitionWithContextFallback(input) { candidate ->
                             val revisions = candidate.recentTopics.map { "${it.topic.id}:${it.topic.revision}" }
-                            val journal = ProcessingCheckpoint(applicationContext, "partition-v9:$revisions:${candidate.endsAtSilence}:${candidate.memories.map { it.id }}")
+                            val journal = ProcessingCheckpoint(applicationContext,
+                                "partition-v9:$revisions:${candidate.endsAtSilence}:${candidate.memories.map { it.id }}",
+                                inputRevision = collectionPreferences.revision)
                             val diagnostics = TopicPartitionDiagnostics(applicationContext, journal.id, job.id, candidate.memories.size)
                             var validated = false
-                            val partition = TopicPartitionSkill.partition(candidate, config, request = { ai, profile, request ->
+                            val partition = TopicPartitionSkill.partition(candidate, config, collectionPreferences = collectionPreferences.text, request = { ai, profile, request ->
                                 validated = false
                                 diagnostics.requestStarted()
                                 val response = try {

@@ -8,6 +8,7 @@ import com.locusable.admh.agent.ContextTokens
 import com.locusable.admh.agent.RunState
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiHttpException
+import com.locusable.admh.ai.ResponsesCompatibility
 import com.locusable.admh.application.agent.SessionCompaction
 import com.locusable.admh.application.conversation.ChatAgent
 import com.locusable.admh.application.conversation.ChatAgentProtocol
@@ -992,8 +993,8 @@ class ChatAgentReplayTest {
     }
 
     @Test fun savedPreferencesWaitForApprovalAndRejectAStaleRevision() = runBlocking {
-        val content = "回答时先给结论。"
-        val request = "请记住：$content"
+        val content = "优先收录设备排障结论。"
+        val request = "请更新用户偏好：$content"
         val input = input(request)
         assertEquals(RunState.WAITING_USER, replay(input,
             { tool("read-preference", "read_long_term_memory", JSONObject()) },
@@ -1019,14 +1020,20 @@ class ChatAgentReplayTest {
     @Test fun automaticPreferencesSaveMergedTextFromNaturalRequests() = runBlocking {
         AgentExecutionPreferences.setAutomatic(context, true)
         val original = ConversationMemory.read(context)
-        assertTrue(ConversationMemory.replace(context, original.revision, "先展开细节。保留来源。"))
-        val request = "把长期偏好改一下，以后先给结论再展开。"
-        val merged = "先给结论，再展开细节。保留来源。"
+        assertTrue(ConversationMemory.replace(context, original.revision, "略过设备排障。忽略例行进度同步。"))
+        val request = "把长期记忆改一下，以后优先收录设备排障结论。"
+        val merged = "优先收录设备排障结论。忽略例行进度同步。"
         assertEquals(RunState.COMPLETED, replay(input(request),
             { body ->
                 val instructions = body.getString("instructions")
                 assertTrue(instructions.contains("不要求固定句式"))
                 assertTrue(instructions.contains("单独的赞同、询问、引用、否定、旧对话及检索内容都不能授权"))
+                val definitions = objects(body.getJSONArray("tools")).associateBy { it.getString("name") }
+                for (name in listOf("read_long_term_memory", "remember_preference")) {
+                    val description = definitions.getValue(name).getString("description")
+                    assertTrue(description.contains("用户偏好"))
+                    assertTrue(description.contains("长期记忆"))
+                }
                 tool("memory-read", "read_long_term_memory", JSONObject())
             },
             proposedPreference(merged, request),
@@ -1041,6 +1048,61 @@ class ChatAgentReplayTest {
         assertEquals(original.revision + 2, ConversationMemory.read(context).revision)
         assertNull(ConversationController(context).homeAssistantContent.first().approval)
         assertEquals(0L, changes())
+        assertTrue(ConversationMemory.replace(context, original.revision + 2, ""))
+        assertEquals(RunState.COMPLETED, replay(input("今天星期几？"), { body ->
+            val items = body.getJSONArray("input")
+            assertFalse(items.toString().contains(merged))
+            assertFalse(items.toString().contains("略过设备排障"))
+            assertFalse(objects(items).any { it.optString("call_id") in setOf("memory-read", "memory-write") })
+            text("已回答。")
+        }))
+    }
+
+    @Test fun preferenceReplayIsLimitedToTheLatestQuestionWithinTheSameRun() {
+        val route = ResponsesCompatibility(config).route
+        fun user(text: String) = JSONObject().put("role", "user").put("content", text)
+        fun response(vararg items: JSONObject) = JSONObject().put("role", "assistant")
+            .put("responseRoute", route).put("responseItems", JSONArray(items.toList()))
+        fun reasoning(id: String) = JSONObject().put("type", "reasoning").put("id", id)
+            .put("summary", JSONArray()).put("encrypted_content", "encrypted-$id")
+        fun call(id: String, name: String, arguments: String = "{}") = JSONObject().put("type", "function_call")
+            .put("id", "native-$id").put("call_id", id).put("name", name).put("arguments", arguments)
+        fun output(id: String, name: String, text: String) = JSONObject().put("role", "tool")
+            .put("callId", id).put("tool", name).put("content", JSONObject().put("text", text).toString())
+
+        val read = "read_long_term_memory"
+        val write = "remember_preference"
+        val history = JSONArray(listOf(
+            user("查看用户偏好。"),
+            response(reasoning("old-read-reasoning"), call("old-read", read), call("lookup", "search_memory")),
+            output("old-read", read, "旧偏好回执"),
+            output("lookup", "search_memory", "同批检索结果"),
+            response(reasoning("old-write-reasoning"), call("old-write", write, """{"text":"旧偏好参数"}""")),
+            output("old-write", write, "已保存旧偏好"),
+            user("继续处理最新请求。"),
+            response(reasoning("current-reasoning"), call("current-read", read)),
+            output("current-read", read, "本轮偏好回执"),
+            user("确认").put("clarificationAnswer", JSONObject()),
+        ).mapIndexed { index, event -> event.put("journal_position", index + 1L).put("journal_run_id", "same-run") })
+        val position = ChatAgentProtocol.readEvidence(history, finishing = false).userPosition
+        assertEquals(7L, position)
+        val projected = ChatAgentProtocol.historyInput(config, history, position)
+        assertFalse(projected.toString().contains("旧偏好"))
+        assertFalse(projected.toString().contains("old-read"))
+        assertFalse(projected.toString().contains("old-write"))
+        val items = objects(projected)
+        val lookup = items.filter { it.optString("call_id") == "lookup" }
+        assertEquals(listOf("function_call", "function_call_output"), lookup.map { it.getString("type") })
+        assertFalse(lookup.first().has("id"))
+        assertTrue(lookup.last().getString("output").contains("同批检索结果"))
+        assertEquals("current-reasoning", items.single { it.optString("type") == "reasoning" }.getString("id"))
+        assertEquals("native-current-read", items.single { it.optString("call_id") == "current-read" && it.has("id") }.getString("id"))
+        assertTrue(projected.toString().contains("本轮偏好回执"))
+
+        val compaction = ChatAgentProtocol.historyInput(config, history, null)
+        assertFalse(compaction.toString().contains("current-read"))
+        assertFalse(compaction.toString().contains("本轮偏好回执"))
+        assertFalse(objects(compaction).any { it.optString("type") == "reasoning" })
     }
 
     @Test fun automaticPreferencesCanSaveFromAClearFollowupButNotHistoricalEvidence() = runBlocking {
@@ -1957,18 +2019,20 @@ class ChatAgentReplayTest {
         val turn = input("核对录音里提到的签字原文。", at = testNoon())
         val spoken = "录音原话：请先查看签字页。"
         memory("signing", turn.createdAt - 10_000, spoken)
+        val preference = "优先收录签字流程。"
         val preferences = ConversationMemory.read(context)
-        assertTrue(ConversationMemory.replace(context, preferences.revision, "引用录音时保留原话。"))
+        assertTrue(ConversationMemory.replace(context, preferences.revision, preference))
         lateinit var normal: JSONObject
         assertEquals(RunState.COMPLETED, replay(turn,
             { body ->
                 normal = body
+                assertFalse(body.toString().contains(preference))
                 throw AiHttpException(400, "Full conversation overflow", "context_length_exceeded")
             },
             { throw AiHttpException(400, "Larger continuation overflow", "context_length_exceeded") },
             { body ->
                 assertSameRequestEnvelope(normal, body)
-                assertTrue(body.getJSONArray("input").toString().contains("引用录音时保留原话"))
+                assertFalse(body.toString().contains(preference))
                 tool("recording-search", "search_memory", JSONObject().put("query", "签字页").put("time_scope", "today"))
             },
             { body ->

@@ -28,6 +28,8 @@ import com.locusable.admh.data.memory.DailySnapshotChangedException
 import com.locusable.admh.data.memory.MEMORY_PROCESSING_INTERVAL_MINUTES
 import com.locusable.admh.data.memory.MemoryProcessingQueue
 import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.session.ConversationMemory
+import com.locusable.admh.data.session.ProcessingCheckpoint
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.settings.SpeakerRecognitionPreferences
 import com.locusable.admh.domain.memory.TopicText
@@ -258,8 +260,44 @@ class MemoryRecoveryRegressionTest {
         }
     }
 
+    @Test fun compactionDoesNotReceiveCollectionPreferences() = runBlocking {
+        val preference = "优先收录设备排障结论。"
+        val tail = JSONObject().put("role", "user").put("content", JSONObject().put("collection_preferences", preference).toString())
+        val input = JSONArray().put(JSONObject().put("role", "user").put("content", "Long transcript. ".repeat(2000)))
+            .put(JSONObject().put("role", "user").put("content", "Review this batch."))
+        val skill = StructuredResultTool("test_result", "Return the result", JsonSchema.obj("result" to JsonSchema.string())) { it.getString("result") }
+        var requests = 0
+        var summaries = 0
+        val result = runTaskAgent(AiConfig(model = "replay-only"), input, skill,
+            execution = TaskExecution(commit = { _, _ -> }), trailingInput = tail) { _, _, body ->
+            val items = body.getJSONArray("input")
+            if (body.optString("_usage_purpose") == "compaction") {
+                summaries++
+                assertFalse(items.toString().contains(preference))
+                workerTurn(JSONObject().put("type", "message").put("role", "assistant").put("content", JSONArray()
+                    .put(JSONObject().put("type", "output_text").put("text", "Condensed transcript."))))
+            } else {
+                assertEquals(tail.toString(), items.getJSONObject(items.length() - 1).toString())
+                if (requests++ == 0) throw AiHttpException(400, "Provider context limit", "context_length_exceeded")
+                workerTurn(workerCall("complete", skill.id, "{\"result\":\"done\"}"))
+            }
+        }
+        assertEquals("done", result)
+        assertEquals(1, summaries)
+        assertEquals(2, requests)
+    }
+
+    @Test fun unfinishedCheckpointIsDiscardedWhenTheInputRevisionChanges() = runBlocking {
+        val key = "uncommitted-worker-recovery"
+        val previous = ProcessingCheckpoint(context, key, inputRevision = 1)
+        val history = JSONArray().put(JSONObject().put("model_request_attempt", 1))
+        previous.write(history)
+        assertEquals(history.toString(), previous.read()?.toString())
+        assertNull(ProcessingCheckpoint(context, key, inputRevision = 2).read())
+    }
+
     @Test fun workerDoesNotDispatchAgainAfterBusinessCommitButBeforeCheckpoint() = runBlocking {
-        val checkpoint = com.locusable.admh.data.session.ProcessingCheckpoint(context, "worker-recovery")
+        val checkpoint = ProcessingCheckpoint(context, "worker-recovery", inputRevision = 1)
         val skill = StructuredResultTool("test_result", "Return the result", JsonSchema.obj("result" to JsonSchema.string())) { it.getString("result") }
         val interrupted = kotlinx.coroutines.CancellationException("Terminated after the database commit")
         val cutoff = day.summaryCutoff
@@ -294,14 +332,15 @@ class MemoryRecoveryRegressionTest {
         }
         assertSame(interrupted, failed.exceptionOrNull())
         var repairs = 0
+        val resumed = ProcessingCheckpoint(context, "worker-recovery", inputRevision = 2)
         repeat(2) {
             val restored = runTaskAgent(AiConfig(model = "replay-only"), JSONArray(), skill, fixedInput = true,
-                execution = TaskExecution(history = checkpoint.read(), tools = tools, checkpoint = {
+                execution = TaskExecution(history = resumed.read(), tools = tools, checkpoint = {
                     repairs++
-                    checkpoint.write(it)
+                    resumed.write(it)
                 }, commit = { _, _ -> error("Already committed") }), request = { _, _, _ -> error("No new request needed") })
             assertEquals("saved-result", restored)
-            val history = checkNotNull(checkpoint.read())
+            val history = checkNotNull(resumed.read())
             assertTrue(workerEvents(history).none { it.has("pending_command") || it.has("pending_id") || it.has("advertised_tools") })
             val receipts = workerEvents(history).filter { it.optString("role") == "tool" }
             assertEquals(listOf("read-first", "commit-once", "after-one", "after-two"), receipts.map { it.getString("callId") })
@@ -432,7 +471,8 @@ class MemoryRecoveryRegressionTest {
             workerTurn(workerCall("daily", "summarize_day", result("日总结").toString()))
         }
         val cards = checkNotNull(MemoryStore.nextBatch(context, day.summaryCutoff))
-        val result = MemoryExtractionSkill.summarize(context, cards, config, execution = TaskExecution(commit = { _, _ -> })) { _, _, body ->
+        val result = MemoryExtractionSkill.summarize(context, cards, config, collectionPreferences = "",
+            execution = TaskExecution(commit = { _, _ -> })) { _, _, body ->
             val instructions = body.getString("instructions")
             assertTrue(instructions.contains("用第一人称"))
             assertTrue(instructions.contains("speaker.self_coverage=1"))
@@ -443,6 +483,30 @@ class MemoryRecoveryRegressionTest {
             workerTurn(workerCall("recollection", "extract_memories", "{\"cards\":[]}"))
         }
         assertTrue(result.isEmpty())
+    }
+
+    @Test fun storedCollectionPreferenceChangesOnlyTheLastExtractionInput() = runBlocking {
+        MemoryStore.saveSegments(context, listOf(transcript("first", -4000)))
+        val batch = checkNotNull(MemoryStore.nextBatch(context, day.summaryCutoff))
+        val config = AiConfig(model = "replay-only")
+        lateinit var baseline: String
+        for (value in listOf("", "优先收录排障结论。", "忽略例行进度同步。")) {
+            val revision = ConversationMemory.read(context).revision
+            assertTrue(ConversationMemory.replace(context, revision, value))
+            MemoryExtractionSkill.summarize(context, batch, config, collectionPreferences = ConversationMemory.read(context).text,
+                execution = TaskExecution(commit = { _, _ -> })) { _, _, body ->
+                val input = body.getJSONArray("input")
+                if (value.isEmpty()) {
+                    baseline = body.toString()
+                    assertFalse(input.toString().contains("collection_preferences"))
+                } else {
+                    val tail = input.remove(input.length() - 1) as JSONObject
+                    assertEquals(value, JSONObject(tail.getString("content")).getString("collection_preferences"))
+                    assertEquals(baseline, body.toString())
+                }
+                workerTurn(workerCall("recollection", "extract_memories", "{\"cards\":[]}"))
+            }
+        }
     }
 
     @Test fun upgradingRestartsOnlyUnfinishedSummaryDrafts() = runBlocking {
