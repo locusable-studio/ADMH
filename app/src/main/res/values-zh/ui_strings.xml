@@ -24,6 +24,10 @@
     <string name="model_update_name_separator">、</string>
     <string name="memory_topic_summary">总结</string>
     <string name="settings_danger_zone">危险区域</string>
+    <string name="clear_chat_history">清除所有对话</string>
+    <string name="clear_chat_history_confirm">清除所有对话？</string>
+    <string name="clear_chat_history_warning">对话清除后无法在应用内恢复。记忆和回忆不会受影响。</string>
+    <string name="clear_chat_history_done">已清除所有对话</string>
     <string name="dangerous_operations">允许危险操作</string>
     <string name="dangerous_operations_hint">允许删除、批量覆盖及解散主题。此设置不会跳过确认。</string>
     <string name="dangerous_operations_confirm">开启允许危险操作？</string>
@@ -93,7 +97,7 @@
     <string name="assistant_permission">默认数字助理</string>
     <string name="assistant_description">通过系统助手入口打开 ADMH</string>
     <string name="microphone">麦克风</string>
-    <string name="microphone_description">全天录音与语音输入</string>
+    <string name="microphone_description">全天记忆录音与声纹录入</string>
     <string name="allow_microphone">允许使用麦克风</string>
     <string name="microphone_settings">请在系统设置中允许麦克风权限。</string>
     <string name="open_settings">前往设置</string>
@@ -149,7 +153,6 @@
     <string name="classifying">正在分类</string>
     <string name="organizing">正在整理</string>
     <string name="analysis_incomplete">分析未完成</string>
-    <string name="recording_capsule">语音输入</string>
     <string name="saving">正在保存</string>
     <string name="transcribing">正在转写</string>
     <string name="stop_recording">结束录音</string>
@@ -342,7 +345,10 @@
     <string name="memory_capture_label">全天记忆</string>
     <string name="all_day_memory">记忆</string>
     <string name="note_cards">回忆</string>
-    <string name="memory_chat_title">对话</string>
+    <string name="chat_welcome_title">想回顾什么？</string>
+    <string name="chat_welcome_description">回顾聊过的话题，或查找保存的回忆。</string>
+    <string name="chat_example_today">今天聊了什么？</string>
+    <string name="chat_example_item">备用钥匙放在哪儿了？</string>
     <string name="memory_chat_placeholder">输入问题，查找或整理记忆…</string>
     <string name="chat_automatic_interrupted">任务中断并已停止。已完成的修改已保留。</string>
     <string name="chat_dangerous_operation_skipped">未开启危险操作权限，这项修改未执行。</string>
@@ -381,11 +387,6 @@
     <string name="about_settings_summary">应用语言与版本</string>
     <string name="permissions_summary">文件访问、麦克风与后台运行权限</string>
     <string name="chat_scroll_to_bottom">滚动到底部</string>
-    <string name="chat_voice_input">语音输入</string>
-    <string name="chat_voice_listening">正在听…</string>
-    <string name="chat_voice_transcribing">正在转写…</string>
-    <string name="chat_voice_failed">语音输入失败，请重试。</string>
-    <string name="chat_voice_too_long">草稿超过 12000 字，请缩短后重试。</string>
     <string name="capture_resume_title">恢复全天记忆</string>
     <string name="capture_resume_message">点按开始记录周围对话并转成文字。</string>
     <string name="capture_notification_required">请开启全天记忆通知，才能从快捷设置启动记录。</string>
@@ -430,7 +431,6 @@
     <string name="capture_starting_status">正在启动录音…</string>
     <string name="capture_waiting_status">麦克风暂不可用，恢复后将自动续录。</string>
     <string name="capture_stopping_status">正在停止录音…</string>
-    <string name="chat_voice_finish">结束语音输入</string>
     <string name="long_term_memory">用户偏好</string>
     <string name="long_term_memory_description">告诉助手自动收录主题和回忆时，哪些内容可以优先保留或跳过。例如：优先留下设备排障结论，略过例行进度同步。</string>
     <string name="long_term_memory_limit">%1$d / %2$d</string>

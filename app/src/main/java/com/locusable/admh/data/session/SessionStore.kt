@@ -143,7 +143,7 @@ internal object SessionStore {
     }
 
     private fun attachLocked(context: Context, db: SQLiteDatabase, source: CardRecord): AgentRun {
-            val root = checkNotNull(RecordStorage.metadata(context, source.id))
+            val root = RecordStorage.metadata(context, source.id) ?: throw CancellationException("输入已删除")
             if (root.optInt("revision") != source.revision || root.optString("aiState") != "pending" || root.optBoolean("archived"))
                 throw CancellationException("输入已更新或任务已结束")
             val session = root.getString("harnessSessionId")
@@ -182,7 +182,7 @@ internal object SessionStore {
     }
 
     fun requireActiveLocked(context: Context, db: SQLiteDatabase, expected: AgentRun): AgentRun {
-        val run = checkNotNull(findLocked(db, expected.sourceId))
+        val run = findLocked(db, expected.sourceId) ?: throw CancellationException("任务已删除")
         val source = RecordStorage.metadata(context, expected.sourceId)
         if (run.sourceRevision != expected.sourceRevision || run.state != RunState.RUNNING || source == null ||
             source.optInt("revision") != run.sourceRevision || source.optBoolean("archived") ||
@@ -506,6 +506,44 @@ internal object SessionStore {
     ).use { cursor -> JSONArray().apply { while (cursor.moveToNext()) put(JSONObject(cursor.getString(1))
         .put("journal_position", cursor.getLong(0)).put("journal_run_id", cursor.getString(2))) } }
 
+    private const val CHAT_SOURCE = "coalesce(json_extract(details, '$.harnessSessionId'), '') <> ''"
+
+    data class ChatClearSources(val ids: List<String>, val pending: List<String>, val sessions: Set<String>)
+
+    fun stopHistoryLocked(context: Context, db: SQLiteDatabase): ChatClearSources {
+        val ids = mutableListOf<String>()
+        val pending = mutableListOf<String>()
+        val sessions = mutableSetOf<String>()
+        db.rawQuery("SELECT id, json_extract(details, '$.harnessSessionId'), coalesce(archived, 0) FROM recording WHERE $CHAT_SOURCE",
+            null).use { rows ->
+            while (rows.moveToNext()) {
+                val id = rows.getString(0)
+                ids.add(id)
+                sessions.add(rows.getString(1))
+                if (rows.getInt(2) == 0) pending.add(id)
+            }
+        }
+        db.inTransaction {
+            for (id in pending) {
+                val source = checkNotNull(RecordStorage.read(context, id))
+                check(cancelLocked(context, db, source))
+            }
+        }
+        return ChatClearSources(ids, pending, sessions)
+    }
+
+    fun clearHistoryLocked(context: Context, db: SQLiteDatabase, sources: List<String>) {
+        db.inTransaction {
+            for (table in listOf("harness_call", "harness_read", "harness_event", "harness_run", "harness_session")) {
+                db.delete(table, null, null)
+            }
+            db.execSQL("DELETE FROM index_dirty WHERE source_id IN (SELECT id FROM recording WHERE $CHAT_SOURCE)")
+            db.delete("recording", CHAT_SOURCE, null)
+        }
+        RecordStorage.markChanged(context, sources)
+        ConversationVectors.changes.value++
+    }
+
     fun currentSessionLocked(context: Context): String? = RecordStorage.database(context).readableDatabase.rawQuery(
         "SELECT id FROM harness_session WHERE closed_at IS NULL AND created_at > ? ORDER BY created_at DESC LIMIT 1",
         arrayOf(closedAt(context).toString())).use { if (it.moveToFirst()) it.getString(0) else null }
@@ -567,27 +605,29 @@ internal object SessionStore {
     }
 
     suspend fun cancel(context: Context, source: CardRecord): Boolean = locked(context) { db ->
-        db.inTransaction {
-            val root = RecordStorage.metadata(context, source.id) ?: return@inTransaction false
-            if (root.optInt("revision") != source.revision || root.optBoolean("archived")) return@inTransaction false
-            var run = findLocked(db, source.id)
-            if (run == null) {
-                val session = root.getString("harnessSessionId")
-                if (!sessionOpenLocked(context, db, session)) return@inTransaction false
-                val id = UUID.randomUUID().toString()
-                val turns = root.optJSONArray("conversationTurns") ?: JSONArray().put(JSONObject().put("text", root.getString("text")))
-                val now = System.currentTimeMillis()
-                db.execSQL("""INSERT INTO harness_run
-                    (id, session_id, source_id, source_revision, input_count, state, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, 'RUNNING', ?, ?)""", arrayOf(id, session, source.id, source.revision, turns.length(), now, now))
-                for (index in 0 until turns.length()) appendLocked(db, session, id,
-                    JSONObject().put("role", "user").put("content", turns.getJSONObject(index).getString("text")))
-                run = checkNotNull(findLocked(db, source.id))
-            }
-            settleLocked(context, db, run, RunState.CANCELLED, statusReason = "user_cancelled")
-            db.execSQL("UPDATE harness_run SET proposal = NULL WHERE id = ?", arrayOf(run.id))
-            true
+        db.inTransaction { cancelLocked(context, db, source) }
+    }
+
+    private fun cancelLocked(context: Context, db: SQLiteDatabase, source: CardRecord): Boolean {
+        val root = RecordStorage.metadata(context, source.id) ?: return false
+        if (root.optInt("revision") != source.revision || root.optBoolean("archived")) return false
+        var run = findLocked(db, source.id)
+        if (run == null) {
+            val session = root.getString("harnessSessionId")
+            if (!sessionOpenLocked(context, db, session)) return false
+            val id = UUID.randomUUID().toString()
+            val turns = root.optJSONArray("conversationTurns") ?: JSONArray().put(JSONObject().put("text", root.getString("text")))
+            val now = System.currentTimeMillis()
+            db.execSQL("""INSERT INTO harness_run
+                (id, session_id, source_id, source_revision, input_count, state, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 'RUNNING', ?, ?)""", arrayOf(id, session, source.id, source.revision, turns.length(), now, now))
+            for (index in 0 until turns.length()) appendLocked(db, session, id,
+                JSONObject().put("role", "user").put("content", turns.getJSONObject(index).getString("text")))
+            run = checkNotNull(findLocked(db, source.id))
         }
+        settleLocked(context, db, run, RunState.CANCELLED, statusReason = "user_cancelled")
+        db.execSQL("UPDATE harness_run SET proposal = NULL WHERE id = ?", arrayOf(run.id))
+        return true
     }
 
     private fun sessionOpenLocked(context: Context, db: SQLiteDatabase, id: String): Boolean = db.rawQuery(

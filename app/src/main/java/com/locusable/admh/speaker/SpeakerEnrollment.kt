@@ -43,18 +43,15 @@ internal object SpeakerEnrollment {
             val n = minOf(size,16000*300-count)
             parts.add(FloatArray(n) { samples[it]/32768f }); count+=n
         }
-@Synchronized fun snapshot(from: Int = 0): FloatArray {
-            require(from in 0..count)
-            val result = FloatArray(count - from)
+        private fun snapshot(): FloatArray {
+            val result = FloatArray(count)
             var position = 0
             parts.forEach { part ->
-                val begin = maxOf(0, from - position)
-                if (begin < part.size) part.copyInto(result, maxOf(0, position - from), begin)
+                part.copyInto(result, position)
                 position += part.size
             }
             return result
         }
-        @Synchronized fun snapshotAvailable(from: Int): FloatArray = if (from <= count) snapshot(from) else FloatArray(0)
         @Synchronized fun sampleCount(): Int = count
         @Synchronized fun audioLevel(): Float {
             if (!recording) return 0f

@@ -55,7 +55,6 @@ class AdmhApplication : Application() {
         if (getProcessName() != packageName) return
         scope.launch {
             AmbientRecorder.recover(this@AdmhApplication)
-            RecordingDraft.recoverPending(this@AdmhApplication)
             com.locusable.admh.speaker.MemorySpeakerJobs.kick(this@AdmhApplication, ExistingWorkPolicy.KEEP)
             MemoryProcessingWorker.schedule(this@AdmhApplication)
         }

@@ -18,6 +18,8 @@ internal fun SettingsContent(
     padding: PaddingValues,
     settingsAttention: SettingsAttention, settingsScroll: ScrollState,
     onPage: (String) -> Unit, onProfile: (AiProfile) -> Unit, onCheckUpdate: (() -> Unit)? = null,
+    clearConversationInProgress: Boolean,
+    onClearConversation: suspend () -> Boolean,
 ) {
     val context = LocalContext.current
     val models = remember { SpeechModelStore.get(context) }
@@ -83,7 +85,7 @@ internal fun SettingsContent(
                 }
             }
             UsagePreferences()
-            DangerZone()
+            DangerZone(clearConversationInProgress, onClearConversation)
         }
     }
 }

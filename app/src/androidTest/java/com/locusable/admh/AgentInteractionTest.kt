@@ -6,9 +6,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -34,6 +38,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -110,7 +115,9 @@ class AgentInteractionTest {
         val context = object : ContextWrapper(app) { override fun getFilesDir() = root }
         try {
             compose.setContent {
-                AdmhTheme { CompositionLocalProvider(LocalContext provides context) { DangerZone() } }
+                AdmhTheme { CompositionLocalProvider(LocalContext provides context) {
+                    DangerZone(clearInProgress = false, onClearConversation = { false })
+                } }
             }
             fun awaitSwitch(label: Int, state: ToggleableState) {
                 val matcher = hasText(appText(label)) and isEnabled() and
@@ -144,6 +151,47 @@ class AgentInteractionTest {
         }
     }
 
+    @Test fun clearChatNeedsConfirmationAndMentionsPreservedContent() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val root = Files.createTempDirectory(app.cacheDir.toPath(), "clear-chat-ui-").toFile()
+        val context = object : ContextWrapper(app) { override fun getFilesDir() = root }
+        val clearing = mutableStateOf(false)
+        val visible = mutableStateOf(true)
+        var clears = 0
+        try {
+            compose.setContent {
+                AdmhTheme { CompositionLocalProvider(LocalContext provides context) {
+                    if (visible.value) DangerZone(clearInProgress = clearing.value, onClearConversation = { clears++; true })
+                } }
+            }
+            val title = appText(R.string.clear_chat_history)
+            val confirm = compose.onNode(hasText(title) and hasAnyAncestor(isDialog()))
+            val action = compose.onNode(hasText(title) and !hasAnyAncestor(isDialog()))
+            action.performClick()
+            compose.onNodeWithText(appText(R.string.clear_chat_history_confirm)).assertIsDisplayed()
+            compose.onNodeWithText(appText(R.string.clear_chat_history_warning)).assertIsDisplayed()
+            compose.runOnIdle { assertEquals(0, clears) }
+            compose.onNodeWithText(appText(R.string.cancel)).performClick()
+            confirm.assertDoesNotExist()
+            compose.runOnIdle { assertEquals(0, clears) }
+            action.performClick()
+            compose.runOnIdle { clearing.value = true }
+            confirm.assertIsNotEnabled()
+            compose.runOnIdle { visible.value = false }
+            action.assertDoesNotExist()
+            compose.runOnIdle { visible.value = true }
+            action.assertIsNotEnabled()
+            compose.runOnIdle { clearing.value = false }
+            action.performClick()
+            confirm.performClick()
+            compose.runOnIdle { assertEquals(1, clears) }
+            confirm.assertDoesNotExist()
+        } finally {
+            RecordStorage.database(context).close()
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun formerCompactCommandIsSentAsOrdinaryChatText() {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         val root = Files.createTempDirectory(app.cacheDir.toPath(), "chat-text-ui-").toFile()
@@ -164,13 +212,26 @@ class AgentInteractionTest {
                 }
             }
             val send = compose.onNodeWithTag("chat-send")
-            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat-send") and isEnabled()).fetchSemanticsNodes().size == 1 }
             val text = "/compact session"
             val sentText = hasText(text) and !hasSetTextAction()
             val input = compose.onNodeWithTag("chat-input")
+            send.assertIsNotEnabled().assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
+            send.performTouchInput { click() }
+            assertEquals(0, voice.outgoingMessages.value.size)
+            val today = appText(R.string.chat_example_today)
+            val item = appText(R.string.chat_example_item)
+            compose.waitUntil(5_000) { compose.onAllNodes(hasText(today) and isEnabled()).fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithText(today).performClick()
+            input.assert(hasText(today))
+            send.assertIsEnabled()
+            compose.onNodeWithText(item).assertIsNotEnabled()
+            assertEquals(0, voice.outgoingMessages.value.size)
+            input.performTextReplacement("   ")
+            send.assertIsNotEnabled()
+            input.performTextReplacement(text)
+            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat-send") and isEnabled()).fetchSemanticsNodes().size == 1 }
             kotlinx.coroutines.runBlocking { RecordStorage.mutex.lock() }
             try {
-                input.performTextInput(text)
                 send.performClick()
                 compose.onNode(sentText).assertIsDisplayed()
                 compose.onNode(hasText(text) and hasSetTextAction()).assertDoesNotExist()
@@ -187,14 +248,20 @@ class AgentInteractionTest {
                 }
             }
             compose.waitUntil(5_000) {
-                voice.outgoingMessages.value.isEmpty() && compose.onAllNodes(sentText).fetchSemanticsNodes().size == 1 &&
-                    compose.onAllNodes(hasTestTag("chat-send") and isEnabled()).fetchSemanticsNodes().size == 1
+                voice.outgoingMessages.value.isEmpty() && compose.onAllNodes(sentText).fetchSemanticsNodes().size == 1
             }
+            send.assertIsNotEnabled()
             val events = journal()
             assertEquals(listOf(text), events.filter { it.optString("role") == "user" }.map { it.getString("content") })
             assertEquals("", events.single { it.optBoolean("taskEnded") }.getString("content"))
             compose.onNode(sentText).assertExists()
+            compose.onNodeWithText(appText(R.string.chat_welcome_title)).assertDoesNotExist()
+            compose.onNodeWithText(today).assertDoesNotExist()
             compose.onNodeWithText(appText(R.string.chat_ai_setup_required)).assertDoesNotExist()
+            kotlinx.coroutines.runBlocking { voice.clearConversation() }
+            compose.waitUntil(5_000) { compose.onAllNodes(hasText(today) and isEnabled()).fetchSemanticsNodes().size == 1 }
+            compose.onNode(sentText).assertDoesNotExist()
+            send.assertIsNotEnabled()
         } finally {
             RecordStorage.database(context).close()
             root.deleteRecursively()
@@ -226,8 +293,8 @@ class AgentInteractionTest {
             val text = "Keep this if sending fails"
             val sentText = hasText(text) and !hasSetTextAction()
             val retry = hasTestTag("chat-retry-send") and isEnabled()
-            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat-send") and isEnabled()).fetchSemanticsNodes().size == 1 }
             compose.onNodeWithTag("chat-input").performTextInput(text)
+            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat-send") and isEnabled()).fetchSemanticsNodes().size == 1 }
             compose.onNodeWithTag("chat-send").performClick()
             compose.waitUntil(5_000) { compose.onAllNodes(retry).fetchSemanticsNodes().size == 1 }
             compose.onNode(sentText).assertIsDisplayed()
@@ -247,6 +314,19 @@ class AgentInteractionTest {
             } }
             assertEquals(failedTurn.id, userTurns.single().getString("turnId"))
             assertEquals(text, userTurns.single().getString("content"))
+
+            kotlinx.coroutines.runBlocking { SessionStore.locked(context) { db ->
+                db.execSQL("CREATE TRIGGER test_send_failure BEFORE INSERT ON recording BEGIN SELECT RAISE(ABORT, 'test send failure'); END")
+            } }
+            compose.onNodeWithTag("chat-input").performTextInput("Do not retry after clearing")
+            compose.onNodeWithTag("chat-send").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodes(retry).fetchSemanticsNodes().size == 1 }
+            val staleTurn = voice.outgoingMessages.value.single()
+            val otherHome = com.locusable.admh.ui.assistant.ConversationViewModel(app, context)
+            kotlinx.coroutines.runBlocking { assertEquals(true, otherHome.clearConversation()) }
+            compose.runOnIdle { assertEquals(null, voice.retryMessage(staleTurn.id)) }
+            compose.waitUntil(5_000) { voice.outgoingMessages.value.isEmpty() }
+            compose.onNodeWithTag("chat-retry-send").assertDoesNotExist()
         } finally {
             RecordStorage.database(context).close()
             root.deleteRecursively()

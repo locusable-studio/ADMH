@@ -118,11 +118,7 @@ internal object CardRepository {
                 if ((0 until cards.length()).all { cards.getJSONObject(it).optBoolean("deleted") }) {
                     val source = sourceId(id)
                     database(context).delete(source)
-                    File(directory(context), ".conversation-audio/$source").deleteRecursively()
-                    for (extension in listOf("wav", "json", "txt", "vector", "vector.bak", "vector.new")) {
-                        val file = File(directory(context), "$source.$extension")
-                        check(!file.exists() || file.delete()) { "删除失败" }
-                    }
+                    RecordStorage.deleteSourceFiles(context, source)
                 }
                 return@withContext
             }
@@ -131,14 +127,10 @@ internal object CardRepository {
                 for (extension in listOf("vector", "vector.bak", "vector.new")) File(directory(context), "${card.id}.$extension").delete()
             }
             ReminderManager.cancel(context, id)
-            androidx.work.WorkManager.getInstance(context).cancelUniqueWork("analyze-$id")
+            com.locusable.admh.application.intake.IntakeWorker.cancel(context, id)
             try {
                 database(context).delete(id)
-                File(directory(context), ".conversation-audio/$id").deleteRecursively()
-                for (extension in listOf("wav", "json", "txt", "vector", "vector.bak", "vector.new")) {
-                    val file = File(directory(context), "$id.$extension")
-                    check(!file.exists() || file.delete()) { "删除失败" }
-                }
+                RecordStorage.deleteSourceFiles(context, id)
             } finally { markChanged(context, id) }
         }
     }

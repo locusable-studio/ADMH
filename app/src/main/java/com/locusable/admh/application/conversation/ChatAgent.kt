@@ -50,6 +50,9 @@ import com.locusable.admh.reminders.ReminderManager
 import com.locusable.admh.tools.ToolsService
 import com.locusable.admh.tools.ToolStep
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -70,6 +73,13 @@ internal class ChatAgent(
 ) : SessionJournal<JSONObject, ToolCall> {
     companion object {
         private val sessions = Array(32) { Mutex() }
+        private val active = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Job>()
+
+        suspend fun stop(context: Context, sessionIds: Set<String>) {
+            val jobs = sessionIds.mapNotNull { active[context.filesDir.absolutePath to it] }
+            jobs.forEach { it.cancel() }
+            jobs.forEach { it.join() }
+        }
     }
     private lateinit var run: AgentRun
     private val queryZone = java.time.ZoneId.systemDefault().id
@@ -89,14 +99,25 @@ internal class ChatAgent(
         registerAll(ChatAgentProtocol.tools(), this@ChatAgent::executeRegistered)
     }
 
-    suspend fun run(): RunState = sessions[(context.filesDir.absolutePath + source.agentSessionId).hashCode().ushr(1) % sessions.size].withLock {
-        try { runLocked() }
-        catch (error: CancellationException) {
-            withContext(NonCancellable) {
-                try { pause(appText(R.string.chat_interrupted)) }
-                catch (checkpointError: Exception) { error.addSuppressed(checkpointError) }
+    suspend fun run(): RunState {
+        val key = context.filesDir.absolutePath to source.agentSessionId
+        return sessions[key.hashCode().ushr(1) % sessions.size].withLock {
+            try {
+                coroutineScope {
+                    active[key] = currentCoroutineContext().job
+                    try {
+                        runLocked()
+                    } catch (error: CancellationException) {
+                        withContext(NonCancellable) {
+                            try { pause(appText(R.string.chat_interrupted)) }
+                            catch (checkpointError: Exception) { error.addSuppressed(checkpointError) }
+                        }
+                        throw error
+                    }
+                }
+            } finally {
+                active.remove(key)
             }
-            throw error
         }
     }
 

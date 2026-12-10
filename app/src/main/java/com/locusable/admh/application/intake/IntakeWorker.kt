@@ -6,6 +6,7 @@ import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.ai.ResponsesClient
 import com.locusable.admh.application.conversation.ChatAgent
 import com.locusable.admh.data.CardRepository
+import com.locusable.admh.data.RecordStorage
 import com.locusable.admh.data.session.SessionStore
 import kotlinx.coroutines.CancellationException
 import com.locusable.admh.work.WorkQueue
@@ -58,19 +59,27 @@ class IntakeWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
 
     companion object {
         internal suspend fun recover(context: Context, modelReady: Boolean) {
-            CardRepository.list(context).forEach { record ->
-                if (record.archived || record.agentSessionId.isBlank()) return@forEach
-                val runnable = when (record.aiState) {
-                    "pending" -> true
-                    "awaiting_model" -> modelReady
-                    else -> false
+            CardRepository.list(context).filter { !it.archived && it.agentSessionId.isNotBlank() }.forEach { record ->
+                SessionStore.locked(context) {
+                    val current = RecordStorage.read(context, record.id) ?: return@locked
+                    if (current.archived || current.agentSessionId.isBlank()) return@locked
+                    val runnable = when (current.aiState) {
+                        "pending" -> true
+                        "awaiting_model" -> modelReady
+                        else -> false
+                    }
+                    if (runnable) enqueue(context, current.id)
                 }
-                if (runnable) enqueue(context, record.id)
             }
         }
+        internal fun workName(id: String) = "analyze-$id"
+
+        internal fun cancel(context: Context, id: String): Operation =
+            WorkManager.getInstance(context).cancelUniqueWork(workName(id))
+
         fun enqueue(context: Context, id: String, replace: Boolean = false) {
             WorkQueue.enqueue<IntakeWorker>(
-                context, "analyze-$id",
+                context, workName(id),
                 if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
                 data = workDataOf("id" to id, "origin" to "new-record-v2"),
             )

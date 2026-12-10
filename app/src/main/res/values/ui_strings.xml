@@ -24,6 +24,10 @@
     <string name="model_update_name_separator">", "</string>
     <string name="memory_topic_summary">Summary</string>
     <string name="settings_danger_zone">Danger zone</string>
+    <string name="clear_chat_history">Clear all chats</string>
+    <string name="clear_chat_history_confirm">Clear all chats?</string>
+    <string name="clear_chat_history_warning">Cleared chats can’t be recovered in the app. Memories and recollections won’t be affected.</string>
+    <string name="clear_chat_history_done">All chats cleared</string>
     <string name="dangerous_operations">Allow dangerous operations</string>
     <string name="dangerous_operations_hint">Allow deletions, bulk overwrites, and dissolving topics. This does not skip confirmation.</string>
     <string name="dangerous_operations_confirm">Allow dangerous operations?</string>
@@ -92,7 +96,7 @@
     <string name="assistant_permission">Default digital assistant</string>
     <string name="assistant_description">Open ADMH with the system assistant shortcut</string>
     <string name="microphone">Microphone</string>
-    <string name="microphone_description">All-day recording and voice input</string>
+    <string name="microphone_description">All-day memory recording and voiceprint enrollment</string>
     <string name="allow_microphone">Allow microphone access</string>
     <string name="microphone_settings">Allow microphone access in system settings.</string>
     <string name="open_settings">Open settings</string>
@@ -148,7 +152,6 @@
     <string name="classifying">Classifying</string>
     <string name="organizing">Organizing</string>
     <string name="analysis_incomplete">Analysis incomplete</string>
-    <string name="recording_capsule">Voice input</string>
     <string name="saving">Saving</string>
     <string name="transcribing">Transcribing</string>
     <string name="stop_recording">Stop recording</string>
@@ -342,7 +345,10 @@
     <string name="memory_capture_label">All-day memory</string>
     <string name="all_day_memory">Memory</string>
     <string name="note_cards">Recollections</string>
-    <string name="memory_chat_title">Conversation</string>
+    <string name="chat_welcome_title">What would you like to revisit?</string>
+    <string name="chat_welcome_description">Review past conversations or find a saved recollection.</string>
+    <string name="chat_example_today">What did we talk about today?</string>
+    <string name="chat_example_item">Where did I put the spare key?</string>
     <string name="memory_chat_placeholder">Ask about your memories…</string>
     <string name="chat_automatic_interrupted">The task was interrupted and stopped. Completed changes were kept.</string>
     <string name="chat_dangerous_operation_skipped">The change was not applied because dangerous operations are disabled.</string>
@@ -381,11 +387,6 @@
     <string name="about_settings_summary">App language and version</string>
     <string name="permissions_summary">Files, microphone, and background access</string>
     <string name="chat_scroll_to_bottom">Scroll to bottom</string>
-    <string name="chat_voice_input">Voice input</string>
-    <string name="chat_voice_listening">Listening…</string>
-    <string name="chat_voice_transcribing">Transcribing…</string>
-    <string name="chat_voice_failed">Voice input failed. Try again.</string>
-    <string name="chat_voice_too_long">The draft exceeds 12,000 characters. Shorten it and try again.</string>
     <string name="capture_resume_title">Resume all-day memory</string>
     <string name="capture_resume_message">Tap to start recording nearby conversations and transcribing locally.</string>
     <string name="capture_notification_required">Enable notifications for all-day memory to start recording from Quick Settings.</string>
@@ -430,7 +431,6 @@
     <string name="capture_starting_status">Starting recording…</string>
     <string name="capture_waiting_status">Waiting for the microphone. Recording will resume automatically.</string>
     <string name="capture_stopping_status">Stopping recording…</string>
-    <string name="chat_voice_finish">Finish voice input</string>
     <string name="long_term_memory">User Preferences</string>
     <string name="long_term_memory_description">Choose what to prioritize or skip when topics and recollections are saved automatically. For example, keep device troubleshooting findings and skip routine status updates.</string>
     <string name="long_term_memory_limit">%1$d / %2$d</string>
