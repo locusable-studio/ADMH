@@ -81,6 +81,51 @@ class TopicReviewRegressionTest {
         assertEquals(TopicReview.Dissolve, result)
     }
 
+    @Test fun collectionPreferencesChangeOnlyTheLastInputForBothTopicStages() = runBlocking {
+        val config = AiConfig(model = "replay-only")
+        val preference = "优先收录设备排障。"
+        for (tool in listOf("partition_topics", "summarize_topic")) {
+            lateinit var baseline: String
+            for (value in listOf("", preference)) {
+                val request: suspend (AiConfig, com.locusable.admh.ai.AiProfile, JSONObject) -> String = { _, _, body ->
+                    val input = body.getJSONArray("input")
+                    if (value.isEmpty()) {
+                        baseline = body.toString()
+                        assertFalse(input.toString().contains("collection_preferences"))
+                    } else {
+                        val tail = input.remove(input.length() - 1) as JSONObject
+                        assertEquals(value, JSONObject(tail.getString("content")).getString("collection_preferences"))
+                        assertEquals(baseline, body.toString())
+                    }
+                    val arguments = if (tool == "partition_topics") """{"pending_from":"","topics":[]}""" else result("dissolve").toString()
+                    JSONObject().put("status", "completed").put("output", JSONArray().put(JSONObject()
+                        .put("type", "function_call").put("name", tool).put("call_id", "test-preference")
+                        .put("arguments", arguments))).toString()
+                }
+                if (tool == "partition_topics") {
+                    TopicPartitionSkill.partition(TopicBatch(listOf(row)), config,
+                        execution = TaskExecution(commit = { _, _ -> }), collectionPreferences = value, request = request)
+                } else {
+                    TopicSummarySkill.summarize(batch(), config,
+                        execution = TaskExecution(commit = { _, _ -> }), collectionPreferences = value, request = request)
+                }
+            }
+        }
+    }
+
+    @Test fun refreshingPublishedTopicDoesNotApplyCollectionPreferences() = runBlocking {
+        val preference = "跳过例行进度同步。"
+        val published = batch().copy(topic = topic.copy(summary = "既有摘要。"))
+        val review = TopicSummarySkill.summarize(published, AiConfig(model = "replay-only"),
+            execution = TaskExecution(commit = { _, _ -> }), collectionPreferences = preference) { _, _, body ->
+            assertFalse(body.getJSONArray("input").toString().contains("collection_preferences"))
+            JSONObject().put("status", "completed").put("output", JSONArray().put(JSONObject()
+                .put("type", "function_call").put("name", "summarize_topic").put("call_id", "refresh-topic")
+                .put("arguments", result("dissolve").toString()))).toString()
+        }
+        assertEquals(TopicReview.Dissolve, review)
+    }
+
     @Test fun finalReviewRequiresOrderedNonOverlappingTranscriptExcerpts() {
         val exchange = row.copy(text = "手机壳会发光吗？我们一起到暗处试一下。试过了，这个不发光。")
         val closed = batch().copy(rows = listOf(exchange))

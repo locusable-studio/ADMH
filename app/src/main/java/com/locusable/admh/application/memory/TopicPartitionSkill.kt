@@ -46,6 +46,7 @@ internal suspend fun <T> partitionWithContextFallback(
 internal object TopicPartitionSkill {
     suspend fun partition(batch: TopicBatch, config: AiConfig,
         execution: TaskExecution<TopicPartition> = TaskExecution(),
+        collectionPreferences: String = "",
         request: suspend (AiConfig, AiProfile, JSONObject) -> String = ResponsesClient::request): TopicPartition {
         val labels = batch.memories.indices.map { (it + 1).toString() }
         val candidates = batch.recentTopics.mapIndexed { index, candidate -> "p${index + 1}" to candidate }.toMap()
@@ -85,6 +86,6 @@ internal object TopicPartitionSkill {
             TopicPartition(drafts, pendingFrom)
         }
         return runTaskAgent(config, input, skill, execution = execution.copy(maxRequests = MEMORY_REQUESTS_PER_BATCH),
-            fixedInput = true, request = request)
+            fixedInput = true, trailingInput = MemorySkillPrompts.collectionPreferenceInput(collectionPreferences), request = request)
     }
 }

@@ -12,9 +12,10 @@ internal class ResponsesCompatibility(config: AiConfig) {
         "$endpoint\n${config.model.trim()}".toByteArray(Charsets.UTF_8),
     ).joinToString("") { "%02x".format(it) }
 
-    fun input(history: JSONArray): JSONArray = AgentTranscript.modelInput(history) { event, item ->
-        if (event.optString("responseRoute") == route) nativeItem(item) else portableItem(item)
-    }
+    fun input(history: JSONArray, omitTool: (JSONObject, String) -> Boolean = { _, _ -> false }): JSONArray =
+        AgentTranscript.modelInput(history, omitTool) { event, item, partialResponse ->
+            if (!partialResponse && event.optString("responseRoute") == route) nativeItem(item) else portableItem(item)
+        }
 
     private fun nativeItem(item: JSONObject): JSONObject = when {
         item.optString("type") == "function_call" && arguments(item) == null ->

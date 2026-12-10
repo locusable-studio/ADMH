@@ -69,7 +69,7 @@ internal fun ConversationMemoryDialog(onDismiss: () -> Unit) {
                         draft = it
                         saveFailed = false
                     },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 224.dp, max = 280.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 168.dp, max = 224.dp)
                         .semantics { contentDescription = title },
                     enabled = saved != null && !saving,
                     isError = !fits,

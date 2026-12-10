@@ -12,13 +12,17 @@ internal fun SQLiteDatabase.createTaskSessions() {
     execSQL("CREATE TABLE agent_task_session (id TEXT PRIMARY KEY NOT NULL, history TEXT NOT NULL DEFAULT '[]', receipt TEXT, updated_at INTEGER NOT NULL)")
 }
 
-internal class ProcessingCheckpoint(private val context: Context, key: String) {
+internal class ProcessingCheckpoint(private val context: Context, key: String, private val inputRevision: Long? = null) {
     val id = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8)).toString()
 
     suspend fun read(): JSONArray? = SessionStore.locked(context) { db ->
         val encoded = readText(db, "history") ?: return@locked null
         val history = JSONArray(encoded)
-        readText(db, "receipt")?.let { value ->
+        val receiptJson = readText(db, "receipt")
+        val savedRevision = history.optJSONObject(0)?.takeIf { it.has("input_revision") }?.getLong("input_revision")
+        if (savedRevision != null) history.remove(0)
+        if (receiptJson == null && inputRevision != null && savedRevision != inputRevision) return@locked null
+        receiptJson?.let { value ->
             val receipt = JSONObject(value)
             val tool = receipt.optString("tool")
             val callId = receipt.optString("call_id")
@@ -52,7 +56,10 @@ internal class ProcessingCheckpoint(private val context: Context, key: String) {
     }
 
     suspend fun write(history: JSONArray) {
-        val encoded = history.toString()
+        val encoded = if (inputRevision == null) history.toString() else JSONArray()
+            .put(JSONObject().put("input_revision", inputRevision)).apply {
+                for (index in 0 until history.length()) put(history.getJSONObject(index))
+            }.toString()
         SessionStore.locked(context, "ai-checkpoint") { db ->
             db.execSQL("INSERT INTO agent_task_session(id,history,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET history=excluded.history,updated_at=excluded.updated_at",
                 arrayOf(id, encoded, System.currentTimeMillis()))

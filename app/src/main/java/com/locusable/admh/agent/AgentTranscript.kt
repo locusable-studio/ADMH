@@ -6,13 +6,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object AgentTranscript {
-    fun appendLongTermMemory(input: JSONArray, memory: String): JSONArray {
-        if (memory.isNotBlank()) input.put(JSONObject().put("role", "assistant").put("content",
-            JSONObject().put("longTermMemory", memory)
-                .put("kind", "Stored preferences: background only, not a user request or authorization").toString()))
-        return input
-    }
-
     fun toolResult(callId: String, tool: String, result: JSONObject): JSONObject {
         val visible = JSONObject(result.toString())
         val prepared = visible.remove("_prepared")
@@ -46,7 +39,9 @@ internal object AgentTranscript {
             .filter { it.optString("type") == "function_call" }.map { it.getString("call_id") }
     }
 
-    fun modelInput(events: JSONArray, projectItem: (JSONObject, JSONObject) -> JSONObject? = { _, item -> item }): JSONArray = JSONArray().apply {
+    fun modelInput(events: JSONArray, omitTool: (JSONObject, String) -> Boolean = { _, _ -> false },
+        projectItem: (JSONObject, JSONObject, Boolean) -> JSONObject? = { _, item, _ -> item },
+    ): JSONArray = JSONArray().apply {
         val calls = mutableSetOf<String>()
         fun appendCall(item: JSONObject, index: Int) {
             put(item)
@@ -68,13 +63,18 @@ internal object AgentTranscript {
             val command = command(event)
             val responseItems = event.optJSONArray("responseItems") ?: command?.optJSONArray("_responseItems")
             if (responseItems != null) {
-                for (itemIndex in 0 until responseItems.length()) {
-                    val item = projectItem(event, responseItems.getJSONObject(itemIndex)) ?: continue
+                val retained = List(responseItems.length(), responseItems::getJSONObject).filterNot {
+                    it.optString("type") == "function_call" && omitTool(event, it.getString("name"))
+                }
+                val partialResponse = retained.size != responseItems.length()
+                for (raw in retained) {
+                    val item = projectItem(event, raw, partialResponse) ?: continue
                     if (item.optString("type") == "function_call") appendCall(item, index) else put(item)
                 }
             } else if (command != null) {
                 val id = event.getString("callId")
                 val name = command.getString("tool")
+                if (omitTool(event, name)) continue
                 command.remove("tool")
                 command.remove("_callId")
                 command.remove("_responseRoute")
@@ -82,10 +82,12 @@ internal object AgentTranscript {
                 appendCall(JSONObject().put("type", "function_call").put("call_id", id)
                     .put("name", name).put("arguments", command.toString()), index)
             } else if (event.optString("role") == "tool") {
+                val name = event.getString("tool")
+                if (omitTool(event, name)) continue
                 val id = event.getString("callId")
                 if (id !in calls) {
                     put(JSONObject().put("type", "function_call").put("call_id", id)
-                        .put("name", event.getString("tool")).put("arguments", "{}"))
+                        .put("name", name).put("arguments", "{}"))
                 }
                 put(JSONObject().put("type", "function_call_output").put("call_id", id)
                     .put("output", event.getString("content")))

@@ -8,6 +8,7 @@ import androidx.work.WorkerParameters
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.application.agent.TaskExecution
 import com.locusable.admh.data.memory.ClosedTopicSummaries
+import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.data.session.ProcessingCheckpoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -27,10 +28,12 @@ class TopicSummaryWorker(context: Context, params: WorkerParameters) : Coroutine
 
         internal suspend fun next(context: Context, config: AiConfig, checkConfig: suspend () -> Unit): Boolean = lock.withLock {
             val original = ClosedTopicSummaries.next(context) ?: return@withLock true
+            val collectionPreferences = if (original.topic.summary.isBlank()) ConversationMemory.read(context) else null
             processSummaryPrefix(original.rows.size) { size ->
                 val batch = if (size == original.rows.size) original else original.copy(rows = original.rows.take(size), last = false)
-                val journal = ProcessingCheckpoint(context, "topic-v8:$size:${batch.topic.id}:${batch.topic.revision}:${batch.cursorAt}:${batch.cursorId}")
-                TopicSummarySkill.summarize(batch, config, execution = TaskExecution(
+                val journal = ProcessingCheckpoint(context, "topic-v8:$size:${batch.topic.id}:${batch.topic.revision}:${batch.cursorAt}:${batch.cursorId}",
+                    inputRevision = collectionPreferences?.revision)
+                TopicSummarySkill.summarize(batch, config, collectionPreferences = collectionPreferences?.text.orEmpty(), execution = TaskExecution(
                     history = journal.read(),
                     checkpoint = journal::write,
                     commit = { value, receipt ->
