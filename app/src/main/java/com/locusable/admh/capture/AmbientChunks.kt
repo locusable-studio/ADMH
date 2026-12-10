@@ -327,10 +327,13 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                                         SpeechSegment((voice.start - retainFrom).coerceAtLeast(0), voice.end - retainFrom))
                             }
                         }
-                        val speakerBytes=ByteBuffer.allocate(audio.size*2).order(ByteOrder.LITTLE_ENDIAN)
-                        audio.forEach { speakerBytes.putShort((it*32768f).toInt().coerceIn(-32768,32767).toShort()) }
+                        val speakerPcm = if (enabledSince >= 0) {
+                            val speakerBytes = ByteBuffer.allocate(audio.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+                            audio.forEach { speakerBytes.putShort((it * 32768f).toInt().coerceIn(-32768, 32767).toShort()) }
+                            android.util.Base64.encodeToString(speakerBytes.array(), android.util.Base64.NO_WRAP)
+                        } else "" // Older readers require the field even when recognition is disabled.
                         prepared=JSONObject().put("rows",rows).put("tail",nextTail).put("audio_start",audioStart)
-                            .put("enabled_since",enabledSince).put("speaker_pcm",android.util.Base64.encodeToString(speakerBytes.array(),android.util.Base64.NO_WRAP))
+                            .put("enabled_since",enabledSince).put("speaker_pcm",speakerPcm)
                         meta.put("aligned_prepared",prepared)
                         val out=chunk.metadata.startWrite()
                         try { out.write(meta.toString().toByteArray()); chunk.metadata.finishWrite(out) }
@@ -338,11 +341,11 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                     }
                     val rowJson=chunkData { prepared.getJSONArray("rows") }
                     val preparedEnabledSince = chunkData { prepared.getLong("enabled_since") }
-                    val speakerBytes = chunkData {
+                    val speakerBytes = if (preparedEnabledSince >= 0) chunkData {
                         android.util.Base64.decode(prepared.getString("speaker_pcm"), android.util.Base64.NO_WRAP).also {
                             require(it.size <= MAX_SAMPLES * 4 && it.size % 2 == 0)
                         }
-                    }
+                    } else null
                     val preparedAudioStart = chunkData { prepared.getLong("audio_start").also { require(it >= 0) } }
                     val next = chunkData {
                         prepared.getJSONObject("tail").also { tail ->
@@ -369,9 +372,11 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                         // A running summary worker may already be exiting; leave it a successor.
                         NightlyDailySummaryWorker.recover(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
                     }
-                    val buffer=ByteBuffer.wrap(speakerBytes).order(ByteOrder.LITTLE_ENDIAN)
-                    enqueueSpeakers(id,FloatArray(speakerBytes.size/2) { buffer.short/32768f },
-                        preparedAudioStart,session,preparedEnabledSince,rows.filter { it.speaker.status == "disabled" })
+                    if (speakerBytes != null) {
+                        val buffer = ByteBuffer.wrap(speakerBytes).order(ByteOrder.LITTLE_ENDIAN)
+                        enqueueSpeakers(id, FloatArray(speakerBytes.size / 2) { buffer.short / 32768f },
+                            preparedAudioStart, session, preparedEnabledSince, rows.filter { it.speaker.status == "disabled" })
+                    }
                     val out=tailFile.startWrite()
                     try { out.write(next.toString().toByteArray()); tailFile.finishWrite(out) }
                     catch(error: Throwable) { tailFile.failWrite(out); throw error }

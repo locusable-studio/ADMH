@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.database.sqlite.SQLiteConstraintException
 import android.media.MediaRecorder
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,6 +22,7 @@ import com.locusable.admh.capture.streamAmbientMic
 import com.locusable.admh.data.RecordStorage
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.data.settings.SpeakerRecognitionPreferences
 import com.locusable.admh.speech.SpeechSegment
 import com.locusable.admh.speech.SpeechSegmenter
 import com.locusable.admh.speech.TimedText
@@ -28,6 +30,7 @@ import com.locusable.admh.speech.TimedTranscript
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.*
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -100,6 +103,53 @@ class AmbientCapturePowerTest {
         assertEquals(speechStarts, saved.startedAt)
         assertEquals(speechStarts + 8 * FRAME / 16, saved.endedAt)
         assertEquals("保留句首句尾", saved.text)
+    }
+
+    @Test fun speakerCheckpointOnlyStoresAudioWhenEnabledAndResumesWithoutRetranscribing() = runBlocking {
+        for (enabled in listOf(false, true)) {
+            SpeakerRecognitionPreferences.setEnabled(context, enabled)
+            val capture = Capture()
+            capture.window.use {
+                repeat(8) { capture.feed(VOICE) }
+                capture.finish()
+            }
+            val id = capture.enqueued.single()
+            var transcriptions = 0
+            var speakerJobs = 0
+            suspend fun process() = AmbientChunk.processAligned(context, id,
+                recognize = { audio ->
+                    transcriptions++
+                    transcript("恢复转写", 0, audio.size)
+                },
+                analyzeSpeakers = {
+                    assertTrue(enabled)
+                    emptyList()
+                },
+                enqueueSpeakers = { _, audio, _, _, _, rows ->
+                    speakerJobs++
+                    assertEquals(8 * FRAME, audio.size)
+                    assertEquals(VOICE[0] / 32768f, audio[0], 0f)
+                    assertEquals("恢复转写", rows.single().text)
+                },
+            )
+            SessionStore.locked(context) {
+                it.execSQL("CREATE TRIGGER test_transcript_failure BEFORE INSERT ON ambient_memory BEGIN SELECT RAISE(ABORT, 'test transcript failure'); END")
+            }
+            try {
+                assertTrue(runCatching { process() }.exceptionOrNull() is SQLiteConstraintException)
+            } finally {
+                SessionStore.locked(context) { it.execSQL("DROP TRIGGER test_transcript_failure") }
+            }
+            val metadata = File(capture.created.single().pcm.parentFile, "$id.json")
+            val checkpoint = JSONObject(metadata.readText()).getJSONObject("aligned_prepared")
+            assertEquals(enabled, checkpoint.getString("speaker_pcm").isNotEmpty())
+            assertEquals(0, speakerJobs)
+            assertTrue(process())
+            assertEquals(1, transcriptions)
+            assertEquals(if (enabled) 1 else 0, speakerJobs)
+            assertEquals("恢复转写", SessionStore.locked(context) { MemoryStore.read(it, id) }?.text)
+            assertFalse(metadata.exists())
+        }
     }
 
     @Test fun endOfStreamFlushesShortAlignedTailAfterAHardSplit() = runBlocking {
