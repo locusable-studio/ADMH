@@ -5,7 +5,10 @@ import com.locusable.admh.agent.ContextTokens
 import com.locusable.admh.tools.JsonSchema
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -69,14 +72,14 @@ object ResponsesClient {
         }
 
     internal suspend fun request(config: AiConfig, profile: AiProfile, request: JSONObject): String =
-        exchange(config, profile, request)
+        coroutineScope { exchange(config, profile, request) }
 
     internal suspend fun requestStreaming(
         config: AiConfig, profile: AiProfile, request: JSONObject,
         onReasoning: ((JSONObject) -> Unit)?, onText: (String) -> Unit,
-    ): String = exchange(config, profile, request, onText, onReasoning)
+    ): String = coroutineScope { exchange(config, profile, request, onText, onReasoning) }
 
-    private suspend fun exchange(
+    private suspend fun CoroutineScope.exchange(
         config: AiConfig, profile: AiProfile, request: JSONObject, onText: ((String) -> Unit)? = null,
         onReasoning: ((JSONObject) -> Unit)? = null,
     ): String = suspendCancellableCoroutine { continuation ->
@@ -91,7 +94,7 @@ object ResponsesClient {
         continuation.invokeOnCancellation {
             Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable { connection.disconnect() })
         }
-        Dispatchers.IO.dispatch(continuation.context, Runnable {
+        launch(Dispatchers.IO) {
             var response: JSONObject? = null
             try {
                 continuation.context.ensureActive()
@@ -168,7 +171,7 @@ object ResponsesClient {
                 } else error
                 continuation.resumeWith(Result.failure(failure))
             } finally { connection.disconnect() }
-        })
+        }
     }
 
     fun userMessage(error: Exception): String = when (error) {

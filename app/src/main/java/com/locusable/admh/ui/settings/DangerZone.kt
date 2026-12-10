@@ -1,5 +1,6 @@
 package com.locusable.admh.ui.settings
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +20,7 @@ import com.locusable.admh.appText
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.settings.AgentExecutionPreferences
 import com.locusable.admh.ui.components.AppDialog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private enum class ExecutionOption(val title: Int, val description: Int, val confirmation: Int, val warning: Int) {
@@ -29,13 +31,15 @@ private enum class ExecutionOption(val title: Int, val description: Int, val con
 }
 
 @Composable
-internal fun DangerZone() {
+internal fun DangerZone(clearInProgress: Boolean, onClearConversation: suspend () -> Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var dangerous by remember(context) { mutableStateOf(AgentExecutionPreferences.allowsDangerousOperations(context)) }
     var automatic by remember(context) { mutableStateOf(AgentExecutionPreferences.isAutomatic(context)) }
     var confirming by remember { mutableStateOf<ExecutionOption?>(null) }
+    var confirmingClear by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    val clearTitle = appText(R.string.clear_chat_history)
     fun set(option: ExecutionOption, enabled: Boolean) {
         saving = true
         scope.launch {
@@ -70,7 +74,36 @@ internal fun DangerZone() {
                     if (enabled) confirming = option else set(option, false)
                 }
             }
+            SettingsRow(clearTitle, enabled = !saving && !clearInProgress, titleColor = colors.error) { confirmingClear = true }
         }
+    }
+    if (confirmingClear) {
+        AppDialog(
+            title = appText(R.string.clear_chat_history_confirm),
+            onDismissRequest = { confirmingClear = false },
+            text = { Text(appText(R.string.clear_chat_history_warning)) },
+            confirmButton = {
+                TextButton(
+                    enabled = !clearInProgress,
+                    onClick = {
+                        confirmingClear = false
+                        scope.launch {
+                            try {
+                                if (onClearConversation()) {
+                                    Toast.makeText(context, appText(R.string.clear_chat_history_done), Toast.LENGTH_SHORT).show()
+                                }
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                Toast.makeText(context, appText(R.string.delete_failed), Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                ) { Text(clearTitle) }
+            },
+            dismissButton = { TextButton(onClick = { confirmingClear = false }) { Text(appText(R.string.cancel)) } },
+        )
     }
     confirming?.let { option ->
         AppDialog(

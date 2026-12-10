@@ -4,6 +4,11 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.await
 import com.locusable.admh.agent.ContextTokens
 import com.locusable.admh.agent.RunState
 import com.locusable.admh.ai.AiConfig
@@ -17,9 +22,12 @@ import com.locusable.admh.application.conversation.ChatTurnBudget
 import com.locusable.admh.application.conversation.ConversationController
 import com.locusable.admh.application.conversation.ConversationCoordinator
 import com.locusable.admh.application.conversation.ConversationRecall
+import com.locusable.admh.application.intake.IntakeWorker
 import com.locusable.admh.application.memory.MemoryContextTools
 import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.RecordStorage
+import com.locusable.admh.data.RecordingDatabase
+import com.locusable.admh.data.inTransaction
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.memory.MemoryTopics
 import com.locusable.admh.data.session.ConversationMemory
@@ -36,8 +44,15 @@ import java.nio.file.Files
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -765,6 +780,173 @@ class ChatAgentReplayTest {
         ))
         assertEquals(1L, changes())
         assertNotNull(ConversationController(context).homeAssistantContent.first().approval)
+    }
+
+    @Test fun clearingChatWaitsForAnActiveRequestAndRejectsOldSends() = runBlocking {
+        val source = input("正在执行的对话")
+        val started = CompletableDeferred<Unit>()
+        val stopping = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val run = launch {
+            ChatAgent(context, source, config, ready = { true }, requestStreaming = { _, _, _, _, _ ->
+                started.complete(Unit)
+                try {
+                    awaitCancellation()
+                } finally {
+                    withContext(NonCancellable) {
+                        stopping.complete(Unit)
+                        release.await()
+                    }
+                }
+            }).run()
+        }
+        val controller = ConversationController(context)
+        val anotherController = ConversationController(context)
+        val generation = anotherController.historyClear.value.generation
+        try {
+            withTimeout(10_000) { started.await() }
+            val clear = async { controller.clearConversation() }
+            withTimeout(10_000) {
+                stopping.await()
+                assertTrue(anotherController.historyClear.value.inProgress)
+                assertFalse(anotherController.clearConversation())
+                assertFalse(clear.isCompleted)
+                assertTrue(checkNotNull(CardRepository.get(context, source.id)).archived)
+                SessionStore.locked(context) { db ->
+                    assertEquals(RunState.CANCELLED, checkNotNull(SessionStore.findLocked(db, source.id)).state)
+                    assertTrue(SessionStore.eventsLocked(db, source.agentSessionId).length() > 0)
+                }
+                release.complete(Unit)
+                assertTrue(clear.await())
+                run.join()
+            }
+            assertTrue(run.isCancelled)
+            assertFalse(anotherController.historyClear.value.inProgress)
+            assertEquals(generation + 1, anotherController.historyClear.value.generation)
+            assertFalse(anotherController.sendText("不应重发的旧消息", generation = generation))
+            assertNull(CardRepository.get(context, source.id))
+            SessionStore.locked(context) { db ->
+                assertEquals(0, SessionStore.eventsLocked(db, source.agentSessionId).length())
+                assertNull(SessionStore.currentSessionLocked(context))
+            }
+        } finally {
+            release.complete(Unit)
+            run.cancel()
+        }
+    }
+
+    @Test fun upgradingVersion31KeepsCommittedCardChangesUndoableAfterClearingChat() = runBlocking {
+        AgentExecutionPreferences.setAutomatic(context, true)
+        val source = input("保存为卡片：保留撤销记录")
+        val changeId = CompletableDeferred<String>()
+        assertEquals(RunState.COMPLETED, replay(source,
+            { tool("create", "apply_changes", createChanges("保留撤销记录")) },
+            { body ->
+                changeId.complete(result(body, "create").getString("change_id"))
+                text("已保存")
+            },
+        ))
+        val change = changeId.await()
+        val database = RecordStorage.database(context)
+        SessionStore.locked(context) { db ->
+            db.inTransaction {
+                execSQL("ALTER TABLE harness_change RENAME TO current_harness_change")
+                execSQL("DROP INDEX harness_change_run")
+                execSQL("""CREATE TABLE harness_change (
+                    id TEXT PRIMARY KEY NOT NULL, run_id TEXT NOT NULL REFERENCES harness_run(id), call_id TEXT NOT NULL,
+                    snapshots TEXT NOT NULL, operation_key TEXT NOT NULL, request TEXT NOT NULL,
+                    created_at INTEGER NOT NULL, undone INTEGER NOT NULL DEFAULT 0, UNIQUE(run_id, operation_key))""")
+                execSQL("CREATE INDEX harness_change_run ON harness_change(run_id, created_at)")
+                execSQL("""INSERT INTO harness_change (id, run_id, call_id, snapshots, operation_key, request, created_at, undone)
+                    SELECT id, run_id, call_id, snapshots, operation_key, request, created_at, undone FROM current_harness_change""")
+                execSQL("DROP TABLE current_harness_change")
+                version = 31
+            }
+            database.close()
+        }
+
+        assertTrue(ConversationController(context).clearConversation())
+        assertEquals(RecordingDatabase.VERSION, database.readableDatabase.version)
+        assertNull(CardRepository.get(context, source.id))
+        assertTrue(CardRepository.list(context).any { it.text == "保留撤销记录" })
+        assertEquals(1L, changes())
+
+        AgentExecutionPreferences.setDangerousOperations(context, true)
+        assertEquals(RunState.COMPLETED, replay(input("撤销变更 $change"),
+            { tool("undo", "undo_changes", JSONObject().put("change_id", change)) },
+            { body ->
+                assertEquals("committed", result(body, "undo").getString("status"))
+                text("已撤销")
+            },
+        ))
+        assertFalse(CardRepository.list(context).any { it.text == "保留撤销记录" })
+        assertEquals(2L, changes())
+    }
+
+    @Test fun clearingChatCancelsWorkAndPreservesSavedContent() = runBlocking {
+        val at = testNoon()
+        val preference = ConversationMemory.read(context)
+        assertTrue(ConversationMemory.replace(context, preference.revision, "保留排障结论"))
+        memory("recording", at, "独立录音转写")
+        AgentExecutionPreferences.setAutomatic(context, true)
+        val saved = input("保存为卡片：独立回忆", at)
+        assertEquals(RunState.COMPLETED, replay(saved,
+            { tool("create", "apply_changes", createChanges("独立回忆")) },
+            { text("旧对话回复") },
+        ))
+        assertEquals(1L, changes())
+        val pending = input("等待取消的对话", at + 1)
+        val run = SessionStore.attach(context, pending)
+        val file = File(RecordStorage.directory(context), "${pending.id}.wav").apply { writeText("chat audio") }
+        val keepFile = File(RecordStorage.directory(context), "unrelated.wav").apply { writeText("other audio") }
+        val journalPosition = SessionStore.locked(context) { db ->
+            db.execSQL("INSERT INTO memory_topic(id,title,summary,started_at,ended_at,revision) VALUES ('topic','保留主题','',?,?,0)",
+                arrayOf(at, at + 1))
+            db.execSQL("INSERT INTO memory_topic_source(memory_id,topic_id) VALUES ('recording','topic')")
+            val events = SessionStore.eventsLocked(db, pending.agentSessionId)
+            events.getJSONObject(events.length() - 1).getLong("journal_position").also { position ->
+                db.execSQL("INSERT INTO conversation_vector(event_position,version,embedding) VALUES (?,'test',?)",
+                    arrayOf(position, byteArrayOf(1)))
+            }
+        }
+        val work = OneTimeWorkRequestBuilder<IntakeWorker>()
+            .setInitialDelay(1, java.util.concurrent.TimeUnit.DAYS).build()
+        val worker = WorkManager.getInstance(context)
+        worker.enqueueUniqueWork(IntakeWorker.workName(pending.id), ExistingWorkPolicy.KEEP, work).await()
+        val controller = ConversationController(context)
+        assertTrue(controller.clearConversation())
+        assertEquals(WorkInfo.State.CANCELLED, worker.getWorkInfoById(work.id).get()?.state)
+        val empty = controller.homeAssistantContent.first()
+        assertTrue(empty.loaded && !empty.failed && empty.completedMessages.isEmpty() && empty.conversationMessages.isEmpty())
+        assertNull(empty.conversation)
+        assertNull(empty.historySession)
+        assertNull(CardRepository.get(context, saved.id))
+        assertNull(CardRepository.get(context, pending.id))
+        assertFalse(file.exists())
+        assertTrue(keepFile.exists())
+        assertFalse(SessionStore.resumeChat(context, pending))
+        assertTrue(runCatching { SessionStore.modelLog(context, run) }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertEquals("保留排障结论", ConversationMemory.read(context).text)
+        assertEquals("独立录音转写", MemoryStore.list(context).single().text)
+        assertTrue(CardRepository.list(context).any { it.text == "独立回忆" })
+        assertEquals(1L, changes())
+        SessionStore.locked(context) { db ->
+            for (table in listOf("harness_run", "harness_call", "harness_event", "harness_read", "conversation_vector")) {
+                db.rawQuery("SELECT count(*) FROM $table", null).use { rows ->
+                    assertTrue(rows.moveToFirst())
+                    assertEquals(table, 0, rows.getInt(0))
+                }
+            }
+            db.rawQuery("SELECT 1 FROM memory_topic_source WHERE topic_id='topic' AND memory_id='recording'", null).use {
+                assertTrue(it.moveToFirst())
+            }
+        }
+        val next = input("清除后的新对话", at + 2)
+        assertNotEquals(pending.agentSessionId, next.agentSessionId)
+        val newRun = SessionStore.attach(context, next)
+        val events = SessionStore.modelLog(context, newRun)
+        assertEquals(1, events.length())
+        assertTrue(events.getJSONObject(0).getLong("journal_position") > journalPosition)
     }
 
     @Test fun clarificationAnswerDoesNotApproveTheProposedWrite() = runBlocking {

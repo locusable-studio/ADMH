@@ -146,12 +146,15 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
             Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().then(if (memoryOpen) Modifier.clearAndSetSemantics { } else Modifier)) {
             key(generation) {
+                val historyClear by voice.historyClear.collectAsState()
                 AppContent(assistantEnabled = true, recordings = records,
                     onArchive = {}, onSetAssistant = {},
                     initialSettings = intent.action == ACTION_OPEN_SETTINGS,
                     initialNoteId = reminderRecordId(intent),
                     initialLibrary = intent.action in setOf(ACTION_OPEN_NOTES, ACTION_OPEN_RECOLLECTION),
                     onCheckUpdate = { appUpdate.check(manual = true) },
+                    clearConversationInProgress = historyClear.inProgress,
+                    onClearConversation = voice::clearConversation,
                     home = { padding, settings, notes, prerequisites ->
                         AgentHomeScreen(voice, padding, settings, notes, { openMemory() }, ::toggleCapture, prerequisites)
                     })

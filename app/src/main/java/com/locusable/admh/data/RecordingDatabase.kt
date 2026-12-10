@@ -17,6 +17,7 @@ import com.locusable.admh.data.session.createConversationVectors
 import com.locusable.admh.data.session.createReusableReadIndex
 import com.locusable.admh.data.session.createSessionTables
 import com.locusable.admh.data.session.createTaskSessions
+import com.locusable.admh.data.session.detachCardChangeHistory
 import com.locusable.admh.speaker.createSpeakerTables
 import com.locusable.admh.speaker.addSpeakerCoverageColumn
 import java.io.File
@@ -133,6 +134,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
                 revision=revision+1,error='' WHERE state='pending' AND draft IS NOT NULL""")
         }
         db.createConversationMemory()
+        db.detachCardChangeHistory()
     }
 
     private fun createTopicSearchGeneration(db: SQLiteDatabase) {
@@ -292,7 +294,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     companion object {
-        const val VERSION = 31
+        const val VERSION = 32
         private val booleanFields = setOf("archived", "automaticColor", "vectorEligible", "deleted")
         private val cardFields = setOf("text", "category", "aiState", "aiError", "reminderText", "reminderAt",
             "reminderState", "revision", "zoneId", "colorIndex") + booleanFields

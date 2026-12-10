@@ -22,12 +22,15 @@ internal object RecordStorage {
     private var trackedRevision = -1L
     private val changedIds = mutableSetOf<String>()
 
-    internal fun markChanged(context: Context, id: String) {
-        if (snapshot?.directory != directory(context).absolutePath || trackedRevision != changes.value) {
+    internal fun markChanged(context: Context, id: String) = markChanged(context, listOf(id))
+
+    internal fun markChanged(context: Context, ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        if (snapshot?.directory != AppStorage.path(context, "recordings/cards").absolutePath || trackedRevision != changes.value) {
             snapshot = null
             changedIds.clear()
         }
-        changedIds.add(sourceId(id))
+        ids.forEach { changedIds.add(sourceId(it)) }
         changeVersion.update { it + 1 }
         trackedRevision = changes.value
     }
@@ -41,6 +44,16 @@ internal object RecordStorage {
     internal fun directory(context: Context) = com.locusable.admh.data.AppStorage.directory(context, "recordings/cards").apply { mkdirs() }
 
     internal fun database(context: Context): RecordingDatabase = RecordingDatabase.get(context)
+
+    internal fun deleteSourceFiles(context: Context, id: String) {
+        require(validId(id))
+        val path = directory(context)
+        check(File(path, ".conversation-audio/$id").deleteRecursively()) { "删除失败" }
+        for (extension in listOf("wav", "json", "txt", "vector", "vector.bak", "vector.new")) {
+            val file = File(path, "$id.$extension")
+            check(!file.exists() || file.delete()) { "删除失败" }
+        }
+    }
 
     internal fun persist(context: Context, id: String, metadata: JSONObject) {
         database(context).save(id, metadata)

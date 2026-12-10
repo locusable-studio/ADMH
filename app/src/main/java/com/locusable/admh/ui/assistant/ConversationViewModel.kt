@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 
 internal enum class ChatDelivery { SAVING, SAVED, FAILED }
 
-internal data class OutgoingChatMessage(val id: String, val text: String, val delivery: ChatDelivery = ChatDelivery.SAVING) {
+internal data class OutgoingChatMessage(val id: String, val text: String, val generation: Long, val delivery: ChatDelivery = ChatDelivery.SAVING) {
     val key get() = userTurnKey(id)
     val at get() = id.substringBefore('-').toLong()
 }
@@ -28,17 +28,25 @@ internal data class OutgoingChatMessage(val id: String, val text: String, val de
 class ConversationViewModel internal constructor(application: Application, context: Context) : AndroidViewModel(application) {
     constructor(application: Application) : this(application, application)
 
-    private val recordsContext = context
     private val controller = ConversationController(context)
     val models = SpeechModelStore.get(application)
     internal val recordings = CardRepository.changes.map { CardRepository.list(context) }
     internal val homeAssistantContent = controller.homeAssistantContent
     internal val chatPreviews = ChatPreview.observe(context)
+    internal val historyClear = controller.historyClear
     private val _outgoingMessages = MutableStateFlow(emptyList<OutgoingChatMessage>())
     internal val outgoingMessages = _outgoingMessages.asStateFlow()
 
-    internal fun sendMessage(text: String): Long? = submitMessage(
-        OutgoingChatMessage("${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}", text),
+    init {
+        viewModelScope.launch {
+            historyClear.collect { state ->
+                _outgoingMessages.update { messages -> messages.filter { it.generation == state.generation } }
+            }
+        }
+    }
+
+    internal fun sendMessage(text: String, generation: Long): Long? = submitMessage(
+        OutgoingChatMessage("${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}", text, generation),
     )
 
     internal fun retryMessage(id: String): Long? = _outgoingMessages.value
@@ -50,11 +58,13 @@ class ConversationViewModel internal constructor(application: Application, conte
     }
 
     private fun submitMessage(message: OutgoingChatMessage): Long? {
-        if (_outgoingMessages.value.any { it.delivery == ChatDelivery.SAVING }) return null
+        val state = historyClear.value
+        if (state.inProgress || message.generation != state.generation ||
+            _outgoingMessages.value.any { it.generation == state.generation && it.delivery == ChatDelivery.SAVING }) return null
         _outgoingMessages.update { messages -> messages.filterNot { it.id == message.id } + message }
         viewModelScope.launch {
             val delivery = try {
-                if (controller.sendText(message.text, message.id)) ChatDelivery.SAVED else ChatDelivery.FAILED
+                if (controller.sendText(message.text, message.id, generation = message.generation)) ChatDelivery.SAVED else ChatDelivery.FAILED
             } catch (_: Exception) {
                 ensureActive()
                 ChatDelivery.FAILED
@@ -64,10 +74,11 @@ class ConversationViewModel internal constructor(application: Application, conte
         return message.at
     }
 
+    internal suspend fun clearConversation() = controller.clearConversation()
+
     internal suspend fun loadOlderMessages(session: String, before: Long) = controller.loadOlderMessages(session, before)
     internal suspend fun cancelTask(record: CardRecord) = controller.cancelTask(record)
     internal suspend fun resumeTask(record: CardRecord): ConversationController.ResumeResult = controller.resumeTask(record)
-    internal suspend fun sendText(text: String, turnId: String = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}",
-        answer: ClarificationAnswer? = null,
-    ) = controller.sendText(text, turnId, answer)
+    internal suspend fun sendText(text: String, turnId: String, answer: ClarificationAnswer, generation: Long) =
+        controller.sendText(text, turnId, answer, generation)
 }

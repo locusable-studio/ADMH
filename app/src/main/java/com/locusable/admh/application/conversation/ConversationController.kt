@@ -1,9 +1,11 @@
 package com.locusable.admh.application.conversation
 
 import android.content.Context
+import androidx.work.await
 import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.application.intake.IntakeWorker
 import com.locusable.admh.data.CardRepository
+import com.locusable.admh.data.RecordStorage
 import com.locusable.admh.data.session.ConversationHistory
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.conversation.AssistantContentState
@@ -11,9 +13,49 @@ import com.locusable.admh.domain.conversation.ConversationMessage
 import com.locusable.admh.domain.conversation.ClarificationAnswer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal class ConversationController(private val recordsContext: Context) {
+    data class HistoryClear(val inProgress: Boolean = false, val generation: Long = 0L)
+
+    private companion object {
+        val mutations = Mutex()
+        val clearStates = java.util.concurrent.ConcurrentHashMap<String, MutableStateFlow<HistoryClear>>()
+    }
+
+    private val clearState = clearStates.computeIfAbsent(recordsContext.filesDir.absolutePath) { MutableStateFlow(HistoryClear()) }
+    internal val historyClear = clearState.asStateFlow()
     private val historyWindow = MutableStateFlow<Pair<String, Long>?>(null)
+
+    internal suspend fun clearConversation(): Boolean = withContext(NonCancellable) {
+        val before = clearState.value
+        if (before.inProgress || !clearState.compareAndSet(before, before.copy(inProgress = true))) return@withContext false
+        try {
+            mutations.withLock {
+                val sources = SessionStore.locked(recordsContext, "stop-chat-history") { db ->
+                    SessionStore.stopHistoryLocked(recordsContext, db)
+                }
+                val cancellations = sources.pending.map { IntakeWorker.cancel(recordsContext, it) }
+                ChatAgent.stop(recordsContext, sources.sessions)
+                cancellations.forEach { it.await() }
+                withContext(Dispatchers.IO) {
+                    sources.ids.forEach { RecordStorage.deleteSourceFiles(recordsContext, it) }
+                }
+                SessionStore.locked(recordsContext, "clear-chat-history") { db ->
+                    SessionStore.clearHistoryLocked(recordsContext, db, sources.ids)
+                }
+                historyWindow.value = null
+                clearState.update { it.copy(generation = it.generation + 1) }
+                ConversationCoordinator.sessionChanges.update { it + 1 }
+            }
+            true
+        } finally {
+            clearState.update { it.copy(inProgress = false) }
+        }
+    }
 
     internal val homeAssistantContent = conversationContent()
 
@@ -73,7 +115,7 @@ internal class ConversationController(private val recordsContext: Context) {
     internal suspend fun cancelTask(record: com.locusable.admh.domain.card.CardRecord): Boolean {
         if (record.agentSessionId.isBlank()) return CardRepository.update(recordsContext, record.id) { it.put("aiState", "cancelled") }
         if (!SessionStore.cancel(recordsContext, record)) return false
-        androidx.work.WorkManager.getInstance(recordsContext).cancelUniqueWork("analyze-${record.id}")
+        IntakeWorker.cancel(recordsContext, record.id)
         return true
     }
 
@@ -84,15 +126,23 @@ internal class ConversationController(private val recordsContext: Context) {
             return if (SessionStore.canResumeChat(recordsContext, record)) ResumeResult.MODEL_REQUIRED else ResumeResult.STALE
         }
         currentCoroutineContext().ensureActive()
-        return withContext(NonCancellable) {
-            if (!SessionStore.resumeChat(recordsContext, record)) return@withContext ResumeResult.STALE
-            IntakeWorker.enqueue(recordsContext, record.id, replace = true)
-            ResumeResult.RESUMED
+        return mutations.withLock {
+            withContext(NonCancellable) {
+                if (!SessionStore.resumeChat(recordsContext, record)) return@withContext ResumeResult.STALE
+                IntakeWorker.enqueue(recordsContext, record.id, replace = true)
+                ResumeResult.RESUMED
+            }
         }
     }
     internal suspend fun sendText(text: String, turnId: String = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}",
-        answer: ClarificationAnswer? = null,
-    ): Boolean = withContext(Dispatchers.IO) {
+        answer: ClarificationAnswer? = null, generation: Long = historyClear.value.generation,
+    ): Boolean = mutations.withLock {
+        val state = historyClear.value
+        if (state.inProgress || state.generation != generation) return@withLock false
+        submitText(text, turnId, answer)
+    }
+
+    private suspend fun submitText(text: String, turnId: String, answer: ClarificationAnswer?): Boolean = withContext(Dispatchers.IO) {
         require(text.isNotBlank() && text.length <= 12_000)
         val existing = CardRepository.get(recordsContext, turnId)
         if (existing != null) {
