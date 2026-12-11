@@ -36,6 +36,8 @@ secrets.properties
 *.log
 *.tmp
 
+/.claude/
+
 # Local release signing identity
 signing/
 
