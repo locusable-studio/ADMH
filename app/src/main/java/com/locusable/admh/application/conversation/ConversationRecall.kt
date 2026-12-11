@@ -9,6 +9,22 @@ import org.json.JSONObject
 internal object ConversationRecall {
     private const val PAGE_SIZE = 8
     private const val EXCERPT_SIZE = 768
+    private const val SOURCE_PAGE_SIZE = 24
+
+    data class Source(val tool: String, val position: Long, val offset: Int = 0, val committed: Boolean = false) {
+        fun json() = JSONObject().put("tool", tool).put("event_position", position).apply {
+            if (offset > 0) put("character_offset", offset)
+            if (committed) put("status", "committed")
+        }
+    }
+
+    fun sourcePage(sources: List<Source>, offset: Int): JSONObject {
+        require(offset in 0..sources.size)
+        val page = sources.drop(offset).take(SOURCE_PAGE_SIZE)
+        val next = offset + page.size
+        return JSONObject().put("status", "ok").put("evidence_sources", JSONArray(page.map(Source::json)))
+            .put("has_more", next < sources.size).put("next_evidence_offset", next)
+    }
 
     private val eventTime = """COALESCE(json_extract(e.payload, '$.at'),
         (SELECT json_extract(u.payload, '$.at') FROM harness_event u
@@ -16,29 +32,36 @@ internal object ConversationRecall {
          ORDER BY u.position DESC LIMIT 1), r.created_at)""".trimIndent()
 
     fun pageKey(args: JSONObject, range: QueryWindow): List<Any> {
+        if (args.has("evidence_offset")) return listOf("evidence_sources", args.getInt("evidence_offset"))
         val position = args.optLong("event_position")
         return if (position > 0) listOf(position, args.optInt("character_offset"), args.optInt("limit", 6000))
         else listOf(position, args.optString("query").trim(), args.optInt("offset"), range.after, range.before)
     }
 
-    fun query(db: SQLiteDatabase, session: String, args: JSONObject, range: QueryWindow, vector: FloatArray? = null): JSONObject {
+    fun query(db: SQLiteDatabase, session: String, args: JSONObject, range: QueryWindow, vector: FloatArray? = null,
+        committedRun: String? = null): JSONObject {
         val position = args.optLong("event_position", 0)
         require(position >= 0)
         if (position > 0) {
             val offset = args.optInt("character_offset", 0)
             val limit = args.optInt("limit", 6000)
             require(limit in 1..6000)
-            val (payload, time) = db.rawQuery("""
-                SELECT e.payload, $eventTime FROM harness_event e JOIN harness_run r ON r.id=e.run_id
+            val source = db.rawQuery("""
+                SELECT e.payload, $eventTime, e.session_id, e.run_id FROM harness_event e JOIN harness_run r ON r.id=e.run_id
                 WHERE e.position=? AND (${ConversationVectors.VISIBLE} OR (json_extract(e.payload, '$.role') = 'tool'
                     AND json_extract(e.payload, '$.tool') <> 'recall_conversation'))
             """.trimIndent(), arrayOf(position.toString())).use {
-                if (it.moveToFirst()) it.getString(0) to it.getLong(1) else null
+                if (it.moveToFirst()) Triple(it.getString(0), it.getLong(1), session == it.getString(2) && committedRun == it.getString(3))
+                else null
             } ?: return unavailableSource()
+            val (payload, time, allowCommitted) = source
             val event = JSONObject(payload)
-            if (event.optString("role") == "tool" &&
-                !ChatToolPolicy.recallableReceipt(event.optString("tool"), JSONObject(event.getString("content")))) {
-                return unavailableSource()
+            if (event.optString("role") == "tool") {
+                val tool = event.getString("tool")
+                val result = JSONObject(event.getString("content"))
+                val committed = allowCommitted && (ChatToolPolicy.isWrite(tool) || tool == "authorized_changes") &&
+                    result.optString("status") == "committed"
+                if (!committed && !ChatToolPolicy.recallableReceipt(tool, result)) return unavailableSource()
             }
             require(offset in 0..payload.length)
             val end = minOf(payload.length.toLong(), offset.toLong() + limit).toInt()

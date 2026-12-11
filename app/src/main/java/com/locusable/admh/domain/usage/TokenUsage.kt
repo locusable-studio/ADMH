@@ -5,7 +5,6 @@ import java.math.RoundingMode
 import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters.previousOrSame
 import java.util.Locale
 
@@ -26,25 +25,33 @@ internal enum class TokenUsageCategory {
 }
 
 internal data class TokenUsageTotals(
-    val input: Long = 0,
-    val output: Long = 0,
-    val cachedInput: Long = 0,
-    val total: Long = 0,
+    val input: Long? = null,
+    val output: Long? = null,
+    val cachedInput: Long? = null,
+    val total: Long? = null,
     val requests: Long = 0,
     val incomplete: Long = 0,
 ) {
     operator fun plus(other: TokenUsageTotals) = TokenUsageTotals(
-        input + other.input, output + other.output, cachedInput + other.cachedInput,
-        total + other.total, requests + other.requests, incomplete + other.incomplete,
+        input.addReported(other.input), output.addReported(other.output), cachedInput.addReported(other.cachedInput),
+        total.addReported(other.total), requests + other.requests, incomplete + other.incomplete,
     )
 }
 
-internal data class TokenUsageRange(val start: LocalDate, val endExclusive: LocalDate) {
-    fun bounds(zone: ZoneId): Array<String> = arrayOf(
-        start.atStartOfDay(zone).toInstant().toEpochMilli().toString(),
-        endExclusive.atStartOfDay(zone).toInstant().toEpochMilli().toString(),
-    )
+private fun Long?.addReported(other: Long?): Long? = this?.plus(other ?: 0) ?: other
+
+internal data class TokenUsageBucket(val range: TokenUsageRange, val usage: TokenUsageTotals) {
+    val total: Long? get() = if (usage.requests == 0L) 0L else usage.total
 }
+
+internal data class TokenUsageReport(
+    val categories: Map<TokenUsageCategory, TokenUsageTotals>,
+    val buckets: List<TokenUsageBucket>,
+) {
+    val total = categories.values.fold(TokenUsageTotals(), TokenUsageTotals::plus)
+}
+
+internal data class TokenUsageRange(val start: LocalDate, val endExclusive: LocalDate)
 
 internal enum class TokenUsagePeriod {
     DAY, WEEK, MONTH, YEAR, ALL;
@@ -56,6 +63,24 @@ internal enum class TokenUsagePeriod {
         MONTH -> today.withDayOfMonth(1).minusMonths(offset).let { TokenUsageRange(it, it.plusMonths(1)) }
         YEAR -> today.withDayOfYear(1).minusYears(offset).let { TokenUsageRange(it, it.plusYears(1)) }
         ALL -> null
+    }
+
+    fun buckets(range: TokenUsageRange?): List<TokenUsageRange> {
+        if (range == null) return emptyList()
+        val nextBoundary: (LocalDate) -> LocalDate = when (this) {
+            WEEK -> { it -> it.plusDays(1) }
+            MONTH -> { it -> it.with(previousOrSame(DayOfWeek.MONDAY)).plusWeeks(1) }
+            YEAR -> { it -> it.plusMonths(1) }
+            DAY, ALL -> return emptyList()
+        }
+        return buildList {
+            var start = range.start
+            while (start < range.endExclusive) {
+                val end = minOf(nextBoundary(start), range.endExclusive)
+                add(TokenUsageRange(start, end))
+                start = end
+            }
+        }
     }
 }
 

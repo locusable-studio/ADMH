@@ -3,10 +3,14 @@ package com.locusable.admh.data
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import com.locusable.admh.domain.usage.TokenUsageBucket
 import com.locusable.admh.domain.usage.TokenUsageCategory
+import com.locusable.admh.domain.usage.TokenUsagePeriod
 import com.locusable.admh.domain.usage.TokenUsageRange
+import com.locusable.admh.domain.usage.TokenUsageReport
 import com.locusable.admh.domain.usage.TokenUsageTotals
 import java.io.File
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,27 +37,20 @@ internal object TokenUsageStore {
         changes.update { it + 1 }
     }
 
-    suspend fun totals(context: Context, range: TokenUsageRange?, zone: ZoneId): Map<TokenUsageCategory, TokenUsageTotals> =
-        withContext(Dispatchers.IO) {
-            val db = RecordingDatabase.get(context).writableDatabase
-            val diagnostics = runCatching {
-                if (AppStorage.available()) AppStorage.directory(context, "diagnostics") else null
-            }.getOrNull()
-            importExisting(context, db, diagnostics)
-            val where = if (range == null) "" else "WHERE at>=? AND at<?"
-            db.rawQuery("""
-                SELECT category, SUM(input_tokens), SUM(output_tokens), SUM(cached_tokens),
-                SUM(COALESCE(total_tokens, COALESCE(input_tokens,0)+COALESCE(output_tokens,0))),
-                COUNT(*), SUM(CASE WHEN input_tokens IS NULL OR output_tokens IS NULL THEN 1 ELSE 0 END)
-                FROM token_usage $where GROUP BY category
-            """.trimIndent(), range?.bounds(zone)).use { cursor ->
-                buildMap {
-                    while (cursor.moveToNext()) put(TokenUsageCategory.valueOf(cursor.getString(0)),
-                        TokenUsageTotals(cursor.getLong(1), cursor.getLong(2), cursor.getLong(3),
-                            cursor.getLong(4), cursor.getLong(5), cursor.getLong(6)))
-                }
-            }
-        }
+    suspend fun report(
+        context: Context,
+        period: TokenUsagePeriod,
+        range: TokenUsageRange?,
+        today: LocalDate,
+        zone: ZoneId,
+    ): TokenUsageReport = withContext(Dispatchers.IO) {
+        val db = RecordingDatabase.get(context).writableDatabase
+        val diagnostics = runCatching {
+            if (AppStorage.available()) AppStorage.directory(context, "diagnostics") else null
+        }.getOrNull()
+        importExisting(context, db, diagnostics)
+        db.readTokenUsage(period, range, today, zone)
+    }
 
     private fun importExisting(context: Context, db: SQLiteDatabase, diagnostics: File?) {
         importDirectory(db, "private", context.noBackupFilesDir)
@@ -94,4 +91,47 @@ internal object TokenUsageStore {
             }
         })
     }
+}
+
+internal fun SQLiteDatabase.readTokenUsage(
+    period: TokenUsagePeriod,
+    range: TokenUsageRange?,
+    today: LocalDate,
+    zone: ZoneId,
+): TokenUsageReport {
+    fun LocalDate.bound() = atStartOfDay(zone).toInstant().toEpochMilli().toString()
+
+    val buckets = period.buckets(range)
+    val bucketSql = if (buckets.isEmpty()) "0" else buckets.indices.joinToString(" ", "CASE ", " END") {
+        "WHEN at < ? THEN $it"
+    }
+    val cutoff = today.plusDays(1)
+    val end = if (range == null) cutoff else minOf(range.endExclusive, cutoff)
+    val where = if (range == null) "at < ?" else "at >= ? AND at < ?"
+    val args = buildList {
+        buckets.forEach { add(it.endExclusive.bound()) }
+        range?.let { add(it.start.bound()) }
+        add(end.bound())
+    }.toTypedArray()
+    val categories = mutableMapOf<TokenUsageCategory, TokenUsageTotals>()
+    val usageByBucket = MutableList(buckets.size) { TokenUsageTotals() }
+    rawQuery("""
+        SELECT $bucketSql AS bucket, category, SUM(input_tokens), SUM(output_tokens), SUM(cached_tokens),
+            SUM(COALESCE(total_tokens, input_tokens + output_tokens, input_tokens, output_tokens)),
+            COUNT(*), SUM(CASE WHEN input_tokens IS NULL OR output_tokens IS NULL THEN 1 ELSE 0 END)
+        FROM token_usage WHERE $where GROUP BY bucket, category
+    """.trimIndent(), args).use { cursor ->
+        fun reported(column: Int) = if (cursor.isNull(column)) null else cursor.getLong(column)
+        while (cursor.moveToNext()) {
+            val category = TokenUsageCategory.valueOf(cursor.getString(1))
+            val usage = TokenUsageTotals(reported(2), reported(3), reported(4), reported(5),
+                cursor.getLong(6), cursor.getLong(7))
+            categories[category] = (categories[category] ?: TokenUsageTotals()) + usage
+            if (buckets.isNotEmpty()) {
+                val index = cursor.getInt(0)
+                usageByBucket[index] += usage
+            }
+        }
+    }
+    return TokenUsageReport(categories, buckets.mapIndexed { index, bucket -> TokenUsageBucket(bucket, usageByBucket[index]) })
 }

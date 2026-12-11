@@ -56,10 +56,10 @@ internal data class QueryWindow(val after: Long, val before: Long, val zone: Str
 
         fun fromJson(value: JSONObject): QueryWindow = QueryWindow(value.getLong("after"), value.getLong("before"), value.getString("timezone"), value.getString("basis"))
 
-        fun history(events: JSONArray, fallbackNow: Long): Triple<Long, QueryWindow?, QueryWindow?> {
+        fun history(events: JSONArray, fallbackNow: Long, previousWindow: QueryWindow? = null): Triple<Long, QueryWindow?, QueryWindow?> {
             var now = fallbackNow
             var current: QueryWindow? = null
-            var previous: QueryWindow? = null
+            var previous = previousWindow
             for (index in 0 until events.length()) {
                 val event = events.getJSONObject(index)
                 if (event.optString("role") == "user" && event.optJSONObject("clarificationAnswer") == null) {

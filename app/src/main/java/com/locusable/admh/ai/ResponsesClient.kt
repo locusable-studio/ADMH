@@ -17,7 +17,8 @@ import org.json.JSONObject
 
 internal class AiHttpException(val status: Int, message: String, val code: String = "") : ModelCallException(message)
 
-internal class RequestContextLimitException : ModelCallException("请求超过本地上下文预算（${ContextTokens.CONTEXT_WINDOW} tokens）")
+internal class RequestContextLimitException(window: Int = ContextTokens.CONTEXT_WINDOW) :
+    ModelCallException("请求超过本地上下文预算（$window tokens）")
 
 internal class BackgroundNetwork(val connectivity: android.net.ConnectivityManager) :
     kotlin.coroutines.AbstractCoroutineContextElement(Key) {
@@ -84,20 +85,30 @@ object ResponsesClient {
         ResponsesOutput.outputText(completed)
     }
 
-    private fun requestBody(request: JSONObject): JSONObject =
-        JSONObject(request.toString()).apply { remove("_usage_purpose") }
+    internal fun serializeRequest(request: JSONObject, streaming: Boolean, window: Int): String {
+        val body = JSONObject(request.toString()).apply {
+            remove("_usage_purpose")
+            if (streaming) put("stream", true)
+        }
+        return body.toString().also { serialized ->
+            if (ContextTokens.exceedsBudget(body, serialized, window)) throw RequestContextLimitException(window)
+        }
+    }
 
     internal suspend fun request(config: AiConfig, profile: AiProfile, request: JSONObject): String =
         coroutineScope { exchange(config, profile, request) }
 
+    internal suspend fun requestChat(config: AiConfig, profile: AiProfile, request: JSONObject): String =
+        coroutineScope { exchange(config, profile, request, window = ContextTokens.CHAT_CONTEXT_WINDOW) }
+
     internal suspend fun requestStreaming(
         config: AiConfig, profile: AiProfile, request: JSONObject,
-        onReasoning: ((JSONObject) -> Unit)?, onText: (String) -> Unit,
-    ): String = coroutineScope { exchange(config, profile, request, onText, onReasoning) }
+        onReasoning: ((JSONObject) -> Unit)?, window: Int = ContextTokens.CONTEXT_WINDOW, onText: (String) -> Unit,
+    ): String = coroutineScope { exchange(config, profile, request, onText, onReasoning, window) }
 
     private suspend fun CoroutineScope.exchange(
         config: AiConfig, profile: AiProfile, request: JSONObject, onText: ((String) -> Unit)? = null,
-        onReasoning: ((JSONObject) -> Unit)? = null,
+        onReasoning: ((JSONObject) -> Unit)? = null, window: Int = ContextTokens.CONTEXT_WINDOW,
     ): String = suspendCancellableCoroutine { continuation ->
         val background = continuation.context[BackgroundNetwork]
         if (background != null && background.connectivity.activeNetwork == null) {
@@ -122,13 +133,7 @@ object ResponsesClient {
                 connection.setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.setRequestProperty("Accept", if (onText == null) "application/json" else "text/event-stream")
-                val body = requestBody(request)
-                if (onText != null) body.put("stream", true)
-                val serialized = body.toString()
-                if (ContextTokens.exceedsBudget(body, serialized)) {
-                    throw RequestContextLimitException()
-                }
-                val bytes = serialized.toByteArray(Charsets.UTF_8)
+                val bytes = serializeRequest(request, streaming = onText != null, window = window).toByteArray(Charsets.UTF_8)
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
                 continuation.context.ensureActive()

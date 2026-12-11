@@ -34,14 +34,18 @@ private fun ProcessLabel(text: String, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.labelMedium)
 }
 
+private fun conversationProgressLabel(compactingHistory: Boolean) = appText(
+    if (compactingHistory) R.string.conversation_organizing_history else R.string.conversation_processing,
+)
+
 @Composable
-internal fun ConversationThinking() {
+internal fun ConversationThinking(compactingHistory: Boolean) {
     val opacity = rememberInfiniteTransition(label = "thinking").animateFloat(
         initialValue = 0.25f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "ellipsis",
     )
     Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        ProcessLabel(appText(R.string.conversation_processing))
+        ProcessLabel(conversationProgressLabel(compactingHistory))
         ProcessLabel("…", Modifier.graphicsLayer { alpha = opacity.value })
     }
 }
@@ -49,7 +53,7 @@ internal fun ConversationThinking() {
 @Composable
 internal fun ConversationProcess(
     steps: List<ConversationToolStep>, reasoning: String, running: Boolean,
-    expanded: Boolean, onToggle: () -> Unit,
+    expanded: Boolean, compactingHistory: Boolean = false, onToggle: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val color = colors.onSurfaceVariant
@@ -68,7 +72,9 @@ internal fun ConversationProcess(
                     Text(toolLabel(current.name), style = MaterialTheme.typography.labelLarge)
                     Text(toolStatus(current), style = MaterialTheme.typography.labelMedium, color = statusColor(current))
                 }
-                if (running && current?.status != "") ProcessLabel(appText(R.string.conversation_processing))
+                if (running && (compactingHistory || current?.status != "")) {
+                    ProcessLabel(conversationProgressLabel(compactingHistory))
+                }
             }
             Icon(
                 painterResource(R.drawable.ic_chevron),

@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.update
 
 internal object ChatPreview {
     data class Draft(val sourceId: String, val revision: Int, val text: String, val reasoningSummary: String = "",
-        val toolSteps: List<ConversationToolStep> = emptyList())
+        val toolSteps: List<ConversationToolStep> = emptyList(), val compactingHistory: Boolean = false)
     private data class Entry(val stream: Stream, val draft: Draft)
 
     private val drafts = MutableStateFlow<Map<Pair<String, String>, Entry>>(emptyMap())
@@ -33,6 +33,12 @@ internal object ChatPreview {
             val entry = current[key]
             if (entry?.stream === this) current + (key to entry.copy(draft = entry.draft.copy(
                 text = text, reasoningSummary = reasoningSummary, toolSteps = toolSteps))) else current
+        }
+
+        fun setCompactingHistory(compacting: Boolean) = drafts.update { current ->
+            val entry = current[key]
+            if (entry?.stream === this) current + (key to entry.copy(draft = entry.draft.copy(
+                compactingHistory = compacting))) else current
         }
 
         fun close() = drafts.update { if (it[key]?.stream === this) it - key else it }

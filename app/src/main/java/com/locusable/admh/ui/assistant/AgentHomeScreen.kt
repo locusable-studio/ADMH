@@ -303,13 +303,16 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                             }
                             val processRunning = running && message.key == "status:${current?.id}"
                             val reasoning = message.reasoningSummary.takeUnless { message.fromUser }.orEmpty()
-                            if (processRunning && message.text.isBlank() && reasoning.isBlank() && message.toolSteps.isEmpty()) {
-                                ConversationThinking()
+                            val hasProcess = reasoning.isNotBlank() || message.toolSteps.isNotEmpty()
+                            val compactingHistory = processRunning && draft?.compactingHistory == true
+                            if (processRunning && !hasProcess && (message.text.isBlank() || compactingHistory)) {
+                                ConversationThinking(compactingHistory)
                             }
-                            if (reasoning.isNotBlank() || message.toolSteps.isNotEmpty()) {
+                            if (hasProcess) {
                                 val processId = message.processId.ifBlank { messageKeys[messageKeys.lastIndex - index] }
                                 val expanded = processId in expandedProcesses
-                                ConversationProcess(message.toolSteps, reasoning, processRunning, expanded) {
+                                ConversationProcess(message.toolSteps, reasoning, processRunning, expanded,
+                                    compactingHistory = compactingHistory) {
                                     expandedProcesses = ArrayList(expandedProcesses).apply {
                                         if (expanded) remove(processId) else add(processId)
                                     }

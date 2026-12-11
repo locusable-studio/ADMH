@@ -17,6 +17,7 @@ import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.domain.conversation.NoteReference
 import com.locusable.admh.domain.conversation.ConversationToolStep
+import com.locusable.admh.domain.query.QueryWindow
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -202,10 +203,73 @@ internal object SessionStore {
         SessionContext.build(original, checkNotNull(findLocked(db, run.sourceId)).task)
     }
 
-    suspend fun modelLog(context: Context, run: AgentRun): JSONArray = locked(context) { db ->
-        requireActiveLocked(context, db, run)
-        eventsLocked(db, run.sessionId)
+    data class ModelStart(val turn: JSONArray, val skills: JSONArray, val previousWindow: QueryWindow?)
+
+    fun modelStartLocked(db: SQLiteDatabase, run: AgentRun): ModelStart {
+        val start = modelTurnStartLocked(db, run.sessionId)
+        val turn = eventsFromLocked(db, run.sessionId, start)
+        val skills = db.rawQuery("""SELECT position, payload, run_id FROM harness_event
+            WHERE run_id=? AND $MODEL_SKILL ORDER BY position""", arrayOf(run.id)).use { cursor ->
+            JSONArray().apply { while (cursor.moveToNext()) put(cursor.journalEvent()) }
+        }
+        val previousWindow = db.rawQuery("""SELECT $STORED_QUERY_RANGE FROM harness_event
+            WHERE session_id=? AND position<? AND $MODEL_QUERY_RANGE ORDER BY position DESC LIMIT 1""",
+            arrayOf(run.sessionId, start.toString())).use { cursor ->
+            if (cursor.moveToFirst()) QueryWindow.fromJson(JSONObject(cursor.getString(0))) else null
+        }
+        return ModelStart(turn, skills, previousWindow)
     }
+
+    suspend fun modelLog(context: Context, run: AgentRun, wholeTask: Boolean = false): JSONArray = locked(context) { db ->
+        requireActiveLocked(context, db, run)
+        if (wholeTask) db.rawQuery("SELECT position, payload, run_id FROM harness_event WHERE run_id=? ORDER BY position",
+            arrayOf(run.id)).use { cursor -> JSONArray().apply { while (cursor.moveToNext()) put(cursor.journalEvent()) } }
+        else eventsFromLocked(db, run.sessionId, modelTurnStartLocked(db, run.sessionId))
+    }
+
+    data class ModelEntry(val index: Int, val event: JSONObject, val dialogueCheckpoint: Boolean)
+    data class ModelContext(val size: Int, val activeStart: Int, val entries: List<ModelEntry>, val lastEnd: JSONObject?)
+
+    fun modelContextLocked(db: SQLiteDatabase, session: String, runId: String): ModelContext {
+        val entries = db.rawQuery("""SELECT position, payload, run_id, session_index, dialogue_checkpoint
+            FROM harness_event INDEXED BY harness_event_context
+            WHERE session_id=? AND context_order IS NOT NULL ORDER BY context_order""", arrayOf(session)).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(ModelEntry(cursor.getInt(3), cursor.journalEvent(), cursor.getInt(4) != 0)) }
+        }
+        val activeStart = db.rawQuery("SELECT session_index FROM harness_event WHERE run_id=? ORDER BY position LIMIT 1",
+            arrayOf(runId)).use { cursor ->
+            check(cursor.moveToFirst())
+            cursor.getInt(0)
+        }
+        val lastEnd = db.rawQuery("""SELECT payload FROM harness_event WHERE session_id=? AND $COMPACTION_END
+            ORDER BY position DESC LIMIT 1""", arrayOf(session)).use { cursor ->
+            if (cursor.moveToFirst()) JSONObject(cursor.getString(0)) else null
+        }
+        return ModelContext(nextEventIndexLocked(db, session), activeStart, entries, lastEnd)
+    }
+
+    suspend fun modelContext(context: Context, run: AgentRun): ModelContext = locked(context) { db ->
+        requireActiveLocked(context, db, run)
+        modelContextLocked(db, run.sessionId, run.id)
+    }
+
+    suspend fun originalEvent(context: Context, run: AgentRun, index: Int): JSONObject = locked(context) { db ->
+        requireActiveLocked(context, db, run)
+        db.rawQuery("SELECT position, payload, run_id FROM harness_event WHERE session_id=? AND session_index=?",
+            arrayOf(run.sessionId, index.toString())).use { cursor ->
+            check(cursor.moveToFirst())
+            cursor.journalEvent()
+        }
+    }
+
+    private fun modelTurnStartLocked(db: SQLiteDatabase, session: String): Long = db.rawQuery(
+        "SELECT position FROM harness_event WHERE session_id=? AND $MODEL_QUESTION ORDER BY position DESC LIMIT 1",
+        arrayOf(session),
+    ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else 0 }
+
+    private fun nextEventIndexLocked(db: SQLiteDatabase, session: String): Int = db.rawQuery(
+        "SELECT session_index FROM harness_event WHERE session_id=? ORDER BY session_index DESC LIMIT 1", arrayOf(session),
+    ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) + 1 else 0 }
 
     suspend fun modelTask(context: Context, run: AgentRun): JSONObject = locked(context) { db ->
         requireActiveLocked(context, db, run).task
@@ -214,9 +278,7 @@ internal object SessionStore {
     suspend fun appendCompaction(context: Context, run: AgentRun, expectedSize: Int, events: JSONArray) = locked(context) { db ->
         db.inTransaction {
             requireActiveLocked(context, db, run)
-            val size = db.rawQuery("SELECT COUNT(*) FROM harness_event WHERE session_id = ?", arrayOf(run.sessionId))
-                .use { cursor -> check(cursor.moveToFirst()); cursor.getInt(0) }
-            if (size != expectedSize) throw CancellationException("会话历史已变化")
+            if (nextEventIndexLocked(db, run.sessionId) != expectedSize) throw CancellationException("会话历史已变化")
             for (index in 0 until events.length()) appendLocked(db, run.sessionId, run.id, events.getJSONObject(index))
         }
     }
@@ -482,7 +544,16 @@ internal object SessionStore {
     }
 
     fun appendLocked(db: SQLiteDatabase, session: String, run: String, event: JSONObject) {
-        db.execSQL("INSERT INTO harness_event(session_id, run_id, payload) VALUES (?, ?, ?)", arrayOf(session, run, JSONObject(event.toString()).apply { if (!has("at")) put("at", System.currentTimeMillis()) }.toString()))
+        val index = nextEventIndexLocked(db, session)
+        val replacement = event.optJSONObject("surface_replace")
+        val contextOrder = index.takeUnless {
+            replacement != null || event.has("compaction") || event.has("skill_catalog") ||
+                event.has("model_request_attempt") || event.has("turn_end")
+        }
+        val payload = JSONObject(event.toString()).apply { if (!has("at")) put("at", System.currentTimeMillis()) }
+        db.execSQL("INSERT INTO harness_event(session_id, run_id, payload, session_index, context_order) VALUES (?, ?, ?, ?, ?)",
+            arrayOf<Any?>(session, run, payload.toString(), index, contextOrder))
+        if (replacement != null) db.replaceModelEvents(session, index, replacement)
         ConversationVectors.changes.value++
     }
 
@@ -501,10 +572,15 @@ internal object SessionStore {
         return ToolResult(JSONObject().put("status", "awaiting_user").put("changes", summary), RunState.WAITING_USER)
     }
 
-    fun eventsLocked(db: SQLiteDatabase, session: String): JSONArray = db.rawQuery(
-        "SELECT position, payload, run_id FROM harness_event WHERE session_id = ? ORDER BY position", arrayOf(session)
-    ).use { cursor -> JSONArray().apply { while (cursor.moveToNext()) put(JSONObject(cursor.getString(1))
-        .put("journal_position", cursor.getLong(0)).put("journal_run_id", cursor.getString(2))) } }
+    fun eventsLocked(db: SQLiteDatabase, session: String): JSONArray = eventsFromLocked(db, session, 0)
+
+    private fun eventsFromLocked(db: SQLiteDatabase, session: String, start: Long): JSONArray = db.rawQuery(
+        "SELECT position, payload, run_id FROM harness_event WHERE session_id=? AND position>=? ORDER BY position",
+        arrayOf(session, start.toString()),
+    ).use { cursor -> JSONArray().apply { while (cursor.moveToNext()) put(cursor.journalEvent()) } }
+
+    private fun android.database.Cursor.journalEvent() = JSONObject(getString(1))
+        .put("journal_position", getLong(0)).put("journal_run_id", getString(2))
 
     private const val CHAT_SOURCE = "coalesce(json_extract(details, '$.harnessSessionId'), '') <> ''"
 
