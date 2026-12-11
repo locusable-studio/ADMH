@@ -38,9 +38,12 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabe
             },
         )
         if (editor.provider == AiProvider.CUSTOM) {
+            val endpointSuffix = "/${profile.endpointPath}"
+            val hasEndpointSuffix = editor.baseUrl.trim().trimEnd('/').endsWith(endpointSuffix)
             com.locusable.admh.ui.components.AppTextField(value = editor.baseUrl, onValueChange = { editor.edit(url = it) },
                 label = { Text(appText(R.string.ai_base_url)) }, singleLine = true, enabled = enabled,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                suffix = if (hasEndpointSuffix) null else ({ Text(endpointSuffix) }),
                 modifier = Modifier.fillMaxWidth())
         }
         com.locusable.admh.ui.components.AppTextField(value = editor.model, onValueChange = { editor.edit(name = it) },
