@@ -288,7 +288,8 @@ internal class CardWorkspace(private val context: Context) {
             .put("note_ids", JSONArray()).put("snapshots", JSONArray(snapshots)))
     }
 
-    fun apply(db: SQLiteDatabase, run: AgentRun, call: ToolCall, plan: JSONObject, approved: Boolean = false): ToolResult {
+    fun apply(db: SQLiteDatabase, run: AgentRun, call: ToolCall, plan: JSONObject, approved: Boolean = false,
+        authorizedAppend: NoteAppend? = null): ToolResult {
         applied(db, run, plan.getString("key"), plan.getString("request"))?.let { return it }
         val snapshots = plan.getJSONArray("snapshots")
         val topicChanges = (0 until snapshots.length()).map(snapshots::getJSONObject).filter { it.optString("kind") == "topic" }
@@ -317,7 +318,10 @@ internal class CardWorkspace(private val context: Context) {
             return ChatToolPolicy.dangerousOperationDenied()
         if (!approved) {
             if (!AgentExecutionPreferences.isAutomatic(context)) return propose(db, run, call, plan)
-            if (!hasAutomaticScope(db, run, call, plan, topicChanges)) return ChatToolPolicy.unverifiedWriteDenied()
+            val appendAllowed = authorizedAppend != null && priorRequests(db, run).isEmpty() &&
+                appendChange(call)?.let { noteAppend(db, plan, it) } == authorizedAppend
+            if (!appendAllowed && !hasAutomaticScope(db, run, call, plan, topicChanges))
+                return ChatToolPolicy.unverifiedWriteDenied()
         }
         val records = linkedMapOf<String, JSONObject>()
         val topicResults = if (topicChanges.isNotEmpty()) topicChanges.map { TopicChanges.apply(db, it) } else {
@@ -355,6 +359,40 @@ internal class CardWorkspace(private val context: Context) {
                 if (reminderTime != null) put("reminderTime", reminderTime).put("notifications_allowed", true)
             }
             .put("message", "变更已持久化；同一key重试不会重复写入，可通过change_id撤销。"))
+    }
+
+    data class NoteAppend(val id: String, val revision: Int, val title: String, val text: String)
+
+    fun automaticAppendCandidate(db: SQLiteDatabase, run: AgentRun, call: ToolCall): NoteAppend? {
+        if (!AgentExecutionPreferences.isAutomatic(context)) return null
+        val change = appendChange(call) ?: return null
+        if (priorRequests(db, run).isNotEmpty()) return null
+        return noteAppend(db, plan(db, run, call, emptyMap()), change)
+    }
+
+    private fun appendChange(call: ToolCall): JSONObject? {
+        if (call.name != "apply_changes") return null
+        val rows = call.arguments.getJSONArray("changes")
+        if (rows.length() != 1) return null
+        val change = rows.getJSONObject(0)
+        return change.takeIf {
+            it.optString("operation") == "edit" && it.optJSONArray("edits")?.length() == 1 &&
+                it.keys().asSequence().all { field -> field in setOf("operation", "id", "revision", "edits", "memory_sources") }
+        }
+    }
+
+    private fun noteAppend(db: SQLiteDatabase, plan: JSONObject, change: JSONObject): NoteAppend? {
+        val snapshot = plan.optJSONArray("snapshots")?.getJSONObject(0) ?: return null
+        val id = change.getString("id")
+        val before = checkNotNull(RecordStorage.entry(snapshot.getJSONObject("before"), id))
+        val title = before.optString("title")
+        if (before.optString("category") != "note" || title.isBlank() || title !in noteAliases(db, id)) return null
+        val after = checkNotNull(RecordStorage.entry(snapshot.getJSONObject("after"), id))
+        val original = checkNotNull(RecordStorage.read(context, id, snapshot.getJSONObject("before"))).text
+        val updated = after.getString("text")
+        if (!updated.startsWith(original + '\n')) return null
+        val text = updated.substring(original.length).trimStart('\n')
+        return text.takeIf(String::isNotBlank)?.let { NoteAppend(id, change.getInt("revision"), title, it) }
     }
 
     private fun hasAutomaticScope(db: SQLiteDatabase, run: AgentRun, call: ToolCall, plan: JSONObject,

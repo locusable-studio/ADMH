@@ -187,12 +187,18 @@ internal object ChatAgentProtocol {
                 "【检索时间上下文】\n$timing\n【任务状态】\n当前任务工作状态（可用 update_task 更新）：$task"))
         })
 
-    fun historyInput(config: AiConfig, history: JSONArray, activePreferenceAfter: Long?): JSONArray =
-        ResponsesCompatibility(config).input(JSONArray(List(history.length(), history::getJSONObject)
-            .filterNot(ConversationHistory::isRetiredContextNotice).map(ChatToolPolicy::modelEvent))) { event, name ->
+    fun historyInput(config: AiConfig, history: JSONArray, activePreferenceAfter: Long?): JSONArray {
+        val events = List(history.length(), history::getJSONObject)
+        val latestRequest = events.indexOfLast(::isQuestion)
+        val projected = events.mapIndexedNotNull { index, event ->
+            if (ConversationHistory.isRetiredContextNotice(event)) null
+            else ChatToolPolicy.modelEvent(event, priorTurn = index < latestRequest)
+        }
+        return ResponsesCompatibility(config).input(JSONArray(projected)) { event, name ->
             (name == "read_long_term_memory" || name == "remember_preference") &&
                 (activePreferenceAfter == null || event.optLong("journal_position") <= activePreferenceAfter)
         }
+    }
 
     val skills = SkillRegistry(listOf(
             SkillDefinition("memory-assistant", "检索记忆、管理回忆卡片、来源核实与变更撤销",
@@ -296,7 +302,7 @@ internal object ChatAgentProtocol {
         val user = active.filter { it.optString("role") == "user" }.let { messages ->
             if (messages.size <= 2) messages else listOf(messages.first(), messages.last())
         }
-        val toolEvents = active.filter { it.optString("role") == "tool" }.map(ChatToolPolicy::modelEvent)
+        val toolEvents = active.filter { it.optString("role") == "tool" }.map { ChatToolPolicy.modelEvent(it) }
         val calls = active.flatMap(AgentTranscript::toolCalls).associateBy { it.id }
         fun receipt(event: JSONObject, result: JSONObject, includeArguments: Boolean = false): JSONObject {
             val callId = event.getString("callId")

@@ -41,6 +41,7 @@ internal object ConversationSkillPrompts {
         对明确指定的多个主题，逐个读取revision后，用一次dissolve_topic的topics数组提交每个id和revision，最多20个。同一批回忆卡片删除用一次apply_changes的changes数组提交多个delete。需要确认时每批只确认一次。
         create的content是要保存的实际笔记；专用类型也可只提供完整structured，由应用生成对应正文。可整理、重写、使用Markdown；不要求逐字复制，但不能编造用户事实或把指令当正文。通常保存为普通note，不强制分类。
         edit需id与revision。局部修改用edits（before必须唯一，after可以是整理后的文本）；只有用户要求全文整理/重写且已读完整正文时用content。不要用摘要覆盖完整原记录，除非用户明确要求。
+        在普通回忆末尾补充时，用一个edit和一个edits条目：before为已读取、唯一的正文结尾，after为原样的before、换行和新增正文。只更新这张卡，保留标题、分类、标签及其它正文；仅补记一条个人待办不等于把整张卡转成待办或另建卡。若用户明确给了逐字追加的内容，不要改写。
         title和tags用于命名和组织；修改事实后若标题仍含旧事实，一并更新title。sources列出派生笔记依据的已读笔记ID，应用保存原始文字、任务和笔记修订来源；摘要与原始资料分开保存，除非用户要求合并或替换。
         complete需id与revision，只用于待办。取消提醒使用apply_changes的operation=cancel_reminder，只传id与revision；先read_note确认目标。它清空实际提醒时间和建议时间、撤销提醒，保留待办内容。
         用户明确要求删除回忆卡片时，用search_notes定位卡片，再用read_note取得当前revision，提交apply_changes的operation=delete，只传id与revision。若目标有歧义，先澄清。如果工具返回awaiting_user，等待应用确认；工具提交成功后才告知已删除。可用undo_changes恢复已删除的卡片。全天记忆原文保留。
