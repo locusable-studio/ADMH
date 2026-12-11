@@ -2384,6 +2384,38 @@ class ChatAgentReplayTest {
         }))
     }
 
+    @Test fun streamedReasoningSummaryIsSavedWithoutEnablingAPreference() = runBlocking {
+        val turn = input("你好！")
+        val summary = "这是一句问候。"
+        val reply = "你好！"
+        val delta = JSONObject().put("type", "response.reasoning_summary_text.delta").put("delta", summary)
+        val completed = JSONObject().put("type", "response.completed").put("response", JSONObject(text(reply)))
+        val agent = ChatAgent(context, turn, config, ready = { true }, requestStreaming = { _, _, body, reasoning, output ->
+            assertEquals("auto", body.getJSONObject("reasoning").getString("summary"))
+            com.locusable.admh.ai.ResponsesStream.read("data: $delta\n\ndata: $completed\n\n".byteInputStream(), {}, output,
+                onReasoning = reasoning)
+        })
+        assertEquals(RunState.COMPLETED, agent.run())
+        SessionStore.locked(context) { db ->
+            val end = objects(SessionStore.eventsLocked(db, turn.agentSessionId)).single { it.optString("endReason") == "completed" }
+            assertEquals(summary, end.getString("reasoningSummary"))
+            assertEquals(reply, end.getString("content"))
+        }
+    }
+
+    @Test fun aProviderWithoutReasoningSummarySupportCanStillReply() = runBlocking {
+        assertEquals(RunState.COMPLETED, replay(input("你好！"),
+            { body ->
+                assertEquals("auto", body.getJSONObject("reasoning").getString("summary"))
+                throw AiHttpException(400, "Reasoning summary is not supported")
+            },
+            { body ->
+                assertFalse(body.has("reasoning"))
+                text("你好！")
+            },
+        ))
+    }
+
     @Test fun streamedOutputLimitKeepsPartialTextButNeverExecutesUnfinishedCalls() = runBlocking {
         val turn = input("保存一条笔记，并汇报结果。")
         val partial = "已经整理出笔记的草稿。"

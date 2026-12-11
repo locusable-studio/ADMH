@@ -14,8 +14,6 @@ import androidx.compose.ui.platform.LocalContext
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.settings.ChatHapticsPreferences
-import com.locusable.admh.data.settings.ChatReasoningPreferences
-import com.locusable.admh.data.settings.HIDE_SHORT_MEMORIES
 import com.locusable.admh.data.settings.SHOW_AUDIO_TAGS
 import com.locusable.admh.data.settings.memoryDisplayPreferences
 import com.locusable.admh.data.settings.rememberShowAudioTags
@@ -24,7 +22,6 @@ import com.locusable.admh.data.settings.rememberShowAudioTags
 internal fun UsagePreferences() {
     val context = LocalContext.current
     val showAudioTags = rememberShowAudioTags()
-    val chatReasoning = ChatReasoningPreferences.rememberEnabled()
     var chatHaptics by remember(context) { mutableStateOf(ChatHapticsPreferences.enabled(context)) }
     val automaticReminders = com.locusable.admh.data.settings.AutomaticReminderPreferences.rememberEnabled()
     Column {
@@ -35,14 +32,9 @@ internal fun UsagePreferences() {
             OptionSwitch(appText(R.string.show_audio_tags), appText(R.string.show_audio_tags_hint), showAudioTags) {
                 memoryDisplayPreferences(context).edit().putBoolean(SHOW_AUDIO_TAGS, it).apply()
             }
-            OptionSwitch(appText(R.string.memory_short_filter), appText(R.string.memory_short_filter_hint),
-                HIDE_SHORT_MEMORIES, enabled = false) {}
             OptionSwitch(appText(R.string.chat_haptics), appText(R.string.chat_haptics_hint), chatHaptics) {
                 ChatHapticsPreferences.setEnabled(context, it)
                 chatHaptics = it
-            }
-            OptionSwitch(appText(R.string.chat_show_reasoning), appText(R.string.chat_show_reasoning_hint), chatReasoning) {
-                ChatReasoningPreferences.setEnabled(context, it)
             }
             OptionSwitch(appText(R.string.automatic_reminders), appText(R.string.automatic_reminders_hint), automaticReminders) {
                 com.locusable.admh.data.settings.AutomaticReminderPreferences.setEnabled(context, it)

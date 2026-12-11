@@ -363,14 +363,10 @@
     <string name="chat_send">Send</string>
     <string name="chat_saving">Sending…</string>
     <string name="chat_send_failed">Could not send. Your text is still here.</string>
-    <string name="memory_short_filter">Hide short entries</string>
-    <string name="memory_short_filter_hint">Hide single or repeated characters, single words in English, Russian, French and similar languages, and Japanese or Korean entries of up to two characters, excluding punctuation</string>
     <string name="capture_on">On</string>
     <string name="capture_off">Off</string>
     <string name="capture_permissions_hint">Allow %1$s in Settings → Permissions.</string>
     <string name="chat_haptics">Haptic feedback</string>
-    <string name="chat_show_reasoning">Show thinking process</string>
-    <string name="chat_show_reasoning_hint">Show a reasoning summary when the model provides one.</string>
     <string name="chat_thinking_process">Thinking process</string>
     <string name="chat_haptics_hint">Vibrate when you send a message and when the assistant finishes replying.</string>
     <string name="todo_confirm_reminder">Confirm reminder</string>

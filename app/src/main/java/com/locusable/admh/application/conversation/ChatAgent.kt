@@ -21,7 +21,6 @@ import com.locusable.admh.ai.AiHttpException
 import com.locusable.admh.ai.ResponsesClient
 import com.locusable.admh.ai.ResponsesOutput
 import com.locusable.admh.ai.ResponsesCompatibility
-import com.locusable.admh.data.settings.ChatReasoningPreferences
 import com.locusable.admh.data.settings.AgentExecutionPreferences
 import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.application.card.CardQueryMetadata
@@ -209,7 +208,7 @@ internal class ChatAgent(
                                 turn.put("endReason", "recall_loop")
                             }
                             turn.put("requestContext", acceptedContext)
-                            if (request != null && ChatReasoningPreferences.enabled(context)) {
+                            if (request != null) {
                                 reasoningSummary = joinReasoning(ResponsesOutput.reasoningSummary(turn.getJSONArray("items")))
                             }
                         }
@@ -233,7 +232,7 @@ internal class ChatAgent(
                     !ready() -> appText(R.string.chat_ai_setup_required)
                     else -> appText(R.string.chat_request_failed, ResponsesClient.userMessage(error))
                 }
-                SessionStore.fail(context, run, statusReason, savedReasoning(), retryable = !contextLimit)
+                SessionStore.fail(context, run, statusReason, reasoningSummary, retryable = !contextLimit)
             }
         } finally {
             stream?.close()
@@ -245,22 +244,20 @@ internal class ChatAgent(
         listOf(reasoningSummary, text).filter(String::isNotBlank).joinToString("\n\n").take(12_000)
 
     private suspend fun requestWithOptionalReasoning(body: JSONObject): String {
-        val showReasoning = ChatReasoningPreferences.enabled(context)
-        val includeSummary = showReasoning && !reasoningUnsupported && body.has("include")
-        suspend fun complete(payload: JSONObject, streamReasoning: Boolean) =
-            request?.invoke(config, AiProfile.GENERAL, payload) ?: requestWithPreview(payload, streamReasoning)
-        if (!includeSummary) return complete(body, showReasoning)
+        suspend fun complete(payload: JSONObject) =
+            request?.invoke(config, AiProfile.GENERAL, payload) ?: requestWithPreview(payload)
+        if (reasoningUnsupported || !body.has("include")) return complete(body)
         val withSummary = JSONObject(body.toString()).put("reasoning", JSONObject().put("summary", "auto"))
         return try {
-            complete(withSummary, true)
+            complete(withSummary)
         } catch (error: AiHttpException) {
             if (error.status != 400 || error.code == "context_length_exceeded") throw error
             reasoningUnsupported = true
-            complete(body, showReasoning)
+            complete(body)
         }
     }
 
-    private suspend fun requestWithPreview(body: JSONObject, streamReasoning: Boolean): String {
+    private suspend fun requestWithPreview(body: JSONObject): String {
         val currentStream = previewStream()
         val preview = StringBuilder()
         val summaryParts = linkedMapOf<Pair<Int, Int>, StringBuilder>()
@@ -273,19 +270,16 @@ internal class ChatAgent(
                 currentStream.publish(preview.toString(), joinReasoning(streamedSummary()), toolSteps.toList())
             }
         }
-        val onReasoning: ((JSONObject) -> Unit)? = if (streamReasoning) { event ->
+        return requestStreaming(config, AiProfile.GENERAL, body, { event ->
             val key = event.optInt("output_index") to event.optInt("summary_index", event.optInt("content_index"))
             summaryParts.getOrPut(key, ::StringBuilder).append(event.getString("delta"))
             publish()
-        } else null
-        return requestStreaming(config, AiProfile.GENERAL, body, onReasoning) { delta ->
+        }) { delta ->
             preview.append(delta)
             publish()
         }.also { response ->
-            if (streamReasoning) {
-                val completed = ResponsesOutput.reasoningSummary(JSONObject(response).getJSONArray("output"))
-                reasoningSummary = joinReasoning(completed.ifBlank { streamedSummary() })
-            }
+            val completed = ResponsesOutput.reasoningSummary(JSONObject(response).getJSONArray("output"))
+            reasoningSummary = joinReasoning(completed.ifBlank { streamedSummary() })
             currentStream.publish(preview.toString(), reasoningSummary, toolSteps.toList())
         }
     }
@@ -304,15 +298,13 @@ internal class ChatAgent(
         turn.put("responseRoute", ResponsesCompatibility(config).route)
         val reason = turn.optString("endReason")
         if (reason.isEmpty()) return AcceptedStep.Execute(SessionStore.accept(context, run, turn))
-        return AcceptedStep.Ended(SessionStore.settleResponse(context, run, turn, savedReasoning()))
+        return AcceptedStep.Ended(SessionStore.settleResponse(context, run, turn, reasoningSummary))
     }
-    override suspend fun pause(reason: String) = SessionStore.pause(context, source, appText(R.string.chat_interrupted), savedReasoning())
-
-    private fun savedReasoning() = reasoningSummary.takeIf { ChatReasoningPreferences.enabled(context) }.orEmpty()
+    override suspend fun pause(reason: String) = SessionStore.pause(context, source, appText(R.string.chat_interrupted), reasoningSummary)
 
     private fun automaticClarificationStop() = ToolResult(
         JSONObject().put("status", "cancelled").put("reason", "missing_information"),
-        RunState.CANCELLED, statusReason = "missing_information", reasoningSummary = savedReasoning())
+        RunState.CANCELLED, statusReason = "missing_information", reasoningSummary = reasoningSummary)
 
     override suspend fun execute(call: ToolCall): RunState {
         val advertised = SessionStore.toolStep(context, run, call) ?: return RunState.RUNNING
@@ -592,7 +584,7 @@ internal class ChatAgent(
                             if (call.name in QueryWindow.searchTools && !(call.name == "recall_conversation" && call.arguments.optLong("event_position") > 0)) currentWindow = queryWindow
                         }
                     }.let { result ->
-                        if (result.state == RunState.RUNNING) result else result.copy(reasoningSummary = savedReasoning())
+                        if (result.state == RunState.RUNNING) result else result.copy(reasoningSummary = reasoningSummary)
                     }
                 }
             }

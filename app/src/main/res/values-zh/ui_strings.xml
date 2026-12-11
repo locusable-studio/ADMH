@@ -363,14 +363,10 @@
     <string name="chat_send">发送</string>
     <string name="chat_saving">正在发送…</string>
     <string name="chat_send_failed">发送失败，输入内容已保留。</string>
-    <string name="memory_short_filter">短句屏蔽</string>
-    <string name="memory_short_filter_hint">隐藏单字、同字重复、英语/俄语/法语等语言的单个词及两字以内的日语和韩语记录，标点不计</string>
     <string name="capture_on">开启</string>
     <string name="capture_off">关闭</string>
     <string name="capture_permissions_hint">请在权限设置中授权：%1$s</string>
     <string name="chat_haptics">触感反馈</string>
-    <string name="chat_show_reasoning">展示思考过程</string>
-    <string name="chat_show_reasoning_hint">在对话中显示模型提供的思考摘要。</string>
     <string name="chat_thinking_process">思考过程</string>
     <string name="chat_haptics_hint">发送消息和助手回复完成时震动。</string>
     <string name="todo_confirm_reminder">确认提醒</string>
