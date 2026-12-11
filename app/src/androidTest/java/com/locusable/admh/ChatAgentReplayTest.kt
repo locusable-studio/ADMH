@@ -13,7 +13,12 @@ import com.locusable.admh.agent.ContextTokens
 import com.locusable.admh.agent.RunState
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.AiHttpException
+import com.locusable.admh.ai.AiProfile
+import com.locusable.admh.ai.AiProvider
+import com.locusable.admh.ai.AiSettings
+import com.locusable.admh.ai.ResponsesClient
 import com.locusable.admh.ai.ResponsesCompatibility
+import com.locusable.admh.ai.sameServiceOrigin
 import com.locusable.admh.application.agent.SessionCompaction
 import com.locusable.admh.application.conversation.ChatAgent
 import com.locusable.admh.application.conversation.ChatAgentProtocol
@@ -1529,6 +1534,124 @@ class ChatAgentReplayTest {
         assertEquals(32_000, AiConfig(model = "unlisted-model").chatContextWindow())
     }
 
+    @Test fun customEndpointUsesResponsesWithoutPresetReasoning() = runBlocking {
+        val baseUrl = "https://example.invalid/gateway/v1"
+        val custom = AiConfig(baseUrl = "$baseUrl/", apiKey = "test-key", model = "model-a")
+        assertEquals(AiProvider.CUSTOM, custom.provider)
+        custom.validate()
+        assertEquals("$baseUrl/responses", custom.endpoint())
+        assertEquals(custom.endpoint(), AiConfig(baseUrl = "$baseUrl/responses").endpoint())
+        assertThrows(IllegalArgumentException::class.java) { AiConfig(baseUrl = "http://example.invalid/v1").endpoint() }
+
+        assertTrue(sameServiceOrigin(baseUrl, "https://EXAMPLE.invalid:443/other/v1"))
+        assertFalse(sameServiceOrigin(baseUrl, "https://example.invalid:8443/v1"))
+        assertFalse(sameServiceOrigin(baseUrl, "https://other.example.invalid/v1"))
+        assertFalse(sameServiceOrigin(baseUrl, "http://example.invalid/v1"))
+        assertEquals(RunState.COMPLETED, replay(input("你好！"), { body ->
+            assertFalse(body.has("reasoning"))
+            assertFalse(body.has("include"))
+            assertFalse(body.getBoolean("store"))
+            text("你好！")
+        }, model = custom))
+        for (preset in listOf(config, AiConfig(baseUrl = AiProvider.DEEPSEEK.baseUrl, model = config.model))) {
+            assertEquals(RunState.COMPLETED, replay(input("继续。"), { body ->
+                val reasoning = body.getJSONObject("reasoning")
+                assertFalse(reasoning.has("effort"))
+                assertEquals("auto", reasoning.getString("summary"))
+                assertTrue(body.has("include"))
+                text("好的。")
+            }, model = preset))
+            assertFalse(ResponsesClient.testRequest(preset).has("reasoning"))
+        }
+    }
+
+    @Test fun customVerificationReplaysOnlyTheSyntheticToolCallAndItsResult() {
+        val probe = ResponsesClient.testRequest(AiConfig(model = " example-model "))
+        val response = JSONObject(tool("call_probe", "connection_test", JSONObject().put("ok", true)))
+        response.getJSONArray("output").put(JSONObject().put("type", "reasoning").put("id", "rs_probe"))
+        val continuation = ResponsesClient.testContinuation(probe, response.toString())
+        assertEquals("example-model", continuation.getString("model"))
+        assertEquals("none", continuation.getString("tool_choice"))
+        assertFalse(continuation.has("reasoning"))
+        assertFalse(continuation.has("include"))
+        assertFalse(continuation.getBoolean("store"))
+        val items = objects(continuation.getJSONArray("input"))
+        assertEquals(3, items.size)
+        assertEquals("user", items[0].getString("role"))
+        assertEquals("function_call", items[1].getString("type"))
+        assertEquals("function_call_output", items[2].getString("type"))
+        assertEquals("call_probe", items[2].getString("call_id"))
+        assertEquals(items[1].getString("call_id"), items[2].getString("call_id"))
+        assertTrue(JSONObject(items[2].getString("output")).getBoolean("ok"))
+        assertEquals(1, probe.getJSONArray("input").length())
+    }
+
+    @Test fun customSettingsStaySeparateEvenWhenTheUrlMatchesAPreset() = runBlocking {
+        val isolated = object : ContextWrapper(context) { override fun getNoBackupFilesDir() = root }
+        val openAi = AiConfig(apiKey = "preset-test-key", model = "preset-model", verified = true)
+        val custom = AiConfig(openAi.baseUrl, "custom-test-key", "custom-model", false, AiProvider.CUSTOM, "test-scope")
+        AiSettings.save(isolated, openAi)
+        AiSettings.save(isolated, custom)
+        assertEquals(AiProvider.CUSTOM, AiSettings.load(isolated).provider)
+
+        val preset = AiSettings.loadProvider(isolated, AiProfile.GENERAL, AiProvider.OPENAI)
+        assertEquals(openAi.model, preset.model)
+        assertEquals(openAi.apiKey, preset.apiKey)
+        assertTrue(preset.verified)
+        AiSettings.save(isolated, preset)
+        val restored = AiSettings.loadProvider(isolated, AiProfile.GENERAL, AiProvider.CUSTOM)
+        assertEquals(custom.provider, restored.provider)
+        assertEquals(custom.baseUrl, restored.baseUrl)
+        assertEquals(custom.model, restored.model)
+        assertEquals(custom.apiKey, restored.apiKey)
+        assertEquals(custom.credentialScope, restored.credentialScope)
+        assertFalse(restored.verified)
+    }
+
+    @Test fun switchingToACustomRouteDropsNativeReasoningWithoutChangingTheSavedTurn() {
+        val source = ResponsesCompatibility(config)
+        val reasoning = JSONObject().put("type", "reasoning").put("id", "rs_original")
+            .put("summary", JSONArray().put(JSONObject().put("type", "summary_text").put("text", "visible reasoning")))
+            .put("encrypted_content", "native reasoning")
+        val call = JSONObject().put("type", "function_call").put("id", "fc_original")
+            .put("call_id", "call_original").put("name", "lookup").put("arguments", "{}")
+        val items = JSONObject(text("portable reply")).getJSONArray("output").put(reasoning).put(call)
+        val history = JSONArray().put(JSONObject().put("role", "assistant")
+            .put("responseRoute", source.route).put("responseItems", items))
+            .put(JSONObject().put("role", "tool").put("callId", "call_original")
+                .put("tool", "lookup").put("content", "{}"))
+        val original = source.input(history).toString()
+        val custom = AiConfig(baseUrl = "https://example.invalid/v1", model = config.model)
+        val portable = objects(ResponsesCompatibility(custom).input(history))
+        assertFalse(portable.any { it.optString("type") == "reasoning" || it.has("id") })
+        assertTrue(portable.any { it.optString("content") == "portable reply" })
+        assertEquals(listOf("function_call", "function_call_output"),
+            portable.filter { it.optString("call_id") == "call_original" }.map { it.getString("type") })
+        assertTrue(original.contains("native reasoning"))
+        assertEquals(original, source.input(history).toString())
+    }
+
+    @Test fun customReplayKeepsOnlyUsableReasoningAndNeverCrossesCredentials() {
+        val baseUrl = "https://example.invalid/v1"
+        val first = ResponsesCompatibility(AiConfig(baseUrl, "test-key-a", "same-model", true, AiProvider.CUSTOM, "scope-a"))
+        val second = ResponsesCompatibility(AiConfig(baseUrl, "test-key-b", "same-model", true, AiProvider.CUSTOM, "scope-b"))
+        val output = JSONObject(text("portable reply")).getJSONArray("output")
+            .put(JSONObject().put("type", "reasoning").put("id", "rs_display_only"))
+            .put(JSONObject().put("type", "reasoning").put("id", "rs_native").put("encrypted_content", "opaque"))
+            .put(functionItem("call_lookup", "lookup", JSONObject()))
+        val history = JSONArray().put(JSONObject().put("role", "assistant")
+            .put("responseRoute", first.route).put("responseItems", output))
+            .put(JSONObject().put("role", "tool").put("callId", "call_lookup").put("tool", "lookup").put("content", "{}"))
+        val native = objects(first.input(history))
+        assertEquals("rs_native", native.single { it.optString("type") == "reasoning" }.getString("id"))
+        val switched = objects(second.input(history))
+        assertFalse(switched.any { it.optString("type") == "reasoning" || it.has("id") })
+        assertTrue(switched.any { it.optString("content") == "portable reply" })
+        assertEquals(listOf("function_call", "function_call_output"),
+            switched.filter { it.optString("call_id") == "call_lookup" }.map { it.getString("type") })
+        assertEquals(native.map(JSONObject::toString), objects(first.input(history)).map(JSONObject::toString))
+    }
+
     @Test fun chatHistorySoftLimitCompactsOlderExchangesAndKeepsOriginalsRecallable() = runBlocking {
         val padding = ContextTokens.take("甲乙丙丁戊己庚辛壬癸".repeat(600), 3_100)
         val original = "最早的可核对原文：$padding"
@@ -2389,10 +2512,12 @@ class ChatAgentReplayTest {
         val summary = "这是一句问候。"
         val reply = "你好！"
         val delta = JSONObject().put("type", "response.reasoning_summary_text.delta").put("delta", summary)
+        val malformed = JSONObject().put("type", "response.reasoning_text.delta")
+        val textDelta = JSONObject().put("type", "response.output_text.delta").put("delta", reply)
         val completed = JSONObject().put("type", "response.completed").put("response", JSONObject(text(reply)))
         val agent = ChatAgent(context, turn, config, ready = { true }, requestStreaming = { _, _, body, reasoning, output ->
             assertEquals("auto", body.getJSONObject("reasoning").getString("summary"))
-            com.locusable.admh.ai.ResponsesStream.read("data: $delta\n\ndata: $completed\n\n".byteInputStream(), {}, output,
+            com.locusable.admh.ai.ResponsesStream.read("data: $malformed\n\ndata: $delta\n\ndata: $textDelta\n\ndata: $completed\n\n".byteInputStream(), {}, output,
                 onReasoning = reasoning)
         })
         assertEquals(RunState.COMPLETED, agent.run())

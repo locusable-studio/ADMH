@@ -203,8 +203,8 @@
     <string name="config_load_error">Could not load configuration. Enter it again.</string>
     <string name="autosave_error">Could not save automatically. Enter it again.</string>
     <string name="verifying">Verifying</string>
-    <string name="ai_provider">Provider</string>
-    <string name="ai_previous_provider">Existing custom provider</string>
+    <string name="ai_custom_provider">Custom</string>
+    <string name="ai_base_url">Base URL</string>
     <string name="model_name">Model name</string>
     <string name="api_key">API key</string>
     <string name="continue_action">Continue</string>

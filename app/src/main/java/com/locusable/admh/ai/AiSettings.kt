@@ -74,11 +74,15 @@ object AiSettings {
         return JSONObject(String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8))
     }
 
-    private fun JSONObject.config() =
-        AiConfig(getString("baseUrl"), getString("apiKey"), getString("model"), optBoolean("verified", false))
+    private fun JSONObject.config(): AiConfig {
+        val baseUrl = getString("baseUrl")
+        val provider = AiProvider.entries.firstOrNull { it.name == optString("provider") } ?: AiProvider.fromBaseUrl(baseUrl)
+        return AiConfig(baseUrl, getString("apiKey"), getString("model"), optBoolean("verified", false), provider, optString("credentialScope"))
+    }
 
     private fun AiConfig.toJson() = JSONObject()
-        .put("baseUrl", baseUrl).put("apiKey", apiKey).put("model", model).put("verified", verified)
+        .put("baseUrl", baseUrl).put("apiKey", apiKey).put("model", model).put("verified", verified).put("provider", provider.name)
+        .put("credentialScope", credentialScope)
 
     suspend fun load(context: Context, profile: AiProfile = AiProfile.GENERAL): AiConfig = withContext(Dispatchers.IO) {
         synchronized(lock) {
@@ -92,7 +96,7 @@ object AiSettings {
             synchronized(lock) {
                 val saved = read(AtomicFile(File(context.noBackupFilesDir, profile.fileName)))
                 saved?.optJSONObject("providers")?.optJSONObject(provider.name)?.config()
-                    ?: AiConfig(baseUrl = provider.baseUrl)
+                    ?: AiConfig(provider.baseUrl, "", "", false, provider)
             }
         }
 
@@ -101,10 +105,8 @@ object AiSettings {
             val file = AtomicFile(File(context.noBackupFilesDir, profile.fileName))
             val existing = read(file)
             val providers = existing?.optJSONObject("providers") ?: JSONObject()
-            existing?.config()?.let { previous ->
-                AiProvider.from(previous)?.let { providers.put(it.name, previous.toJson()) }
-            }
-            AiProvider.from(config)?.let { providers.put(it.name, config.toJson()) }
+            existing?.config()?.let { previous -> providers.put(previous.provider.name, previous.toJson()) }
+            providers.put(config.provider.name, config.toJson())
             val json = config.toJson().put("providers", providers)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key())

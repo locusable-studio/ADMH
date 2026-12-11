@@ -11,6 +11,7 @@ import com.locusable.admh.agent.ContextTokens
 import com.locusable.admh.data.session.ConversationHistory
 import com.locusable.admh.ai.AiConfig
 import com.locusable.admh.ai.ResponsesOutput
+import com.locusable.admh.ai.reasoningInclude
 import com.locusable.admh.application.intake.IntakeMemoryExtractionTool
 import com.locusable.admh.domain.query.QueryWindow
 import com.locusable.admh.skill.SkillRegistry
@@ -172,7 +173,7 @@ internal object ChatAgentProtocol {
         .put("tools", if (finalAnswer || recallAnswer) JSONArray() else advertisedTools)
         .put("tool_choice", if (finalAnswer || recallAnswer) "none" else "auto")
         .apply { if (!finalAnswer && !recallAnswer) put("parallel_tool_calls", false) }
-        .put("include", JSONArray().put("reasoning.encrypted_content"))
+        .put("include", config.reasoningInclude())
         .put("instructions", if (recallAnswer) "${com.locusable.admh.AppLanguage.generationInstructions()}\n$recallAnswerInstruction"
             else AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(),
                 if (finalAnswer) "" else skillCatalog(loadedSkills),

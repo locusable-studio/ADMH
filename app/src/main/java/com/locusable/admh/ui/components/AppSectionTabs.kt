@@ -27,14 +27,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun AppSectionTabs(labels: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit) {
+internal fun AppSectionTabs(labels: List<String>, selectedIndex: Int, enabled: Boolean = true, onSelect: (Int) -> Unit) {
     Column {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             labels.forEachIndexed { index, label ->
-                SectionTab(label, index == selectedIndex) { onSelect(index) }
+                SectionTab(label, index == selectedIndex, enabled) { onSelect(index) }
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -42,11 +42,11 @@ internal fun AppSectionTabs(labels: List<String>, selectedIndex: Int, onSelect: 
 }
 
 @Composable
-private fun SectionTab(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun SectionTab(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(
         Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).clip(AppShapes.control)
-            .selectable(selected, role = Role.Tab, onClick = onClick),
+            .selectable(selected, enabled = enabled, role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(

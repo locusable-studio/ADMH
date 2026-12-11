@@ -204,8 +204,8 @@
     <string name="config_load_error">无法读取配置，请重新填写</string>
     <string name="autosave_error">自动保存失败，请重新输入</string>
     <string name="verifying">正在验证</string>
-    <string name="ai_provider">服务商</string>
-    <string name="ai_previous_provider">现有自定义服务商</string>
+    <string name="ai_custom_provider">自定义</string>
+    <string name="ai_base_url">API 基础地址</string>
     <string name="model_name">模型名称</string>
     <string name="api_key">API 密钥</string>
     <string name="continue_action">继续</string>

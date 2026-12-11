@@ -71,6 +71,7 @@ internal class ChatAgent(
         ResponsesClient::requestStreaming,
 ) : SessionJournal<JSONObject, ToolCall> {
     companion object {
+        private const val REASONING_PREVIEW_LIMIT = 12_000
         private val sessions = Array(32) { Mutex() }
         private val active = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Job>()
 
@@ -241,7 +242,7 @@ internal class ChatAgent(
     }
 
     private fun joinReasoning(text: String): String =
-        listOf(reasoningSummary, text).filter(String::isNotBlank).joinToString("\n\n").take(12_000)
+        listOf(reasoningSummary, text).filter(String::isNotBlank).joinToString("\n\n").take(REASONING_PREVIEW_LIMIT)
 
     private suspend fun requestWithOptionalReasoning(body: JSONObject): String {
         suspend fun complete(payload: JSONObject) =
@@ -252,8 +253,7 @@ internal class ChatAgent(
             complete(withSummary)
         } catch (error: AiHttpException) {
             if (error.status != 400 || error.code == "context_length_exceeded") throw error
-            reasoningUnsupported = true
-            complete(body)
+            complete(body).also { reasoningUnsupported = true }
         }
     }
 
@@ -261,6 +261,7 @@ internal class ChatAgent(
         val currentStream = previewStream()
         val preview = StringBuilder()
         val summaryParts = linkedMapOf<Pair<Int, Int>, StringBuilder>()
+        var summaryBudget = REASONING_PREVIEW_LIMIT - reasoningSummary.length - if (reasoningSummary.isEmpty()) 0 else 2
         fun streamedSummary() = summaryParts.values.joinToString("\n\n").trim()
         var lastPreviewAt = -1L
         fun publish() {
@@ -271,9 +272,15 @@ internal class ChatAgent(
             }
         }
         return requestStreaming(config, AiProfile.GENERAL, body, { event ->
+            val delta = event.getString("delta")
             val key = event.optInt("output_index") to event.optInt("summary_index", event.optInt("content_index"))
-            summaryParts.getOrPut(key, ::StringBuilder).append(event.getString("delta"))
-            publish()
+            val separator = if (key !in summaryParts && summaryParts.isNotEmpty()) 2 else 0
+            val length = minOf(delta.length, summaryBudget - separator)
+            if (length > 0) {
+                summaryParts.getOrPut(key, ::StringBuilder).append(delta, 0, length)
+                summaryBudget -= length + separator
+                publish()
+            }
         }) { delta ->
             preview.append(delta)
             publish()
