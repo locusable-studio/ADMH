@@ -375,6 +375,25 @@ internal class ChatAgent(
         if (output.opt("content") is String) loadedSkills.putIfAbsent(output.getString("name"), receipt)
     }
 
+    private suspend fun authorizeAppend(call: ToolCall): CardWorkspace.NoteAppend? {
+        if (call.name != "apply_changes" || !AgentExecutionPreferences.isAutomatic(context)) return null
+        val (append, body) = SessionStore.locked(context) { db ->
+            val active = SessionStore.requireActiveLocked(context, db, run)
+            val candidate = workspace.automaticAppendCandidate(db, active, call) ?: return@locked null
+            ChatToolPolicy.appendAuthorizationRequest(db, active, config.model.trim(), candidate)?.let { candidate to it }
+        } ?: return null
+        val allowed = try {
+            val response = request?.invoke(config, AiProfile.GENERAL, body)
+                ?: ResponsesClient.request(config, AiProfile.GENERAL, body)
+            val turn = ResponsesOutput.readTurn(response)
+            turn.calls.isEmpty() && ResponsesOutput.messageText(turn.items).trim() == "ALLOW"
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { false }
+        if (!allowed) return null
+        checkSettings()
+        return append
+    }
+
     private suspend fun executeRegistered(call: ToolCall): RunState {
         checkSettings()
         if (call.name == "skill") {
@@ -422,6 +441,7 @@ internal class ChatAgent(
             recallPage = if (call.name == "recall_conversation") ConversationRecall.pageKey(call.arguments, queryWindow) else null
             val duplicateRecall = lastRecall?.takeIf { it.first == recallPage }?.second
             val prepared = workspace.prepare(call, run)
+            val authorizedAppend = authorizeAppend(call)
             val memorySearch = if (call.name == "search_memory") {
                 val args = call.arguments
                 val query = args.getString("query").trim()
@@ -529,7 +549,8 @@ internal class ChatAgent(
                         }
                         "search_notes" -> ToolResult(checkNotNull(search))
                         "read_note" -> workspace.read(db, active, call.arguments)
-                        "apply_changes" -> workspace.apply(db, active, call, workspace.plan(db, active, call, prepared))
+                        "apply_changes" -> workspace.apply(db, active, call, workspace.plan(db, active, call, prepared),
+                            authorizedAppend = authorizedAppend)
                         "set_reminder" -> workspace.setReminder(db, active, call)
                         "undo_changes" -> workspace.apply(db, active, call, workspace.undoPlan(db, active, call.arguments.getString("change_id")))
                         "list_changes" -> {

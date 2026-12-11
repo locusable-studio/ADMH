@@ -734,6 +734,84 @@ class ChatAgentReplayTest {
         assertNull(ConversationController(context).homeAssistantContent.first().approval)
     }
 
+    @Test fun automaticAppendUsesTheCurrentRequestAndRecentDialogueWithoutConfirmation() = runBlocking {
+        SessionStore.setAutomaticChatExecution(context, true)
+        val card = savedCard("原有指标进展不变。", title = "指标跟进")
+        val addition = "个人待办：测试开始前，我负责约会过一遍。"
+        assertEquals(RunState.COMPLETED, replay(input("指标跟进那张回忆可以补什么？"),
+            { text("可以在「指标跟进」卡片末尾补一条：$addition") },
+        ))
+        assertEquals(RunState.COMPLETED, replay(input("改啊"),
+            { tool("read", "read_note", JSONObject().put("id", card.id)) },
+            { tool("append", "apply_changes", editText(card, card.text + "\n\n" + addition)) },
+            { body ->
+                assertFalse(body.has("tools"))
+                val evidence = JSONObject(body.getJSONArray("input").getJSONObject(0).getString("content"))
+                assertEquals(card.title, evidence.getString("card_title"))
+                assertEquals(addition, evidence.getString("proposed_addition"))
+                val dialogue = objects(evidence.getJSONArray("recent_dialogue"))
+                assertEquals("改啊", dialogue.last().getString("text"))
+                assertTrue(dialogue[dialogue.lastIndex - 1].getString("text").contains(addition))
+                assertFalse(evidence.toString().contains(card.text))
+                text("ALLOW")
+            },
+            { body ->
+                assertEquals("committed", result(body, "append").getString("status"))
+                text("已补进原回忆。")
+            },
+        ))
+        val updated = checkNotNull(CardRepository.get(context, card.id))
+        assertEquals(card.text + "\n\n" + addition, updated.text)
+        assertEquals(card.title, updated.title)
+        assertEquals(card.category, updated.category)
+        assertEquals(1L, changes())
+        assertNull(ConversationController(context).homeAssistantContent.first().approval)
+    }
+
+    @Test fun automaticAppendDoesNotUseAnEarlierProposalAsCurrentAuthorization() = runBlocking {
+        SessionStore.setAutomaticChatExecution(context, true)
+        val card = savedCard("原有正文。", title = "已有回忆")
+        assertEquals(RunState.COMPLETED, replay(input("你打算怎么补？"),
+            { text("可以在「已有回忆」末尾补上会议后续。") },
+        ))
+        assertEquals(RunState.COMPLETED, replay(input("先别写，为什么要补？"),
+            { tool("read", "read_note", JSONObject().put("id", card.id)) },
+            { tool("append", "apply_changes", editText(card, card.text + "\n会议后续")) },
+            { body ->
+                val evidence = JSONObject(body.getJSONArray("input").getJSONObject(0).getString("content"))
+                assertEquals("先别写，为什么要补？", objects(evidence.getJSONArray("recent_dialogue")).last().getString("text"))
+                text("DENY")
+            },
+            { body ->
+                assertEquals("unverified_write_scope", result(body, "append").getString("reason"))
+                text("没有修改。")
+            },
+        ))
+        assertEquals(card.text, CardRepository.get(context, card.id)?.text)
+        assertEquals(0L, changes())
+        assertNull(ConversationController(context).homeAssistantContent.first().approval)
+    }
+
+    @Test fun automaticAppendAuthorizationCannotReplaceTextOrPickOneOfTwoMatchingTitles() = runBlocking {
+        SessionStore.setAutomaticChatExecution(context, true)
+        val card = savedCard("原有正文。", title = "会议记录")
+        suspend fun rejected(replacement: String) {
+            assertEquals(RunState.COMPLETED, replay(input("在「会议记录」末尾加上会议后续。"),
+                { tool("read", "read_note", JSONObject().put("id", card.id)) },
+                { tool("edit", "apply_changes", editText(card, replacement)) },
+                { body ->
+                    assertEquals("unverified_write_scope", result(body, "edit").getString("reason"))
+                    text("没有修改。")
+                },
+            ))
+            assertEquals(card.text, CardRepository.get(context, card.id)?.text)
+        }
+        rejected("替换原文并补充会议后续。")
+        savedCard("另一张卡的正文。", title = card.title)
+        rejected(card.text + "\n会议后续")
+        assertEquals(0L, changes())
+    }
+
     @Test fun splittingFullOverwritesCannotBypassTheDangerousOperationsSwitch() = runBlocking {
         val first = savedCard("旧卡片一")
         val second = savedCard("旧卡片二")
@@ -829,6 +907,58 @@ class ChatAgentReplayTest {
         ))
         assertEquals(1L, changes())
         assertNotNull(ConversationController(context).homeAssistantContent.first().approval)
+    }
+
+    @Test fun retryAfterDisablingAutomaticExecutionUsesAFreshProposalDespiteTheOldDenial() = runBlocking {
+        SessionStore.setAutomaticChatExecution(context, true)
+        val card = savedCard("原有跟进记录。", title = "发布跟进")
+        val addition = "个人待办：测试前，我负责约会。"
+        val editedText = card.text + "\n\n" + addition
+        assertEquals(RunState.COMPLETED, replay(input("更新发布跟进"),
+            { tool("read-old", "read_note", JSONObject().put("id", card.id)) },
+            { tool("denied-edit", "apply_changes", editText(card, editedText)) },
+            { text("DENY") },
+            { body ->
+                val denied = result(body, "denied-edit")
+                assertEquals("unverified_write_scope", denied.getString("reason"))
+                assertFalse(denied.has("scope"))
+                text("没有写入。可以在「发布跟进」末尾补充：$addition")
+            },
+        ))
+        assertEquals(0L, changes())
+
+        SessionStore.setAutomaticChatExecution(context, false)
+        val retry = input("那你试试更新啊")
+        assertEquals(RunState.WAITING_USER, replay(retry,
+            { body ->
+                val instructions = body.getString("instructions")
+                assertTrue(instructions.contains("全自动执行未启用"))
+                assertTrue(instructions.contains("不要求重述"))
+                assertTrue(instructions.contains("不要在同一轮重试"))
+                val oldDenial = result(body, "denied-edit")
+                assertEquals("denied", oldDenial.getString("status"))
+                assertEquals("previous_turn", oldDenial.getString("scope"))
+                assertTrue(objects(body.getJSONArray("input")).any {
+                    it.optString("role") == "assistant" && it.optString("content").contains(addition)
+                })
+                tool("read-current", "read_note", JSONObject().put("id", card.id))
+            },
+            { body ->
+                assertEquals(card.revision, result(body, "read-current").getInt("revision"))
+                tool("retry-edit", "apply_changes", editText(card, editedText))
+            },
+        ))
+        assertEquals(0L, changes())
+        assertEquals(card.text, CardRepository.get(context, card.id)?.text)
+        val approval = checkNotNull(ConversationController(context).homeAssistantContent.first().approval)
+        assertTrue(approval.changes.single().contains(addition))
+
+        assertEquals(RunState.COMPLETED, replay(decide(retry, approve = true), { body ->
+            assertEquals("committed", result(body, "authorization:retry-edit:2").getString("status"))
+            text("已更新。")
+        }))
+        assertEquals(1L, changes())
+        assertEquals(editedText, CardRepository.get(context, card.id)?.text)
     }
 
     @Test fun clearingChatWaitsForAnActiveRequestAndRejectsOldSends() = runBlocking {
@@ -3054,11 +3184,18 @@ class ChatAgentReplayTest {
         }
     }.single()
 
-    private suspend fun savedCard(text: String): CardRecord {
+    private suspend fun savedCard(text: String, title: String = ""): CardRecord {
         val id = checkNotNull(CardRepository.save(context, floatArrayOf(0f), text, typedInput = true))
-        assertTrue(CardRepository.update(context, id) { it.put("category", "note").put("aiState", "ready") })
+        assertTrue(CardRepository.update(context, id) {
+            it.put("category", "note").put("aiState", "ready")
+            if (title.isNotBlank()) it.put("title", title)
+        })
         return checkNotNull(CardRepository.get(context, id))
     }
+
+    private fun editText(card: CardRecord, replacement: String) = JSONObject().put("key", "edit-card").put("changes", JSONArray()
+        .put(JSONObject().put("operation", "edit").put("id", card.id).put("revision", card.revision)
+            .put("edits", JSONArray().put(JSONObject().put("before", card.text).put("after", replacement)))))
 
     private fun deleteChanges(card: CardRecord) = JSONObject().put("key", "delete-card").put("changes", JSONArray().put(JSONObject()
         .put("operation", "delete").put("id", card.id).put("revision", card.revision)))
