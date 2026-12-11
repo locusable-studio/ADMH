@@ -279,6 +279,7 @@
     <string name="conversation_title">Current conversation</string>
     <string name="conversation_listening">Listening</string>
     <string name="conversation_processing">Thinking</string>
+    <string name="conversation_organizing_history">Organizing conversation history</string>
     <string name="chat_tool_in_progress">Running</string>
     <string name="chat_tool_failed">Failed</string>
     <string name="chat_tool_skipped">Skipped</string>
@@ -481,6 +482,13 @@
     <string name="token_usage_next">Next period</string>
     <string name="token_usage_date_range">%1$s – %2$s</string>
     <string name="token_usage_total">Total tokens</string>
+    <string name="token_usage_share">Usage by purpose</string>
+    <string name="token_usage_incomplete">Some requests did not report complete token counts.</string>
+    <string name="token_usage_in_progress">In progress</string>
+    <string name="token_usage_unreported">Not reported</string>
+    <string name="token_usage_future">Not yet started</string>
+    <string name="token_usage_bucket_value">%1$s tokens</string>
+    <string name="token_usage_bucket_status">%1$s (%2$s)</string>
     <string name="token_usage_requests">Requests: %1$d</string>
     <string name="token_usage_input">Input %1$s</string>
     <string name="token_usage_output">Output %1$s</string>

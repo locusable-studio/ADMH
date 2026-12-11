@@ -545,6 +545,24 @@ class AgentInteractionTest {
         failed.assertIsDisplayed()
     }
 
+    @Test fun organizingHistoryReplacesThinkingAndKeepsTheLastToolVisible() {
+        val compacting = mutableStateOf(true)
+        val steps = listOf(ConversationToolStep("search_memory", "Budget meeting", "completed", 2))
+        compose.setContent {
+            AdmhTheme {
+                ConversationProcess(steps, "", running = true, expanded = false, compactingHistory = compacting.value) {}
+            }
+        }
+        val thinking = compose.onNodeWithText(appText(R.string.conversation_processing), useUnmergedTree = true)
+        val organizing = compose.onNodeWithText(appText(R.string.conversation_organizing_history), useUnmergedTree = true)
+        organizing.assertIsDisplayed()
+        thinking.assertDoesNotExist()
+        compose.onNodeWithText(appText(R.string.chat_tool_search_memory), useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { compacting.value = false }
+        organizing.assertDoesNotExist()
+        thinking.assertIsDisplayed()
+    }
+
     @Test fun collapsedProcessShowsRunningToolAndExpandedRowsShowEachQuery() {
         val expanded = mutableStateOf(false)
         val steps = listOf(

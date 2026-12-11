@@ -1,6 +1,5 @@
 package com.locusable.admh.ai
 
-import com.locusable.admh.agent.ContextTokens
 import java.net.URI
 
 enum class AiProfile(val fileName: String, val title: String, val defaultUrl: String, val endpointPath: String) {
@@ -33,10 +32,6 @@ class AiConfig internal constructor(
         this(baseUrl, apiKey, model, verified, AiProvider.fromBaseUrl(baseUrl))
 
     fun endpoint(profile: AiProfile = AiProfile.GENERAL): String = resolveEndpoint(baseUrl, profile.endpointPath)
-
-    internal fun chatContextWindow(): Int = if (AiProvider.fromBaseUrl(baseUrl) == AiProvider.OPENAI && model.trim() in setOf(
-            "gpt-4o", "gpt-4.1", "gpt-4.1-mini", "gpt-5", "gpt-5-mini", "gpt-5.4", "gpt-5.4-mini", "gpt-5.5",
-        )) ContextTokens.CONTEXT_WINDOW else 32_000
 
     fun validate(profile: AiProfile = AiProfile.GENERAL) {
         endpoint(profile)

@@ -280,6 +280,7 @@
     <string name="conversation_title">当前对话</string>
     <string name="conversation_listening">正在听</string>
     <string name="conversation_processing">思考中</string>
+    <string name="conversation_organizing_history">正在整理对话历史</string>
     <string name="chat_tool_in_progress">执行中</string>
     <string name="chat_tool_failed">执行失败</string>
     <string name="chat_tool_skipped">已跳过</string>
@@ -481,6 +482,13 @@
     <string name="token_usage_next">下一时段</string>
     <string name="token_usage_date_range">%1$s 至 %2$s</string>
     <string name="token_usage_total">Token 总量</string>
+    <string name="token_usage_share">消耗占比</string>
+    <string name="token_usage_incomplete">部分请求未报告完整的 Token 用量。</string>
+    <string name="token_usage_in_progress">进行中</string>
+    <string name="token_usage_unreported">未报告</string>
+    <string name="token_usage_future">尚未开始</string>
+    <string name="token_usage_bucket_value">%1$s tokens</string>
+    <string name="token_usage_bucket_status">%1$s（%2$s）</string>
     <string name="token_usage_requests">%1$d 次请求</string>
     <string name="token_usage_input">输入 %1$s</string>
     <string name="token_usage_output">输出 %1$s</string>

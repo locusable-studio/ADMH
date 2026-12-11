@@ -49,7 +49,7 @@ internal object ChatAgentProtocol {
         "set_reminder" to "按卡片 ID 和版本提交提醒变更。",
         "undo_changes" to "按变更 ID 请求撤销。",
         "list_changes" to "分页查看已记录的变更。",
-        "recall_conversation" to "检索历史聊天消息，或按检索命中与摘录给出的来源位置补读原文。has_more=true 时用 next_offset 翻页；工具回执的位置不是原文入口。",
+        "recall_conversation" to "检索历史聊天消息，或按 event_position 补读原文（has_more=true 时用 next_offset 翻页）。续接中的来源索引用 evidence_offset 分页，不要把检索回执本身当作原文入口。",
         "ask_user" to "在缺少必要信息时询问用户并暂停。",
         "finish" to "结束当前任务。",
         "cancel_task" to "取消当前任务。",
@@ -129,6 +129,8 @@ internal object ChatAgentProtocol {
             "undo_changes" to JsonSchema.obj("change_id" to JsonSchema.string()),
             "list_changes" to JsonSchema.obj("offset" to integer(), required = emptyList()),
             "recall_conversation" to JsonSchema.obj("query" to JsonSchema.string(), "offset" to integer(),
+                "evidence_offset" to integer().put("minimum", 0)
+                    .put("description", "只用于列出本轮续接的来源索引。从 0 开始，用 next_evidence_offset 继续。"),
                 "event_position" to integer(), "character_offset" to integer(), "limit" to integer().put("minimum", 1)
                     .put("maximum", 6000).put("description", "按event_position读取原始事件时，本页最多返回的字符数。"), required = emptyList()),
             "update_task" to JsonSchema.obj("goal" to JsonSchema.string(), "progress" to strings(), "remaining" to strings(), "note_ids" to strings()),
@@ -232,8 +234,8 @@ internal object ChatAgentProtocol {
                 val result = JSONObject(event.getString("content"))
                 if (result.optString("status") == "reused" || result.optString("reason") == "duplicate_recall") {
                     retain(result.optString("previous_call_id"), tool)
-                } else if (!ChatToolPolicy.supersededReceipt(tool, result) && (result.optString("status") == "ok" ||
-                        tool == "read_long_term_memory" && result.has("revision"))) {
+                } else if (!result.has("evidence_sources") && !ChatToolPolicy.supersededReceipt(tool, result) &&
+                    (result.optString("status") == "ok" || tool == "read_long_term_memory" && result.has("revision"))) {
                     results[event.getString("callId")] = event
                 }
             } else event.optJSONArray("replayed_call_ids")?.let { ids ->
@@ -276,8 +278,10 @@ internal object ChatAgentProtocol {
         return projected
     }
 
+    data class Continuation(val body: JSONObject, val sources: List<ConversationRecall.Source>)
+
     fun continuation(history: JSONArray, base: JSONObject, minimal: Boolean, loadedSkills: Map<String, JSONObject>,
-        evidence: ReadEvidence): JSONObject {
+        evidence: ReadEvidence, historyCheckpoint: JSONObject? = null): Continuation {
         val events = List(history.length(), history::getJSONObject)
         val start = events.indexOfLast(::isQuestion).coerceAtLeast(0)
         val active = events.drop(start)
@@ -292,36 +296,24 @@ internal object ChatAgentProtocol {
         val user = active.filter { it.optString("role") == "user" }.let { messages ->
             if (messages.size <= 2) messages else listOf(messages.first(), messages.last())
         }
-        val receipts = JSONArray()
         val toolEvents = active.filter { it.optString("role") == "tool" }.map(ChatToolPolicy::modelEvent)
         val calls = active.flatMap(AgentTranscript::toolCalls).associateBy { it.id }
-        fun receipt(event: JSONObject, includeArguments: Boolean = true): JSONObject {
+        fun receipt(event: JSONObject, result: JSONObject, includeArguments: Boolean = false): JSONObject {
             val callId = event.getString("callId")
-            return JSONObject().put("tool", event.getString("tool")).put("call_id", callId).apply {
+            return JSONObject().put("tool", event.getString("tool")).put("call_id", callId).put("result", result).apply {
                 if (includeArguments) calls[callId]?.let { put("arguments", it.arguments) }
             }
         }
-        toolEvents.filter { ChatToolPolicy.isWrite(it.optString("tool")) || it.optString("tool") == "authorized_changes" }
-            .takeLast(if (minimal) 2 else 8).forEach { event ->
-                val output = JSONObject(event.getString("content"))
-                val projected = SessionCompaction.compactChatResult(event.getString("tool"), output, if (minimal) 96 else 256)
-                receipts.put(receipt(event, includeArguments = false).put("result", projected))
-            }
+        val writes = toolEvents.filter { ChatToolPolicy.isWrite(it.optString("tool")) || it.optString("tool") == "authorized_changes" }
+            .map { it to JSONObject(it.getString("content")) }
         val reads = toolEvents.filter { ChatToolPolicy.isReadResult(it.optString("tool")) }
             .map { it to JSONObject(it.getString("content")) }
+        val results = reads.filterNot { (_, result) -> result.has("evidence_sources") }
         val lastBlocked = reads.lastOrNull()?.takeIf { ChatToolPolicy.blockedRecall(it.second) }
         val requiredIds = evidence.receipts.mapTo(hashSetOf()) { it.getString("callId") }
-        val optional = reads.filterNot { (event, result) -> event.getString("callId") in requiredIds ||
+        val optional = results.filterNot { (event, result) -> event.getString("callId") in requiredIds ||
             ChatToolPolicy.blockedRecall(result) || result.optString("status") in setOf("reused", "unavailable") }
             .takeLast(((if (minimal) 1 else 2) - requiredIds.size).coerceAtLeast(0))
-        val retained = evidence.receipts.map { it to JSONObject(it.getString("content")) } + optional
-        (retained + listOfNotNull(lastBlocked)).forEach { (event, result) ->
-            val limit = if (minimal) 650 else 1000
-            val info = receipt(event, includeArguments = !ChatToolPolicy.blockedRecall(result))
-            val projected = if (ContextTokens.count(result.toString()) <= limit) result
-                else readProjection(event, result, if (minimal) 96 else 256)
-            receipts.put(info.put("result", projected))
-        }
         val input = JSONArray()
         fun addMessage(event: JSONObject, limit: Int) {
             val text = event.optJSONObject("clarificationAnswer")?.toString() ?: event.getString("content")
@@ -329,9 +321,9 @@ internal object ChatAgentProtocol {
                 "\n[原文中间省略，来源 event_position=${event.getLong("journal_position")}]\n" + ContextTokens.takeLast(text, limit / 2)
             input.put(JSONObject().put("role", event.getString("role")).put("content", content))
         }
+        historyCheckpoint?.let(input::put)
         recent.forEach { addMessage(it, if (minimal) 240 else 640) }
         user.forEach { addMessage(it, if (minimal) 384 else 2400) }
-        if (receipts.length() > 0) input.put(recordedReads(receipts))
         if (base.getString("tool_choice") != "none") {
             val duplicate = toolEvents.lastOrNull()?.takeIf { event ->
                 event.optString("tool") == "skill" && JSONObject(event.getString("content")).optString("status") == "already_loaded"
@@ -346,8 +338,85 @@ internal object ChatAgentProtocol {
         }
         val runtimeContext = base.getJSONArray("input")
         for (index in 0 until runtimeContext.length()) input.put(runtimeContext.getJSONObject(index))
-        return JSONObject(base.toString()).put("input", input).put("max_output_tokens", if (minimal) 512 else 1024)
+        val body = JSONObject(base.toString()).put("input", input).put("max_output_tokens", if (minimal) 512 else 1024)
+        val receiptBudget = minOf(if (minimal) 3_000L else 8_000L,
+            ContextTokens.inputBudget(body, ContextTokens.CHAT_CONTEXT_WINDOW) - ContextTokens.request(body) -
+                ContextTokens.COMPACTION_HEADROOM)
+        val receipts = mutableListOf<JSONObject>()
+        val retainedIds = hashSetOf<String>()
+        fun retain(event: JSONObject, result: JSONObject, includeArguments: Boolean = false): Boolean {
+            val candidate = receipt(event, result, includeArguments)
+            val projected = recordedReads(JSONArray(receipts + candidate))
+            if (ContextTokens.inputItems(JSONArray().put(projected)).toLong() > receiptBudget) return false
+            receipts += candidate
+            retainedIds += event.getString("callId")
+            return true
+        }
+        val latestRecovery = reads.lastOrNull()?.let { (event, result) ->
+            val latest = if (ChatToolPolicy.blockedRecall(result)) reads.lastOrNull { (candidate, _) ->
+                candidate.getString("callId") == result.optString("previous_call_id")
+            } else event to result
+            latest?.takeIf { (candidate, output) -> candidate.optString("tool") == "recall_conversation" &&
+                (output.has("evidence_sources") || output.has("event_position")) }
+        }
+        latestRecovery?.takeIf { it.second.has("evidence_sources") }?.let { (event, result) -> retain(event, result) }
+        val committed = writes.filter { (_, result) -> result.optString("status") == "committed" }
+        val priorityWrites = (committed.asReversed() + writes.asReversed()).distinctBy { it.first.getString("callId") }
+        for ((event, result) in priorityWrites.take(if (minimal) 2 else 8)) {
+            val projected = SessionCompaction.compactChatResult(event.getString("tool"), result, if (minimal) 96 else 256)
+            retain(event, projected)
+        }
+        val required = evidence.receipts.asReversed().map { it to JSONObject(it.getString("content")) }
+        val priorityReads = (listOfNotNull(latestRecovery, lastBlocked) + required + optional.asReversed())
+            .distinctBy { it.first.getString("callId") }
+        for ((event, result) in priorityReads) {
+            if (event.getString("callId") in retainedIds) continue
+            val limit = if (minimal) 650 else 1000
+            val projected = if (ContextTokens.count(result.toString()) <= limit) result
+                else readProjection(event, result, if (minimal) 96 else 256)
+            if (!retain(event, projected, includeArguments = !ChatToolPolicy.blockedRecall(result))) retain(event, projected)
+        }
+        if (receipts.isNotEmpty()) input.put(recordedReads(JSONArray(receipts)))
+        val omittedReads = results.count { (event, result) -> event.getString("callId") !in retainedIds &&
+            (result.optString("status") == "ok" || event.optString("tool") == "read_long_term_memory" && result.has("revision")) }
+        val omittedWrites = committed.count { it.first.getString("callId") !in retainedIds }
+        val tools = base.optJSONArray("tools")
+        val canRecall = base.getString("tool_choice") != "none" && tools != null &&
+            (0 until tools.length()).any { tools.getJSONObject(it).optString("name") == "recall_conversation" }
+        val sources = if (canRecall) continuationSources(results, committed) else emptyList()
+        if (omittedReads > 0 || omittedWrites > 0) {
+            val notice = buildString {
+                if (omittedReads > 0) append("续接省略了 $omittedReads 份成功的读取回执；当前证据不完整，不要声称已经核对全部来源。")
+                if (omittedWrites > 0) append("续接省略了 $omittedWrites 份已提交变更的回执；这些变更已经执行，不要重复执行。")
+                if (sources.isNotEmpty()) {
+                    val page = ConversationRecall.sourcePage(sources, 0)
+                    append("可用来源（含已展示的回执），需要时用 recall_conversation 补读：${page.getJSONArray("evidence_sources")}。")
+                    if (page.getBoolean("has_more")) append("用 recall_conversation 的 evidence_offset=${page.getInt("next_evidence_offset")} 继续列出来源。")
+                }
+                append("不能补读时，请明确说明证据范围，不要猜测省略部分。")
+            }
+            input.put(JSONObject().put("role", "system").put("content", notice))
+        }
+        return Continuation(body, sources)
     }
+
+    private fun continuationSources(reads: List<Pair<JSONObject, JSONObject>>, committed: List<Pair<JSONObject, JSONObject>>) =
+        (reads + committed).sortedBy { it.first.optLong("journal_position") }.flatMap { (event, result) ->
+            val tool = event.getString("tool")
+            val source = event.optLong("journal_position")
+            when {
+                result.optString("status") == "committed" && source > 0 -> listOf(ConversationRecall.Source(tool, source, committed = true))
+                ChatToolPolicy.recallableReceipt(tool, result) && source > 0 -> listOf(ConversationRecall.Source(tool, source))
+                tool != "recall_conversation" || result.optString("status") != "ok" -> emptyList()
+                result.optLong("event_position") > 0 -> listOf(ConversationRecall.Source(tool, result.getLong("event_position"),
+                    (result.optInt("next_offset") - result.optString("content").length).coerceAtLeast(0)))
+                else -> result.optJSONArray("events")?.let { hits ->
+                    (0 until hits.length()).mapNotNull { index ->
+                        hits.getJSONObject(index).optLong("position").takeIf { it > 0 }?.let { ConversationRecall.Source(tool, it) }
+                    }
+                }.orEmpty()
+            }
+        }.distinctBy { it.position to it.offset }
 
     fun decode(body: String, finalAnswer: Boolean, allowTools: Boolean = !finalAnswer): JSONObject {
         val response = JSONObject(body)

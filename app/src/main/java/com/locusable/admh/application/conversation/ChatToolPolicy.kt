@@ -46,7 +46,8 @@ internal object ChatToolPolicy {
     }
 
     fun recallableReceipt(name: String, output: JSONObject): Boolean = name in readResults &&
-        name != "recall_conversation" && output.optString("status") == "ok" && !supersededReceipt(name, output)
+        name != "recall_conversation" && !supersededReceipt(name, output) &&
+        (output.optString("status") == "ok" || name == "read_long_term_memory" && output.has("revision"))
 
     fun modelEvent(event: JSONObject): JSONObject {
         if (event.optString("role") != "tool") return event

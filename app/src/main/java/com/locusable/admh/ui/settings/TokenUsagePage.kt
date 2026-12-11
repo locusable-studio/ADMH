@@ -1,40 +1,70 @@
 package com.locusable.admh.ui.settings
 
+import android.text.format.DateFormat.getBestDateTimePattern
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.AppLanguage
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.TokenUsageStore
+import com.locusable.admh.domain.usage.TokenUsageBucket
 import com.locusable.admh.domain.usage.TokenUsageCategory
 import com.locusable.admh.domain.usage.TokenUsagePeriod
+import com.locusable.admh.domain.usage.TokenUsageRange
+import com.locusable.admh.domain.usage.TokenUsageReport
 import com.locusable.admh.domain.usage.TokenUsageTotals
 import com.locusable.admh.domain.usage.compactTokenCount
 import com.locusable.admh.ui.components.AppSectionTabs
+import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
+import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
 
 @Composable
 internal fun TokenUsagePage(padding: PaddingValues) {
     val context = LocalContext.current
     val revision by TokenUsageStore.changes.collectAsState()
-    var period by rememberSaveable { mutableStateOf(TokenUsagePeriod.DAY) }
+    var period by rememberSaveable { mutableStateOf(TokenUsagePeriod.MONTH) }
     var offset by rememberSaveable { mutableLongStateOf(0L) }
     val zone = ZoneId.systemDefault()
-    val range = period.range(LocalDate.now(zone), offset)
+    val today = LocalDate.now(zone)
+    val range = period.range(today, offset)
     val locale = AppLanguage.locale()
     val date = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
+    val month = remember(locale) { DateTimeFormatter.ofPattern(getBestDateTimePattern(locale, "yMMMM"), locale) }
+    val year = remember(locale) { DateTimeFormatter.ofPattern(getBestDateTimePattern(locale, "y"), locale) }
     SettingsPage(appText(R.string.token_usage), padding, fixedHeader = {
         AppSectionTabs(
             labels = TokenUsagePeriod.entries.map { appText(it.label()) },
@@ -48,9 +78,11 @@ internal fun TokenUsagePage(padding: PaddingValues) {
             },
         )
         if (range != null) {
-            val lastDay = range.endExclusive.minusDays(1)
-            val label = if (lastDay == range.start) date.format(range.start)
-                else appText(R.string.token_usage_date_range, date.format(range.start), date.format(lastDay))
+            val label = when (period) {
+                TokenUsagePeriod.MONTH -> month.format(range.start)
+                TokenUsagePeriod.YEAR -> year.format(range.start)
+                else -> range.label(date)
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { offset++ }) {
                     Icon(painterResource(R.drawable.ic_chevron), appText(R.string.token_usage_previous), Modifier.rotate(180f))
@@ -66,65 +98,238 @@ internal fun TokenUsagePage(padding: PaddingValues) {
         }
     }) {
         key(period, offset, zone) {
-            val result by produceState<Result<Map<TokenUsageCategory, TokenUsageTotals>>?>(null, context, revision, range) {
+            val result by produceState<Result<TokenUsageReport>?>(null, context, revision, range, today) {
                 value = try {
-                    Result.success(TokenUsageStore.totals(context, range, zone))
+                    Result.success(TokenUsageStore.report(context, period, range, today, zone))
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     Result.failure(error)
                 }
             }
-            val totals = result?.getOrNull()
+            val report = result?.getOrNull()
             when {
                 result == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                totals == null -> Text(appText(R.string.token_usage_error), color = MaterialTheme.colorScheme.error)
-                totals.isEmpty() -> Text(appText(R.string.token_usage_empty),
+                report == null -> Text(appText(R.string.token_usage_error), color = MaterialTheme.colorScheme.error)
+                report.categories.isEmpty() -> Text(appText(R.string.token_usage_empty),
                     modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else -> TokenUsageBreakdown(totals) { compactTokenCount(it, locale) }
+                else -> TokenUsageBreakdown(report, period, today, locale, date, month)
             }
         }
     }
 }
 
 @Composable
-private fun TokenUsageBreakdown(totals: Map<TokenUsageCategory, TokenUsageTotals>, format: (Long) -> String) {
-    val total = totals.values.fold(TokenUsageTotals(), TokenUsageTotals::plus)
+internal fun TokenUsageBreakdown(
+    report: TokenUsageReport,
+    period: TokenUsagePeriod,
+    today: LocalDate,
+    locale: Locale,
+    date: DateTimeFormatter,
+    month: DateTimeFormatter,
+) {
+    val total = report.total
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
+    val dark = settingsContainerColor().luminance() < 0.5f
+    val format: (Long?) -> String = { value -> value?.let { compactTokenCount(it, locale) } ?: "—" }
+    val cardColors = CardDefaults.cardColors(containerColor = settingsContainerColor())
+    Card(Modifier.fillMaxWidth(), colors = cardColors) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(appText(R.string.token_usage_total), style = MaterialTheme.typography.labelLarge, color = secondary)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(appText(R.string.token_usage_total), style = MaterialTheme.typography.labelLarge, color = secondary)
+                Text(appText(R.string.token_usage_requests, total.requests), style = MaterialTheme.typography.bodySmall, color = secondary)
+            }
             Text(format(total.total), style = MaterialTheme.typography.headlineLarge)
-            Text(appText(R.string.token_usage_requests, total.requests), style = MaterialTheme.typography.bodySmall, color = secondary)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(appText(R.string.token_usage_input, format(total.input)), style = MaterialTheme.typography.bodySmall, color = secondary)
                 Text(appText(R.string.token_usage_output, format(total.output)), style = MaterialTheme.typography.bodySmall, color = secondary)
                 Text(appText(R.string.token_usage_cached, format(total.cachedInput)), style = MaterialTheme.typography.bodySmall, color = secondary)
             }
+            if (report.buckets.isNotEmpty()) {
+                TokenUsageTrend(report.buckets, period, today, locale, date, month, dark, format)
+            }
+            if (total.incomplete > 0L) {
+                Text(appText(R.string.token_usage_incomplete), style = MaterialTheme.typography.bodySmall, color = secondary)
+            }
         }
     }
-    SettingsGroup {
-        TokenUsageCategory.entries.forEach { category ->
-            val usage = totals[category] ?: TokenUsageTotals()
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(appText(category.label()), style = MaterialTheme.typography.bodyMedium)
-                        if (usage.requests > 0) Text(
-                            appText(R.string.token_usage_io, format(usage.input), format(usage.output)),
-                            style = MaterialTheme.typography.bodySmall, color = secondary,
-                        )
+    Card(Modifier.fillMaxWidth(), colors = cardColors) {
+        TokenUsageShare(report.categories, total.total, locale, dark, format)
+    }
+}
+
+@Composable
+private fun TokenUsageTrend(
+    buckets: List<TokenUsageBucket>,
+    period: TokenUsagePeriod,
+    today: LocalDate,
+    locale: Locale,
+    date: DateTimeFormatter,
+    month: DateTimeFormatter,
+    dark: Boolean,
+    format: (Long?) -> String,
+) {
+    val colors = MaterialTheme.colorScheme
+    val barColor = if (dark) Color(0xFF338CED) else Color(0xFF2370CD)
+    val selectedColor = if (dark) Color(0xFF84B9F3) else Color(0xFF0F4A96)
+    val labels = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    val elapsed = buckets.indices.filter { buckets[it].range.start <= today }
+    var selection by rememberSaveable { mutableStateOf<Int?>(null) }
+    val activeIndex = selection ?: elapsed.maxBy { buckets[it].total ?: Long.MIN_VALUE }
+    val active = buckets[activeIndex]
+    val maximum = (elapsed.mapNotNull { buckets[it].total }.maxOrNull() ?: 0L).toDouble()
+    val interval = maxOf(maximum / 3, 1.0)
+    val magnitude = 10.0.pow(floor(log10(interval)))
+    val step = listOf(1, 2, 5, 10).first { it * magnitude >= interval } * magnitude
+    val chartTop = step * 3
+    val edge = 6.dp
+    val chartHeight = 112.dp
+    val styles = MaterialTheme.typography
+
+    fun label(bucket: TokenUsageBucket) = if (period == TokenUsagePeriod.YEAR) month.format(bucket.range.start)
+        else bucket.range.label(date)
+
+    fun value(bucket: TokenUsageBucket): String {
+        if (bucket.range.start > today) return appText(R.string.token_usage_future)
+        val count = bucket.total ?: return appText(R.string.token_usage_unreported)
+        val formatted = appText(R.string.token_usage_bucket_value, format(count))
+        return if (bucket.range.endExclusive > today.plusDays(1)) {
+            appText(R.string.token_usage_bucket_status, formatted, appText(R.string.token_usage_in_progress))
+        } else formatted
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.height(chartHeight).clearAndSetSemantics {},
+                verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.End) {
+                for (tick in 3 downTo 0) {
+                    Text(format((step * tick).roundToLong()), style = styles.labelSmall, color = colors.onSurfaceVariant)
+                }
+            }
+            Box(Modifier.weight(1f)) {
+                Canvas(Modifier.fillMaxWidth().height(chartHeight)) {
+                    val inset = edge.toPx()
+                    for (line in 0..3) {
+                        val y = inset + (size.height - inset * 2) * line / 3
+                        drawLine(if (line == 3) colors.outline else colors.outlineVariant,
+                            Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(format(usage.total), style = MaterialTheme.typography.titleMedium)
-                        if (usage.requests > 0) Text(appText(R.string.token_usage_requests, usage.requests),
-                            style = MaterialTheme.typography.bodySmall, color = secondary)
+                }
+                Row(Modifier.fillMaxWidth().selectableGroup()) {
+                    buckets.forEachIndexed { index, bucket ->
+                        val enabled = index in elapsed
+                        val selected = index == activeIndex
+                        val count = bucket.total
+                        val description = "${label(bucket)}, ${value(bucket)}"
+                        val day = bucket.range.start
+                        val axisLabel = when (period) {
+                            TokenUsagePeriod.WEEK -> day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+                            TokenUsagePeriod.MONTH -> {
+                                val first = labels.format(day.dayOfMonth)
+                                val last = labels.format(bucket.range.endExclusive.minusDays(1).dayOfMonth)
+                                if (first == last) first else "$first–$last"
+                            }
+                            else -> labels.format(day.monthValue)
+                        }
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(4.dp))
+                            .selectable(selected, enabled = enabled, role = Role.RadioButton) { selection = index }
+                            .semantics { contentDescription = description },
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.fillMaxWidth().height(chartHeight).padding(bottom = edge),
+                                contentAlignment = Alignment.BottomCenter) {
+                                if (enabled) when (count) {
+                                    null -> Text("—", style = styles.labelSmall, color = colors.onSurfaceVariant,
+                                        modifier = Modifier.clearAndSetSemantics {})
+                                    0L -> Box(Modifier.width(8.dp).height(1.dp)
+                                        .background(if (selected) selectedColor else colors.outline))
+                                    else -> Box(Modifier.padding(horizontal = 3.dp).width(24.dp)
+                                        .height((chartHeight - edge * 2) * (count / chartTop).toFloat())
+                                        .background(if (selected) selectedColor else barColor,
+                                            RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)))
+                                }
+                            }
+                            Text(axisLabel, Modifier.padding(top = 2.dp).clearAndSetSemantics {},
+                                style = styles.labelSmall, textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selected) colors.onSurface else if (enabled) colors.onSurfaceVariant else colors.outline)
+                        }
                     }
                 }
             }
         }
+        FlowRow(Modifier.fillMaxWidth().background(colors.surfaceContainerHighest, RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label(active), style = styles.bodySmall, color = colors.onSurfaceVariant)
+            Text(value(active), style = styles.labelMedium)
+        }
     }
+}
+
+@Composable
+private fun TokenUsageShare(
+    categories: Map<TokenUsageCategory, TokenUsageTotals>,
+    total: Long?,
+    locale: Locale,
+    dark: Boolean,
+    format: (Long?) -> String,
+) {
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val palette = if (dark) DarkUsageColors else LightUsageColors
+    val entries = TokenUsageCategory.entries.mapNotNull { category -> categories[category]?.let { category to it } }
+    val percentage = remember(locale) { NumberFormat.getPercentInstance(locale).apply { maximumFractionDigits = 1 } }
+    Column(Modifier.padding(16.dp)) {
+        Text(appText(R.string.token_usage_share), style = MaterialTheme.typography.titleSmall)
+        if (total != null && total > 0L) {
+            val segments = entries.filter { (_, usage) -> (usage.total ?: 0L) > 0L }
+            Spacer(Modifier.height(10.dp))
+            Canvas(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(4.dp))) {
+                val gap = 2.dp.toPx()
+                val width = size.width - gap * (segments.size - 1)
+                var x = 0f
+                segments.forEach { (category, usage) ->
+                    val segment = width * (checkNotNull(usage.total).toDouble() / total).toFloat()
+                    drawRect(palette[category.ordinal], topLeft = Offset(x, 0f), size = Size(segment, size.height))
+                    x += segment + gap
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        entries.forEachIndexed { index, (category, usage) ->
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).background(palette[category.ordinal], RoundedCornerShape(2.dp)))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(appText(category.label()), style = MaterialTheme.typography.bodyMedium)
+                    Text(appText(R.string.token_usage_io, format(usage.input), format(usage.output)),
+                        style = MaterialTheme.typography.bodySmall, color = secondary)
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(format(usage.total), style = MaterialTheme.typography.titleSmall)
+                    Text(appText(R.string.token_usage_requests, usage.requests),
+                        style = MaterialTheme.typography.bodySmall, color = secondary)
+                }
+                val share = usage.total?.takeIf { total != null && total > 0L }
+                    ?.let { percentage.format(it.toDouble() / checkNotNull(total)) } ?: "—"
+                Text(share, Modifier.widthIn(min = 40.dp), textAlign = TextAlign.End,
+                    style = MaterialTheme.typography.bodySmall, color = secondary)
+            }
+        }
+    }
+}
+
+private val LightUsageColors = listOf(
+    Color(0xFF257DE0), Color(0xFFF47230), Color(0xFF00B894), Color(0xFFF2A600), Color(0xFFEE7FAC), Color(0xFF008A17),
+)
+private val DarkUsageColors = listOf(
+    Color(0xFF338CED), Color(0xFFE76624), Color(0xFF00A888), Color(0xFFD28E05), Color(0xFFE24D8B), Color(0xFF0AAC23),
+)
+
+private fun TokenUsageRange.label(date: DateTimeFormatter): String {
+    val last = endExclusive.minusDays(1)
+    return if (start == last) date.format(start)
+        else appText(R.string.token_usage_date_range, date.format(start), date.format(last))
 }
 
 private fun TokenUsagePeriod.label(): Int = when (this) {

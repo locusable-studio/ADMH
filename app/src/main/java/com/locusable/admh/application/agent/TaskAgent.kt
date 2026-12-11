@@ -177,7 +177,7 @@ internal suspend fun <T : Any> runTaskAgent(
             .put("tools", advertised).put("parallel_tool_calls", false).put("tool_choice", "required")
             .put("include", config.reasoningInclude())
         val response = if (fixedInput) call(build(history))
-        else SessionCompaction.complete(history, { build(it) }, { events ->
+        else SessionCompaction.complete(SessionCompaction.journal(history), { build(it) }, { events ->
             val snapshot = JSONArray(history.toString())
             for (index in 0 until events.length()) snapshot.put(events.getJSONObject(index))
             execution.checkpoint(snapshot)

@@ -18,6 +18,7 @@ import com.locusable.admh.data.session.createReusableReadIndex
 import com.locusable.admh.data.session.createSessionTables
 import com.locusable.admh.data.session.createTaskSessions
 import com.locusable.admh.data.session.detachCardChangeHistory
+import com.locusable.admh.data.session.indexModelJournal
 import com.locusable.admh.speaker.createSpeakerTables
 import com.locusable.admh.speaker.addSpeakerCoverageColumn
 import java.io.File
@@ -133,8 +134,11 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
             db.execSQL("""UPDATE memory_day_summary SET cursor_at=-1,cursor_id='',draft=NULL,
                 revision=revision+1,error='' WHERE state='pending' AND draft IS NOT NULL""")
         }
-        db.createConversationMemory()
-        db.detachCardChangeHistory()
+        if (oldVersion < 32) {
+            db.createConversationMemory()
+            db.detachCardChangeHistory()
+        }
+        db.indexModelJournal()
     }
 
     private fun createTopicSearchGeneration(db: SQLiteDatabase) {
@@ -294,7 +298,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     companion object {
-        const val VERSION = 32
+        const val VERSION = 33
         private val booleanFields = setOf("archived", "automaticColor", "vectorEligible", "deleted")
         private val cardFields = setOf("text", "category", "aiState", "aiError", "reminderText", "reminderAt",
             "reminderState", "revision", "zoneId", "colorIndex") + booleanFields
