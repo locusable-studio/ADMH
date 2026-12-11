@@ -204,8 +204,8 @@
     <string name="config_load_error">无法读取配置，请重新填写</string>
     <string name="autosave_error">自动保存失败，请重新输入</string>
     <string name="verifying">正在验证</string>
-    <string name="ai_provider">服务商</string>
-    <string name="ai_previous_provider">现有自定义服务商</string>
+    <string name="ai_custom_provider">自定义</string>
+    <string name="ai_base_url">API 基础地址</string>
     <string name="model_name">模型名称</string>
     <string name="api_key">API 密钥</string>
     <string name="continue_action">继续</string>
@@ -363,14 +363,10 @@
     <string name="chat_send">发送</string>
     <string name="chat_saving">正在发送…</string>
     <string name="chat_send_failed">发送失败，输入内容已保留。</string>
-    <string name="memory_short_filter">短句屏蔽</string>
-    <string name="memory_short_filter_hint">隐藏单字、同字重复、英语/俄语/法语等语言的单个词及两字以内的日语和韩语记录，标点不计</string>
     <string name="capture_on">开启</string>
     <string name="capture_off">关闭</string>
     <string name="capture_permissions_hint">请在权限设置中授权：%1$s</string>
     <string name="chat_haptics">触感反馈</string>
-    <string name="chat_show_reasoning">展示思考过程</string>
-    <string name="chat_show_reasoning_hint">在对话中显示模型提供的思考摘要。</string>
     <string name="chat_thinking_process">思考过程</string>
     <string name="chat_haptics_hint">发送消息和助手回复完成时震动。</string>
     <string name="todo_confirm_reminder">确认提醒</string>

@@ -5,19 +5,25 @@ import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal fun AiConfig.reasoningInclude(): JSONArray? =
+    if (provider == AiProvider.CUSTOM) null else JSONArray().put("reasoning.encrypted_content")
+
 internal class ResponsesCompatibility(config: AiConfig) {
-    private val endpoint = config.endpoint()
-    private val provider = AiProvider.from(config)
-    val route = MessageDigest.getInstance("SHA-256").digest(
-        "$endpoint\n${config.model.trim()}".toByteArray(Charsets.UTF_8),
-    ).joinToString("") { "%02x".format(it) }
+    private val provider = AiProvider.fromBaseUrl(config.baseUrl)
+    private val custom = config.provider == AiProvider.CUSTOM
+    private val nativeReplay = !custom || config.credentialScope.isNotBlank()
+    val route = MessageDigest.getInstance("SHA-256").digest(buildString {
+        append(config.endpoint()).append('\n').append(config.model.trim())
+        if (custom) append("\ncustom\n").append(config.credentialScope)
+    }.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     fun input(history: JSONArray, omitTool: (JSONObject, String) -> Boolean = { _, _ -> false }): JSONArray =
         AgentTranscript.modelInput(history, omitTool) { event, item, partialResponse ->
-            if (!partialResponse && event.optString("responseRoute") == route) nativeItem(item) else portableItem(item)
+            if (nativeReplay && !partialResponse && event.optString("responseRoute") == route) nativeItem(item) else portableItem(item)
         }
 
-    private fun nativeItem(item: JSONObject): JSONObject = when {
+    private fun nativeItem(item: JSONObject): JSONObject? = when {
+        custom && item.optString("type") == "reasoning" && (item.opt("encrypted_content") as? String).isNullOrBlank() -> null
         item.optString("type") == "function_call" && arguments(item) == null ->
             JSONObject(item.toString()).put("arguments", "{}")
         provider == AiProvider.OPENAI && item.optString("type") == "reasoning" && item.has("status") ->

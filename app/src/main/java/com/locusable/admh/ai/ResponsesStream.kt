@@ -39,7 +39,8 @@ internal object ResponsesStream {
             ensureActive()
             when (event.optString("type")) {
                 "response.output_text.delta" -> onText(event.getString("delta"))
-                "response.reasoning_summary_text.delta", "response.reasoning_text.delta" -> onReasoning?.invoke(event)
+                "response.reasoning_summary_text.delta", "response.reasoning_text.delta" ->
+                    if (event.opt("delta") is String) onReasoning?.invoke(event)
                 "response.completed" -> return event.getJSONObject("response").toString()
                 "error", "response.failed", "response.incomplete" -> {
                     val response = event.optJSONObject("response")

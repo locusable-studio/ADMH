@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal class AiHttpException(val status: Int, message: String, val code: String = "") : ModelCallException(message)
@@ -38,14 +39,15 @@ object ResponsesClient {
     internal fun testRequest(config: AiConfig): JSONObject = JSONObject()
         .put("_usage_purpose", "connection_test")
         .put("model", config.model.trim()).put("store", false)
-        .put("input", "Call connection_test with ok=true. This tests native function calling.")
-        .put("tools", org.json.JSONArray().put(JSONObject().put("type", "function").put("name", "connection_test")
-            .put("parameters", com.locusable.admh.tools.JsonSchema.obj("ok" to JSONObject().put("type", "boolean")))
+        .put("input", JSONArray().put(JSONObject().put("role", "user")
+            .put("content", "Call connection_test with ok=true. After receiving its result, reply with a short confirmation.")))
+        .put("tools", JSONArray().put(JSONObject().put("type", "function").put("name", "connection_test")
+            .put("parameters", JsonSchema.obj("ok" to JSONObject().put("type", "boolean")))
             .put("strict", false)))
         .put("tool_choice", "required").put("parallel_tool_calls", false)
         .put("max_output_tokens", 8192)
 
-    internal fun validateResponse(body: String) {
+    private fun validatedTestCall(body: String): JSONObject {
         val response = JSONObject(body)
         check(response.optString("status") == "completed") { "接口已响应，但测试输出未完成" }
         val output = response.optJSONArray("output") ?: error("接口响应缺少 output")
@@ -55,21 +57,35 @@ object ResponsesClient {
         val call = calls.single()
         check(call.optString("name") == "connection_test" && call.optString("call_id").isNotBlank()) { "工具调用格式不正确" }
         check(JSONObject(call.getString("arguments")).opt("ok") == true) { "工具测试未成功" }
+        return call
     }
 
-    suspend fun testConnection(config: AiConfig) = postTest(config, AiProfile.GENERAL, testRequest(config), ::validateResponse)
-
-    internal suspend fun postTest(config: AiConfig, profile: AiProfile, request: JSONObject, validate: (String) -> Unit) {
-        validate(request(config, profile, request))
-    }
-
-    internal fun requestBody(request: JSONObject): JSONObject =
-        JSONObject(request.toString()).apply {
-            remove("_usage_purpose")
-            val reasoning = optJSONObject("reasoning") ?: JSONObject()
-            if (!reasoning.has("effort")) reasoning.put("effort", "low")
-            put("reasoning", reasoning)
+    internal fun testContinuation(request: JSONObject, body: String): JSONObject {
+        val call = validatedTestCall(body)
+        val callId = call.getString("call_id")
+        return JSONObject(request.toString()).put("tool_choice", "none").apply {
+            getJSONArray("input").put(call)
+                .put(JSONObject().put("type", "function_call_output").put("call_id", callId).put("output", "{\"ok\":true}"))
         }
+    }
+
+    suspend fun testConnection(config: AiConfig) {
+        val probe = testRequest(config)
+        val response = request(config, AiProfile.GENERAL, probe)
+        if (config.provider != AiProvider.CUSTOM) {
+            validatedTestCall(response)
+            return
+        }
+        var sawText = false
+        val completed = requestStreaming(config, AiProfile.GENERAL, testContinuation(probe, response), onReasoning = null) {
+            if (it.isNotBlank()) sawText = true
+        }
+        check(sawText) { "服务未返回流式文本" }
+        ResponsesOutput.outputText(completed)
+    }
+
+    private fun requestBody(request: JSONObject): JSONObject =
+        JSONObject(request.toString()).apply { remove("_usage_purpose") }
 
     internal suspend fun request(config: AiConfig, profile: AiProfile, request: JSONObject): String =
         coroutineScope { exchange(config, profile, request) }

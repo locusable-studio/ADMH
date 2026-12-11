@@ -166,7 +166,7 @@ internal suspend fun <T : Any> runTaskAgent(
         }
         fun build(messages: JSONArray, tail: JSONObject? = trailingInput): JSONObject = JSONObject()
             .put("_usage_purpose", "background:${skill.id}")
-            .put("model", config.model).put("store", false)
+            .put("model", config.model.trim()).put("store", false)
             .put("max_output_tokens", execution.maxOutputTokens)
             .put("input", (fixedModelInput ?: compatibility.input(messages)).apply {
                 if (taskContext.isNotBlank()) put(JSONObject().put("role", "system").put("content", taskContext.trim()))
@@ -175,7 +175,7 @@ internal suspend fun <T : Any> runTaskAgent(
             .put("instructions", AppPrompts.Agents.background(com.locusable.admh.AppLanguage.generationInstructions(),
                 commit != null, skill.id, fixedInput, execution.tools.keys.joinToString(), taskRules))
             .put("tools", advertised).put("parallel_tool_calls", false).put("tool_choice", "required")
-            .put("include", JSONArray().put("reasoning.encrypted_content"))
+            .put("include", config.reasoningInclude())
         val response = if (fixedInput) call(build(history))
         else SessionCompaction.complete(history, { build(it) }, { events ->
             val snapshot = JSONArray(history.toString())

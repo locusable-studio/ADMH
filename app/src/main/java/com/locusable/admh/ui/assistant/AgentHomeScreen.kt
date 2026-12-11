@@ -22,7 +22,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import com.locusable.admh.data.settings.ChatReasoningPreferences
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.capture.AmbientRecorder
@@ -45,7 +44,6 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
     val outgoingMessages by voice.outgoingMessages.collectAsState()
     val historyClear by voice.historyClear.collectAsState()
     val historyReset = historyClear.generation
-    val showReasoning = ChatReasoningPreferences.rememberEnabled()
     val capture by AmbientRecorder.state.collectAsState()
     val typing = WindowInsets.isImeVisible
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -88,7 +86,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
         it.sourceId == current.id && it.revision == current.revision
     } else null
     val preview = draft?.text?.takeIf(String::isNotBlank)
-    val liveReasoning = draft?.reasoningSummary.orEmpty().takeIf { showReasoning && it.isNotBlank() }
+    val liveReasoning = draft?.reasoningSummary.orEmpty()
     val liveToolSteps = draft?.toolSteps.orEmpty()
     val status = when (current?.aiState) {
         "pending" -> preview.orEmpty()
@@ -110,7 +108,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
             add(indexOfLast { it.at <= outgoing.at } + 1, ConversationMessage(outgoing.text, true, key = key, at = outgoing.at))
         }
         if (status != null && current != null) add(ConversationMessage(status, false, key = "status:${current.id}",
-            reasoningSummary = liveReasoning.orEmpty(), toolSteps = liveToolSteps,
+            reasoningSummary = liveReasoning, toolSteps = liveToolSteps,
             processId = "${current.id}:${current.revision}"))
     }
     val scroll = remember { androidx.compose.foundation.lazy.LazyListState() }
@@ -304,7 +302,7 @@ internal fun AgentHomeScreen(voice: ConversationViewModel, padding: PaddingValue
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             val processRunning = running && message.key == "status:${current?.id}"
-                            val reasoning = message.reasoningSummary.takeIf { showReasoning && !message.fromUser }.orEmpty()
+                            val reasoning = message.reasoningSummary.takeUnless { message.fromUser }.orEmpty()
                             if (processRunning && message.text.isBlank() && reasoning.isBlank() && message.toolSteps.isEmpty()) {
                                 ConversationThinking()
                             }

@@ -49,6 +49,5 @@ internal object IntakeProtocol {
         .put("tools", JSONArray(tools().map(ToolSpec::responsesSchema)))
         .put("parallel_tool_calls", false)
         .put("tool_choice", "auto")
-        .put("include", JSONArray().put("reasoning.encrypted_content"))
 
 }

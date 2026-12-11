@@ -10,18 +10,22 @@ import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.ai.AiProvider
 import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.ai.ResponsesClient
+import com.locusable.admh.ai.sameServiceOrigin
 import com.locusable.admh.appText
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 internal class AiSettingsViewModel(application: Application) : AndroidViewModel(application) {
     var baseUrl by mutableStateOf("")
-    var provider by mutableStateOf<AiProvider?>(AiProvider.OPENAI)
+        private set
+    var provider by mutableStateOf(AiProvider.OPENAI)
         private set
     var apiKey by mutableStateOf("")
     var model by mutableStateOf("")
     var verified by mutableStateOf(false)
     private var revision = 0L
+    private var credentialScope = ""
     var loading by mutableStateOf(true)
     var action by mutableStateOf<String?>(null)
     var failed by mutableStateOf(false)
@@ -42,10 +46,11 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
     }
 
     private fun show(config: AiConfig) {
-        provider = AiProvider.from(config)
+        provider = config.provider
         baseUrl = config.baseUrl
         model = config.model
         apiKey = config.apiKey
+        credentialScope = config.credentialScope
         verified = config.verified
     }
 
@@ -66,15 +71,18 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
         }
     }
 
-    fun edit(key: String = apiKey, name: String = model) {
-        if (loading || action != null || (key == apiKey && name == model)) return
+    fun edit(url: String = baseUrl, key: String = apiKey, name: String = model) {
+        if (loading || action != null || (url == baseUrl && key == apiKey && name == model)) return
         val current = profile ?: return
-        apiKey = key
+        val nextKey = if (provider == AiProvider.CUSTOM && url != baseUrl && !sameServiceOrigin(baseUrl, url)) "" else key
+        if (provider == AiProvider.CUSTOM && nextKey.trim() != apiKey.trim()) credentialScope = ""
+        baseUrl = url
+        apiKey = nextKey
         model = name
         verified = false
         failed = false
         val version = ++revision
-        val write = AiSettings.persist(getApplication(), AiConfig(baseUrl, apiKey, model), current)
+        val write = AiSettings.persist(getApplication(), currentConfig(), current)
         viewModelScope.launch {
             try { write.await() }
             catch (error: CancellationException) { throw error }
@@ -84,10 +92,17 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
         }
     }
 
+    private fun currentConfig(): AiConfig {
+        if (provider == AiProvider.CUSTOM && apiKey.isNotBlank() && credentialScope.isEmpty()) {
+            credentialScope = UUID.randomUUID().toString()
+        }
+        return AiConfig(baseUrl, apiKey, model, false, provider, credentialScope)
+    }
+
     fun verify() {
         if (loading || action != null) return
         val current = profile ?: return
-        val config = AiConfig(baseUrl, apiKey, model)
+        val config = currentConfig()
         verified = false
         action = appText(R.string.verifying)
         failed = false
@@ -97,7 +112,8 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
                 write.await()
                 config.validate(current)
                 ResponsesClient.testConnection(config)
-                AiSettings.persist(getApplication(), AiConfig(config.baseUrl, config.apiKey, config.model, verified = true), current).await()
+                AiSettings.persist(getApplication(),
+                    AiConfig(config.baseUrl, config.apiKey, config.model, true, config.provider, config.credentialScope), current).await()
                 verified = true
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) {
