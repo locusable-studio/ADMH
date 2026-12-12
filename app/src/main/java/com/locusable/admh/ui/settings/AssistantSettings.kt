@@ -55,7 +55,8 @@ internal fun EmbeddingOptions() {
 internal fun OptionSwitch(title: String, description: String, checked: Boolean, enabled: Boolean = true,
     colors: SwitchColors = SwitchDefaults.colors(), onChange: (Boolean) -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = settingsItemShape(),
+        colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
         Row(Modifier.fillMaxWidth().toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyMedium)

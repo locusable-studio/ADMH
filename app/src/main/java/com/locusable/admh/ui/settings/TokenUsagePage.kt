@@ -38,6 +38,7 @@ import com.locusable.admh.domain.usage.TokenUsageRange
 import com.locusable.admh.domain.usage.TokenUsageReport
 import com.locusable.admh.domain.usage.TokenUsageTotals
 import com.locusable.admh.domain.usage.compactTokenCount
+import com.locusable.admh.ui.components.AppEmptyState
 import com.locusable.admh.ui.components.AppSectionTabs
 import com.locusable.admh.ui.components.AppShapes
 import java.text.NumberFormat
@@ -57,7 +58,7 @@ import kotlinx.coroutines.CancellationException
 internal fun TokenUsagePage(padding: PaddingValues) {
     val context = LocalContext.current
     val revision by TokenUsageStore.changes.collectAsState()
-    var period by rememberSaveable { mutableStateOf(TokenUsagePeriod.MONTH) }
+    var period by rememberSaveable { mutableStateOf(TokenUsagePeriod.DAY) }
     var offset by rememberSaveable { mutableLongStateOf(0L) }
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
@@ -112,8 +113,7 @@ internal fun TokenUsagePage(padding: PaddingValues) {
             when {
                 result == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 report == null -> Text(appText(R.string.token_usage_error), color = MaterialTheme.colorScheme.error)
-                report.categories.isEmpty() -> Text(appText(R.string.token_usage_empty),
-                    modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                report.categories.isEmpty() -> AppEmptyState(appText(R.string.token_usage_empty))
                 else -> TokenUsageBreakdown(report, period, today, locale, date, month)
             }
         }

@@ -35,7 +35,7 @@ internal fun LanguageSetting() {
 
 @Composable
 internal fun SettingsChoice(title: String, labels: List<String>, selectedIndex: Int, icon: Int, enabled: Boolean = true,
-    shape: androidx.compose.ui.graphics.Shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+    shape: androidx.compose.ui.graphics.Shape? = null,
     onSelect: (Int) -> Unit) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     var choosing by rememberSaveable { mutableStateOf(false) }
