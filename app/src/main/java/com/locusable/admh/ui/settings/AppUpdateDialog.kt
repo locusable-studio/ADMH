@@ -12,7 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -159,7 +159,7 @@ internal fun AppUpdateDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.fillMaxWidth().testTag("update_dialog"),
         text = {
-            Box(Modifier.fillMaxWidth().height(160.dp).verticalScroll(rememberScrollState())) {
+            Box(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
                 when (status) {
                     UpdateStatus.Checking -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     is UpdateStatus.Available -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

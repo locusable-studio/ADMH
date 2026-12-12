@@ -150,7 +150,7 @@ class AppUpdateTest {
         compose.onNodeWithText(appText(R.string.update_downloading)).assertDoesNotExist()
     }
 
-    @Test fun updateDialogKeepsItsSizeAcrossStatuses() {
+    @Test fun updateDialogKeepsWidthButHeightFollowsContent() {
         val status = mutableStateOf<UpdateStatus>(UpdateStatus.Checking)
         compose.setContent {
             MaterialTheme { AppUpdateDialog(status.value, {}, {}, {}) }
@@ -167,8 +167,14 @@ class AppUpdateTest {
             compose.runOnIdle { status.value = next }
             val bounds = compose.onNodeWithTag("update_dialog").getUnclippedBoundsInRoot()
             assertEquals(initial.right - initial.left, bounds.right - bounds.left)
-            assertEquals(initial.bottom - initial.top, bounds.bottom - bounds.top)
         }
+        val short = compose.onNodeWithTag("update_dialog").getUnclippedBoundsInRoot()
+        compose.runOnIdle {
+            status.value = UpdateStatus.Available(update.copy(notes = (1..20).joinToString("\n") { "- Update $it" }), cached = false)
+        }
+        val long = compose.onNodeWithTag("update_dialog").getUnclippedBoundsInRoot()
+        assertEquals(initial.right - initial.left, long.right - long.left)
+        assertTrue(long.bottom - long.top > short.bottom - short.top)
     }
 
     @Test fun aSharedCheckRestoresAnUnseenOfferWithoutAnotherRequest() = withCoordinator { context, scope ->
