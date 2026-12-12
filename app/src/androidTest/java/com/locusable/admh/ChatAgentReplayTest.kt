@@ -2787,6 +2787,7 @@ class ChatAgentReplayTest {
             { body ->
                 afterLoad = body
                 assertEquals(normal.getJSONArray("tools").toString(), body.getJSONArray("tools").toString())
+                assertEquals(normal.getString("instructions"), body.getString("instructions"))
                 assertLoadedSkill(body, "memory-assistant", "load-memory")
                 tool("read-topic", "read_topic", JSONObject().put("id", "handoff"))
             },
@@ -3136,8 +3137,10 @@ class ChatAgentReplayTest {
     private fun tools(body: JSONObject) = objects(body.getJSONArray("tools")).map { it.getString("name") }.toSet()
     private fun assertLoadedSkill(body: JSONObject, name: String, id: String) {
         val instructions = body.getString("instructions")
-        assertTrue(instructions.substringAfter("【本轮已加载的技能】", "").substringBefore('。').contains(name))
-        assertFalse(instructions.contains("$name:"))
+        assertTrue(instructions.contains("$name:"))
+        val state = objects(body.getJSONArray("input")).single { it.optString("content").contains("【本轮已加载的技能】") }
+            .getString("content")
+        assertTrue(state.substringAfter("【本轮已加载的技能】").substringBefore('。').contains(name))
         val call = objects(body.getJSONArray("input")).single { it.optString("type") == "function_call" && it.optString("call_id") == id }
         assertEquals(name, JSONObject(call.getString("arguments")).getString("name"))
         val output = result(body, id)

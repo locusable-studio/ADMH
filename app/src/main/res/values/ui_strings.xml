@@ -482,8 +482,11 @@
     <string name="token_usage_next">Next period</string>
     <string name="token_usage_date_range">%1$s – %2$s</string>
     <string name="token_usage_total">Total tokens</string>
+    <string name="token_usage_trend">Usage trend</string>
+    <string name="token_usage_input_label">Input</string>
+    <string name="token_usage_output_label">Output</string>
+    <string name="token_usage_cached_label">Cached input</string>
     <string name="token_usage_share">Usage by purpose</string>
-    <string name="token_usage_incomplete">Some requests did not report complete token counts.</string>
     <string name="token_usage_in_progress">In progress</string>
     <string name="token_usage_unreported">Not reported</string>
     <string name="token_usage_future">Not yet started</string>
