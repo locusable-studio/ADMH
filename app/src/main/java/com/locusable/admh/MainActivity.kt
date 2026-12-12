@@ -21,6 +21,7 @@ import com.locusable.admh.capture.*
 import com.locusable.admh.domain.card.CardRecord
 import com.locusable.admh.data.settings.HighlightVocabulary
 import com.locusable.admh.ui.components.LocalHighlightVocabulary
+import com.locusable.admh.ui.components.AppDialog
 import com.locusable.admh.reminders.ReminderManager
 import com.locusable.admh.speech.*
 import com.locusable.admh.ui.AppContent
@@ -168,8 +169,8 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
                 }
             }
             val speechState by SpeechModelStore.get(this@MainActivity).state.collectAsState()
-            if (showSpeech) AlertDialog(onDismissRequest = { showSpeech = false },
-                title = { Text(appText(R.string.speech_model)) },
+            if (showSpeech) AppDialog(onDismissRequest = { showSpeech = false },
+                title = appText(R.string.speech_model),
                 text = { Column { ModelDownloadCard(SpeechModelStore.get(this@MainActivity), standalone = true) } },
                 confirmButton = { TextButton(onClick = {
                     showSpeech = false

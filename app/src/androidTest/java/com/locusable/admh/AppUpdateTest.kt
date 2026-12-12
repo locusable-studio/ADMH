@@ -14,6 +14,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -146,6 +148,27 @@ class AppUpdateTest {
         compose.onNodeWithText(appText(R.string.update_percent, 40)).assertIsDisplayed()
         compose.onNodeWithText(appText(R.string.cancel)).performClick()
         compose.onNodeWithText(appText(R.string.update_downloading)).assertDoesNotExist()
+    }
+
+    @Test fun updateDialogKeepsItsSizeAcrossStatuses() {
+        val status = mutableStateOf<UpdateStatus>(UpdateStatus.Checking)
+        compose.setContent {
+            MaterialTheme { AppUpdateDialog(status.value, {}, {}, {}) }
+        }
+        val initial = compose.onNodeWithTag("update_dialog").getUnclippedBoundsInRoot()
+        listOf(
+            UpdateStatus.Available(update, cached = false),
+            UpdateStatus.Downloading(40),
+            UpdateStatus.Verifying,
+            UpdateStatus.Permission("update.apk", denied = true),
+            UpdateStatus.Notice(R.string.update_current),
+            UpdateStatus.Notice(R.string.update_apk_missing),
+        ).forEach { next ->
+            compose.runOnIdle { status.value = next }
+            val bounds = compose.onNodeWithTag("update_dialog").getUnclippedBoundsInRoot()
+            assertEquals(initial.right - initial.left, bounds.right - bounds.left)
+            assertEquals(initial.bottom - initial.top, bounds.bottom - bounds.top)
+        }
     }
 
     @Test fun aSharedCheckRestoresAnUnseenOfferWithoutAnotherRequest() = withCoordinator { context, scope ->

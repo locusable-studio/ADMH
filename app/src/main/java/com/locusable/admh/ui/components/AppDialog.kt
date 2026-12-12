@@ -15,9 +15,11 @@ internal fun AppDialog(
     text: @Composable () -> Unit,
     confirmButton: @Composable () -> Unit,
     dismissButton: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
+        modifier = modifier,
         shape = AppShapes.container,
         containerColor = MaterialTheme.colorScheme.surface,
         title = {

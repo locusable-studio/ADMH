@@ -2,6 +2,7 @@ package com.locusable.admh
 
 import android.database.sqlite.SQLiteDatabase
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -15,6 +16,7 @@ import com.locusable.admh.data.readTokenUsage
 import com.locusable.admh.domain.usage.TokenUsageCategory
 import com.locusable.admh.domain.usage.TokenUsagePeriod
 import com.locusable.admh.domain.usage.compactTokenCount
+import com.locusable.admh.ui.settings.TokenUsagePage
 import com.locusable.admh.ui.settings.TokenUsageBreakdown
 import com.locusable.admh.ui.theme.AdmhTheme
 import java.time.LocalDate
@@ -32,6 +34,12 @@ class TokenUsageTest {
 
     private val today = LocalDate.of(2026, 3, 10)
     private val zone = ZoneId.of("America/Los_Angeles")
+
+    @Test fun tokenUsageInitiallyShowsTheDayAndAllowsChangingPeriod() {
+        compose.setContent { AdmhTheme { TokenUsagePage(PaddingValues()) } }
+        compose.onNodeWithText(appText(R.string.token_usage_day)).assertIsSelected()
+        compose.onNodeWithText(appText(R.string.token_usage_month)).performClick().assertIsSelected()
+    }
 
     @Test fun monthlyBucketsClipToTheMonthAndUseLocalMidnightAcrossDst() {
         usageDatabase().use { db ->

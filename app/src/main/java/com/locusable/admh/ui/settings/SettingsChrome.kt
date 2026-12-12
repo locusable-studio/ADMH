@@ -1,7 +1,6 @@
 package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -9,6 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.RectangleShape
+import com.locusable.admh.ui.components.AppShapes
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -18,9 +19,14 @@ import com.locusable.admh.appText
 import com.locusable.admh.ui.theme.ThemeMode
 import com.locusable.admh.ui.theme.ThemePreference
 
+private val LocalSettingsItemShape = staticCompositionLocalOf<Shape> { AppShapes.container }
+
+@Composable
+internal fun settingsItemShape(): Shape = LocalSettingsItemShape.current
+
 @Composable
 internal fun PermissionStatusCard(icon: Int, title: String, description: String, granted: Boolean?, required: Boolean = false, actionLabel: String = appText(R.string.grant), onClick: () -> Unit) {
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp), colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
+    Card(Modifier.fillMaxWidth(), shape = settingsItemShape(), colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(icon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(14.dp))
@@ -42,9 +48,9 @@ internal fun PermissionStatusCard(icon: Int, title: String, description: String,
 
 @Composable
 internal fun SettingsRow(title: String, subtitle: String? = null, icon: Int? = null, enabled: Boolean = true,
-    titleColor: Color = Color.Unspecified, shape: Shape = RoundedCornerShape(4.dp), onClick: () -> Unit) {
+    titleColor: Color = Color.Unspecified, shape: Shape? = null, onClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
-    Card(onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() }, enabled = enabled, modifier = Modifier.fillMaxWidth(), shape = shape,
+    Card(onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() }, enabled = enabled, modifier = Modifier.fillMaxWidth(), shape = shape ?: settingsItemShape(),
         colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
         SettingsRowContent(title, subtitle, icon, titleColor) { SettingsChevron() }
     }
@@ -76,8 +82,9 @@ private fun SettingsRowContent(
 
 @Composable
 internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
-    MaterialTheme(shapes = MaterialTheme.shapes.copy(medium = RoundedCornerShape(4.dp))) {
-        Column(Modifier.fillMaxWidth().clip(com.locusable.admh.ui.components.AppShapes.container), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
+    CompositionLocalProvider(LocalSettingsItemShape provides RectangleShape) {
+        Column(Modifier.fillMaxWidth().clip(AppShapes.container),
+            verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
     }
 }
 

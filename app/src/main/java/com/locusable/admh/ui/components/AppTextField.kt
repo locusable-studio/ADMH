@@ -44,8 +44,14 @@ internal fun AppTextField(
 ) {
     val interactions = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused = interactions.collectIsFocusedAsState().value
+    val borderColor = when {
+        !enabled -> MaterialTheme.colorScheme.outlineVariant
+        isError -> MaterialTheme.colorScheme.error
+        focused -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
     TextField(
-        value = value, onValueChange = onValueChange, modifier = modifier.border(1.dp, if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, AppShapes.control),
+        value = value, onValueChange = onValueChange, modifier = modifier.border(1.dp, borderColor, AppShapes.control),
         interactionSource = interactions,
         enabled = enabled, singleLine = singleLine, maxLines = maxLines, isError = isError,
         label = label, placeholder = placeholder, leadingIcon = leadingIcon,
@@ -60,6 +66,7 @@ internal fun AppTextField(
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent,
             disabledIndicatorColor = Color.Transparent,
+            errorIndicatorColor = Color.Transparent,
         ),
     )
 }

@@ -11,8 +11,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
@@ -30,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -155,26 +157,29 @@ internal fun AppUpdateDialog(
     AppDialog(
         title = appText(title),
         onDismissRequest = onDismiss,
+        modifier = Modifier.fillMaxWidth().testTag("update_dialog"),
         text = {
-            when (status) {
-                UpdateStatus.Checking -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                is UpdateStatus.Available -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(appText(R.string.update_version, status.release.versionName, status.release.versionCode),
-                        style = MaterialTheme.typography.titleSmall)
-                    val notes = remember(status.release.notes) {
-                        status.release.notes.lineSequence().map(String::trimEnd)
-                            .filterNot { it.startsWith("# ") || it.startsWith("## ") }
-                            .joinToString("\n") { if (it.startsWith("- ")) "• ${it.removePrefix("- ")}" else it }
-                            .replace("**", "").trim()
+            Box(Modifier.fillMaxWidth().height(160.dp).verticalScroll(rememberScrollState())) {
+                when (status) {
+                    UpdateStatus.Checking -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    is UpdateStatus.Available -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(appText(R.string.update_version, status.release.versionName, status.release.versionCode),
+                            style = MaterialTheme.typography.titleSmall)
+                        val notes = remember(status.release.notes) {
+                            status.release.notes.lineSequence().map(String::trimEnd)
+                                .filterNot { it.startsWith("# ") || it.startsWith("## ") }
+                                .joinToString("\n") { if (it.startsWith("- ")) "• ${it.removePrefix("- ")}" else it }
+                                .replace("**", "").trim()
+                        }
+                        if (notes.isNotEmpty()) Text(notes)
                     }
-                    if (notes.isNotEmpty()) Text(notes, Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()))
+                    is UpdateStatus.Downloading -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LinearProgressIndicator(progress = { status.percent / 100f }, modifier = Modifier.fillMaxWidth())
+                        Text(if (status.percent == 100) appText(R.string.update_verifying)
+                            else appText(R.string.update_percent, status.percent))
+                    }
+                    else -> if (message != null) Text(appText(message))
                 }
-                is UpdateStatus.Downloading -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LinearProgressIndicator(progress = { status.percent / 100f }, modifier = Modifier.fillMaxWidth())
-                    Text(if (status.percent == 100) appText(R.string.update_verifying)
-                        else appText(R.string.update_percent, status.percent))
-                }
-                else -> if (message != null) Text(appText(message))
             }
         },
         confirmButton = { TextButton(onClick = confirm) { Text(appText(action ?: R.string.cancel)) } },
