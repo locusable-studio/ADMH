@@ -105,8 +105,8 @@ class TokenUsageTest {
         compose.onNodeWithContentDescription("$secondRange, $second").performClick().assertIsSelected()
         compose.onNodeWithText(second).assertExists()
         compose.onNodeWithText("2K").assertExists()
-        compose.onNodeWithText("60%").assertExists()
-        compose.onNodeWithText("40%").assertExists()
+        compose.onNodeWithText("60%").assertDoesNotExist()
+        compose.onNodeWithText("40%").assertDoesNotExist()
         compose.runOnIdle { period.value = TokenUsagePeriod.DAY }
         compose.onNodeWithContentDescription("$secondRange, $second").assertDoesNotExist()
     }

@@ -176,15 +176,17 @@ internal object ChatAgentProtocol {
         .put("tool_choice", if (finalAnswer || recallAnswer) "none" else "auto")
         .apply { if (!finalAnswer && !recallAnswer) put("parallel_tool_calls", false) }
         .put("include", config.reasoningInclude())
-        .put("instructions", if (recallAnswer) "${com.locusable.admh.AppLanguage.generationInstructions()}\n$recallAnswerInstruction"
+        .put("instructions", if (recallAnswer) "$recallAnswerInstruction\n${com.locusable.admh.AppLanguage.generationInstructions()}"
             else AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(),
-                if (finalAnswer) "" else skillCatalog(loadedSkills),
+                if (finalAnswer) "" else skills.catalog(),
                 finalAnswer = finalAnswer, automatic = automatic, dangerousOperations = dangerousOperations))
         .put("input", historyInput(config, history, activePreferenceAfter).apply {
             val timing = JSONObject(queryContext.toString())
                 .put("turn_local_time", java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of(zone)).toString())
+            val skillState = if (loadedSkills.isEmpty()) "" else
+                "\n【本轮已加载的技能】${loadedSkills.joinToString("、")}。沿用已有的成功回执和规则，不再调用 skill 加载这些技能。"
             put(JSONObject().put("role", "system").put("content",
-                "【检索时间上下文】\n$timing\n【任务状态】\n当前任务工作状态（可用 update_task 更新）：$task"))
+                "【检索时间上下文】\n$timing\n【任务状态】\n当前任务工作状态（可用 update_task 更新）：$task$skillState"))
         })
 
     fun historyInput(config: AiConfig, history: JSONArray, activePreferenceAfter: Long?): JSONArray {
@@ -206,13 +208,6 @@ internal object ChatAgentProtocol {
             SearchDateRangeSkill.definition,
             DateTimeSkill.definition,
     ))
-
-    private fun skillCatalog(loaded: Set<String>): String = buildString {
-        if (loaded.isNotEmpty()) {
-            appendLine("【本轮已加载的技能】${loaded.joinToString("、")}。沿用已有的成功回执和规则，不再调用 skill 加载这些技能。")
-        }
-        append(skills.catalog(excluding = loaded))
-    }
 
     private fun isQuestion(event: JSONObject) = event.optString("role") == "user" && !event.has("clarificationAnswer")
 
