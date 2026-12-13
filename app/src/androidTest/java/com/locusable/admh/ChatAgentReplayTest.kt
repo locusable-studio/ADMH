@@ -2622,6 +2622,7 @@ class ChatAgentReplayTest {
                 assertTrue(tools(body).isEmpty())
                 assertEquals("none", body.getString("tool_choice"))
                 assertTrue(body.getString("instructions").contains("检索连续没有取得新结果"))
+                assertTrue(body.getString("instructions").contains("不附加泛泛的免责声明或可靠性提醒"))
                 text("没有找到可核实的历史原文。")
             },
         ))

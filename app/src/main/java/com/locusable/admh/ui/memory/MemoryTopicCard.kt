@@ -202,8 +202,6 @@ com.locusable.admh.ui.settings.SettingsScaffold(onBack = back) { padding ->
                     if (topic.needsReview) TopicOrganizingBadge()
                     Text(time, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (topic.needsReview) Text(appText(R.string.memory_topic_organizing_hint),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (topic.displaySummary.isNotBlank()) {
