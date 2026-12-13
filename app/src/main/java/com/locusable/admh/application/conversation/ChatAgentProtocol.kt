@@ -176,7 +176,7 @@ internal object ChatAgentProtocol {
         .put("tool_choice", if (finalAnswer || recallAnswer) "none" else "auto")
         .apply { if (!finalAnswer && !recallAnswer) put("parallel_tool_calls", false) }
         .put("include", config.reasoningInclude())
-        .put("instructions", if (recallAnswer) "$recallAnswerInstruction\n${com.locusable.admh.AppLanguage.generationInstructions()}"
+        .put("instructions", if (recallAnswer) "$recallAnswerInstruction\n${AppPrompts.Common.noGenericCaveats}\n${com.locusable.admh.AppLanguage.generationInstructions()}"
             else AppPrompts.Agents.chat(com.locusable.admh.AppLanguage.generationInstructions(),
                 if (finalAnswer) "" else skills.catalog(),
                 finalAnswer = finalAnswer, automatic = automatic, dangerousOperations = dangerousOperations))

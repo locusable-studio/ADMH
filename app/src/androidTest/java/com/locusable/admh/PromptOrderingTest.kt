@@ -2,6 +2,7 @@ package com.locusable.admh
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.locusable.admh.prompts.AppPrompts
+import com.locusable.admh.application.conversation.ConversationSkillPrompts
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,10 +18,19 @@ class PromptOrderingTest {
         val final = chat(true, false, false)
         assertEquals(normal.substringBefore("【本轮能力】"), automatic.substringBefore("【本轮能力】"))
         assertEquals(normal.substringBefore("【本轮能力】"), final.substringBefore("【本轮能力】"))
+        assertTrue(normal.contains("不附加泛泛的免责声明或可靠性提醒"))
+        assertTrue(normal.contains("关键事实确有歧义"))
         assertTrue(normal.indexOf("【任务】") < normal.indexOf("【输出语言】"))
         assertTrue(normal.indexOf("固定技能目录") < normal.indexOf("【本轮能力】"))
         assertTrue(automatic.contains("全自动执行已启用"))
         assertTrue(final.contains("不再调用工具"))
+    }
+
+    @Test fun memoryAssistantAvoidsGenericDisclaimers() {
+        val prompt = ConversationSkillPrompts.memoryAssistant()
+        assertTrue(prompt.contains(AppPrompts.Common.noGenericCaveats))
+        assertFalse(prompt.contains("记忆内容可能存在识别偏差"))
+        assertTrue(prompt.contains("关键事实有实质歧义"))
     }
 
     @Test fun backgroundKeepsCommonPrefixAcrossTasks() {

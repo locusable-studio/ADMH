@@ -181,7 +181,7 @@ class MemoryTopicCardTest {
         val topic = mutableStateOf(draft)
         val showSources = mutableStateOf(false)
         val badge = compose.onNodeWithText(appText(R.string.memory_topic_organizing), useUnmergedTree = true)
-        val hint = compose.onNodeWithText(appText(R.string.memory_topic_organizing_hint))
+        val hint = compose.onNodeWithText("主题可能调整或不再显示，原始转写会保留。")
         val app = ApplicationProvider.getApplicationContext<Context>()
         val root = Files.createTempDirectory(app.cacheDir.toPath(), "topic-card-ui-").toFile()
         val context = object : ContextWrapper(app) { override fun getFilesDir() = root }
@@ -203,11 +203,11 @@ class MemoryTopicCardTest {
             hint.assertDoesNotExist()
             compose.onNodeWithText(draft.displayTitle).performClick()
             badge.assertIsDisplayed()
-            hint.assertIsDisplayed()
+            hint.assertDoesNotExist()
 
             compose.runOnIdle { topic.value = draft.copy(closed = true, title = "测试手机壳") }
             badge.assertIsDisplayed()
-            hint.assertIsDisplayed()
+            hint.assertDoesNotExist()
 
             val reviewed = draft.copy(closed = true, title = "手机壳发光测试", summary = "在暗处测试，确认手机壳不发光。")
             compose.runOnIdle { topic.value = reviewed }

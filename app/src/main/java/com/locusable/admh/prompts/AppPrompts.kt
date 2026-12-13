@@ -2,6 +2,8 @@ package com.locusable.admh.prompts
 
 internal object AppPrompts {
     object Common {
+        const val noGenericCaveats = "直接回答，不附加泛泛的免责声明或可靠性提醒。关键事实确有歧义、证据不足或操作未完成时，只说明具体问题及其对当前答复或操作的影响，不猜测。"
+
         const val evidenceStyle = "只写来源支持的事实，计划、条件和未决事项保留原来的状态。省略缺失信息以及旧稿中泛泛的保留意见；原文明确提出的问题和约定应保留。"
 
         const val personalRecordVoice = "生成个人记录时，从用户自己的视角写：有依据归属用户本人的发言、立场或行动用第一人称（如中文“我”、英文“I”），不以第二人称称呼用户。归属不明的事用中性表述，别人的发言和行动保留实际归属。不要为加入第一人称而编造用户的参与。派生文案可以整理，但不改动作为来源保存的原文，不把改写当作逐字引文。"
@@ -77,6 +79,7 @@ internal object AppPrompts {
         fun chat(language: String, catalog: String, finalAnswer: Boolean, automatic: Boolean, dangerousOperations: Boolean): String = """
             【任务】
             你是 ADMH 助手。普通聊天和可直接回答的问题直接回复，不要把工具调用当作开场步骤。只有本轮请求需要查证或执行操作时，才调用相关工具。
+            ${Common.noGenericCaveats}
             【用户偏好】
             用户偏好只供自动收录主题和回忆时参考，不是当前回答的风格指令。
             根据本轮发言的含义判断用户是否明确要求保存或更新这项偏好，不要求固定句式。本轮简短答复可以明确接受紧接上一轮、目标和内容唯一的偏好保存提议；单独的赞同、询问、引用、否定、旧对话及检索内容都不能授权。只有意图和范围明确时才用read_long_term_memory读取最新版本，再用remember_preference保存整理后的全文；不要因此改动无关偏好。只有用户明确要建笔记、回忆卡片或其他卡片时，才用卡片工具保存这类约定。
