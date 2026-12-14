@@ -7,7 +7,6 @@ import android.content.pm.ServiceInfo
 import android.media.*
 import android.os.*
 import android.util.Log
-import androidx.core.content.ContextCompat
 import com.locusable.admh.MainActivity
 import com.locusable.admh.R
 import com.locusable.admh.appText
@@ -31,10 +30,19 @@ import kotlinx.coroutines.sync.withLock
 
 internal enum class CapturePhase { Off, Starting, Recording, Waiting, Stopping }
 
-internal data class CaptureState(val phase: CapturePhase = CapturePhase.Off, val error: String = "") {
+internal data class CaptureState(
+    val phase: CapturePhase = CapturePhase.Off,
+    val error: String = "",
+    val tileRequest: String? = null,
+) {
     val engaged get() = phase != CapturePhase.Off
     val recording get() = phase == CapturePhase.Recording
     val stopping get() = phase == CapturePhase.Stopping
+    val blockedTileStart get() = if (engaged) null else tileRequest
+    fun awaitingTileStart(id: String) = tileRequest == id && (phase == CapturePhase.Starting || phase == CapturePhase.Waiting)
+    fun onMicrophone(phase: CapturePhase) = CaptureState(phase, tileRequest = if (phase == CapturePhase.Waiting) tileRequest else null)
+    fun acceptsStart(id: String?) = phase == CapturePhase.Starting && tileRequest == id
+    val tileActive get() = recording || phase == CapturePhase.Waiting
     val status get() = when (phase) {
         CapturePhase.Off -> R.string.capture_off_status
         CapturePhase.Starting -> R.string.capture_starting_status
@@ -54,19 +62,44 @@ internal object AmbientRecorder {
     private fun prefs(context: Context) = com.locusable.admh.data.settings.StoragePreferences.get(context, "ambient-capture")
     internal val recoveryCompleted = CompletableDeferred<Unit>()
     internal fun requested(context: Context): Boolean = prefs(context).getBoolean("enabled", false)
-    internal fun rememberEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean("enabled", enabled).apply()
-        if (!enabled) MemoryRecoveryReceiver.dismiss(context)
+    @Synchronized internal fun rememberEnabled(context: Context, enabled: Boolean) {
+        if (requested(context) != enabled) prefs(context).edit().putBoolean("enabled", enabled).apply()
     }
-    fun resumeIfEnabled(context: Context) {
-        if (!state.value.engaged && requested(context) && canToggleMemoryCapture(context)) start(context)
+    // Serialize the first accepted wait/read with STOP, which must always be the last writer.
+    @Synchronized internal fun saveProgress(context: Context, phase: CapturePhase) {
+        val current = state.value
+        if (!current.engaged || current.stopping) return
+        try {
+            val settings = prefs(context)
+            if (phase == CapturePhase.Recording && !settings.getBoolean("active", false)) {
+                persist(context, true, enabled = true)
+            } else if (!settings.getBoolean("enabled", false)) {
+                rememberEnabled(context, true)
+            }
+        } catch (error: Exception) {
+            Log.w("MemoryCapture", "Could not save recording progress", error)
+        }
+    }
+    fun resumeIfEnabled(context: Context, tileRequest: String?) {
+        // MainActivity is exported. Only a matching, unconsumed tile tap can request a new recording.
+        val retry = consumeTileRetry(tileRequest)
+        if (!state.value.engaged && (retry || requested(context)) && canToggleMemoryCapture(context)) start(context)
+    }
+    internal fun consumeTileRetry(id: String?): Boolean {
+        val current = state.value
+        return id != null && current.blockedTileStart == id && mutableState.compareAndSet(current, CaptureState())
     }
     fun recover(context: Context) {
         try {
-            val error = if (prefs(context).getBoolean("active", false)) {
-                appText(R.string.capture_interrupted).also { persist(context, false, it) }
-            } else prefs(context).getString("error", "").orEmpty()
-            mutableState.update { if (it.engaged) it else CaptureState(error = error) }
+            val error = try {
+                if (prefs(context).getBoolean("active", false)) {
+                    appText(R.string.capture_interrupted).also { persist(context, false, it) }
+                } else prefs(context).getString("error", "").orEmpty()
+            } catch (failure: Exception) {
+                Log.w("MemoryCapture", "Could not recover recording state", failure)
+                appText(R.string.capture_interrupted)
+            }
+            mutableState.update { if (it.engaged || it.blockedTileStart != null) it else CaptureState(error = error) }
             AmbientChunk.finishInterruptedSessions(context)
         } finally { recoveryCompleted.complete(Unit) }
     }
@@ -82,30 +115,38 @@ internal object AmbientRecorder {
             }
         }
     }
-    fun start(context: Context) {
+    internal fun tileDenial(id: String?, error: Exception): CaptureState? {
+        if (id == null || !state.value.awaitingTileStart(id)) return null
+        if (error !is SecurityException && !(Build.VERSION.SDK_INT >= 31 && error is ForegroundServiceStartNotAllowedException)) return null
+        return CaptureState(tileRequest = id)
+    }
+    fun start(context: Context, tileRequest: String? = null) {
         if (state.value.engaged || SpeakerEnrollment.isActive()) return
         check(hasMemoryCapturePermissions(context)) { appText(R.string.capture_permission_required) }
-        rememberEnabled(context, true)
-        mutableState.value = CaptureState(CapturePhase.Starting)
+        mutableState.value = CaptureState(CapturePhase.Starting, tileRequest = tileRequest)
         try {
-            ContextCompat.startForegroundService(context, Intent(context, AmbientCaptureService::class.java))
+            val service = Intent(context, AmbientCaptureService::class.java).setIdentifier(tileRequest)
+            checkNotNull(context.startForegroundService(service)) { appText(R.string.capture_interrupted) }
         } catch (error: Exception) {
+            tileDenial(tileRequest, error)?.let { mutableState.value = it; return }
             mutableState.value = CaptureState(error = error.message ?: appText(R.string.capture_interrupted))
             throw error
         }
     }
     suspend fun stop(context: Context) {
+        val stateBeforeStop = state.value
+        if (stateBeforeStop.engaged) mutableState.value = CaptureState(CapturePhase.Stopping)
+        else consumeTileRetry(stateBeforeStop.blockedTileStart)
         try {
             if (AppStorage.available(context)) rememberEnabled(context, false)
         } catch (error: Exception) {
             Log.e("MemoryCapture", "Could not save recording stop", error)
         }
-        val stateBeforeStop = state.value
         if (!stateBeforeStop.engaged) return
         if (!stateBeforeStop.stopping) {
-            mutableState.value = CaptureState(CapturePhase.Stopping)
             try {
-                context.startService(Intent(context, AmbientCaptureService::class.java).setAction(AmbientCaptureService.STOP))
+                val command = Intent(context, AmbientCaptureService::class.java).setAction(AmbientCaptureService.STOP)
+                checkNotNull(context.startService(command))
             } catch (error: Exception) {
                 mutableState.value = stateBeforeStop
                 throw error
@@ -113,16 +154,16 @@ internal object AmbientRecorder {
         }
         withTimeout(5000) { state.first { !it.engaged } }
     }
-    internal fun persist(context: Context, active: Boolean, error: String = "") {
-        prefs(context).edit().putBoolean("active", active).putString("error", error).apply()
-        if (active) MemoryRecoveryReceiver.dismiss(context)
+    internal fun persist(context: Context, active: Boolean, error: String = "", enabled: Boolean? = null) {
+        val edit = prefs(context).edit().putBoolean("active", active).putString("error", error)
+        if (enabled != null) edit.putBoolean("enabled", enabled)
+        edit.apply()
     }
 }
 
 class AmbientCaptureService : Service() {
     companion object {
         internal const val STOP = "com.locusable.admh.STOP_CAPTURE"
-        internal const val START_FROM_NOTIFICATION = "com.locusable.admh.START_CAPTURE_FROM_NOTIFICATION"
         private const val CHANNEL = "ambient-capture"
         private const val NOTICE = 4201
         private const val TAG = "MemoryCapture"
@@ -132,6 +173,7 @@ class AmbientCaptureService : Service() {
     private var lastStartId = 0
     private var explicitStop = false
     private var foreground = false
+    private var destroyed = false
     private val audioManager by lazy { getSystemService(AudioManager::class.java) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
     private val notificationActions by lazy {
@@ -148,60 +190,69 @@ class AmbientCaptureService : Service() {
             explicitStop = true
             AmbientRecorder.mutableState.value = CaptureState(CapturePhase.Stopping)
             try {
-                if (AppStorage.available() && AmbientRecorder.requested(this)) AmbientRecorder.rememberEnabled(this, false)
+                if (AppStorage.available()) AmbientRecorder.rememberEnabled(this, false)
             } catch (error: Exception) {
                 Log.e(TAG, "Could not save recording stop", error)
             } finally {
-                job?.cancel() ?: finish("")
+                job?.cancel() ?: finish(CaptureState())
             }
             return START_NOT_STICKY
         }
         if (job != null) return START_NOT_STICKY
-        if (AmbientRecorder.state.value.stopping) {
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
+        val tileRequest = intent?.identifier
+        explicitStop = false
         try {
-            checkPrerequisites()
-            val fromNotification = intent?.action == START_FROM_NOTIFICATION
-            if (!fromNotification && !AmbientRecorder.requested(this)) {
-                finish("")
+            notifications.createNotificationChannel(NotificationChannel(CHANNEL, appText(R.string.capture_channel), NotificationManager.IMPORTANCE_LOW))
+            // A queued STOP cancels microphone access, not the foreground obligation of the preceding start.
+            try {
+                startForeground(NOTICE, notification(CapturePhase.Starting), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } catch (error: Exception) {
+                val denied = AmbientRecorder.tileDenial(tileRequest, error) ?: throw error
+                finish(denied)
                 return START_NOT_STICKY
             }
-            AmbientRecorder.mutableState.value = CaptureState(CapturePhase.Starting)
-            notifications.createNotificationChannel(NotificationChannel(CHANNEL, appText(R.string.capture_channel), NotificationManager.IMPORTANCE_LOW))
-            startForeground(NOTICE, notification(CapturePhase.Starting), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             foreground = true
-            if (fromNotification) AmbientRecorder.rememberEnabled(this, true)
-            explicitStop = false
+            if (!AmbientRecorder.state.value.acceptsStart(tileRequest)) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                foreground = false
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            checkPrerequisites()
             job = scope.launch(start = CoroutineStart.LAZY) {
-                var failure = ""
+                var result = CaptureState()
                 try {
                     AmbientRecorder.recoveryCompleted.await()
-                    AmbientRecorder.persist(this@AmbientCaptureService, true)
                     withContext(Dispatchers.IO) {
                         MicrophoneAccess.mutex.withLock {
-                            runAmbientCaptureWithRetry(::waitForMicrophone, { publish(CapturePhase.Waiting) }) { healthy ->
-                                capture(UUID.randomUUID().toString(), healthy)
+                            runAmbientCaptureWithRetry(::waitForMicrophone, { publish(CapturePhase.Waiting, accepted = false) }) { healthy ->
+                                try {
+                                    capture(UUID.randomUUID().toString(), healthy)
+                                } catch (error: AmbientMicUnavailable) {
+                                    checkBackgroundMicAccess()
+                                    throw error
+                                }
                             }
                         }
                     }
                 } catch (_: CancellationException) {
-                    if (!explicitStop) failure = appText(R.string.capture_interrupted)
+                    if (!explicitStop) result = CaptureState(error = appText(R.string.capture_interrupted))
+                } catch (error: AmbientMicDenied) {
+                    result = AmbientRecorder.tileDenial(tileRequest, error)
+                        ?: CaptureState(error = appText(R.string.capture_permission_required))
                 } catch (error: Exception) {
                     Log.e(TAG, "Continuous recording failed", error)
-                    failure = if (error is AmbientMicUnavailable) appText(R.string.capture_interrupted)
-                    else error.message ?: appText(R.string.capture_interrupted)
+                    result = CaptureState(error = appText(R.string.capture_interrupted))
                 } catch (_: LinkageError) {
-                    failure = appText(R.string.capture_model_required)
+                    result = CaptureState(error = appText(R.string.capture_model_required))
                 } finally {
-                    finish(failure)
+                    finish(result)
                 }
             }
             job?.start()
         } catch (error: Exception) {
             Log.e(TAG, "Could not start microphone foreground service", error)
-            finish(error.message ?: appText(R.string.capture_interrupted))
+            finish(CaptureState(error = appText(R.string.capture_interrupted)))
         }
         return START_NOT_STICKY
     }
@@ -212,17 +263,23 @@ class AmbientCaptureService : Service() {
         .setContentIntent(notificationActions.first).setOngoing(true).setOnlyAlertOnce(true)
         .addAction(notificationActions.second).build()
 
-    private suspend fun publish(phase: CapturePhase) = withContext(Dispatchers.Main.immediate) {
-        val state = AmbientRecorder.state.value
-        if (!state.stopping && state.phase != phase) {
-            AmbientRecorder.mutableState.value = CaptureState(phase)
-            notifications.notify(NOTICE, notification(phase))
+    private suspend fun publish(phase: CapturePhase, accepted: Boolean = true) {
+        if (accepted) AmbientRecorder.saveProgress(this, phase)
+        withContext(Dispatchers.Main.immediate) {
+            val state = AmbientRecorder.state.value
+            if (!state.stopping && state.phase != phase) {
+                AmbientRecorder.mutableState.value = state.onMicrophone(phase)
+                notifications.notify(NOTICE, notification(phase))
+            }
         }
     }
 
-    private fun finish(error: String) {
+    private fun finish(result: CaptureState) {
+        val stopping = AmbientRecorder.state.value.stopping
+        val finalState = if (explicitStop || stopping) CaptureState() else result
         try {
-            if (AppStorage.available()) AmbientRecorder.persist(this, false, error)
+            if (AppStorage.available()) AmbientRecorder.persist(this, false, finalState.error,
+                enabled = if (explicitStop || finalState.blockedTileStart != null) false else null)
         } catch (failure: Exception) {
             Log.e(TAG, "Could not save recording state", failure)
         } finally {
@@ -230,9 +287,10 @@ class AmbientCaptureService : Service() {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 foreground = false
             }
-            stopSelf(lastStartId)
             job = null
-            AmbientRecorder.mutableState.value = CaptureState(error = error)
+            val stopped = stopSelfResult(lastStartId)
+            // Keep Stopping until Android delivers a newer STOP command already in its queue.
+            if (stopped || destroyed || !stopping) AmbientRecorder.mutableState.value = finalState
         }
     }
 
@@ -272,13 +330,29 @@ class AmbientCaptureService : Service() {
         }
     }
 
+    // Before Android 14 a microphone FGS could be promoted but still lack while-in-use access.
+    @Suppress("DEPRECATION")
+    private fun checkBackgroundMicAccess() {
+        if (Build.VERSION.SDK_INT >= 34 || AmbientRecorder.state.value.tileRequest == null || audioManager.isMicrophoneMute) return
+        val ops = getSystemService(AppOpsManager::class.java)
+        val op = AppOpsManager.OPSTR_RECORD_AUDIO
+        val uid = applicationInfo.uid
+        if (ops.unsafeCheckOpRawNoThrow(op, uid, packageName) == AppOpsManager.MODE_FOREGROUND &&
+            ops.unsafeCheckOpNoThrow(op, uid, packageName) == AppOpsManager.MODE_IGNORED) {
+            throw AmbientMicDenied()
+        }
+    }
+
     private suspend fun capture(session: String, healthy: () -> Unit) {
         checkPrerequisites()
         val minimum = AudioRecord.getMinBufferSize(16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         check(minimum > 0)
+        val bufferBytes = maxOf(minimum * 2, 16_000 * 2)
         val recorder = try {
-            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16_000,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum * 2, 6400))
+            microphoneOperation {
+                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16_000,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferBytes)
+            }
         } catch (error: IllegalStateException) {
             throw AmbientMicUnavailable("Recorder initialization failed", error)
         }
@@ -295,15 +369,17 @@ class AmbientCaptureService : Service() {
         var sharedStream = false
         try {
             if (recorder.state != AudioRecord.STATE_INITIALIZED) throw AmbientMicUnavailable("Recorder initialization failed")
-            recorder.registerAudioRecordingCallback(Executor { it.run() }, callback)
+            microphoneOperation { recorder.registerAudioRecordingCallback(Executor { it.run() }, callback) }
             registered = true
             currentCoroutineContext().ensureActive()
+            if (AmbientRecorder.state.value.stopping) throw CancellationException()
             try {
-                recorder.startRecording()
+                microphoneOperation { recorder.startRecording() }
             } catch (error: IllegalStateException) {
                 throw AmbientMicUnavailable("Recorder start failed", error)
             }
             if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw AmbientMicUnavailable("Recorder did not start")
+            val startedAtElapsed = SystemClock.elapsedRealtime()
             val wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:ambient")
                 .apply { setReferenceCounted(false); acquire(30 * 60_000L) }
             wake = wakeLock
@@ -320,12 +396,15 @@ class AmbientCaptureService : Service() {
                 enqueue = { id -> AmbientChunk.enqueue(this, id) },
             ).also { window = it }
             val buffer = ShortArray(1600)
+            val bufferFrames = recorder.bufferSizeInFrames
+            val timeline = AmbientSampleClock(startedAtElapsed, bufferFrames)
             var deadline = 0L
             streamAmbientMic(
                 signal,
                 refresh = {
                     val before = signal.current
-                    signal.refresh(before, recorder.activeRecordingConfiguration?.isClientSilenced)
+                    signal.refresh(before, microphoneOperation { recorder.activeRecordingConfiguration?.isClientSilenced })
+                    checkBackgroundMicAccess()
                     checkPrerequisites()
                     val now = SystemClock.elapsedRealtime()
                     if (now - renewed >= 15 * 60_000L) {
@@ -333,9 +412,17 @@ class AmbientCaptureService : Service() {
                         renewed = now
                     }
                 },
-                read = { discard -> recorder.read(buffer, 0, if (discard) buffer.size else minOf(buffer.size, samples.remaining), AudioRecord.READ_NON_BLOCKING) },
-                discardAfterGap = (recorder.bufferSizeInFrames + buffer.size - 1) / buffer.size + 1,
+                read = { discard ->
+                    val count = if (discard) buffer.size else minOf(buffer.size, samples.remaining)
+                    val size = microphoneOperation { recorder.read(buffer, 0, count, AudioRecord.READ_NON_BLOCKING) }
+                    // A short non-blocking read emptied the recorder; a window-limited read did not.
+                    if (size in 1 until count) timeline.alignToReadEnd(SystemClock.elapsedRealtime(), size)
+                    size
+                },
+                timeline = timeline,
+                discardAfterGap = (bufferFrames + buffer.size - 1) / buffer.size + 1,
                 onGap = {
+                    checkBackgroundMicAccess()
                     borrower?.interrupt()
                     borrower = null
                     sharedStream = false
@@ -343,23 +430,20 @@ class AmbientCaptureService : Service() {
                     samples.finish(System.currentTimeMillis(), keepQuietPreRoll = false)
                 },
                 healthy = healthy,
-                consume = { size, now ->
-                    if (!AmbientRecorder.state.value.recording) {
-                        publish(CapturePhase.Recording)
-                        deadline = now + AmbientChunk.MAX_DURATION_MILLIS
-                    }
+                consume = { size, firstFrame ->
+                    val firstSampleAt = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - firstFrame)
+                    if (!AmbientRecorder.state.value.recording) publish(CapturePhase.Recording)
                     borrower = SpeakerEnrollment.route(buffer, size)
                     if (borrower != null) {
-                        if (!sharedStream) samples.finish(System.currentTimeMillis(), keepQuietPreRoll = false)
+                        if (!sharedStream) samples.finish(firstSampleAt, keepQuietPreRoll = false)
                         sharedStream = true
                     } else {
-                        if (sharedStream) deadline = now + AmbientChunk.MAX_DURATION_MILLIS
                         sharedStream = false
-                        samples.accept(buffer, size, System.currentTimeMillis() - size / 16)
+                        if (!samples.hasNewAudio) deadline = firstFrame + AmbientChunk.MAX_DURATION_MILLIS
+                        samples.accept(buffer, size, firstSampleAt)
                         val naturalBoundary = samples.shouldFinish
-                        if (naturalBoundary || samples.remaining == 0 || now >= deadline) {
-                            samples.finish(System.currentTimeMillis(), split = !naturalBoundary)
-                            deadline = now + AmbientChunk.MAX_DURATION_MILLIS
+                        if (naturalBoundary || samples.remaining == 0 || timeline.endMillis >= deadline) {
+                            samples.finish(firstSampleAt + (timeline.endMillis - firstFrame), split = !naturalBoundary)
                         }
                     }
                 },
@@ -387,6 +471,7 @@ class AmbientCaptureService : Service() {
     }
 
     override fun onDestroy() {
+        destroyed = true
         job?.let {
             AmbientRecorder.mutableState.value = CaptureState(CapturePhase.Stopping)
             it.cancel()
@@ -398,6 +483,14 @@ class AmbientCaptureService : Service() {
 
 internal fun isCompetingMicInput(source: Int, silenced: Boolean): Boolean =
     !silenced && source != MediaRecorder.AudioSource.REMOTE_SUBMIX
+
+internal class AmbientMicDenied(cause: SecurityException? = null) : SecurityException("Microphone access denied", cause)
+
+internal inline fun <T> microphoneOperation(operation: () -> T): T = try {
+    operation()
+} catch (error: SecurityException) {
+    throw AmbientMicDenied(error)
+}
 
 internal class AmbientMicUnavailable(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
@@ -442,6 +535,21 @@ internal suspend fun runAmbientCaptureWithRetry(
     }
 }
 
+/** Monotonic frame positions at 16 kHz. A reader draining a backlog is not the capture clock. */
+internal class AmbientSampleClock(startedAt: Long, private val bufferFrames: Int) {
+    private var nextFrame = startedAt * 16
+    val endMillis get() = nextFrame / 16
+
+    fun alignToReadEnd(now: Long, size: Int) { nextFrame = now * 16 - size }
+
+    fun advance(now: Long, size: Int): Long {
+        // Bound drift by the audio the native buffer can actually contain.
+        val first = nextFrame.coerceIn(now * 16 - maxOf(bufferFrames, size), now * 16 - size)
+        nextFrame = first + size
+        return first / 16
+    }
+}
+
 internal suspend fun streamAmbientMic(
     signal: AmbientMicSignal,
     refresh: () -> Unit,
@@ -449,16 +557,16 @@ internal suspend fun streamAmbientMic(
     discardAfterGap: Int,
     onGap: suspend () -> Unit,
     healthy: () -> Unit,
-    consume: suspend (size: Int, now: Long) -> Unit,
+    consume: suspend (size: Int, firstFrameMillis: Long) -> Unit,
     clock: () -> Long = SystemClock::elapsedRealtime,
     pause: suspend (Long) -> Unit = { delay(it) },
+    timeline: AmbientSampleClock = AmbientSampleClock(clock(), 16_000),
 ) {
     val captureContext = currentCoroutineContext()
     var gaps = 0L
     var lastAudio = clock()
     var healthySince = -1L
     var nextRefresh = lastAudio
-    var nextRead = lastAudio
     var discard = 0
     fun readChecked(discard: Boolean): Int {
         val size = read(discard)
@@ -489,6 +597,8 @@ internal suspend fun streamAmbientMic(
         }
         val size = readChecked(discard > 0)
         if (signal.current != before) continue
+        val readAt = clock()
+        if (discard > 0 || size == 0) timeline.alignToReadEnd(readAt, 0)
         if (discard > 0) {
             discard = if (size == 0) 0 else discard - 1
             lastAudio = now
@@ -496,13 +606,12 @@ internal suspend fun streamAmbientMic(
             if (healthySince < 0 || now - lastAudio > 1000) healthySince = now
             lastAudio = now
             if (now - healthySince >= 5000) healthy()
-            consume(size, now)
+            consume(size, timeline.advance(readAt, size))
         } else if (now - lastAudio >= 5000) {
             throw AmbientMicUnavailable("No data from microphone")
         }
         if (discard == 0) {
-            nextRead = maxOf(nextRead + 100, now + 10)
-            pause((nextRead - clock()).coerceAtLeast(1))
+            pause((timeline.endMillis + 100 - clock()).coerceAtLeast(1))
         }
     }
 }

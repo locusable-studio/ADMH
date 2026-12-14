@@ -71,7 +71,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         lifecycleScope.launch {
             AmbientRecorder.recoveryCompleted.await()
             lifecycle.withResumed {
-                try { AmbientRecorder.resumeIfEnabled(this@MainActivity) }
+                try { AmbientRecorder.resumeIfEnabled(this@MainActivity, intent.identifier) }
                 catch (error: Exception) { AmbientRecorder.mutableState.value = CaptureState(error = error.message ?: appText(R.string.capture_interrupted)) }
             }
         }

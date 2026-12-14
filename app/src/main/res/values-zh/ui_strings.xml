@@ -384,9 +384,6 @@
     <string name="about_settings_summary">应用语言与版本</string>
     <string name="permissions_summary">文件访问、麦克风与后台运行权限</string>
     <string name="chat_scroll_to_bottom">滚动到底部</string>
-    <string name="capture_resume_title">恢复全天记忆</string>
-    <string name="capture_resume_message">点按开始记录周围对话并转成文字。</string>
-    <string name="capture_notification_required">请开启全天记忆通知，才能从快捷设置启动记录。</string>
     <string name="collection_search">搜索内容</string>
     <string name="collection_empty">暂无内容</string>
     <string name="custom_vocabulary">自定义词汇</string>
