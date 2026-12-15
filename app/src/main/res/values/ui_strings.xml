@@ -384,9 +384,6 @@
     <string name="about_settings_summary">App language and version</string>
     <string name="permissions_summary">Files, microphone, and background access</string>
     <string name="chat_scroll_to_bottom">Scroll to bottom</string>
-    <string name="capture_resume_title">Resume all-day memory</string>
-    <string name="capture_resume_message">Tap to start recording nearby conversations and transcribing locally.</string>
-    <string name="capture_notification_required">Enable notifications for all-day memory to start recording from Quick Settings.</string>
     <string name="collection_search">Search content</string>
     <string name="collection_empty">No content yet</string>
     <string name="custom_vocabulary">Custom vocabulary</string>

@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.SharedPreferences
 import android.database.sqlite.SQLiteConstraintException
 import android.media.MediaRecorder
 import androidx.test.core.app.ApplicationProvider
@@ -22,6 +23,7 @@ import com.locusable.admh.capture.streamAmbientMic
 import com.locusable.admh.data.RecordStorage
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.data.settings.StoragePreferences
 import com.locusable.admh.data.settings.SpeakerRecognitionPreferences
 import com.locusable.admh.speech.SpeechSegment
 import com.locusable.admh.speech.SpeechSegmenter
@@ -397,6 +399,58 @@ class AmbientCapturePowerTest {
         finally { reopening.cancelAndJoin() }
         retry.complete(Unit)
         assertEquals(1, opened)
+    }
+
+    @Test fun firstWaitIsRecoverableAndMicResumptionDoesNotRewriteSettings() {
+        val state = AmbientRecorder.mutableState
+        val previous = state.value
+        val settings = StoragePreferences.get(context, "ambient-capture")
+        var changes = 0
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> changes++ }
+        settings.registerOnSharedPreferenceChangeListener(listener)
+        try {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                state.value = CaptureState(CapturePhase.Starting, tileRequest = "tap")
+                fun publish(phase: CapturePhase) {
+                    AmbientRecorder.saveProgress(context, phase)
+                    state.value = state.value.onMicrophone(phase)
+                }
+                publish(CapturePhase.Waiting)
+                assertTrue(AmbientRecorder.requested(context))
+                assertFalse(settings.getBoolean("active", false))
+                publish(CapturePhase.Recording)
+                assertTrue(settings.getBoolean("active", false))
+                val saved = changes
+                assertTrue(saved > 0)
+                repeat(4) {
+                    publish(CapturePhase.Waiting)
+                    publish(CapturePhase.Recording)
+                }
+                assertEquals(saved, changes)
+                state.value = CaptureState(CapturePhase.Stopping)
+                AmbientRecorder.rememberEnabled(context, false)
+                AmbientRecorder.saveProgress(context, CapturePhase.Recording)
+                assertFalse(AmbientRecorder.requested(context))
+            }
+        } finally {
+            settings.unregisterOnSharedPreferenceChangeListener(listener)
+            state.value = previous
+        }
+    }
+
+    @Test fun unavailableSettingsDoNotAbortMicrophoneProgress() {
+        val state = AmbientRecorder.mutableState
+        val previous = state.value
+        val unavailable = object : ContextWrapper(context) {
+            override fun getFilesDir(): File = throw java.io.IOException("Storage unavailable")
+        }
+        try {
+            state.value = CaptureState(CapturePhase.Starting)
+            AmbientRecorder.saveProgress(unavailable, CapturePhase.Recording)
+            assertTrue(state.value.engaged)
+            AmbientRecorder.saveProgress(context, CapturePhase.Recording)
+            assertTrue(AmbientRecorder.requested(context))
+        } finally { state.value = previous }
     }
 
     @Test fun stopDisablesPersistedCaptureBeforeSendingTheServiceCommand() = runBlocking {
