@@ -92,64 +92,6 @@ class JournalTest {
         assertTrue(JournalAgent.finishDay(context,{},now) { _,_ -> error("Today is not due") })
     }
 
-    @Test fun editingAndRemovingAnEntryPreservesChildrenAndEvidence() = runBlocking {
-        val db = RecordingDatabase.get(context).readableDatabase
-        val source = MemorySegment("source", "s", 1000, 1050, "原始文字")
-        MemoryStore.save(context, source)
-        val root = JournalStore.saveBlock(context, null, 900, EntryDraft("上级记录"), null)
-        val id = JournalStore.saveBlock(context, null, 1000, EntryDraft("原记录", sources = setOf(source.id)), root)
-        val child = JournalStore.saveBlock(context, null, 1100, EntryDraft("子记录"), id)
-        val old = JournalStore.blocks(db, id = id).single()
-        JournalStore.editEntry(context, old, EntryDraft("新标题", "补充正文"))
-        val updated = JournalStore.blocks(db, id = id).single()
-        assertEquals("补充正文", updated.body)
-        assertEquals(listOf(source.id), JournalStore.sourceIds(db, id))
-        assertTrue(runCatching { JournalStore.deleteEntry(context, old) }.isFailure)
-        assertEquals(id, JournalStore.blocks(db, id = child).single().parent)
-        JournalStore.deleteEntry(context, updated)
-        assertEquals(root, JournalStore.blocks(db, id = child).single().parent)
-        assertEquals(source.text, MemoryStore.read(db, source.id)?.text)
-    }
-
-    @Test fun mergeDeduplicatesAndRemovingPageKeepsEntries() = runBlocking {
-        val db = RecordingDatabase.get(context).readableDatabase
-        val a = fixturePage(context, "旧名", "")
-        val b = fixturePage(context, "目标", "")
-        JournalStore.saveBlock(context, null, 1000, EntryDraft("第一条", pages = setOf(a, b)), null)
-        JournalStore.saveBlock(context, null, 2000, EntryDraft("第二条", pages = setOf(a)), null)
-        fun page(id: String) = JournalStore.pages(db).single { it.id == id }
-        val old = page(a)
-        assertTrue(runCatching { JournalStore.renamePage(context, old, "目标") }.isFailure)
-        JournalStore.renamePage(context, old, "新名")
-        assertEquals("新名", page(a).name)
-        assertTrue(runCatching { JournalStore.removePage(context, old) }.isFailure)
-        JournalStore.removePage(context, page(a), page(b))
-        assertEquals(2, JournalStore.pages(db).single().count)
-        JournalStore.removePage(context, page(b))
-        assertTrue(JournalStore.pages(db, includeUnlinked = true).isEmpty())
-        assertEquals(2, JournalStore.blocks(db).size)
-        assertTrue(JournalStore.blocks(db).all { it.pages.isEmpty() })
-    }
-
-    @Test fun correctionsRejectStaleProcessingAndDeleteOnlyTheTranscript() = runBlocking {
-        val db = RecordingDatabase.get(context).writableDatabase
-        val old = MemorySegment("source", "s", 1000, 1010, "转写错误")
-        MemoryStore.save(context, old)
-        db.execSQL("INSERT INTO memory_vector VALUES('source','v1',X'01')")
-        JournalStore.changeSource(context, old, "纠正后的原文")
-        assertEquals(0, db.rawQuery("SELECT * FROM memory_vector", null).use { it.count })
-        assertTrue(runCatching { JournalStore.commit(context, listOf(old), emptyList()) }.isFailure)
-        assertTrue(runCatching { JournalStore.changeSource(context, old, null) }.isFailure)
-        val row = JournalStore.pending(db, 2000, 10).single()
-        assertEquals("纠正后的原文", row.text)
-        JournalStore.commit(context, listOf(row), listOf(EntryDraft("保留日记", sources = setOf(row.id))))
-        JournalStore.changeSource(context, row, null)
-        assertNull(MemoryStore.read(db, row.id))
-        val kept = JournalStore.blocks(db).single()
-        assertTrue(JournalStore.sourceIds(db, kept.id).isEmpty())
-        assertEquals(0, db.rawQuery("PRAGMA foreign_key_check", null).use { it.count })
-    }
-
     @Test fun journalLinksAreStableAcrossEdits() = runBlocking {
         val lin = fixturePage(context,"Lin","Designer")
         val id = JournalStore.saveBlock(context,null,1000,EntryDraft("Discuss [[ADMH]]","with Lin [[admh]]"),null)

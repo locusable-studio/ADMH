@@ -445,34 +445,6 @@ class JournalScreenTest {
         waitFor(appText(R.string.j_detail))
     }
 
-    @Test fun journalActionsAreAvailableWithoutAccidentalDeletion() {
-        val now = System.currentTimeMillis()
-        runBlocking {
-            val source = MemorySegment("raw", "s", now, now, "整理会议记录")
-            MemoryStore.save(context, source)
-            JournalStore.commit(context, listOf(source), listOf(EntryDraft("会议纪要",
-                sources = setOf(source.id), newPages = setOf("会议"))))
-        }
-        start()
-        waitFor("会议纪要").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
-        waitFor(appText(R.string.j_edit_entry)).assertIsDisplayed()
-        tap(R.string.delete)
-        waitFor(appText(R.string.j_delete_entry_hint)).assertIsDisplayed()
-        tap(R.string.cancel)
-        tap(R.string.j_pages)
-        waitFor("会议").performClick()
-        icon(R.string.j_more)
-        waitFor(appText(R.string.j_rename_page)).assertIsDisplayed()
-        tap(R.string.cancel)
-        back()
-        tap(R.string.j_raw)
-        waitFor("整理会议记录")
-        icon(R.string.j_more)
-        waitFor(appText(R.string.j_correct_source)).assertIsDisplayed()
-        tap(R.string.cancel)
-        Assert.assertEquals(1, JournalStore.blocks(RecordingDatabase.get(context).readableDatabase).size)
-    }
-
     @Test fun generatedPagesHaveNoManualCreationActions() {
         captureScreens = false
         val now = System.currentTimeMillis()

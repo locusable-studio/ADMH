@@ -51,7 +51,7 @@
     <string name="j_completed">Completed</string>
     <string name="j_process_done">Answer generated</string>
     <string name="j_open_entry">View linked entries</string>
-    <string name="j_unsafe">Allow the assistant to propose deletions and bulk renaming</string>
+    <string name="j_unsafe">Allow deletions and bulk renaming</string>
     <string name="j_unsafe_confirm">Allow destructive actions?</string>
     <string name="j_unsafe_warning">The assistant can propose deleting entries or renaming several at once. Each operation still needs your confirmation. Deleted entries cannot be recovered.</string>
     <string name="j_unsafe_enable">Allow actions</string>
@@ -103,28 +103,4 @@
     <string name="j_skill">Load search guidance</string>
     <string name="j_source_context">Check surrounding transcript</string>
     <string name="j_daily_summaries">Read daily summaries</string>
-    <string name="j_more">More actions</string>
-    <string name="j_edit_entry">Edit entry</string>
-    <string name="j_rename_page">Rename page</string>
-    <string name="j_merge_page">Merge pages</string>
-    <string name="j_correct_source">Correct transcript</string>
-    <string name="j_remove_entry_title">Delete entry?</string>
-    <string name="j_remove_page_title">Delete page?</string>
-    <string name="j_remove_source_title">Delete transcript?</string>
-    <string name="j_delete_entry_hint">Only this entry will be deleted. Child entries, transcripts and audio will remain. This cannot be undone.</string>
-    <string name="j_delete_page_hint">This removes the page and its links. Journal entries and transcripts will remain. This cannot be undone.</string>
-    <string name="j_delete_source_hint">This removes the transcript segment and its links. Audio and existing journal entries will remain. This cannot be undone.</string>
-    <string name="j_merge_hint">Move links from “%1$s” to “%2$s” and remove the original page. Duplicate links are combined. This cannot be undone.</string>
-    <string name="j_merge_to">Select destination page</string>
-    <string name="j_merge">Merge</string>
-    <string name="j_page_search">Search pages</string>
-    <string name="j_entry_title">Title</string>
-    <string name="j_entry_body">Body</string>
-    <string name="j_entry_value">Value or location</string>
-    <string name="j_entry_unit">Unit</string>
-    <string name="j_page_name">Page name</string>
-    <string name="j_duplicate_page">A page with this name already exists. You can merge the pages.</string>
-    <string name="j_update_conflict">Content changed. Reopen it and try again.</string>
-    <string name="j_correct_hint">Only this transcript changes. Existing entries stay unchanged.</string>
-    <string name="j_entry_invalid">Check the value and unit.</string>
 </resources>

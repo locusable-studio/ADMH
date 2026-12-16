@@ -224,60 +224,6 @@ internal object JournalStore {
         execSQL("INSERT OR IGNORE INTO journal_dirty VALUES(?)", arrayOf(old.at))
     }
 
-    suspend fun deleteEntry(context: Context, old: JournalBlock) = write(context) {
-        val current = blocks(this, id = old.id).single()
-        check(current.revision == old.revision)
-        execSQL("UPDATE block SET parent_id=?, revision=revision+1 WHERE parent_id=?",
-            arrayOf<Any?>(current.parent, old.id))
-        deleteEntry(old)
-    }
-
-    suspend fun editEntry(context: Context, old: JournalBlock, draft: EntryDraft) = write(context) {
-        require(draft.kind == old.kind && draft.title.length <= 4000 && draft.body.length <= 4000)
-        put(this, old, old.at, draft, old.parent)
-        execSQL("INSERT OR IGNORE INTO journal_dirty VALUES(?)", arrayOf(old.at))
-    }
-
-    private fun SQLiteDatabase.requireCurrent(page: JournalPage) {
-        check(pages(this).any { it == page })
-    }
-
-    suspend fun renamePage(context: Context, page: JournalPage, name: String) = write(context) {
-        requireCurrent(page)
-        require(name.isNotBlank() && name.length <= 80 && name.none { it == '[' || it == ']' || it.isISOControl() })
-        execSQL("UPDATE page SET name=?,updated_at=? WHERE id=?", arrayOf(name,System.currentTimeMillis(),page.id))
-        execSQL("UPDATE block_page SET origin='agent' WHERE page_id=? AND origin!='excluded'", arrayOf(page.id))
-    }
-
-    suspend fun removePage(context: Context, page: JournalPage, mergeInto: JournalPage? = null) = write(context) {
-        requireCurrent(page)
-        if (mergeInto != null) {
-            require(mergeInto.id != page.id)
-            requireCurrent(mergeInto)
-            execSQL("""INSERT INTO block_page(block_id,page_id,origin)
-                SELECT block_id,?,'agent' FROM block_page WHERE page_id=? AND origin!='excluded'
-                ON CONFLICT(block_id,page_id) DO UPDATE SET origin='agent'""", arrayOf(mergeInto.id,page.id))
-            execSQL("UPDATE page SET updated_at=? WHERE id=?", arrayOf(System.currentTimeMillis(),mergeInto.id))
-        }
-        check(delete("page","id=?",arrayOf(page.id)) == 1)
-    }
-
-    suspend fun changeSource(context: Context, source: MemorySegment, corrected: String?) {
-        write(context) {
-            val args = arrayOf(source.id, source.text)
-            if (corrected == null) {
-                check(delete("ambient_memory", "id=? AND text=?", args) == 1)
-            } else {
-                require(corrected.isNotBlank())
-                val values = android.content.ContentValues().apply { put("text", corrected) }
-                check(update("ambient_memory", values, "id=? AND text=?", args) == 1)
-                delete("memory_vector", "memory_id=?", arrayOf(source.id))
-            }
-        }
-        MemoryStore.changes.update { it + 1 }
-        MemoryVectors.changes.update { it + 1 }
-    }
-
     suspend fun applyChanges(context: Context, changes: List<JournalChange>) = write(context) {
         require(com.locusable.admh.data.settings.JournalPermissions.destructive(context))
         require(changes.isNotEmpty() && changes.map { it.original.id }.distinct().size==changes.size)

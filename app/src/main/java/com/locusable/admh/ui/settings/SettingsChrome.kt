@@ -26,9 +26,9 @@ internal fun settingsItemShape(): Shape = if (LocalInSettingsGroup.current) AppS
 @Composable
 internal fun SettingsRow(title: String, subtitle: String? = null, icon: Int? = null, enabled: Boolean = true,
     titleColor: Color = Color.Unspecified, shape: Shape? = null, maxLines: Int = Int.MAX_VALUE,
-    navigates: Boolean = true, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    navigates: Boolean = true, onClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
-    Box(Modifier.fillMaxWidth().rowClick(enabled = enabled, shape = shape ?: settingsItemShape(), onLongClick = onLongClick) {
+    Box(Modifier.fillMaxWidth().rowClick(enabled = enabled, shape = shape ?: settingsItemShape()) {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onClick()
     }) {
