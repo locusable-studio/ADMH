@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mikepenz.markdown.compose.LocalMarkdownComponents
 import com.mikepenz.markdown.compose.LocalMarkdownColors
 import com.mikepenz.markdown.compose.LocalMarkdownDimens
@@ -57,7 +58,13 @@ internal fun ConversationMessageText(
     journalSummary: Boolean = false,
     textColor: Color = if (compact) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
 ) {
-    val compactHeading = if (compact) MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold) else null
+    val summaryHeading = if (journalSummary) style.copy(
+        fontSize = if (compact) 15.sp else 17.sp,
+        lineHeight = if (compact) 20.sp else 23.sp,
+        fontWeight = FontWeight.SemiBold,
+    ) else null
+    val subheading = summaryHeading?.copy(fontSize = 15.sp, lineHeight = 20.sp)
+    val minorHeading = if (journalSummary) style.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.titleSmall
     val terms = if (highlightVocabulary) LocalHighlightVocabulary.current else emptyMap()
     val darkTheme = highlightDarkTheme()
     val annotator = remember(terms, darkTheme) {
@@ -82,18 +89,15 @@ internal fun ConversationMessageText(
                 dividerColor = Color.Transparent,
             ),
             typography = markdownTypography(
-                h1 = compactHeading ?: MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                h2 = compactHeading ?: MaterialTheme.typography.titleMedium,
-                h3 = compactHeading ?: MaterialTheme.typography.titleSmall,
-                h4 = compactHeading ?: MaterialTheme.typography.titleSmall,
-                h5 = compactHeading ?: MaterialTheme.typography.titleSmall,
-                h6 = compactHeading ?: MaterialTheme.typography.titleSmall,
+                h1 = summaryHeading ?: MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                h2 = subheading ?: MaterialTheme.typography.titleMedium,
+                h3 = minorHeading, h4 = minorHeading, h5 = minorHeading, h6 = minorHeading,
                 text = style, paragraph = style, ordered = style, bullet = style, list = style, quote = style,
                 table = style,
                 code = style.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
                 inlineCode = style.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
             ),
-            padding = markdownPadding(block = if (compact) 6.dp else if (journalSummary) 12.dp else 6.dp, listItemTop = 2.dp, listItemBottom = 2.dp),
+            padding = markdownPadding(block = if (compact) 4.dp else if (journalSummary) 8.dp else 6.dp, listItemTop = 2.dp, listItemBottom = 2.dp),
             success = { state, components, layoutModifier ->
                 val blocks = remember(state.node) {
                     state.node.children.filter { it.type != MarkdownTokenTypes.EOL }

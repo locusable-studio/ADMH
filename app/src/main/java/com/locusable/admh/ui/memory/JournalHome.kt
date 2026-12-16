@@ -358,12 +358,13 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                             Surface({ go("summary") },Modifier.fillMaxWidth(),shape=AppShapes.container,
                                 color=MaterialTheme.colorScheme.surfaceContainerLow) {
                                 Column(Modifier.background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer,
-                                    MaterialTheme.colorScheme.surfaceContainerLow))).padding(horizontal=16.dp,vertical=14.dp),
-                                    verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                                    MaterialTheme.colorScheme.surfaceContainerLow))).padding(horizontal=16.dp,vertical=10.dp),
+                                    verticalArrangement=Arrangement.spacedBy(4.dp)) {
                                     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) {
                                         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                             Icon(painterResource(R.drawable.ic_ai),null,Modifier.size(17.dp))
-                                            Text(appText(R.string.memory_daily_summary),Modifier.weight(1f),style=MaterialTheme.typography.labelLarge,fontSize=13.sp)
+                                            Text(appText(R.string.memory_daily_summary),Modifier.weight(1f),style=MaterialTheme.typography.labelMedium,
+                                                fontSize=12.sp,lineHeight=16.sp)
                                             Icon(painterResource(R.drawable.ic_chevron),null,Modifier.size(17.dp))
                                         }
                                     }
@@ -491,6 +492,7 @@ private fun SummaryMarkdown(text: String, preview: Boolean) {
         DailySummary.parse(text.displayJournalText()).markdown(preview)
     }
     ConversationMessageText(markdown, fromUser = false,
-        style = if (preview) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+        style = if (preview) MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp)
+            else MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp),
         compact = preview, journalSummary = true, textColor = MaterialTheme.colorScheme.onSurface)
 }
