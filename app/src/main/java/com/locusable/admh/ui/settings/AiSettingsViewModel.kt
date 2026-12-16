@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.locusable.admh.R
 import com.locusable.admh.ai.AiConfig
+import com.locusable.admh.ai.AiHttpException
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.ai.AiProvider
 import com.locusable.admh.ai.AiSettings
@@ -28,7 +29,10 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
     private var credentialScope = ""
     var loading by mutableStateOf(true)
     var action by mutableStateOf<String?>(null)
-    var failed by mutableStateOf(false)
+    var unreadable by mutableStateOf(false)
+        private set
+    var failure by mutableStateOf<String?>(null)
+        private set
     private var profile: AiProfile? = null
 
     fun initialize(value: AiProfile) {
@@ -40,8 +44,25 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
                 val config = AiSettings.load(getApplication(), value)
                 show(config)
             } catch (error: CancellationException) { throw error }
-            catch (_: Exception) { failed = true }
+            catch (_: javax.crypto.AEADBadTagException) { unreadable=true }
+            catch (_: Exception) { failure = appText(R.string.model_config_failed) }
             finally { loading = false }
+        }
+    }
+
+    fun reconfigure() {
+        val current=profile ?: return
+        if (!unreadable || loading || action!=null) return
+        loading=true
+        failure = null
+        viewModelScope.launch {
+            try {
+                AiSettings.archiveUnreadable(getApplication(),current)
+                show(AiSettings.load(getApplication(),current))
+                unreadable=false
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { failure = appText(R.string.model_config_failed) }
+            finally { loading=false }
         }
     }
 
@@ -56,9 +77,9 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
 
     fun selectProvider(target: AiProvider) {
         val current = profile ?: return
-        if (loading || action != null || provider == target) return
+        if (unreadable || loading || action != null || provider == target) return
         loading = true
-        failed = false
+        failure = null
         ++revision
         viewModelScope.launch {
             try {
@@ -66,13 +87,13 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
                 AiSettings.persist(getApplication(), config, current).await()
                 show(config)
             } catch (error: CancellationException) { throw error }
-            catch (_: Exception) { failed = true }
+            catch (_: Exception) { failure = appText(R.string.model_config_failed) }
             finally { loading = false }
         }
     }
 
     fun edit(url: String = baseUrl, key: String = apiKey, name: String = model) {
-        if (loading || action != null || (url == baseUrl && key == apiKey && name == model)) return
+        if (unreadable || loading || action != null || (url == baseUrl && key == apiKey && name == model)) return
         val current = profile ?: return
         val nextKey = if (provider == AiProvider.CUSTOM && url != baseUrl && !sameServiceOrigin(baseUrl, url)) "" else key
         if (provider == AiProvider.CUSTOM && nextKey.trim() != apiKey.trim()) credentialScope = ""
@@ -80,14 +101,14 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
         apiKey = nextKey
         model = name
         verified = false
-        failed = false
+        failure = null
         val version = ++revision
         val write = AiSettings.persist(getApplication(), currentConfig(), current)
         viewModelScope.launch {
             try { write.await() }
             catch (error: CancellationException) { throw error }
             catch (_: Exception) {
-                if (version == revision) failed = true
+                if (version == revision) failure = appText(R.string.model_config_failed)
             }
         }
     }
@@ -100,27 +121,49 @@ internal class AiSettingsViewModel(application: Application) : AndroidViewModel(
     }
 
     fun verify() {
-        if (loading || action != null) return
+        if (unreadable || loading || action != null) return
         val current = profile ?: return
         val config = currentConfig()
-        verified = false
         action = appText(R.string.verifying)
-        failed = false
-        val write = AiSettings.persist(getApplication(), config, current)
+        failure = null
         viewModelScope.launch {
             try {
-                write.await()
-                config.validate(current)
-                ResponsesClient.testConnection(config)
+                try { config.validate(current) }
+                catch (_: IllegalArgumentException) {
+                    failure = appText(R.string.model_input_error)
+                    return@launch
+                }
+                try { ResponsesClient.testConnection(config) }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    failure = connectionFailure(e)
+                    if (verified && e is AiHttpException && e.status in listOf(401, 403)) {
+                        verified = false
+                        AiSettings.persist(getApplication(), config, current).await()
+                    }
+                    return@launch
+                }
                 AiSettings.persist(getApplication(),
                     AiConfig(config.baseUrl, config.apiKey, config.model, true, config.provider, config.credentialScope), current).await()
                 verified = true
-            } catch (error: CancellationException) { throw error }
-            catch (error: Exception) {
-                android.util.Log.w("AdmhAiSettings", "Verification failed: ${error.javaClass.simpleName}")
-                failed = true
-            } finally { action = null }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { failure = appText(R.string.model_config_failed) }
+            finally { action = null }
         }
     }
 
+}
+
+internal fun connectionFailure(error: Exception): String = when (error) {
+    is AiHttpException -> when (error.status) {
+        401 -> appText(R.string.model_auth_error)
+        403 -> appText(R.string.model_permission_error)
+        404 -> appText(R.string.model_endpoint_error)
+        429 -> appText(R.string.model_quota_error)
+        else -> appText(R.string.model_http_error, error.status)
+    }
+    is java.net.SocketTimeoutException -> appText(R.string.model_timeout_error)
+    is javax.net.ssl.SSLException -> appText(R.string.model_tls_error)
+    is java.io.IOException -> appText(R.string.model_network_error)
+    else -> appText(R.string.model_protocol_error)
 }

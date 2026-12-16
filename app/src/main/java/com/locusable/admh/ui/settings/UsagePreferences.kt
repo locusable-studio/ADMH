@@ -1,43 +1,42 @@
 package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.settings.ChatHapticsPreferences
+import com.locusable.admh.data.settings.JournalPermissions
 import com.locusable.admh.data.settings.SHOW_AUDIO_TAGS
 import com.locusable.admh.data.settings.memoryDisplayPreferences
 import com.locusable.admh.data.settings.rememberShowAudioTags
 
 @Composable
-internal fun UsagePreferences() {
+private fun AudioTagSetting() {
     val context = LocalContext.current
     val showAudioTags = rememberShowAudioTags()
+    OptionSwitch(appText(R.string.show_audio_tags),appText(R.string.show_audio_tags_hint),showAudioTags) {
+        memoryDisplayPreferences(context).edit().putBoolean(SHOW_AUDIO_TAGS,it).apply()
+    }
+}
+
+@Composable
+internal fun UsagePreferences() {
+    val context = LocalContext.current
+    var automatic by remember(context) { mutableStateOf(JournalPermissions.automatic(context)) }
     var chatHaptics by remember(context) { mutableStateOf(ChatHapticsPreferences.enabled(context)) }
-    val automaticReminders = com.locusable.admh.data.settings.AutomaticReminderPreferences.rememberEnabled()
     Column {
-        Text(appText(R.string.settings_usage_preferences),
-            modifier = Modifier.padding(start = 16.dp, bottom = 8.dp).semantics { heading() },
-            style = MaterialTheme.typography.titleSmall)
+        com.locusable.admh.ui.components.Caption(appText(R.string.settings_usage_preferences))
         SettingsGroup {
-            OptionSwitch(appText(R.string.show_audio_tags), appText(R.string.show_audio_tags_hint), showAudioTags) {
-                memoryDisplayPreferences(context).edit().putBoolean(SHOW_AUDIO_TAGS, it).apply()
+            AudioTagSetting()
+            OptionSwitch(appText(R.string.j_auto), appText(R.string.j_auto_info), automatic) {
+                JournalPermissions.allowAutomatic(context, it)
+                automatic = it
             }
             OptionSwitch(appText(R.string.chat_haptics), appText(R.string.chat_haptics_hint), chatHaptics) {
                 ChatHapticsPreferences.setEnabled(context, it)
                 chatHaptics = it
-            }
-            OptionSwitch(appText(R.string.automatic_reminders), appText(R.string.automatic_reminders_hint), automaticReminders) {
-                com.locusable.admh.data.settings.AutomaticReminderPreferences.setEnabled(context, it)
             }
         }
     }

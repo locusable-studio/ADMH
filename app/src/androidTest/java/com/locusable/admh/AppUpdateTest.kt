@@ -129,7 +129,7 @@ class AppUpdateTest {
     @Test fun setupDoesNotOfferUpdateChecks() {
         compose.setContent { AiSetupScreen(onFinish = {}) }
 
-        compose.onNodeWithText(appText(R.string.setup_step, 1, 5)).assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.j_start)).assertIsDisplayed()
         compose.onNodeWithText(appText(R.string.update_check)).assertDoesNotExist()
     }
 

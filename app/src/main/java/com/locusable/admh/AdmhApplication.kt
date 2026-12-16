@@ -4,20 +4,11 @@ import android.app.Application
 import androidx.work.ExistingWorkPolicy
 import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.ai.ResponseUsage
-import com.locusable.admh.application.intake.IntakeWorker
 import com.locusable.admh.application.memory.MemoryProcessingWorker
 import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.capture.MemoryVectorWorker
-import com.locusable.admh.data.CardRepository
-import com.locusable.admh.data.index.VectorIndexWorker
 import com.locusable.admh.data.memory.MemoryStore
-import com.locusable.admh.data.index.IndexingStatus
-import com.locusable.admh.data.session.ConversationVectorWorker
-import com.locusable.admh.data.session.ConversationVectors
-import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.settings.AssistantPreferences
-import com.locusable.admh.reminders.ReminderManager
-import com.locusable.admh.reminders.ReminderRecoveryWorker
 import com.locusable.admh.speech.*
 import com.locusable.admh.speech.ModelState
 import com.locusable.admh.speech.SpeechModelStore
@@ -62,27 +53,11 @@ class AdmhApplication : Application() {
             AmbientRecorder.observeTranscriptionModel(this@AdmhApplication)
         }
         scope.launch {
-            com.locusable.admh.data.memory.MemoryTopics.changes.debounce(500).collect {
-                com.locusable.admh.widget.refreshMemoryWidgets(this@AdmhApplication, com.locusable.admh.widget.WidgetList.TOPICS)
-            }
-        }
-        scope.launch {
-            CardRepository.changes.debounce(500).collect {
-                com.locusable.admh.widget.refreshMemoryWidgets(this@AdmhApplication, com.locusable.admh.widget.WidgetList.RECOLLECTIONS)
-            }
-        }
-        scope.launch {
-            var recovering = true
-            combine(com.locusable.admh.data.session.ConversationVectors.changes,
-                EmbeddingModelStore.get(this@AdmhApplication).state) { _, model -> model }
-                .debounce(1500)
-                .collect { model ->
-                    if (model == EmbeddingModelState.Ready) {
-                        val policy = if (recovering) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.APPEND_OR_REPLACE
-                        ConversationVectorWorker.enqueue(this@AdmhApplication, policy)
-                        recovering = false
-                    }
+            com.locusable.admh.data.memory.JournalStore.changes.debounce(500).collect {
+                com.locusable.admh.widget.WidgetList.entries.forEach { list ->
+                    com.locusable.admh.widget.refreshMemoryWidgets(this@AdmhApplication, list)
                 }
+            }
         }
         val connectivity = getSystemService(android.net.ConnectivityManager::class.java)
         connectivity.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
@@ -105,18 +80,20 @@ class AdmhApplication : Application() {
         scope.launch {
             AiSettings.changes.collect {
                 val ready = AiSettings.ready(this@AdmhApplication)
-                IntakeWorker.recover(this@AdmhApplication, ready)
                 if (ready) MemoryProcessingWorker.recover(this@AdmhApplication)
             }
         }
         scope.launch {
+            MemoryStore.changes.filter { it > 0 }.debounce(30_000).collect {
+                if (AiSettings.ready(this@AdmhApplication)) MemoryProcessingWorker.recover(this@AdmhApplication)
+            }
+        }
+        scope.launch {
             var recovering = true
-            combine(CardRepository.changes, com.locusable.admh.data.memory.MemoryStore.changes, com.locusable.admh.data.memory.MemoryTopics.changes, EmbeddingModelStore.get(this@AdmhApplication).state) { _, _, _, model -> model }
+            combine(com.locusable.admh.data.memory.MemoryStore.changes, EmbeddingModelStore.get(this@AdmhApplication).state) { _, model -> model }
                 .debounce(1500)
                 .collect { model ->
-                    IndexingStatus.modelAvailable = model == EmbeddingModelState.Ready
                     val policy = if (recovering) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.APPEND_OR_REPLACE
-                    VectorIndexWorker.enqueue(this@AdmhApplication, policy)
                     MemoryVectorWorker.enqueue(this@AdmhApplication, policy)
                     recovering = false
                 }
@@ -151,7 +128,5 @@ class AdmhApplication : Application() {
                 catch (_: LinkageError) { android.util.Log.w("EmbeddingPreload", "Native library unavailable") }
             }
         }
-        ReminderManager.createChannel(this)
-        ReminderRecoveryWorker.enqueue(this)
     }
 }

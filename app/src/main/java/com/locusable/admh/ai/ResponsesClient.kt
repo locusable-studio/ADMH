@@ -43,6 +43,7 @@ object ResponsesClient {
         .put("input", JSONArray().put(JSONObject().put("role", "user")
             .put("content", "Call connection_test with ok=true. After receiving its result, reply with a short confirmation.")))
         .put("tools", JSONArray().put(JSONObject().put("type", "function").put("name", "connection_test")
+            .put("description", "Confirm tool calling support by submitting ok=true. No user data is needed.")
             .put("parameters", JsonSchema.obj("ok" to JSONObject().put("type", "boolean")))
             .put("strict", false)))
         .put("tool_choice", "required").put("parallel_tool_calls", false)
@@ -98,10 +99,7 @@ object ResponsesClient {
     internal suspend fun request(config: AiConfig, profile: AiProfile, request: JSONObject): String =
         coroutineScope { exchange(config, profile, request) }
 
-    internal suspend fun requestChat(config: AiConfig, profile: AiProfile, request: JSONObject): String =
-        coroutineScope { exchange(config, profile, request, window = ContextTokens.CHAT_CONTEXT_WINDOW) }
-
-    internal suspend fun requestStreaming(
+    private suspend fun requestStreaming(
         config: AiConfig, profile: AiProfile, request: JSONObject,
         onReasoning: ((JSONObject) -> Unit)?, window: Int = ContextTokens.CONTEXT_WINDOW, onText: (String) -> Unit,
     ): String = coroutineScope { exchange(config, profile, request, onText, onReasoning, window) }
@@ -130,7 +128,7 @@ object ResponsesClient {
                 connection.connectTimeout = 15_000
                 connection.readTimeout = 90_000
                 connection.doOutput = true
-                connection.setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
+                connection.setRequestProperty("Authorization", "Bearer ${bearerToken(config.apiKey)}")
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.setRequestProperty("Accept", if (onText == null) "application/json" else "text/event-stream")
                 val bytes = serializeRequest(request, streaming = onText != null, window = window).toByteArray(Charsets.UTF_8)
@@ -193,13 +191,5 @@ object ResponsesClient {
                 continuation.resumeWith(Result.failure(failure))
             } finally { connection.disconnect() }
         }
-    }
-
-    fun userMessage(error: Exception): String = when (error) {
-        is RequestContextLimitException, is com.locusable.admh.agent.AgentRequestLimitException -> error.message.orEmpty()
-        is java.net.SocketTimeoutException -> "连接超时，请稍后重试"
-        is java.io.IOException -> "网络连接失败，请检查服务地址和网络"
-        is IllegalStateException, is IllegalArgumentException -> error.message ?: "AI 配置或响应异常"
-        else -> "响应格式异常，请确认服务支持所选接口"
     }
 }

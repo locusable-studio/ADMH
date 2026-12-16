@@ -10,7 +10,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -53,9 +54,10 @@ internal fun ConversationMessageText(
     highlightVocabulary: Boolean = false,
     streaming: Boolean = false,
     compact: Boolean = false,
+    journalSummary: Boolean = false,
     textColor: Color = if (compact) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
 ) {
-    val compactHeading = if (compact) style.copy(fontWeight = FontWeight.SemiBold) else null
+    val compactHeading = if (compact) MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold) else null
     val terms = if (highlightVocabulary) LocalHighlightVocabulary.current else emptyMap()
     val darkTheme = highlightDarkTheme()
     val annotator = remember(terms, darkTheme) {
@@ -80,7 +82,7 @@ internal fun ConversationMessageText(
                 dividerColor = Color.Transparent,
             ),
             typography = markdownTypography(
-                h1 = compactHeading ?: MaterialTheme.typography.titleLarge,
+                h1 = compactHeading ?: MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                 h2 = compactHeading ?: MaterialTheme.typography.titleMedium,
                 h3 = compactHeading ?: MaterialTheme.typography.titleSmall,
                 h4 = compactHeading ?: MaterialTheme.typography.titleSmall,
@@ -91,7 +93,7 @@ internal fun ConversationMessageText(
                 code = style.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
                 inlineCode = style.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
             ),
-            padding = markdownPadding(block = if (compact) 4.dp else 6.dp, listItemTop = 2.dp, listItemBottom = 2.dp),
+            padding = markdownPadding(block = if (compact) 6.dp else if (journalSummary) 12.dp else 6.dp, listItemTop = 2.dp, listItemBottom = 2.dp),
             success = { state, components, layoutModifier ->
                 val blocks = remember(state.node) {
                     state.node.children.filter { it.type != MarkdownTokenTypes.EOL }
@@ -131,18 +133,19 @@ internal fun ConversationMessageText(
                 checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
                 blockQuote = { model ->
                     val components = LocalMarkdownComponents.current
-                    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = com.locusable.admh.ui.components.AppShapes.container) {
-                        Column(Modifier.padding(10.dp)) {
-                            model.node.children.forEach { child ->
-                                MarkdownElement(child, components, model.content, includeSpacer = false)
-                            }
+                    val accent = MaterialTheme.colorScheme.primary
+                    Column(Modifier.fillMaxWidth().drawBehind {
+                        val x = 1.5.dp.toPx()
+                        drawLine(accent, Offset(x, 0f), Offset(x, size.height), 3.dp.toPx())
+                    }.padding(start = 12.dp, top = 2.dp, bottom = 2.dp)) {
+                        model.node.children.forEach { child ->
+                            MarkdownElement(child, components, model.content, includeSpacer = false)
                         }
                     }
                 },
             ),
             loading = {
-                if (!streaming) Text(if (highlightVocabulary) searchHighlight(content) else androidx.compose.ui.text.AnnotatedString(content), style = style)
+                if (!streaming && !journalSummary) Text(if (highlightVocabulary) searchHighlight(content) else androidx.compose.ui.text.AnnotatedString(content), style = style)
             },
             error = { Text(if (highlightVocabulary) searchHighlight(content) else androidx.compose.ui.text.AnnotatedString(content), style = style) },
         )

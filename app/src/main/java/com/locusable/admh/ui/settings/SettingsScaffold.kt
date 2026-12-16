@@ -11,18 +11,20 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
 
 internal val LocalPageBack = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 @Composable
 internal fun SettingsScaffold(
     onBack: (() -> Unit)? = null,
+    hasTabBar: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Box(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
-            .imePadding().navigationBarsPadding(),
+            .imePadding().then(if (hasTabBar) Modifier else Modifier.navigationBarsPadding()),
         contentAlignment = Alignment.TopCenter,
     ) {
         CompositionLocalProvider(
@@ -30,7 +32,8 @@ internal fun SettingsScaffold(
             LocalPageBack provides onBack,
         ) {
             Box(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                content(PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp))
+                val side = if (LocalConfiguration.current.screenWidthDp <= 370) 14.dp else 20.dp
+                content(PaddingValues(start = side, end = side, bottom = 16.dp))
             }
         }
     }
@@ -59,8 +62,8 @@ internal fun SettingsPage(
         }
         Column(
             Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)
-                .padding(top = 8.dp, bottom = padding.calculateBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(top = 4.dp, bottom = padding.calculateBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             content = content,
         )
     }

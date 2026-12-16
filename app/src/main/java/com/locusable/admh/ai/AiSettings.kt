@@ -65,6 +65,20 @@ object AiSettings {
             generateKey()
         }
     }
+    internal suspend fun archiveUnreadable(context: Context, profile: AiProfile) = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            check(pendingWrites.get()==0)
+            val file=AtomicFile(File(context.noBackupFilesDir,profile.fileName))
+            try {
+                read(file)
+            } catch (_: javax.crypto.AEADBadTagException) {
+                val backup=File(context.noBackupFilesDir,profile.fileName+"."+java.util.UUID.randomUUID()+".bak")
+                check(file.baseFile.renameTo(backup))
+                changes.update { it+1 }
+            }
+        }
+    }
+
     private fun read(file: AtomicFile): JSONObject? {
         if (!file.baseFile.exists()) return null
         val bytes = file.readFully()

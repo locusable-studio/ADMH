@@ -1,14 +1,13 @@
 package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.layout.*
+import com.locusable.admh.ui.components.rowClick
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.RectangleShape
 import com.locusable.admh.ui.components.AppShapes
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -19,40 +18,22 @@ import com.locusable.admh.appText
 import com.locusable.admh.ui.theme.ThemeMode
 import com.locusable.admh.ui.theme.ThemePreference
 
-private val LocalSettingsItemShape = staticCompositionLocalOf<Shape> { AppShapes.container }
+private val LocalInSettingsGroup = staticCompositionLocalOf { false }
 
 @Composable
-internal fun settingsItemShape(): Shape = LocalSettingsItemShape.current
-
-@Composable
-internal fun PermissionStatusCard(icon: Int, title: String, description: String, granted: Boolean?, required: Boolean = false, actionLabel: String = appText(R.string.grant), onClick: () -> Unit) {
-    Card(Modifier.fillMaxWidth(), shape = settingsItemShape(), colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(icon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(title, style = MaterialTheme.typography.bodyMedium)
-                    Text(appText(if (required) R.string.permission_required else R.string.permission_optional),
-                        modifier = Modifier.align(Alignment.CenterVertically),
-                        style = MaterialTheme.typography.labelSmall, color = if (required && granted != true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                com.locusable.admh.ui.components.AppSupportingText(description)
-            }
-            Spacer(Modifier.width(12.dp))
-            if (granted == true) Icon(painterResource(R.drawable.ic_granted), appText(R.string.allowed), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-            else TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(actionLabel, maxLines = 1) }
-        }
-    }
-}
+internal fun settingsItemShape(): Shape = if (LocalInSettingsGroup.current) AppShapes.control else AppShapes.container
 
 @Composable
 internal fun SettingsRow(title: String, subtitle: String? = null, icon: Int? = null, enabled: Boolean = true,
-    titleColor: Color = Color.Unspecified, shape: Shape? = null, onClick: () -> Unit) {
+    titleColor: Color = Color.Unspecified, shape: Shape? = null, maxLines: Int = Int.MAX_VALUE,
+    navigates: Boolean = true, onClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
-    Card(onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() }, enabled = enabled, modifier = Modifier.fillMaxWidth(), shape = shape ?: settingsItemShape(),
-        colors = CardDefaults.cardColors(containerColor = settingsContainerColor())) {
-        SettingsRowContent(title, subtitle, icon, titleColor) { SettingsChevron() }
+    Box(Modifier.fillMaxWidth().rowClick(enabled = enabled, shape = shape ?: settingsItemShape()) {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onClick()
+    }) {
+        SettingsRowContent(title, subtitle, icon, if(enabled) titleColor else MaterialTheme.colorScheme.onSurfaceVariant, maxLines,
+            trailing = if (enabled && navigates) ({ SettingsChevron() }) else null)
     }
 }
 
@@ -62,16 +43,18 @@ private fun SettingsRowContent(
     subtitle: String?,
     icon: Int?,
     titleColor: Color = Color.Unspecified,
+    maxLines: Int,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = if (subtitle.isNullOrBlank()) 56.dp else 66.dp).padding(horizontal = settingsItemInset(), vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
-            Icon(painterResource(icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(12.dp))
+            Icon(painterResource(icon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(13.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = titleColor)
-            if (!subtitle.isNullOrBlank()) com.locusable.admh.ui.components.AppSupportingText(subtitle)
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = titleColor, maxLines = maxLines,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (!subtitle.isNullOrBlank()) Text(subtitle,Modifier.padding(top=2.dp),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (trailing != null) {
             Spacer(Modifier.width(12.dp))
@@ -81,10 +64,15 @@ private fun SettingsRowContent(
 }
 
 @Composable
+internal fun settingsItemInset() = if (LocalInSettingsGroup.current) 12.dp else 0.dp
+
+@Composable
 internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
-    CompositionLocalProvider(LocalSettingsItemShape provides RectangleShape) {
-        Column(Modifier.fillMaxWidth().clip(AppShapes.container),
-            verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
+    CompositionLocalProvider(LocalInSettingsGroup provides true) {
+        Surface(Modifier.fillMaxWidth(), shape = AppShapes.container, color = settingsContainerColor(),
+            contentColor = MaterialTheme.colorScheme.onSurface) {
+            Column(Modifier.padding(4.dp), content = content)
+        }
     }
 }
 
@@ -92,11 +80,10 @@ internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
 internal fun ThemeModeSetting() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val mode by ThemePreference.modeState(context).collectAsState()
-    SettingsChoice(
-        title = appText(R.string.theme_mode),
-        labels = ThemeMode.entries.map { if (it == ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(it.label) },
-        selectedIndex = mode.ordinal,
-        icon = R.drawable.ic_appearance,
-        onSelect = { ThemePreference.setMode(context, ThemeMode.entries[it]) },
-    )
+    ThemeMode.entries.forEach { option ->
+        SettingsRow(if(option==ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(option.label),
+            icon=if(mode==option) R.drawable.ic_circle_check else R.drawable.ic_circle, navigates = false) {
+            ThemePreference.setMode(context,option)
+        }
+    }
 }

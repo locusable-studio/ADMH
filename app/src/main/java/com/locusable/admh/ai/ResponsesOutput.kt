@@ -23,23 +23,6 @@ internal object ResponsesOutput {
         return Turn(items, calls)
     }
 
-    fun reasoningSummary(items: JSONArray): String = buildList {
-        for (index in 0 until items.length()) {
-            val item = items.getJSONObject(index)
-            if (item.optString("type") != "reasoning") continue
-            val summary = reasoningParts(item.optJSONArray("summary"), "summary_text")
-            addAll(summary.ifEmpty { reasoningParts(item.optJSONArray("content"), "reasoning_text") })
-        }
-    }.joinToString("\n\n")
-
-    private fun reasoningParts(parts: JSONArray?, type: String): List<String> = buildList {
-        if (parts == null) return@buildList
-        for (index in 0 until parts.length()) {
-            val part = parts.optJSONObject(index) ?: continue
-            if (part.optString("type") == type) part.optString("text").trim().takeIf(String::isNotEmpty)?.let(::add)
-        }
-    }
-
     fun reachedOutputLimit(response: JSONObject): Boolean = response.optString("status") == "incomplete" &&
         response.optJSONObject("incomplete_details")?.optString("reason") == "max_output_tokens"
 

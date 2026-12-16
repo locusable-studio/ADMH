@@ -3,91 +3,99 @@ package com.locusable.admh.ui.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.locusable.admh.R
-import com.locusable.admh.ai.AiProfile
-import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.appText
-import com.locusable.admh.speaker.SpeakerModelState
-import com.locusable.admh.speaker.SpeakerModelStore
 import com.locusable.admh.speech.ModelState
 import com.locusable.admh.speech.SpeechModelStore
-import com.locusable.admh.symbols.EmbeddingModelState
-import com.locusable.admh.symbols.EmbeddingModelStore
-import kotlinx.coroutines.CancellationException
+import com.locusable.admh.ui.components.AppPrimaryButton
+import com.locusable.admh.ui.components.AppShapes
+import com.locusable.admh.ui.components.Caption
 
 @Composable
-internal fun AiSetupGate(content: @Composable () -> Unit) {
+internal fun AiSetupGate(storageAvailable: Boolean, content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val preferences = remember(context) { com.locusable.admh.data.settings.StoragePreferences.get(context, "onboarding") }
-    var complete by remember { mutableStateOf(preferences.getBoolean("memory_setup_complete", false)) }
-    if (complete) content() else AiSetupScreen {
-        preferences.edit().putBoolean("memory_setup_complete", true).apply()
+    val preferences = remember(context, storageAvailable) {
+        if (storageAvailable) com.locusable.admh.data.settings.StoragePreferences.get(context, "onboarding") else null
+    }
+    var complete by remember { mutableStateOf(preferences?.getBoolean("memory_setup_complete", false) == true) }
+    if (complete) content() else AiSetupScreen(storageAvailable) {
+        checkNotNull(preferences).edit().putBoolean("memory_setup_complete", true).apply()
         complete = true
     }
 }
 
 @Composable
 internal fun AiSetupScreen(storageAvailable: Boolean = true, onFinish: () -> Unit) {
-    val context = LocalContext.current
     var savedStep by rememberSaveable { mutableIntStateOf(0) }
     val permissions = rememberCapturePermissions()
-    val step = if (storageAvailable && permissions.ready) savedStep else 0
-    val titles = listOf(R.string.permissions, R.string.speech_model, R.string.embedding_model,
-        R.string.speaker_model, R.string.general_model)
-    val speech = if (step > 0) remember(context) { SpeechModelStore.get(context) } else null
-    val speechState = speech?.state?.collectAsState()?.value
-    val embeddingState = if (step >= 2) EmbeddingModelStore.get(context).state.collectAsState().value else null
-    val speakerState = if (step >= 3) SpeakerModelStore.get(context).state.collectAsState().value else null
-    val modelsReady = speechState == ModelState.Ready && embeddingState == EmbeddingModelState.Ready &&
-        speakerState == SpeakerModelState.Ready
-    var aiReady by remember { mutableStateOf(false) }
-    if (step == 4) {
-        val revision by AiSettings.changes.collectAsState()
-        LaunchedEffect(revision) {
-            aiReady = try { AiSettings.ready(context) }
-            catch (error: CancellationException) { throw error }
-            catch (_: Exception) { false }
-        }
-    }
-    BackHandler { if (step > 0) savedStep = step - 1 }
-    MaterialTheme {
-        SettingsScaffold(onBack = if (step > 0) ({ savedStep = step - 1 }) else null) { padding ->
-            SettingsPage(appText(titles[step]), padding, scroll = key(step) { rememberScrollState() }) {
-                    Text(appText(R.string.setup_step, step + 1, titles.size),
-                        Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    when (step) {
-                        0 -> SetupPermissionsPage()
-                        1 -> {
-                            Surface(shape = com.locusable.admh.ui.components.AppShapes.container, color = settingsContainerColor()) {
-                                Column(Modifier.padding(16.dp)) { ModelDownloadCard(checkNotNull(speech), standalone = true) }
+    val step = if (savedStep > 1 && (!storageAvailable || !permissions.ready)) 1 else savedStep
+    SetupPage(step, storageAvailable && permissions.ready, { savedStep = it }, onFinish)
+}
+
+@Composable
+internal fun SetupPage(step: Int, permissionsReady: Boolean, navigate: (Int) -> Unit, onFinish: () -> Unit) {
+    val titles = listOf(R.string.j_welcome_title, R.string.j_configure, R.string.j_download, R.string.j_connect)
+    val back: () -> Unit = { navigate(step - 1) }
+    BackHandler(enabled = step > 0, onBack = back)
+    val narrow = LocalConfiguration.current.screenWidthDp <= 370
+    SettingsScaffold(onBack = back.takeIf { step > 0 }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            SettingsPageTitle(appText(titles[step]))
+            key(step) {
+                val body = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                when (step) {
+                    0 -> {
+                        Column(body, verticalArrangement = Arrangement.Center) { WelcomeContent(narrow) }
+                        AppPrimaryButton(appText(R.string.j_start)) { navigate(1) }
+                    }
+                    1 -> {
+                        Column(body.padding(vertical = 4.dp)) { SetupPermissionsPage() }
+                        AppPrimaryButton(appText(R.string.next), enabled = permissionsReady) { navigate(2) }
+                    }
+                    2 -> {
+                        val context = LocalContext.current
+                        val speech = remember(context) { SpeechModelStore.get(context) }
+                        val state by speech.state.collectAsState()
+                        Column(body.padding(vertical = 4.dp)) {
+                            Caption(appText(R.string.j_devices))
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                LocalModelSurface { ModelDownloadCard(speech) }
+                                SpeakerModelCard()
+                                EmbeddingModelCard()
                             }
                         }
-                        2 -> EmbeddingModelCard()
-                        3 -> SpeakerModelCard()
-                        4 -> AiSettingsCard(AiProfile.GENERAL, showAction = false)
+                        AppPrimaryButton(appText(R.string.next), enabled = state == ModelState.Ready) { navigate(3) }
                     }
-                    when (step) {
-                        4 -> AiSettingsAction(continueLabel = appText(R.string.finish_setup),
-                            onContinue = if (permissions.ready && aiReady && modelsReady) onFinish else null)
-                        else -> com.locusable.admh.ui.components.AppPrimaryButton(
-                            text = appText(R.string.next),
-                            enabled = when (step) {
-                                0 -> storageAvailable && permissions.ready
-                                1 -> speechState == ModelState.Ready
-                                2 -> embeddingState == EmbeddingModelState.Ready
-                                else -> speakerState == SpeakerModelState.Ready
-                            },
-                            onClick = { savedStep = step + 1 })
+                    3 -> {
+                        Column(body.padding(bottom = 12.dp)) { AiSettingsCard() }
+                        AppPrimaryButton(appText(R.string.finish_setup), onClick = onFinish)
                     }
-
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun WelcomeContent(narrow: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Text(appText(R.string.app_name), Modifier.padding(vertical = 8.dp),
+        style = MaterialTheme.typography.headlineMedium, fontSize = if (narrow) 24.sp else 28.sp)
+    Text(appText(R.string.j_welcome), Modifier.padding(bottom = 6.dp),
+        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+    Caption(appText(R.string.j_before))
+    Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = AppShapes.container,
+        color = settingsContainerColor(), contentColor = colors.onSurface) {
+        Text(appText(R.string.j_privacy), Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
+            style = MaterialTheme.typography.bodyMedium)
     }
 }

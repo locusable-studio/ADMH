@@ -1,12 +1,16 @@
 package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.scale
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -17,7 +21,6 @@ import com.locusable.admh.appText
 import com.locusable.admh.speech.*
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.components.AppDialog
-import com.locusable.admh.ui.components.AppShapes
 import kotlinx.coroutines.launch
 
 @Composable
@@ -33,22 +36,17 @@ internal fun AiConfigurationRow(profile: AiProfile, onClick: () -> Unit) {
         } catch (error: kotlinx.coroutines.CancellationException) { throw error }
         catch (_: Exception) { "" }
     }
-    SettingsRow(settingLabel(profile.title), summary, R.drawable.ic_ai, onClick = onClick)
+    SettingsRow(settingLabel(profile.title), summary, R.drawable.ic_cloud, onClick = onClick)
 }
 
 @Composable
 internal fun SettingsChevron() {
-    Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-@Composable
-internal fun SettingsNavigationRow(title: String, summary: String, onClick: () -> Unit) {
-    SettingsRow(settingLabel(title), summary, onClick = onClick)
+    Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
 internal fun SettingsDestinationRow(destination: SettingsDestination, onClick: () -> Unit) {
-    SettingsRow(appText(destination.title), appText(destination.summary), destination.icon, onClick = onClick)
+    SettingsRow(appText(destination.title), destination.summary?.let { appText(it) }, destination.icon, onClick = onClick)
 }
 
 @Composable
@@ -68,8 +66,8 @@ internal fun MicrophonePermissionRow(allowed: Boolean, onPermissionChanged: (Boo
             !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
     }
     LaunchedEffect(allowed) { if (allowed) showSettings = false }
-    PermissionStatusCard(R.drawable.ic_mic, appText(R.string.microphone), appText(R.string.microphone_description), allowed, required = true) {
-        requestPermission.launch(permission)
+    OptionSwitch(appText(R.string.microphone), appText(R.string.microphone_description), allowed) {
+        if (allowed) openPermissionSettings(context) else requestPermission.launch(permission)
     }
     if (showSettings) AppDialog(
         title = appText(R.string.allow_microphone),
@@ -89,9 +87,9 @@ internal fun MicrophonePermissionRow(allowed: Boolean, onPermissionChanged: (Boo
 @Composable
 internal fun SettingsPageTitle(title: String, onBack: (() -> Unit)? = LocalPageBack.current, highlightVocabulary: Boolean = false, actions: (@Composable () -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        Modifier.fillMaxWidth().heightIn(min = 58.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (onBack != null) {
             IconButton(onClick = onBack) { AppIcon(R.drawable.ic_back, appText(R.string.back)) }
@@ -100,10 +98,10 @@ internal fun SettingsPageTitle(title: String, onBack: (() -> Unit)? = LocalPageB
                 if (highlightVocabulary) com.locusable.admh.ui.components.searchHighlight(title)
                 else androidx.compose.ui.text.AnnotatedString(title),
                 Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall, maxLines = 2,
+                style = MaterialTheme.typography.headlineSmall, fontWeight=androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 2,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
-        actions?.invoke()
+        if (actions != null) Row(verticalAlignment = Alignment.CenterVertically) { actions() }
     }
 }
 
@@ -114,38 +112,27 @@ internal fun AboutSettingsPage(contentPadding: PaddingValues, onCheckUpdate: (()
     val build = appText(R.string.build_number, info.longVersionCode)
     val versionDetails = listOfNotNull(info.versionName, build).joinToString(" · ")
     SettingsPage(appText(R.string.about), contentPadding, onBack = onBack) {
-        Row(
-            Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_admh), contentDescription = null,
-                modifier = Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSurface,
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(appText(R.string.app_name), style = MaterialTheme.typography.titleMedium)
-                com.locusable.admh.ui.components.AppSupportingText(appText(R.string.about_tagline))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    com.locusable.admh.ui.components.AppSupportingText(appText(R.string.version))
-                    com.locusable.admh.ui.components.AppSupportingText(versionDetails)
+        val colors = MaterialTheme.colorScheme
+        Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(shape = RoundedCornerShape(24.dp), color = colorResource(R.color.ic_launcher_background), modifier = Modifier.size(84.dp)) {
+                Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.scale(1.35f))
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(appText(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
+            Text("All-Day-Memory Harness", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            Text(versionDetails, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            if (onCheckUpdate != null) {
+                Spacer(Modifier.height(24.dp))
+                FilledTonalButton(onClick = onCheckUpdate, modifier = Modifier.heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)) {
+                    Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(appText(R.string.update_check))
                 }
             }
+            Spacer(Modifier.height(36.dp))
+            Text("Apache License 2.0", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
-        if (onCheckUpdate != null) CheckForUpdateButton(onClick = onCheckUpdate)
-        SettingsGroup { LanguageSetting() }
-    }
-}
-
-@Composable
-private fun CheckForUpdateButton(onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-        shape = AppShapes.container,
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-    ) {
-        Text(appText(R.string.update_check))
     }
 }

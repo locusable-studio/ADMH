@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.locusable.admh.R
 import com.locusable.admh.AppLanguage
 import com.locusable.admh.appText
+import com.locusable.admh.data.settings.SpeakerRecognitionPreferences
 import com.locusable.admh.speaker.*
 import com.locusable.admh.ui.components.*
 import kotlinx.coroutines.*
@@ -26,7 +27,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @Composable
-internal fun SpeakersScreen(padding: PaddingValues) {
+internal fun SpeakersScreen(padding: PaddingValues, onModel: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val revision by SpeakerStore.changes.collectAsState()
@@ -43,6 +44,12 @@ internal fun SpeakersScreen(padding: PaddingValues) {
         catch (_: Exception) { loadFailed = true }
     }
     SettingsPage(appText(R.string.speakers), padding) {
+        SettingsGroup {
+            OptionSwitch(appText(R.string.speaker_recognition), appText(R.string.speaker_recognition_hint),
+                rememberSpeakerRecognitionEnabled()) { SpeakerRecognitionPreferences.setEnabled(context, it) }
+        }
+        val state by remember { SpeakerModelStore.get(context) }.state.collectAsState()
+        if (state!=SpeakerModelState.Ready) SettingsRow(appText(R.string.j_no_model),onClick=onModel)
         if (loadFailed) AppRetryButton { retry++ }
         else if (loaded) key(profile?.id, profile?.createdAt) {
             SpeakerEditor(profile, onDelete = if (profile == null) null else { {
@@ -54,7 +61,7 @@ internal fun SpeakersScreen(padding: PaddingValues) {
     if (deleting) {
         AppDialog(
             title = appText(R.string.speaker_delete),
-            onDismissRequest = { if (!deletingBusy) deleting = false },
+            onDismissRequest = { deleting = false }, dismissible = !deletingBusy,
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(appText(R.string.speaker_delete_hint))
                 if (deleteFailed) {

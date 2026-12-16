@@ -1,6 +1,6 @@
 package com.locusable.admh.ui.settings
 
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -26,7 +26,9 @@ import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.session.ConversationMemory
-import com.locusable.admh.ui.components.AppDialog
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.locusable.admh.ui.components.EditorActions
 import com.locusable.admh.ui.components.AppTextField
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -56,12 +58,12 @@ internal fun ConversationMemoryDialog(onDismiss: () -> Unit) {
     val text = draft ?: saved?.text.orEmpty()
     val fits = ConversationMemory.fits(text)
     val title = appText(R.string.long_term_memory)
-    AppDialog(
-        title = title,
-        onDismissRequest = { if (!saving) onDismiss() },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(appText(R.string.long_term_memory_description), style = MaterialTheme.typography.bodyMedium)
+    Dialog(onDismissRequest={ if(!saving) onDismiss() },properties=DialogProperties(usePlatformDefaultWidth=false)) {
+        SettingsScaffold(onBack={ if(!saving) onDismiss() }) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                SettingsPageTitle(title)
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                com.locusable.admh.ui.components.Caption(appText(R.string.long_term_memory_description))
                 AppTextField(
                     value = text,
                     onValueChange = {
@@ -87,15 +89,8 @@ internal fun ConversationMemoryDialog(onDismiss: () -> Unit) {
                     else -> null
                 }
                 if (message != null) Text(message, color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = {
-            TextButton(enabled = !saving, onClick = onDismiss) { Text(appText(R.string.cancel)) }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = saved != null && !saving && text != saved?.text && fits,
-                onClick = {
+                }
+                EditorActions(enabled = saved != null && text != saved?.text && fits, busy = saving, cancel = onDismiss) {
                     saving = true
                     saveFailed = false
                     scope.launch {
@@ -117,8 +112,8 @@ internal fun ConversationMemoryDialog(onDismiss: () -> Unit) {
                             saving = false
                         }
                     }
-                },
-            ) { Text(appText(if (saving) R.string.saving else R.string.save)) }
-        },
-    )
+                }
+            }
+        }
+    }
 }

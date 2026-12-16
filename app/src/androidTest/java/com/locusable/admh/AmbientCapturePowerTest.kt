@@ -20,8 +20,13 @@ import com.locusable.admh.capture.CaptureState
 import com.locusable.admh.capture.isCompetingMicInput
 import com.locusable.admh.capture.runAmbientCaptureWithRetry
 import com.locusable.admh.capture.streamAmbientMic
-import com.locusable.admh.data.RecordStorage
+import com.locusable.admh.data.RecordingDatabase
 import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.memory.JournalStore
+import com.locusable.admh.speaker.SpeakerMatch
+import com.locusable.admh.speaker.SpeakerSpan
+import com.locusable.admh.speaker.SpeakerStore
+import com.locusable.admh.speaker.SpeakerModelStore
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.settings.StoragePreferences
 import com.locusable.admh.data.settings.SpeakerRecognitionPreferences
@@ -51,7 +56,7 @@ class AmbientCapturePowerTest {
     }
 
     @After fun tearDown() {
-        RecordStorage.database(context).close()
+        RecordingDatabase.get(context).close()
         root.deleteRecursively()
     }
 
@@ -105,6 +110,35 @@ class AmbientCapturePowerTest {
         assertEquals(speechStarts, saved.startedAt)
         assertEquals(speechStarts + 8 * FRAME / 16, saved.endedAt)
         assertEquals("保留句首句尾", saved.text)
+    }
+
+    @Test fun speakersRemainSeparateInJournalInput() = runBlocking {
+        SpeakerRecognitionPreferences.setEnabled(context, true)
+        SessionStore.locked(context) {
+            it.execSQL("INSERT INTO speaker_profile VALUES(?, '我', '', ?, 1, 0)",
+                arrayOf(SpeakerStore.SELF_ID, SpeakerModelStore.VERSION))
+        }
+        val capture = Capture()
+        capture.window.use {
+            repeat(40) { capture.feed(VOICE) }
+            capture.finish()
+        }
+        val boundary = 16 * FRAME
+        assertTrue(AmbientChunk.processAligned(context, capture.enqueued.single(),
+            recognize = { audio ->
+                TimedTranscript("谁来发我来发", listOf(TimedText("谁来发", 0, boundary),
+                    TimedText("我来发", boundary, audio.size)), aligned = true)
+            },
+            analyzeSpeakers = { audio ->
+                listOf(SpeakerSpan(0, boundary, SpeakerMatch(SpeakerStore.SELF_ID, "matched", .8f, true), 0),
+                    SpeakerSpan(boundary, audio.size, SpeakerMatch(status = "other"), 1))
+            },
+            enqueueSpeakers = { _, _, _, _, _, rows -> assertTrue(rows.isEmpty()) },
+        ))
+        val rows = SessionStore.locked(context) { JournalStore.pending(it, Long.MAX_VALUE, 10) }
+        assertEquals(listOf("谁来发", "我来发"), rows.map { it.text })
+        assertEquals(listOf(true, false), rows.map { it.json().getJSONObject("speaker").getBoolean("is_self") })
+        assertNull(rows.last().speakerName)
     }
 
     @Test fun speakerCheckpointOnlyStoresAudioWhenEnabledAndResumesWithoutRetranscribing() = runBlocking {

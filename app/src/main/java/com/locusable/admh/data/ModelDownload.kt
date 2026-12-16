@@ -28,6 +28,20 @@ internal object ModelDownload {
         }
     }
 
+    suspend fun matches(file: File, sha256: String): Boolean {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { stream ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                coroutineContext.ensureActive()
+                val count = stream.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) } == sha256
+    }
+
     suspend fun file(
         url: String,
         target: File,

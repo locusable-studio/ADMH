@@ -1,1 +1,6 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FF000000" android:pathData="M6,6h12v12H6z"/></vector>
+<!-- Lucide, ISC and MIT licenses in third_party/lucide/LICENSE -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp" android:height="20dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M15,3h3q1,0 1,1v16q0,1 -1,1h-3q-1,0 -1,-1v-16q0,-1 1,-1z M6,3h3q1,0 1,1v16q0,1 -1,1h-3q-1,0 -1,-1v-16q0,-1 1,-1z" android:strokeWidth="1.8" android:strokeLineJoin="round"
+        android:strokeLineCap="round" android:strokeColor="#FF000000" />
+</vector>

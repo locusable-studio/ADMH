@@ -74,7 +74,7 @@ struct Tensors {
 }
 
 static jfloatArray encode(
-    JNIEnv* env, jbyteArray modelPath, jbyteArray tokenizerPath, jobjectArray texts, bool fullContent) {
+    JNIEnv* env, jbyteArray modelPath, jbyteArray tokenizerPath, jobjectArray texts) {
     try {
         std::lock_guard<std::mutex> guard(modelMutex);
         const auto identity = fileIdentity(utf8(env, modelPath)) + fileIdentity(utf8(env, tokenizerPath));
@@ -111,7 +111,7 @@ static jfloatArray encode(
             env->DeleteLocalRef(bytes);
             std::vector<int> pieces;
             if (!tokenizer.Encode(text, &pieces).ok()) throw std::runtime_error("Tokenization failed");
-            const size_t length = fullContent ? std::max(size_t(1), pieces.size()) : size_t(1);
+            const size_t length = std::max(size_t(1), pieces.size());
             float* pooled = result.data() + row * 384;
             for (size_t offset = 0; offset < length; offset += 62) {
             std::vector<int64_t> ids{0};
@@ -152,7 +152,7 @@ static jfloatArray encode(
                 norm += vector[d] * vector[d];
             }
             if (!std::isfinite(norm) || norm < 1e-12) throw std::runtime_error("Invalid embedding values");
-            for (int d = 0; d < 384; ++d) pooled[d] += vector[d] / std::sqrt(norm) * (fullContent ? ids.size() - 2 : 1);
+            for (int d = 0; d < 384; ++d) pooled[d] += vector[d] / std::sqrt(norm) * (ids.size() - 2);
             }
             double pooledNorm = 0;
             for (int d = 0; d < 384; ++d) pooledNorm += pooled[d] * pooled[d];
@@ -169,15 +169,9 @@ static jfloatArray encode(
 }
 
 extern "C" JNIEXPORT jfloatArray JNICALL
-Java_com_locusable_admh_symbols_EmbeddingNative_encode(
-    JNIEnv* env, jobject, jbyteArray model, jbyteArray tokenizer, jobjectArray texts) {
-    return encode(env, model, tokenizer, texts, false);
-}
-
-extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_locusable_admh_symbols_EmbeddingNative_encodeContent(
     JNIEnv* env, jobject, jbyteArray model, jbyteArray tokenizer, jobjectArray texts) {
-    return encode(env, model, tokenizer, texts, true);
+    return encode(env, model, tokenizer, texts);
 }
 
 extern "C" JNIEXPORT void JNICALL

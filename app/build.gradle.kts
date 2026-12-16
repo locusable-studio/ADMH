@@ -69,7 +69,6 @@ android {
             "com/knuddels/jtokkit/r50k_base.tiktoken",
         )
     }
-    androidResources { noCompress += "f32" }
     buildFeatures {
         compose = true
     }

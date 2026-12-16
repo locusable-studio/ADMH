@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 
-internal const val HIDE_SHORT_MEMORIES = true
 internal const val SHOW_AUDIO_TAGS = "show-audio-tags"
 
 internal fun memoryDisplayPreferences(context: Context): SharedPreferences =

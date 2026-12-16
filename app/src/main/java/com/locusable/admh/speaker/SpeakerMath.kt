@@ -4,7 +4,6 @@ import kotlin.math.sqrt
 
 internal object SpeakerMath {
     const val MATCH = 0.38f
-    const val MARGIN = 0.10f
     fun normalize(vector: FloatArray): FloatArray? {
         if (vector.isEmpty() || vector.any { !it.isFinite() }) return null
         val length = sqrt(vector.sumOf { it.toDouble() * it }.toFloat())
@@ -17,20 +16,11 @@ internal object SpeakerMath {
         val y = normalize(b) ?: return -1f
         return x.indices.sumOf { (x[it] * y[it]).toDouble() }.toFloat().coerceIn(-1f, 1f)
     }
-    fun match(vector: FloatArray?, profiles: List<SpeakerProfile>): SpeakerMatch {
+    fun match(vector: FloatArray?, self: SpeakerProfile): SpeakerMatch {
         if (vector == null || normalize(vector) == null) return SpeakerMatch(status = "unidentified")
-        val ranking = profiles.map { it to cosine(vector, it.embedding) }.sortedByDescending { it.second }
-        val best = ranking.firstOrNull() ?: return SpeakerMatch(status = "other")
-        val competitor = ranking.drop(1).firstOrNull { (profile, _) ->
-            !best.first.isSelf || !profile.isSelf
-        }
-        return when {
-            best.second <= MATCH -> SpeakerMatch(status = "other", score = best.second.coerceAtLeast(0f))
-            competitor != null && best.second - competitor.second < MARGIN -> SpeakerMatch(status = "unidentified", score = best.second)
-            else -> SpeakerMatch(best.first.id, "matched", best.second, isSelf = best.first.isSelf)
-        }
+        require(self.isSelf && self.id == SpeakerStore.SELF_ID)
+        val score = cosine(vector, self.embedding)
+        return if (score > MATCH) SpeakerMatch(self.id, "matched", score, isSelf = true)
+        else SpeakerMatch(status = "other", score = score.coerceAtLeast(0f))
     }
-    fun canJoin(a: SpeakerMatch, b: SpeakerMatch) =
-        (a.status == "disabled" && b.status == "disabled") ||
-            (a.status == "matched" && b.status == "matched" && a.id != null && a.id == b.id)
 }

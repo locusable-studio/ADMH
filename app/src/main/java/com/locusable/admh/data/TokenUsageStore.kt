@@ -9,7 +9,6 @@ import com.locusable.admh.domain.usage.TokenUsagePeriod
 import com.locusable.admh.domain.usage.TokenUsageRange
 import com.locusable.admh.domain.usage.TokenUsageReport
 import com.locusable.admh.domain.usage.TokenUsageTotals
-import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
@@ -24,15 +23,13 @@ internal fun SQLiteDatabase.createTokenUsageTables() {
         cached_tokens INTEGER, total_tokens INTEGER
     )""".trimIndent())
     execSQL("CREATE INDEX token_usage_time ON token_usage(at)")
-    execSQL("CREATE TABLE token_usage_import (source TEXT PRIMARY KEY NOT NULL)")
 }
 
 internal object TokenUsageStore {
     val changes = MutableStateFlow(0L)
 
-    fun record(context: Context, entry: JSONObject, diagnostics: File?) {
+    fun record(context: Context, entry: JSONObject) {
         val db = RecordingDatabase.get(context).writableDatabase
-        importExisting(context, db, diagnostics)
         insert(db, entry)
         changes.update { it + 1 }
     }
@@ -44,37 +41,9 @@ internal object TokenUsageStore {
         today: LocalDate,
         zone: ZoneId,
     ): TokenUsageReport = withContext(Dispatchers.IO) {
-        val db = RecordingDatabase.get(context).writableDatabase
-        val diagnostics = runCatching {
-            if (AppStorage.available()) AppStorage.directory(context, "diagnostics") else null
-        }.getOrNull()
-        importExisting(context, db, diagnostics)
+        val db = RecordingDatabase.get(context).readableDatabase
         db.readTokenUsage(period, range, today, zone)
     }
-
-    private fun importExisting(context: Context, db: SQLiteDatabase, diagnostics: File?) {
-        importDirectory(db, "private", context.noBackupFilesDir)
-        if (diagnostics != null) importDirectory(db, "diagnostics", diagnostics)
-    }
-
-    private fun importDirectory(db: SQLiteDatabase, source: String, directory: File) {
-        if (hasImport(db, source)) return
-        db.inTransaction {
-            if (hasImport(this, source)) return@inTransaction
-            for (name in listOf("response-usage.previous.jsonl", "response-usage.jsonl")) {
-                val file = File(directory, name)
-                if (file.isFile) file.useLines { lines ->
-                    lines.forEach { line ->
-                        runCatching { JSONObject(line) }.getOrNull()?.let { insert(this, it) }
-                    }
-                }
-            }
-            execSQL("INSERT INTO token_usage_import(source) VALUES(?)", arrayOf(source))
-        }
-    }
-
-    private fun hasImport(db: SQLiteDatabase, source: String): Boolean =
-        db.rawQuery("SELECT 1 FROM token_usage_import WHERE source=?", arrayOf(source)).use { it.moveToFirst() }
 
     private fun insert(db: SQLiteDatabase, entry: JSONObject) {
         val at = entry.optLong("at", -1)
@@ -123,7 +92,7 @@ internal fun SQLiteDatabase.readTokenUsage(
     """.trimIndent(), args).use { cursor ->
         fun reported(column: Int) = if (cursor.isNull(column)) null else cursor.getLong(column)
         while (cursor.moveToNext()) {
-            val category = TokenUsageCategory.valueOf(cursor.getString(1))
+            val category = TokenUsageCategory.entries.find { it.name == cursor.getString(1) } ?: TokenUsageCategory.OTHER
             val usage = TokenUsageTotals(reported(2), reported(3), reported(4), reported(5),
                 cursor.getLong(6), cursor.getLong(7))
             categories[category] = (categories[category] ?: TokenUsageTotals()) + usage

@@ -1,0 +1,46 @@
+package com.locusable.admh.ui.components
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.locusable.admh.R
+import com.locusable.admh.appText
+
+@Composable
+internal fun AppPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val palette = MaterialTheme.colorScheme
+    Surface(modifier.fillMaxWidth(), shape = AppShapes.container,
+        color = palette.surfaceContainerLow, contentColor = palette.onSurface) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), content = content)
+    }
+}
+
+@Composable
+internal fun AppPill(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, shape = AppShapes.control, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        colors = ButtonDefaults.textButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface)) {
+        Text(text, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+internal fun EditorActions(enabled: Boolean, busy: Boolean, cancel: () -> Unit, save: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+        AppPill(appText(R.string.cancel), enabled = !busy, onClick = cancel)
+        Button(onClick = save, enabled = enabled && !busy) {
+            Text(appText(if (busy) R.string.saving else R.string.save))
+        }
+    }
+}
+
+@Composable
+internal fun Caption(text: String) {
+    Text(text, Modifier.padding(top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+}

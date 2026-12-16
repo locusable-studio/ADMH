@@ -1,0 +1,724 @@
+package com.locusable.admh
+
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.locusable.admh.ui.settings.LocalModelContent
+import com.locusable.admh.ui.settings.LocalModelSurface
+import com.locusable.admh.ui.settings.SettingsDestination
+import com.locusable.admh.ui.settings.SettingsScaffold
+import com.locusable.admh.ui.settings.SettingsPageTitle
+import com.locusable.admh.ui.components.Caption
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import com.locusable.admh.application.memory.JournalAgent
+import com.locusable.admh.data.RecordingDatabase
+import com.locusable.admh.data.settings.JournalPermissions
+import com.locusable.admh.data.settings.CustomVocabulary
+import com.locusable.admh.data.settings.HighlightVocabulary
+import com.locusable.admh.data.settings.StoragePreferences
+import com.locusable.admh.data.memory.*
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.ui.memory.JournalApp
+import com.locusable.admh.ui.memory.JournalChatModel
+import com.locusable.admh.ui.theme.AdmhTheme
+import kotlinx.coroutines.runBlocking
+import org.junit.*
+import java.io.File
+import java.nio.file.Files
+
+class JournalScreenTest {
+    @get:Rule val ui=createComposeRule()
+    private val app=ApplicationProvider.getApplicationContext<Context>()
+    private val folder=Files.createTempDirectory(app.cacheDir.toPath(),"journal-ui").toFile()
+    private val permissionPrefs = "test-actions-" + folder.name
+    private fun wrappedContext(base: Context) = object : ContextWrapper(base) {
+        override fun getFilesDir() = folder
+        override fun getSharedPreferences(name: String, mode: Int) =
+            super.getSharedPreferences(if (name == "journal-actions") permissionPrefs else name, mode)
+    }
+    private val context = wrappedContext(app)
+    private val model=JournalChatModel()
+
+    @After fun close() {
+        RecordingDatabase.get(context).close()
+        app.deleteSharedPreferences(permissionPrefs)
+        folder.deleteRecursively()
+    }
+
+    private fun start(settings:Boolean=false, capture:(Boolean)->Unit={}) {
+        ui.setContent {
+            val activity=LocalContext.current
+            val wrapped=androidx.compose.runtime.remember(activity) {
+                wrappedContext(activity)
+            }
+            CompositionLocalProvider(LocalContext provides wrapped) {
+                AdmhTheme { JournalApp(settings,false,null,capture, {},model) }
+            }
+        }
+    }
+
+    @Test fun homeRecordingControlTogglesInPlace() {
+        val state = com.locusable.admh.capture.AmbientRecorder.mutableState
+        val original = state.value
+        val actions = mutableListOf<Boolean>()
+        try {
+            state.value = com.locusable.admh.capture.CaptureState()
+            start { actions.add(it) }
+            tap(R.string.j_paused)
+            ui.runOnIdle { state.value = original.copy(phase=com.locusable.admh.capture.CapturePhase.Starting) }
+            waitFor(appText(R.string.j_starting)).assertIsNotEnabled()
+            ui.runOnIdle { state.value = original.copy(phase=com.locusable.admh.capture.CapturePhase.Recording) }
+            tap(R.string.j_recording)
+            ui.runOnIdle { state.value = original.copy(phase=com.locusable.admh.capture.CapturePhase.Stopping) }
+            waitFor(appText(R.string.j_stopping)).assertIsNotEnabled()
+            ui.onNodeWithContentDescription(appText(R.string.j_search)).assertIsDisplayed()
+            Assert.assertEquals(listOf(true,false),actions)
+        } finally {
+            state.value = original
+        }
+    }
+
+    private fun waitFor(text:String):SemanticsNodeInteraction {
+        val rows=ui.onAllNodesWithText(text)
+        try { ui.waitUntil(6000) { rows.fetchSemanticsNodes().isNotEmpty() } }
+        catch(e:ComposeTimeoutException) { throw AssertionError("Missing $text "+ui.onRoot().printToString().take(2500),e) }
+        return rows.onFirst()
+    }
+    private fun tap(label:Int) = waitFor(appText(label)).performClick()
+    private fun icon(label:Int) = ui.onNodeWithContentDescription(appText(label)).performClick()
+    private fun back() = icon(R.string.back)
+    private var captureScreens=true
+    private fun snap(name:String,dialog:Boolean=false) {
+        if(!captureScreens) return
+        ui.waitForIdle()
+        if (InstrumentationRegistry.getArguments().getString("screens")!="yes") return
+        if (ui.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty()) {
+            androidx.test.espresso.Espresso.closeSoftKeyboard()
+        }
+        android.os.SystemClock.sleep(520)
+        ui.mainClock.advanceTimeBy(400)
+        ui.waitForIdle()
+        val image = if (dialog) {
+            ui.onNode(isDialog() or isPopup()).assertIsDisplayed()
+            checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        } else ui.onRoot().captureToImage().asAndroidBitmap()
+        val target=File(app.cacheDir,"screens").apply { mkdirs() }
+        File(target,"$name.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+    }
+
+    @Test fun modelCardsKeepTheirBoundsOnEveryTransition() {
+        val state = mutableIntStateOf(0)
+        val models = listOf(
+            Triple(SettingsDestination.SPEECH_MODEL, "SenseVoice Small", 239549735L),
+            Triple(SettingsDestination.SPEAKER_MODEL, "CAMPPlus · Pyannote", 34274077L),
+            Triple(SettingsDestination.EMBEDDING_MODEL, "MiniLM", 123377177L),
+        )
+        ui.setContent { AdmhTheme {
+            SettingsScaffold(onBack = {}) { padding ->
+                Column(Modifier.fillMaxSize().padding(padding)) {
+                    SettingsPageTitle(appText(R.string.j_download))
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                        Caption(appText(R.string.j_devices))
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            models.forEach { (type, name, size) ->
+                                Box(Modifier.testTag(type.name)) {
+                                    LocalModelSurface {
+                                        LocalModelContent(type, name, size, ready = state.intValue == 4,
+                                            progress = if (state.intValue == 1) size / 3 else null,
+                                            verifying = state.intValue == 2,
+                                            error = if (state.intValue == 3) appText(R.string.model_download_http_error, 503) else null,
+                                            onDownload = { state.intValue = 1 }, onCancel = { state.intValue = 0 })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    com.locusable.admh.ui.components.AppPrimaryButton(appText(R.string.next), enabled = state.intValue == 4) {}
+                }
+            }
+        } }
+        fun bounds() = models.map { ui.onNodeWithTag(it.first.name).getUnclippedBoundsInRoot() } +
+            ui.onNodeWithText(appText(R.string.next)).getUnclippedBoundsInRoot()
+        val initial = bounds()
+        snap("cards-idle")
+        tap(R.string.download_model)
+        waitFor(appText(R.string.cancel))
+        Assert.assertEquals(initial, bounds())
+        snap("cards-progress")
+        tap(R.string.cancel)
+        waitFor(appText(R.string.download_model))
+        Assert.assertEquals(initial, bounds())
+        for ((index, label) in listOf(2 to "verify", 3 to "error", 4 to "ready")) {
+            ui.runOnIdle { state.intValue = index }
+            Assert.assertEquals(label, initial, bounds())
+            ui.onNodeWithText(appText(R.string.update_check)).assertDoesNotExist()
+            snap("cards-" + label)
+            if (index == 3) {
+                ui.onAllNodesWithText(appText(R.string.model_download_http_error, 503)).assertCountEquals(3)
+                tap(R.string.redownload)
+                waitFor(appText(R.string.cancel))
+                Assert.assertEquals(initial, bounds())
+            }
+        }
+    }
+
+    @Test fun setupScreens() {
+        val page=androidx.compose.runtime.mutableIntStateOf(0)
+        var done=false
+        ui.setContent { AdmhTheme {
+            com.locusable.admh.ui.settings.SetupPage(page.intValue,true,{ page.intValue=it }) { done=true }
+        } }
+        ui.onNodeWithContentDescription(appText(R.string.back)).assertDoesNotExist()
+        snap("welcome")
+        val button = ui.onNodeWithText(appText(R.string.j_start)).getUnclippedBoundsInRoot()
+        tap(R.string.j_start)
+        waitFor(appText(R.string.notification_permission))
+        Assert.assertEquals(button.bottom, ui.onNodeWithText(appText(R.string.next)).getUnclippedBoundsInRoot().bottom)
+        back()
+        waitFor(appText(R.string.j_start)).performClick()
+        waitFor(appText(R.string.notification_permission))
+        snap("setup-permissions")
+        tap(R.string.next)
+        waitFor("SenseVoice Small")
+        snap("setup-models")
+        ui.onNodeWithText(appText(R.string.next)).assertIsNotEnabled()
+        ui.runOnIdle { page.intValue=3 }
+        waitFor(appText(R.string.finish_setup))
+        snap("setup-ai")
+        ui.onNodeWithText(appText(R.string.model_config_failed)).assertDoesNotExist()
+        tap(R.string.finish_setup)
+        ui.runOnIdle { Assert.assertTrue(done) }
+    }
+
+    @Test fun swipeDownDismissesConfirmationWithoutSaving() {
+        start()
+        tap(R.string.j_chat)
+        waitFor(appText(R.string.j_guide))
+        ui.runOnIdle { model.proposal = "下滑取消这条记录" }
+        val title = waitFor(appText(R.string.j_proposal))
+        title.assertIsDisplayed().performTouchInput {
+            swipe(center, center + androidx.compose.ui.geometry.Offset(0f, 500f), durationMillis = 180)
+        }
+        ui.waitUntil(3000) { ui.onAllNodesWithText("下滑取消这条记录").fetchSemanticsNodes().isEmpty() }
+        ui.onNodeWithContentDescription(appText(R.string.j_send)).assertIsDisplayed()
+        Assert.assertTrue(JournalStore.blocks(RecordingDatabase.get(context).readableDatabase).isEmpty())
+    }
+
+    @Test fun updatePreview() {
+        val version="2026.12.16"
+        val uri=java.net.URI("https://github.com/locusable-studio/ADMH/releases/download/v$version/ADMH-$version.apk")
+        val update=com.locusable.admh.update.ReleaseUpdate(2000,version,"日记支持层级展开，可从页面查看跨天记录。",uri,1,"f".repeat(64))
+        ui.setContent { AdmhTheme {
+            com.locusable.admh.ui.settings.AppUpdateDialog(
+                com.locusable.admh.update.UpdateStatus.Available(update,false),{},{},{})
+        } }
+        waitFor(appText(R.string.update_available))
+        snap("update",true)
+    }
+
+    @Test fun rawSearchSurvivesEmptyResultsAndTabChanges() {
+        start()
+        tap(R.string.j_raw)
+        val field = ui.onNode(hasSetTextAction())
+        field.assertIsDisplayed().performTextInput("周会")
+        field.performImeAction()
+        tap(R.string.j_pages)
+        tap(R.string.j_raw)
+        field.assertIsDisplayed().assertTextContains("周会")
+        icon(R.string.j_close_search)
+        field.assertIsDisplayed().assertTextContains("")
+    }
+
+    @Test fun emptyTabs() {
+        start()
+        waitFor(appText(R.string.j_noentries)).assertIsDisplayed()
+        snap("empty-journal")
+        tap(R.string.j_pages)
+        waitFor(appText(R.string.j_empty)).assertIsDisplayed()
+        snap("empty-pages")
+        tap(R.string.j_chat)
+        waitFor(appText(R.string.j_guide)).assertIsDisplayed()
+        snap("empty-chat")
+        ui.onNode(hasSetTextAction()).assertIsEnabled()
+    }
+
+    @Test fun prototypeWalkthrough() {
+        val today=java.time.LocalDate.now()
+        val zone=java.time.ZoneId.systemDefault()
+        val day=com.locusable.admh.domain.memory.MemoryDay(today,zone)
+        fun at(h:Int,m:Int,ago:Long=0)=today.minusDays(ago).atTime(h,m).atZone(zone).toInstant().toEpochMilli()
+        val meeting="和 林澈 讨论 ADMH 的日记设计"
+        val notes="参考 Logseq 的双向链接，同一条记录可以出现在多个页面。"
+        val lunch="和 林澈 在巷口吃午饭"
+        val passport="把 护照 放进了 书房 第二个抽屉"
+        val weight="晚间体重 65.2 kg"
+        val task="发送日记原型"
+        val summary="和林澈确定了 ADMH 日记的布局，周五发原型。护照收在书房的第二个抽屉。"
+        runBlocking {
+            val room=fixturePage(context,"书房","家中物品的收纳位置。")
+            val document=fixturePage(context,"护照","证件存放与使用记录。")
+            val logseq=fixturePage(context,"Logseq","双向链接、日记与块引用的设计参考。")
+            val person=fixturePage(context,"林澈","一起做 ADMH 的设计师。")
+            val project=fixturePage(context,"ADMH","全天记录与个人记忆应用的产品设计和开发。")
+            val self=com.locusable.admh.speaker.SpeakerStore.SELF_ID
+            val version=com.locusable.admh.speaker.SpeakerModelStore.VERSION
+            RecordingDatabase.get(context).writableDatabase.execSQL(
+                "INSERT INTO speaker_profile VALUES(?, '我', '', ?, 1, 0)",arrayOf(self,version))
+            val rows=listOf(
+                at(9,30) to "我们把日记放在首页吧，ADMH 里点林澈的名字，就能看到以前聊过的事。",
+                at(9,31) to "对，类似 Logseq 的双链。周五十点前把原型发我吧。",
+                at(12,20) to "今天午饭我付了，六十八。",
+                at(18,45) to "护照我放书房了，桌子右边第二个抽屉。",
+                at(20,10) to "称了一下，六十五点二公斤。",
+            ).mapIndexed { index,(time,text) -> MemorySegment("s$index","demo",time,time+4000,text,
+                if(index==1) com.locusable.admh.speaker.SpeakerMatch(status="other")
+                else com.locusable.admh.speaker.SpeakerMatch(self,"matched",1f,true)) }
+            MemoryStore.saveSegments(context,rows)
+            JournalStore.commit(context,rows,listOf(
+                EntryDraft(meeting,notes,pages=setOf(project,person,logseq),sources=setOf("s0","s1")),
+                EntryDraft(task,kind="todo",sources=setOf("s1"),parentIndex=0),
+                EntryDraft(lunch,"午餐支出 68 元。","ledger",setOf(person),setOf("s2"),value="-68",unit="CNY"),
+                EntryDraft(passport,"出门前记得带上。","item",setOf(document,room),setOf("s3"),value="书房 · 第二个抽屉"),
+                EntryDraft(weight,"晚饭后测量。","measurement",sources=setOf("s4"),value="65.2",unit="kg")))
+            JournalStore.saveBlock(context,null,at(16,10,1),EntryDraft("为 ADMH 选择首页布局","和 林澈 约好明天看日记的交互。"),null)
+            JournalStore.saveBlock(context,null,at(11,30,2),EntryDraft("试用 Logseq 的日记功能","准备在 ADMH 里尝试按日期查看记录。"),null)
+            val db=RecordingDatabase.get(context).readableDatabase
+            val blocks=JournalStore.blocks(db,day.start,day.end,ascending=true)
+            check(JournalStore.summary(context,day,blocks,"标题：定下日记首页的布局\n摘要：$summary\n正文：## 首页设计\n\n打开 ADMH 就能看到当天记录，按时间浏览。\n\n## 随身物品\n\n护照放在书房右侧第二个抽屉。"))
+            JournalStore.message(context,true,"ADMH 首页为什么改成日记？")
+            JournalStore.message(context,false,"你想打开应用就能顺着时间看今天的事，省去先选分类的步骤。今天和林澈讨论时，你们还决定让同一条记录能从多个页面打开。",
+                links=listOf(blocks.first().id),steps=listOf("搜索「ADMH」","读取 ADMH 页面"))
+        }
+        start()
+        waitFor(summary)
+        waitFor("定下日记首页的布局")
+        ui.onNodeWithText("标题：", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("首页设计").assertDoesNotExist()
+        waitFor(weight)
+        val list = ui.onNode(hasScrollToIndexAction())
+        val positions = list.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.IndexForKey]
+        val entries = JournalStore.blocks(RecordingDatabase.get(context).readableDatabase, day.start, day.end)
+        val indices = listOf(weight, passport, lunch, meeting, task).map { title ->
+            positions(entries.single { it.title == title }.id)
+        }
+        Assert.assertTrue(indices.all { it >= 0 } && indices.zipWithNext().all { (a, b) -> a < b })
+        snap("journal")
+        list.performScrollToNode(hasText(task))
+        waitFor(task)
+        ui.onAllNodesWithContentDescription(appText(R.string.j_open)).onFirst().performClick()
+        ui.onNodeWithText(task).assertDoesNotExist()
+        snap("folded")
+        ui.onAllNodesWithContentDescription(appText(R.string.j_open)).onFirst().performClick()
+        waitFor(task)
+        list.performScrollToIndex(0)
+        icon(R.string.j_date)
+        ui.onNode(isPopup()).assertExists()
+        snap("calendar", true)
+        icon(R.string.j_prev)
+        tap(R.string.j_today_back)
+        waitFor(summary).performClick()
+        waitFor(appText(R.string.j_related))
+        waitFor("首页设计")
+        waitFor(summary)
+        snap("summary")
+        waitFor(meeting).performClick()
+        waitFor(appText(R.string.j_detail))
+        snap("block")
+        tap(R.string.j_raw)
+        waitFor("09:30  " + appText(R.string.speaker_me)).assertIsDisplayed()
+        waitFor("09:31  " + appText(R.string.j_voice_other)).assertIsDisplayed()
+        ui.onNodeWithText("今天午饭我付了，六十八。").assertDoesNotExist()
+        snap("related-raw")
+        back()
+        back()
+        back()
+        tap(R.string.j_raw)
+        waitFor("今天午饭我付了，六十八。")
+        snap("raw")
+        ui.onNodeWithText(appText(R.string.j_open_entry)).assertDoesNotExist()
+        waitFor(task).performClick()
+        waitFor(appText(R.string.j_detail))
+        back()
+        tap(R.string.j_pages)
+        waitFor("林澈")
+        snap("pages")
+        waitFor("ADMH").performClick()
+        waitFor(meeting)
+        snap("page")
+        back()
+        icon(R.string.j_search)
+        ui.onNode(hasSetTextAction()).assertIsFocused().performTextInput("ADMH")
+        ui.onNode(hasSetTextAction()).performImeAction()
+        waitFor(meeting)
+        ui.waitForIdle()
+        snap("search")
+        val question = "ADMH 首页为什么改成日记？"
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(question))
+        waitFor(question).performClick()
+        waitFor(appText(R.string.j_message))
+        back()
+        ui.onNode(hasSetTextAction()).assertTextContains("ADMH")
+        back()
+        tap(R.string.j_chat)
+        waitFor("ADMH 首页为什么改成日记？")
+        snap("chat")
+        ui.onNodeWithText(appText(R.string.j_process),substring=true).performClick()
+        waitFor("读取 ADMH 页面")
+        snap("steps")
+        ui.onNodeWithText(appText(R.string.j_process), substring = true).performClick()
+        ui.onNodeWithText("读取 ADMH 页面").assertDoesNotExist()
+        waitFor("ADMH 首页为什么改成日记？")
+    }
+
+    @Test fun calendarAndEvidence() {
+        captureScreens=false
+        val now=System.currentTimeMillis()
+        runBlocking {
+            val source=MemorySegment("source","s",now,now,"Prototype discussion")
+            MemoryStore.save(context,source)
+            JournalStore.commit(context,listOf(source),listOf(EntryDraft("Meeting",sources=setOf(source.id))))
+            val due = java.time.ZonedDateTime.now().withHour(23).withMinute(30).withSecond(0).withNano(0)
+            Assert.assertTrue(JournalAgent.finishDay(context,{},due.minusNanos(1)) { _, _ -> error("Too early") })
+            repeat(3) { JournalStore.saveBlock(context,null,now,EntryDraft("Detail $it"),null) }
+            Assert.assertFalse(JournalAgent.finishDay(context,{},due) { _, entries ->
+                Assert.assertEquals(4,entries.size)
+                "Updated summary"
+            })
+            Assert.assertTrue(JournalAgent.finishDay(context,{},due.plusMinutes(1)) { _, _ -> error("Already summarized") })
+        }
+        start()
+        waitFor("Meeting")
+        snap("journal")
+        val weekWidth = ui.onNodeWithTag("journal_week").getUnclippedBoundsInRoot().let { it.right - it.left }
+        icon(R.string.j_date)
+        Assert.assertEquals(weekWidth, ui.onNodeWithTag("journal_month").getUnclippedBoundsInRoot().let { it.right - it.left })
+        ui.onNode(isPopup()).assertExists()
+        ui.onNodeWithContentDescription(appText(R.string.j_next)).assertIsNotEnabled()
+        icon(R.string.j_prev)
+        icon(R.string.j_next)
+        icon(R.string.j_prev)
+        val date = java.time.LocalDate.now().minusMonths(1)
+        val format = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL)
+            .withLocale(AppLanguage.locale())
+        ui.onNodeWithContentDescription(date.format(format)).performClick()
+        waitFor(appText(R.string.j_noentries))
+        ui.onNode(isPopup()).assertDoesNotExist()
+        icon(R.string.j_date)
+        tap(R.string.j_today_back)
+        waitFor("Meeting")
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Detail 2"))
+        waitFor("Detail 2").assertIsDisplayed()
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        waitFor("Updated summary")
+        tap(R.string.memory_daily_summary)
+        waitFor(appText(R.string.j_related))
+        snap("summary")
+        waitFor("Meeting").performClick()
+        waitFor(appText(R.string.j_detail))
+        snap("block")
+        tap(R.string.j_raw)
+        waitFor("Prototype discussion")
+        snap("raw")
+        ui.onNodeWithText(appText(R.string.j_open_entry)).assertDoesNotExist()
+        back()
+        waitFor(appText(R.string.j_detail))
+    }
+
+    @Test fun generatedPagesHaveNoManualCreationActions() {
+        captureScreens = false
+        val now = System.currentTimeMillis()
+        runBlocking {
+            val source = MemorySegment("generated", "s", now, now, "讨论 ADMH 设计")
+            MemoryStore.save(context, source)
+            JournalStore.commit(context, listOf(source),
+                listOf(EntryDraft("讨论产品设计", sources=setOf(source.id), newPages=setOf("ADMH"))))
+        }
+        start()
+        waitFor("讨论产品设计")
+        ui.onNodeWithContentDescription("添加记录").assertDoesNotExist()
+        tap(R.string.j_pages)
+        waitFor("ADMH")
+        ui.onNodeWithContentDescription("新建页面").assertDoesNotExist()
+        waitFor("ADMH").performClick()
+        waitFor("讨论产品设计")
+        ui.onNodeWithText("添加到今天").assertDoesNotExist()
+        ui.onNodeWithContentDescription("编辑").assertDoesNotExist()
+        ui.onNode(hasSetTextAction()).assertDoesNotExist()
+        waitFor("讨论产品设计").performClick()
+        waitFor(appText(R.string.j_detail))
+        ui.onNodeWithText("添加子记录").assertDoesNotExist()
+        ui.onNodeWithContentDescription("编辑").assertDoesNotExist()
+        ui.onNode(hasSetTextAction()).assertDoesNotExist()
+        ui.onNodeWithText("关联").assertDoesNotExist()
+        ui.onNodeWithText("手动添加").assertDoesNotExist()
+    }
+
+    @Test fun structuredEntriesAreSearchableWithoutCategories() {
+        captureScreens=false
+        val now=System.currentTimeMillis()
+        runBlocking {
+            for (draft in listOf(EntryDraft("Send report",kind="todo"),EntryDraft("Lunch",kind="ledger",value="-18.20",unit="CNY"),
+                EntryDraft("Passport",kind="item",value="Desk"),EntryDraft("Weight",kind="measurement",value="65.2",unit="kg"))) {
+                JournalStore.saveBlock(context,null,now,draft,null)
+            }
+        }
+        start()
+        waitFor("Send report")
+        ui.onNodeWithContentDescription("分类查看").assertDoesNotExist()
+        icon(R.string.j_search)
+        ui.onNode(hasSetTextAction()).performTextInput("Desk")
+        waitFor("Passport")
+        snap("search")
+    }
+
+    @Test fun transcriptAndSearchScrollBeyondFirstBatch() {
+        captureScreens = false
+        val startTime = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        runBlocking {
+            MemoryStore.saveSegments(context, List(85) { i ->
+                MemorySegment("part$i", "session", startTime+i*1000L, startTime+i*1000L+900, "Transcript number $i")
+            })
+        }
+        start()
+        tap(R.string.j_raw)
+        waitFor("Transcript number 84")
+        val list = ui.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(80)
+        waitFor("Transcript number 5")
+        ui.waitUntil(6000) {
+            list.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.IndexForKey]("raw/part0") >= 0
+        }
+        list.performScrollToIndex(85)
+        waitFor("Transcript number 0").assertIsDisplayed()
+        icon(R.string.j_search)
+        ui.onNode(hasSetTextAction()).performTextInput("Transcript number")
+        ui.onNode(hasSetTextAction()).performImeAction()
+        waitFor("Transcript number 84")
+        list.performScrollToIndex(80)
+        waitFor("Transcript number 5")
+        ui.waitUntil(6000) {
+            list.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.IndexForKey]("raw/part0") >= 0
+        }
+        list.performScrollToNode(hasText("Transcript number 0"))
+        waitFor("Transcript number 0").assertIsDisplayed()
+    }
+
+    @Test fun sendAndLongReplyFollowTheEndEvenFromHistory() {
+        captureScreens = false
+        runBlocking { repeat(32) { JournalStore.message(context,true,"History $it") } }
+        start()
+        tap(R.string.j_chat)
+        waitFor("History 31")
+        val list = ui.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(0)
+        waitFor("History 0").assertIsDisplayed()
+        runBlocking { JournalStore.message(context,true,"最新提问") }
+        waitFor("最新提问").assertIsDisplayed()
+        list.performScrollToIndex(0)
+        runBlocking {
+            JournalStore.message(context,false,"长回复正文。".repeat(500) + "\n\n回答结束",steps=listOf("核对原文"))
+        }
+        waitFor("回答结束").assertIsDisplayed()
+        ui.waitUntil(5000) {
+            val axis = list.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange]
+            axis.value() == axis.maxValue()
+        }
+    }
+
+    @Test fun olderMessagesLoadAtTopWithoutJumpingToLatest() {
+        captureScreens = false
+        runBlocking { repeat(56) { JournalStore.message(context,true,"Message $it") } }
+        start()
+        tap(R.string.j_chat)
+        waitFor("Message 55").assertIsDisplayed()
+        val list = ui.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(0)
+        waitFor("Message 6").assertIsDisplayed()
+        ui.waitUntil(5000) {
+            list.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value() > 0f
+        }
+        list.performScrollToIndex(0)
+        waitFor("Message 0").assertIsDisplayed()
+    }
+
+    @Test fun expandingOneAnswerPreservesDraftAndStaysInChat() {
+        captureScreens = false
+        runBlocking {
+            JournalStore.message(context, true, "第一问")
+            JournalStore.message(context, false, "第一答", steps = listOf("查看第一条"))
+            JournalStore.message(context, true, "第二问")
+            JournalStore.message(context, false, "第二答", steps = listOf("查看第二条"))
+        }
+        start()
+        tap(R.string.j_chat)
+        waitFor("第二问")
+        val all = ui.onAllNodesWithText(appText(R.string.j_process), substring = true)
+        all.assertCountEquals(2)
+        all[0].performClick()
+        waitFor("查看第一条").assertIsDisplayed()
+        ui.onNodeWithText("查看第二条").assertDoesNotExist()
+        all[1].performClick()
+        waitFor("查看第二条")
+        all[0].performClick()
+        ui.onNodeWithText("查看第一条").assertDoesNotExist()
+        ui.onNode(hasSetTextAction()).performTextInput("还没发的草稿")
+        icon(R.string.j_search)
+        waitFor(appText(R.string.j_search))
+        back()
+        waitFor("查看第二条")
+        ui.onNode(hasSetTextAction()).assertTextContains("还没发的草稿")
+        ui.onNodeWithContentDescription(appText(R.string.back)).assertDoesNotExist()
+    }
+
+    @Test fun chatReviewAndSteps() {
+        runBlocking {
+            JournalStore.message(context,true,"ADMH 首页为什么改成日记？")
+            JournalStore.message(context,false,"今天和林澈讨论了日记布局。",steps=listOf("读取 ADMH 页面"))
+        }
+        start()
+        tap(R.string.j_chat)
+        waitFor("ADMH 首页为什么改成日记？")
+        ui.onNodeWithText(appText(R.string.j_process),substring=true).performClick()
+        waitFor("读取 ADMH 页面")
+        ui.onNodeWithContentDescription(appText(R.string.j_send)).assertIsDisplayed()
+        ui.onNodeWithText(appText(R.string.j_process), substring = true).performClick()
+        ui.onNodeWithText("读取 ADMH 页面").assertDoesNotExist()
+        waitFor("ADMH 首页为什么改成日记？")
+        ui.runOnIdle { model.choices=listOf("周五 10:00","自选时间") }
+        waitFor("自选时间")
+        snap("choices")
+        ui.runOnIdle { model.choices=emptyList(); model.proposal="发送日记原型" }
+        waitFor("发送日记原型")
+        snap("proposal",true)
+        tap(R.string.cancel)
+        Assert.assertTrue(JournalStore.blocks(RecordingDatabase.get(context).readableDatabase).isEmpty())
+        ui.onNodeWithContentDescription(appText(R.string.long_term_memory)).assertDoesNotExist()
+        icon(R.string.settings)
+        setting(R.string.long_term_memory)
+        waitFor(appText(R.string.long_term_memory_description))
+        ui.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("优先保留产品讨论里的决定和待办，跳过例行进度同步。")
+        snap("preferences",true)
+        tap(R.string.cancel)
+    }
+
+    private fun setting(id:Int) = waitFor(appText(id)).performScrollTo().performClick()
+    @Test fun vocabularyStoresOneTermAtATime() {
+        val prefs = StoragePreferences.get(context, "custom-vocabulary")
+        prefs.edit().putString("words", "ADMH\n林檎").commit()
+        start(true)
+        setting(R.string.vocabulary_settings)
+        waitFor("林檎")
+        ui.onNode(hasSetTextAction()).performTextInput("林")
+        tap(R.string.highlight_vocabulary)
+        ui.onNode(hasSetTextAction()).assertTextContains("")
+        tap(R.string.custom_vocabulary)
+        ui.onNode(hasSetTextAction()).assertTextContains("林").performTextClearance()
+        fun editor() = ui.onAllNodes(hasSetTextAction()).onLast()
+        tap(R.string.custom_vocabulary_add)
+        editor().performTextReplacement("ADMH")
+        waitFor(appText(R.string.custom_vocabulary_duplicate))
+        editor().performTextReplacement("Android\nStudio")
+        waitFor(appText(R.string.save)).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor("Android Studio")
+        Assert.assertEquals(listOf("Android Studio","ADMH","林檎"),CustomVocabulary.load(context))
+        Assert.assertFalse(prefs.contains("words"))
+        waitFor("Android Studio").performClick()
+        editor().performTextReplacement("Android 开发")
+        editor().performImeAction()
+        waitFor("Android 开发").performClick()
+        waitFor(appText(R.string.delete)).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        ui.waitUntil(5000) { CustomVocabulary.load(context).size == 2 }
+        tap(R.string.highlight_vocabulary)
+        tap(R.string.custom_vocabulary_add)
+        editor().performTextReplacement("林檎")
+        editor().performImeAction()
+        waitFor("林檎")
+        Assert.assertEquals(setOf("林檎"), HighlightVocabulary.load(context).keys)
+        Assert.assertEquals(listOf("ADMH","林檎"),CustomVocabulary.load(context))
+    }
+
+    @Test fun settingsAndSubpages() {
+        for((purpose,total) in listOf("background:organize_journal" to 6240,"background:answer_journal" to 4160,"background:summarize_journal" to 2080)) {
+            com.locusable.admh.data.TokenUsageStore.record(context,org.json.JSONObject().put("at",System.currentTimeMillis())
+                .put("purpose",purpose).put("totalTokens",total))
+        }
+        start(true)
+        waitFor(appText(R.string.j_common))
+        snap("settings")
+        for (option in listOf(R.string.j_resume, R.string.j_retain, R.string.j_auto_info, R.string.show_audio_tags)) {
+            waitFor(appText(option)).performScrollTo().assertIsDisplayed()
+        }
+        for (status in listOf("全天记录", appText(R.string.capture_on_status), appText(R.string.capture_off_status),
+            appText(R.string.j_continue_record), appText(R.string.j_stop_record))) {
+            ui.onNodeWithText(status).assertDoesNotExist()
+        }
+        snap("settings-preferences")
+        for ((id,child) in listOf(R.string.permissions to R.string.notification_permission,
+            R.string.appearance to R.string.language,R.string.vocabulary_settings to R.string.custom_vocabulary,
+            R.string.voiceprint_settings to R.string.speakers,R.string.models to R.string.speech_model,
+            R.string.token_usage to R.string.token_usage,R.string.j_danger to R.string.clear_chat_history,R.string.about to R.string.update_check)) {
+            setting(id)
+            waitFor(appText(child))
+            if(id==R.string.token_usage) waitFor(com.locusable.admh.domain.usage.compactTokenCount(12480L, AppLanguage.locale()))
+            snap(app.resources.getResourceEntryName(id))
+            if(id==R.string.j_danger) {
+                val option = ui.onNodeWithText(appText(R.string.j_unsafe))
+                option.assertIsOff().performClick()
+                waitFor(appText(R.string.j_unsafe_confirm))
+                Assert.assertFalse(JournalPermissions.destructive(context))
+                snap("danger-confirm", true)
+                tap(R.string.cancel)
+                option.assertIsOff().performClick()
+                waitFor(appText(R.string.j_unsafe_enable)).performClick()
+                option.assertIsOn()
+                Assert.assertTrue(JournalPermissions.destructive(context))
+                option.performClick().assertIsOff()
+                Assert.assertFalse(JournalPermissions.destructive(context))
+                setting(R.string.clear_chat_history)
+                waitFor(appText(R.string.clear_chat_history_confirm))
+                snap("clear-confirm",true)
+                tap(R.string.cancel)
+            }
+            if (id == R.string.voiceprint_settings) {
+                ui.onAllNodesWithText(appText(R.string.speaker_recognition)).assertCountEquals(1)
+                ui.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+            }
+            if (id == R.string.vocabulary_settings) {
+                tap(R.string.highlight_vocabulary)
+                waitFor(appText(R.string.highlight_vocabulary_hint))
+                tap(R.string.custom_vocabulary)
+                waitFor(appText(R.string.custom_vocabulary_hint))
+            }
+            if (id == R.string.models) {
+                for (sub in listOf(R.string.general_model,R.string.speech_model,R.string.speaker_model,R.string.embedding_model)) {
+                    setting(sub)
+                    ui.waitForIdle()
+                    snap(app.resources.getResourceEntryName(sub))
+                    if(sub==R.string.general_model) ui.onNodeWithText(appText(R.string.model_config_failed)).assertDoesNotExist()
+                    if(sub in listOf(R.string.embedding_model,R.string.speech_model,R.string.speaker_model)) {
+                        ui.onNodeWithText(appText(R.string.update_check)).assertDoesNotExist()
+                    }
+                    if(sub==R.string.embedding_model) waitFor(appText(R.string.j_rebuild))
+                    if (sub == R.string.speaker_model) ui.onNodeWithText(appText(R.string.speaker_recognition)).assertDoesNotExist()
+                    if (sub == R.string.speech_model) ui.onNodeWithText(appText(R.string.custom_vocabulary)).assertDoesNotExist()
+                    back()
+                    waitFor(appText(child))
+                }
+            }
+            back()
+            waitFor(appText(R.string.j_common))
+        }
+    }
+}

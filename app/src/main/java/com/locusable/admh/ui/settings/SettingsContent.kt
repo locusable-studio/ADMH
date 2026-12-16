@@ -7,16 +7,15 @@ import androidx.compose.ui.platform.LocalContext
 import com.locusable.admh.R
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.appText
-import com.locusable.admh.data.settings.SpeakerRecognitionPreferences
 import com.locusable.admh.speech.SpeechModelStore
 import com.locusable.admh.ui.settings.SettingsDestination.*
 import com.locusable.admh.ui.theme.ThemePreference
 
 @Composable
 internal fun SettingsContent(
-    displayProfile: AiProfile?, displayPage: String?, displaySettings: Boolean,
+    displayProfile: AiProfile?, displayPage: String?,
     padding: PaddingValues,
-    settingsAttention: SettingsAttention, settingsScroll: ScrollState,
+    settingsScroll: ScrollState,
     onPage: (String) -> Unit, onProfile: (AiProfile) -> Unit, onCheckUpdate: (() -> Unit)? = null,
     clearConversationInProgress: Boolean,
     onClearConversation: suspend () -> Boolean,
@@ -28,43 +27,46 @@ internal fun SettingsContent(
         displayProfile != null -> SettingsPage(settingLabel(displayProfile.title), padding) {
             AiSettingsCard(displayProfile)
         }
-        destination == SPEAKERS -> SpeakersScreen(padding)
-        destination == CUSTOM_VOCABULARY -> CustomVocabularyPage(padding)
-        destination == HIGHLIGHT_VOCABULARY -> CustomVocabularyPage(padding, highlight = true)
+        destination == VOICEPRINTS -> SpeakersScreen(padding) { onPage(SPEAKER_MODEL.route) }
+        destination == VOCABULARY -> CustomVocabularyPage(padding)
         destination == ABOUT -> AboutSettingsPage(padding, onCheckUpdate = onCheckUpdate)
         destination == TOKEN_USAGE -> TokenUsagePage(padding)
+        displayPage == "danger" -> SettingsPage(appText(R.string.j_danger),padding) {
+            DangerZone(clearConversationInProgress,onClearConversation)
+        }
         displayPage != null -> SettingsPage(settingLabel(displayPage), padding) {
             when (destination) {
                 PERMISSIONS -> SetupPermissionsPage()
-                VOCABULARY -> SettingsGroup {
-                    SettingsDestinationRow(CUSTOM_VOCABULARY) { onPage(CUSTOM_VOCABULARY.route) }
-                    SettingsDestinationRow(HIGHLIGHT_VOCABULARY) { onPage(HIGHLIGHT_VOCABULARY.route) }
+                APPEARANCE -> {
+                    com.locusable.admh.ui.components.Caption(appText(R.string.theme_mode))
+                    SettingsGroup {
+                        ThemeModeSetting()
+                        if (android.os.Build.VERSION.SDK_INT >= 31) {
+                            val dynamic by ThemePreference.state(context).collectAsState()
+                            OptionSwitch(appText(R.string.dynamic_colors), "", dynamic) {
+                                ThemePreference.setDynamic(context, it)
+                            }
+                        }
+                    }
+                    SettingsGroup { LanguageSetting() }
                 }
-                VOICEPRINTS -> SettingsGroup {
-                    OptionSwitch(appText(R.string.speaker_recognition), appText(R.string.speaker_recognition_hint),
-                        rememberSpeakerRecognitionEnabled()) { SpeakerRecognitionPreferences.setEnabled(context, it) }
-                    SettingsDestinationRow(SPEAKERS) { onPage(SPEAKERS.route) }
-                }
-                APPEARANCE -> SettingsGroup {
-                    ThemeModeSetting()
-                    if (android.os.Build.VERSION.SDK_INT >= 31) {
-                        val dynamic by ThemePreference.state(context).collectAsState()
-                        OptionSwitch(appText(R.string.dynamic_colors), "", dynamic) {
-                            ThemePreference.setDynamic(context, it)
+                MODELS -> {
+                    com.locusable.admh.ui.components.Caption(appText(R.string.j_service))
+                    SettingsGroup {
+                        AiProfile.entries.forEach { profile ->
+                            AiConfigurationRow(profile) { onProfile(profile) }
+                        }
+                    }
+                    com.locusable.admh.ui.components.Caption(appText(R.string.j_devices))
+                    SettingsGroup {
+                        for (model in listOf(SPEECH_MODEL, SPEAKER_MODEL, EMBEDDING_MODEL)) {
+                            SettingsDestinationRow(model) { onPage(model.route) }
                         }
                     }
                 }
-                MODELS -> SettingsGroup {
-                    AiProfile.entries.forEach { profile ->
-                        AiConfigurationRow(profile) { onProfile(profile) }
-                    }
-                    for (model in listOf(SPEECH_MODEL, SPEAKER_MODEL, EMBEDDING_MODEL)) {
-                        SettingsDestinationRow(model) { onPage(model.route) }
-                    }
-                }
                 SPEECH_MODEL -> {
-                    LocalModelSurface { ModelDownloadCard(models, standalone = true) }
-                    SettingsGroup { VoiceOptions(showAutoRecord = false) }
+                    LocalModelSurface { ModelDownloadCard(models) }
+                    SettingsGroup { VoiceOptions() }
                 }
                 SPEAKER_MODEL -> {
                     SpeakerModelCard()
@@ -72,20 +74,35 @@ internal fun SettingsContent(
                 }
                 EMBEDDING_MODEL -> {
                     EmbeddingModelCard()
-                    SettingsGroup { EmbeddingOptions() }
+                    SettingsGroup { EmbeddingOptions(); SemanticSearchOptions() }
                 }
-                else -> EmbeddingModelCard()
+                else -> Unit
             }
         }
-        displaySettings -> SettingsPage(appText(R.string.settings), padding, settingsScroll) {
-            IndexingBanner { onPage(EMBEDDING_MODEL.route) }
+        else -> SettingsPage(appText(R.string.settings), padding, settingsScroll) {
+            var preferences by remember { mutableStateOf(false) }
+            if (preferences) ConversationMemoryDialog { preferences=false }
+            com.locusable.admh.ui.components.Caption(appText(R.string.j_common))
             SettingsGroup {
-                for (destination in SettingsDestination.entries.filter { it.parent == null }) {
+                for (destination in listOf(PERMISSIONS,APPEARANCE,VOCABULARY,VOICEPRINTS)) {
+                    SettingsDestinationRow(destination) { onPage(destination.route) }
+                }
+            }
+            com.locusable.admh.ui.components.Caption(appText(R.string.j_recording_settings))
+            SettingsGroup { CaptureOptions() }
+            com.locusable.admh.ui.components.Caption(appText(R.string.j_assistant))
+            SettingsGroup {
+                SettingsRow(appText(R.string.long_term_memory),icon=R.drawable.ic_sliders_horizontal) { preferences=true }
+                for (destination in listOf(MODELS,TOKEN_USAGE)) {
                     SettingsDestinationRow(destination) { onPage(destination.route) }
                 }
             }
             UsagePreferences()
-            DangerZone(clearConversationInProgress, onClearConversation)
+            SettingsGroup {
+                SettingsRow(appText(R.string.j_danger),icon=R.drawable.ic_shield_alert) { onPage("danger") }
+                val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+                SettingsRow(appText(ABOUT.title), version?.let { "ADMH $it" }, ABOUT.icon) { onPage(ABOUT.route) }
+            }
         }
     }
 }

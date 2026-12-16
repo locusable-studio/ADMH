@@ -2,6 +2,7 @@ package com.locusable.admh.ui.settings
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -9,9 +10,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
@@ -20,83 +20,85 @@ import com.locusable.admh.R
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.ai.AiProvider
 import com.locusable.admh.appText
+import com.locusable.admh.ui.common.AppIcon
+import com.locusable.admh.ui.components.*
 
 @Composable
-internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL, continueLabel: String? = null, onContinue: (() -> Unit)? = null, showAction: Boolean = true) {
-    val editor = rememberAiSettingsEditor(profile)
+internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
+    val activity = LocalActivity.current as ComponentActivity
+    val editor = remember(activity, profile) {
+        ViewModelProvider(activity)["ai-editor-${profile.name}", AiSettingsViewModel::class.java].also { it.initialize(profile) }
+    }
     val focus = LocalFocusManager.current
-    val enabled = !editor.loading && editor.action == null
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        val providers = AiProvider.entries
-        com.locusable.admh.ui.components.AppSectionTabs(
-            labels = providers.map { it.label ?: appText(R.string.ai_custom_provider) },
-            selectedIndex = editor.provider.ordinal,
-            enabled = enabled,
-            onSelect = {
-                focus.clearFocus()
-                editor.selectProvider(providers[it])
-            },
-        )
-        if (editor.provider == AiProvider.CUSTOM) {
-            val endpointSuffix = "/${profile.endpointPath}"
-            val hasEndpointSuffix = editor.baseUrl.trim().trimEnd('/').endsWith(endpointSuffix)
-            com.locusable.admh.ui.components.AppTextField(value = editor.baseUrl, onValueChange = { editor.edit(url = it) },
-                label = { Text(appText(R.string.ai_base_url)) }, singleLine = true, enabled = enabled,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Next),
-                suffix = if (hasEndpointSuffix) null else ({ Text(endpointSuffix) }),
-                modifier = Modifier.fillMaxWidth())
+    val enabled = !editor.loading && editor.action == null && !editor.unreadable
+    val complete = editor.baseUrl.isNotBlank() && editor.model.isNotBlank() && editor.apiKey.isNotBlank()
+    Column {
+        AppSupportingText(appText(R.string.j_usage_hint))
+        if (editor.unreadable) {
+            Text(appText(R.string.j_recover_config))
+            OutlinedButton(editor::reconfigure, enabled = !editor.loading) { Text(appText(R.string.j_configure_again)) }
         }
-        com.locusable.admh.ui.components.AppTextField(value = editor.model, onValueChange = { editor.edit(name = it) },
-            label = { Text(appText(R.string.model_name)) }, singleLine = true, enabled = enabled,
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
-        com.locusable.admh.ui.components.AppTextField(value = editor.apiKey, onValueChange = { editor.edit(key = it) },
-            label = { Text(appText(R.string.api_key)) }, singleLine = true, enabled = enabled,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-            modifier = Modifier.fillMaxWidth())
-        Box(Modifier.fillMaxWidth().heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) {
-            Text(
-                appText(R.string.model_config_failed),
-                modifier = if (editor.failed) Modifier else Modifier.alpha(0f).semantics { hideFromAccessibility() },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-            )
-            if (editor.verified && !editor.failed) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.locusable.admh.ui.common.AppIcon(R.drawable.ic_granted)
-                    Text(appText(R.string.verified), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        Caption(appText(R.string.ai_base_url))
+        Box {
+            var expanded by remember { mutableStateOf(false) }
+            val custom = editor.provider == AiProvider.CUSTOM
+            val label = appText(R.string.ai_base_url)
+            if (custom) {
+                AppTextField(value = editor.baseUrl, onValueChange = { editor.edit(url = it) },
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+                    enabled = enabled, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                    trailingIcon = {
+                        IconButton({ expanded = true }, enabled = enabled) { AppIcon(R.drawable.ic_expand, label) }
+                    })
+            } else {
+                Surface(onClick = { expanded = true }, enabled = enabled, shape = AppShapes.control,
+                    color = settingsContainerColor(), contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(editor.baseUrl, Modifier.weight(1f))
+                        AppIcon(R.drawable.ic_expand, label)
+                    }
+                }
+            }
+            DropdownMenu(expanded, { expanded = false }) {
+                AiProvider.entries.forEach { provider ->
+                    DropdownMenuItem(text = { Text(provider.label ?: appText(R.string.ai_custom_provider)) },
+                        onClick = {
+                            expanded = false
+                            focus.clearFocus()
+                            editor.selectProvider(provider)
+                        })
                 }
             }
         }
-        if (showAction) AiSettingsAction(profile, continueLabel, onContinue)
-
-    }
-}
-
-@Composable
-private fun rememberAiSettingsEditor(profile: AiProfile): AiSettingsViewModel {
-    val activity = LocalActivity.current as ComponentActivity
-    return remember(activity, profile) {
-        ViewModelProvider(activity)["ai-editor-${profile.name}", AiSettingsViewModel::class.java].also { it.initialize(profile) }
-    }
-}
-
-@Composable
-internal fun AiSettingsAction(profile: AiProfile = AiProfile.GENERAL, continueLabel: String? = null, onContinue: (() -> Unit)? = null) {
-    val editor = rememberAiSettingsEditor(profile)
-    val focus = LocalFocusManager.current
-    val enabled = !editor.loading && editor.action == null
-    val complete = editor.baseUrl.isNotBlank() && editor.model.isNotBlank() && editor.apiKey.isNotBlank()
-    val continueReady = editor.verified && onContinue != null
-    Button(onClick = {
-        focus.clearFocus()
-        if (continueReady) onContinue?.invoke() else editor.verify()
-    }, enabled = enabled && complete, shape = com.locusable.admh.ui.components.AppShapes.container, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-        if (editor.action != null) {
-            CircularProgressIndicator(Modifier.size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
+        Caption(appText(R.string.model_name))
+        AppTextField(value = editor.model, onValueChange = { editor.edit(name = it) },
+            singleLine = true, enabled = enabled,
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = appText(R.string.model_name) })
+        Caption(appText(R.string.api_key))
+        AppTextField(value = editor.apiKey, onValueChange = { editor.edit(key = it) },
+            singleLine = true, enabled = enabled, visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = appText(R.string.api_key) })
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = { focus.clearFocus(); editor.verify() }, enabled = enabled && complete,
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = settingsContainerColor(),
+                    contentColor = MaterialTheme.colorScheme.onSurface)) {
+                Text(if (editor.loading) appText(R.string.loading_config) else editor.action ?: appText(R.string.verify))
+            }
+            if (editor.verified && editor.failure == null && editor.action == null) {
+                AppIcon(R.drawable.ic_granted)
+                Text(appText(R.string.verified), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
         }
-        Text(if (editor.loading) appText(R.string.loading_config) else editor.action ?: if (continueReady) continueLabel ?: appText(R.string.continue_action) else appText(R.string.verify))
+        editor.failure?.let {
+            Text(it, Modifier.fillMaxWidth().padding(top = 4.dp), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error)
+        }
     }
 }

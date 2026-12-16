@@ -8,26 +8,26 @@ import androidx.compose.ui.unit.sp
 
 private val Heading = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
     fontSize = 18.sp, lineHeight = 26.sp, letterSpacing = 0.sp)
-private val PageTitle = Heading.copy(fontSize = 22.sp, lineHeight = 28.sp)
+private val PageTitle = Heading.copy(fontSize = 19.sp, lineHeight = 30.sp)
 private val ContentTitle = Heading.copy(fontSize = 16.sp, lineHeight = 22.sp)
 private val Body = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Normal,
-    fontSize = 14.sp, lineHeight = 22.sp, letterSpacing = 0.sp)
-private val Button = Body.copy(fontWeight = FontWeight.Medium, lineHeight = 20.sp)
-private val Supporting = Body.copy(fontSize = 12.sp, lineHeight = 18.sp)
+    fontSize = 15.sp, lineHeight = 24.sp, letterSpacing = 0.sp)
+private val Button = Body.copy(fontSize=14.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
+private val Supporting = Body.copy(fontSize = 13.sp, lineHeight = 21.sp)
 
 val Typography = Typography(
     displayLarge = PageTitle,
     displayMedium = PageTitle,
     displaySmall = PageTitle,
     headlineLarge = PageTitle,
-    headlineMedium = PageTitle,
+    headlineMedium = PageTitle.copy(fontSize=28.sp,lineHeight=39.sp,letterSpacing=(-0.6).sp),
     headlineSmall = PageTitle,
     titleLarge = ContentTitle,
     titleMedium = ContentTitle,
     titleSmall = ContentTitle,
     bodyLarge = Body,
     bodyMedium = Body,
-    bodySmall = Body,
+    bodySmall = Supporting,
     labelLarge = Button,
     labelMedium = Supporting,
     labelSmall = Supporting,

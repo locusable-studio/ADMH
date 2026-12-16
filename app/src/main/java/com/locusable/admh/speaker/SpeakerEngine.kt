@@ -7,7 +7,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal data class SpeakerSpan(val start: Int, val end: Int, val match: SpeakerMatch)
+internal data class SpeakerSpan(val start: Int, val end: Int, val match: SpeakerMatch, val localSpeaker: Int? = null)
 
 internal class SpeakerProfilesUnavailable : IllegalStateException("Speaker registration required")
 
@@ -93,8 +93,8 @@ internal object SpeakerEngine {
         analyze(context, samples, requireProfiles = false)
 
     private suspend fun analyze(context: Context, samples: FloatArray, requireProfiles: Boolean): List<SpeakerSpan> {
-        val profiles = listOfNotNull(SpeakerStore.currentSelf(context)?.takeIf { SpeakerMath.normalize(it.embedding) != null })
-        if (requireProfiles && profiles.isEmpty()) throw SpeakerProfilesUnavailable()
+        val self = SpeakerStore.currentSelf(context)?.takeIf { SpeakerMath.normalize(it.embedding) != null }
+        if (requireProfiles && self == null) throw SpeakerProfilesUnavailable()
         check(SpeakerModelStore.get(context).state.value == SpeakerModelState.Ready) { "Speaker models are not ready" }
         return withContext(Dispatchers.IO) { lock.withLock {
             releaseJob?.cancel()
@@ -105,18 +105,12 @@ internal object SpeakerEngine {
 
                 val turns = raw.map { SpeakerTurn(it.start,it.end,it.speaker) }
                 val merged = speakerIntervals(turns, samples.size)
-                val matches = if (profiles.isEmpty()) emptyMap() else speakerSamples(samples, merged).mapValues { (speaker, audio) ->
+                val matches = if (self == null) emptyMap() else speakerSamples(samples, merged).mapValues { (_, audio) ->
                     val vector = meanSpeakerEmbedding(recognitionWindows(audio).mapNotNull {
                         currentCoroutineContext().ensureActive()
                         extract(context, it)
                     })
-                    val match = SpeakerMath.match(vector, profiles)
-                    val scores = if (vector == null) emptyList() else profiles.map {
-                        SpeakerMath.cosine(vector, it.embedding)
-                    }.sortedDescending()
-                    android.util.Log.i("SpeakerIdentify",
-                        "cluster=$speaker audioMs=${audio.size / 16} vector=${vector != null} status=${match.status} best=${scores.firstOrNull()} second=${scores.getOrNull(1)}")
-                    match
+                    SpeakerMath.match(vector, self)
                 }
 
                 android.util.Log.i("SpeakerIdentify",
@@ -124,11 +118,11 @@ internal object SpeakerEngine {
                 transcriptionIntervals(merged, turns).map { interval ->
                     val match = when {
                         interval.overlap -> SpeakerMatch(status = "overlap")
-                        profiles.isEmpty() -> SpeakerMatch()
+                        self == null -> SpeakerMatch()
                         interval.speaker == null -> SpeakerMatch(status = "unidentified")
                         else -> matches.getValue(interval.speaker)
                     }
-                    SpeakerSpan(interval.start, interval.end, match)
+                    SpeakerSpan(interval.start, interval.end, match, interval.speaker)
                 }
             } catch (e: CancellationException) { throw e }
             catch (error: Exception) {

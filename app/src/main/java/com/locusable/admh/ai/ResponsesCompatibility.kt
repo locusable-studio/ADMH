@@ -1,7 +1,5 @@
 package com.locusable.admh.ai
 
-import com.locusable.admh.agent.AgentTranscript
-import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -12,15 +10,13 @@ internal class ResponsesCompatibility(config: AiConfig) {
     private val provider = AiProvider.fromBaseUrl(config.baseUrl)
     private val custom = config.provider == AiProvider.CUSTOM
     private val nativeReplay = !custom || config.credentialScope.isNotBlank()
-    val route = MessageDigest.getInstance("SHA-256").digest(buildString {
-        append(config.endpoint()).append('\n').append(config.model.trim())
-        if (custom) append("\ncustom\n").append(config.credentialScope)
-    }.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-
-    fun input(history: JSONArray, omitTool: (JSONObject, String) -> Boolean = { _, _ -> false }): JSONArray =
-        AgentTranscript.modelInput(history, omitTool) { event, item, partialResponse ->
-            if (nativeReplay && !partialResponse && event.optString("responseRoute") == route) nativeItem(item) else portableItem(item)
+    fun replay(items: JSONArray): JSONArray = JSONArray().apply {
+        for (i in 0 until items.length()) {
+            val item=items.getJSONObject(i)
+            val projected=if(nativeReplay) nativeItem(item) else portableItem(item)
+            if(projected!=null) put(projected)
         }
+    }
 
     private fun nativeItem(item: JSONObject): JSONObject? = when {
         custom && item.optString("type") == "reasoning" && (item.opt("encrypted_content") as? String).isNullOrBlank() -> null

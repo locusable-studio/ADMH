@@ -18,7 +18,6 @@ import com.locusable.admh.MainActivity
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.AppStorage
-import com.locusable.admh.data.CardRepository
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.MemoryDay
 import java.time.Instant
@@ -28,30 +27,30 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.runBlocking
 
 internal enum class WidgetList(val title: Int, val empty: Int, val action: String, val icon: Int) {
-    TOPICS(R.string.widget_topics, R.string.widget_topics_empty, MainActivity.ACTION_OPEN_MEMORY, R.drawable.ic_mic),
-    RECOLLECTIONS(R.string.widget_recollections, R.string.widget_recollections_empty, MainActivity.ACTION_OPEN_NOTES, R.drawable.ic_note);
+    JOURNAL(R.string.j_journal, R.string.widget_journal_empty, MainActivity.ACTION_OPEN_JOURNAL, R.drawable.ic_mic),
+    PAGES(R.string.j_pages, R.string.widget_pages_empty, MainActivity.ACTION_OPEN_PAGES, R.drawable.ic_note);
 
     val provider: Class<out AppWidgetProvider>
         get() = when (this) {
-            TOPICS -> TopicsWidget::class.java
-            RECOLLECTIONS -> RecollectionsWidget::class.java
+            JOURNAL -> JournalWidget::class.java
+            PAGES -> PagesWidget::class.java
         }
 }
 
-class TopicsWidget : AppWidgetProvider() {
+class JournalWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
-        updateWidgets(context, manager, ids, WidgetList.TOPICS)
+        updateWidgets(context, manager, ids, WidgetList.JOURNAL)
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
-        updateWidgets(context, manager, intArrayOf(id), WidgetList.TOPICS)
+        updateWidgets(context, manager, intArrayOf(id), WidgetList.JOURNAL)
 }
 
-class RecollectionsWidget : AppWidgetProvider() {
+class PagesWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
-        updateWidgets(context, manager, ids, WidgetList.RECOLLECTIONS)
+        updateWidgets(context, manager, ids, WidgetList.PAGES)
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
-        updateWidgets(context, manager, intArrayOf(id), WidgetList.RECOLLECTIONS)
+        updateWidgets(context, manager, intArrayOf(id), WidgetList.PAGES)
 }
 
 @Suppress("DEPRECATION")
@@ -143,22 +142,13 @@ private class MemoryWidgetRows(private val context: Context, private val list: W
                 val zone = ZoneId.systemDefault()
                 val day = MemoryDay(LocalDate.now(zone), zone)
                 when (list) {
-                    WidgetList.TOPICS -> SessionStore.read(context) { db ->
-                        db.rawQuery("""
-                            SELECT id,COALESCE(NULLIF(title,''),provisional_title),started_at FROM memory_topic
-                            WHERE started_at>=? AND started_at<? AND (title!='' OR provisional_title!='')
-                            ORDER BY started_at DESC,id DESC LIMIT 25
-                        """.trimIndent(), arrayOf(day.start.toString(), day.end.toString())).use { cursor ->
-                            buildList {
-                                while (cursor.moveToNext()) add(WidgetRow(cursor.getString(0), cursor.getString(1), cursor.getLong(2)))
-                            }
-                        }
+                    WidgetList.JOURNAL -> SessionStore.read(context) { db ->
+                        com.locusable.admh.data.memory.JournalStore.blocks(db,day.start,day.end,limit=25)
+                            .map { WidgetRow(it.id,it.title,it.at) }
                     }
-                    WidgetList.RECOLLECTIONS -> CardRepository.list(context).asSequence()
-                        .filter { it.intakeComplete && !it.archived && day.contains(it.createdAt) }
-                        .sortedWith(compareByDescending<com.locusable.admh.domain.card.CardRecord> { it.createdAt }.thenByDescending { it.id })
-                        .take(25)
-                        .map { WidgetRow(it.id, it.title.ifBlank { it.text }, it.createdAt) }.toList()
+                    WidgetList.PAGES -> SessionStore.read(context) { db ->
+                        com.locusable.admh.data.memory.JournalStore.pages(db).take(25).map { WidgetRow(it.id,it.name,0) }
+                    }
                     null -> emptyList()
                 }
             }
@@ -176,11 +166,11 @@ private class MemoryWidgetRows(private val context: Context, private val list: W
         val time = Instant.ofEpochMilli(row.at).atZone(ZoneId.systemDefault())
         val date = DateTimeFormatter.ofPattern("HH:mm", AppLanguage.locale()).format(time)
         val uri = Uri.Builder().scheme("admh")
-            .authority(if (list == WidgetList.TOPICS) "topic" else "record").appendPath(row.id).build()
+            .authority(if (list == WidgetList.JOURNAL) "block" else "page").appendPath(row.id).build()
         return RemoteViews(context.packageName, R.layout.memory_widget_row).apply {
             setTextViewText(R.id.widget_item_title, row.title.take(200))
             setInt(R.id.widget_item_title, "setMaxLines", size.titleLines)
-            setViewVisibility(R.id.widget_item_date, if (size == WidgetSize.COMPACT) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.widget_item_date, if (size == WidgetSize.COMPACT || row.at == 0L) View.GONE else View.VISIBLE)
             setTextViewText(R.id.widget_item_date, date)
             setOnClickFillInIntent(R.id.widget_item, Intent().setData(uri))
         }
