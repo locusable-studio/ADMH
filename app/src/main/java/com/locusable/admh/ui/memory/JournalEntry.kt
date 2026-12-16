@@ -65,7 +65,7 @@ internal fun JournalRow(block: JournalBlock, pages: List<JournalPage>, go: (Stri
     }.padding(start=16.dp)
     val small = MaterialTheme.typography.bodyMedium.copy(fontSize=14.sp,lineHeight=24.sp,fontWeight=FontWeight.Medium)
     val titleStyle = when {
-        root -> MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+        root -> MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
         timeline -> small.copy(fontSize = 15.sp)
         depth > 0 -> small
         else -> MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, lineHeight = 26.sp)

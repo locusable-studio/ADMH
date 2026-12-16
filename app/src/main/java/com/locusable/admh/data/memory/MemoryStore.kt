@@ -61,11 +61,27 @@ internal object MemoryStore {
     fun read(db: SQLiteDatabase, id: String): MemorySegment? = db.rawQuery(
         "SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE id = ?", arrayOf(id)
     ).use { if (it.moveToFirst()) withSpeaker(db, MemorySegment(it.getString(0), it.getString(1), it.getLong(2), it.getLong(3), it.getString(4))) else null }
+    fun neighbors(db: SQLiteDatabase, center: MemorySegment, cutoff: Long): List<MemorySegment> {
+        fun side(before: Boolean): List<MemorySegment> {
+            val op = if (before) "<" else ">"
+            val order = if (before) "DESC" else "ASC"
+            return db.rawQuery("""
+                SELECT id FROM ambient_memory WHERE session_id=? AND started_at BETWEEN ? AND ? AND ended_at<=?
+                AND (started_at $op ? OR (started_at=? AND id $op ?))
+                ORDER BY started_at $order, id $order LIMIT 3
+            """, arrayOf(center.sessionId, (center.startedAt - 120_000).toString(), (center.endedAt + 120_000).toString(),
+                cutoff.toString(), center.startedAt.toString(), center.startedAt.toString(), center.id)).use { cursor ->
+                buildList { while (cursor.moveToNext()) read(db, cursor.getString(0))?.let { add(it) } }
+            }
+        }
+        return side(true).asReversed() + center + side(false)
+    }
+
     fun search(db: SQLiteDatabase, query: String, after: Long, before: Long, offset: Int, limit: Int,
         speaker: String = "", endedBy: Long = Long.MAX_VALUE): List<MemorySegment> {
         require(query.length <= 300 && after >= 0 && before >= after && offset in 0..100_000 && limit in 1..101)
-        return db.rawQuery("SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE started_at >= ? AND started_at < ? AND ended_at <= ? AND instr(lower(text), lower(?)) > 0 AND (?='' OR speaker_id IN (SELECT id FROM speaker_profile WHERE id='${SpeakerStore.SELF_ID}' AND model_version='${SpeakerModelStore.VERSION}' AND (?='self' OR id=? OR name=?))) ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?",
-            arrayOf(after.toString(), before.toString(), endedBy.toString(), query, speaker, speaker, speaker, speaker, limit.toString(), offset.toString())).use { cursor ->
+        return db.rawQuery("SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE started_at >= ? AND started_at < ? AND ended_at <= ? AND instr(lower(text), lower(?)) > 0 AND (? != 'self' OR speaker_status='matched') AND (?='' OR speaker_id IN (SELECT id FROM speaker_profile WHERE id='${SpeakerStore.SELF_ID}' AND model_version='${SpeakerModelStore.VERSION}' AND is_self=1 AND (?='self' OR id=? OR name=?))) ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?",
+            arrayOf(after.toString(), before.toString(), endedBy.toString(), query, speaker, speaker, speaker, speaker, speaker, limit.toString(), offset.toString())).use { cursor ->
             buildList { while (cursor.moveToNext()) add(withSpeaker(db, MemorySegment(cursor.getString(0), cursor.getString(1), cursor.getLong(2), cursor.getLong(3), cursor.getString(4)))) }
         }
     }

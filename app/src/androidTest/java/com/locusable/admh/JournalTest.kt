@@ -101,9 +101,32 @@ class JournalTest {
         val original = JournalStore.blocks(db,id=id).single()
         JournalStore.saveBlock(context,original,1000,EntryDraft("Updated [[ADMH]]",""),null)
         assertTrue(JournalStore.blocks(db,page=lin).isEmpty())
+        assertFalse(JournalStore.pages(db).any { it.id == lin })
+        assertTrue(JournalStore.pages(db, includeUnlinked = true).any { it.id == lin })
         assertEquals(id,JournalStore.blocks(db,query="admh").single().id)
         assertTrue(runCatching { JournalStore.saveBlock(context,original,1000,EntryDraft("stale"),null) }.isFailure)
         assertTrue(JournalStore.blocks(db,start=1001).isEmpty())
+    }
+
+    @Test fun pagesHideAfterLastLinkAndReappearWithSameIdentity() = runBlocking {
+        val db = RecordingDatabase.get(context).writableDatabase
+        val page = fixturePage(context, "书房", "收纳")
+        val draft = EntryDraft("放好护照", pages = setOf(page))
+        val first = JournalStore.saveBlock(context, null, 1000, draft, null)
+        val second = JournalStore.saveBlock(context, null, 2000, draft, null)
+        assertEquals(2, JournalStore.pages(db).single().count)
+        db.execSQL("UPDATE block_page SET origin='excluded' WHERE block_id=?", arrayOf(first))
+        assertEquals(1, JournalStore.pages(db).single().count)
+        db.delete("block", "id=?", arrayOf(second))
+        assertTrue(JournalStore.pages(db).isEmpty())
+        val source = MemorySegment("new-source", "s", 3000, 3010, "钥匙放在书房")
+        MemoryStore.save(context, source)
+        JournalStore.commit(context, listOf(source), listOf(EntryDraft("收好钥匙",
+            sources = setOf(source.id), newPages = setOf("书房"))))
+        val restored = JournalStore.pages(db).single()
+        assertEquals(page, restored.id)
+        assertEquals("收纳", restored.description)
+        assertEquals(1, restored.count)
     }
 
     @Test fun structuredDetailsAndReferencesPersist() = runBlocking {
@@ -127,6 +150,21 @@ class JournalTest {
         assertEquals(0,db.rawQuery("PRAGMA foreign_key_check",null).use { it.count })
     }
 
+    @Test fun onlyNewChatNotesSaveImmediately() = runBlocking {
+        val model = JournalChatModel()
+        val db = RecordingDatabase.get(context).readableDatabase
+        val answer = JournalAgent.Answer("答复", emptyList(), "", null, emptyList(), emptyList())
+        model.handleAnswer(context, answer)
+        assertTrue(JournalStore.blocks(db).isEmpty())
+        model.handleAnswer(context, answer.copy(proposal = "护照放在书房"))
+        val saved = JournalStore.blocks(db).single()
+        assertEquals("护照放在书房", saved.title)
+        assertTrue(model.proposal.isEmpty())
+        model.handleAnswer(context, answer.copy(proposal = "护照放在抽屉", target = saved))
+        assertEquals(saved, JournalStore.blocks(db).single())
+        assertEquals("护照放在抽屉", model.proposal)
+    }
+
     @Test fun destructiveChangesNeedPermissionAndCurrentRevisions() = runBlocking {
         val isolated=object:ContextWrapper(context) {
             override fun getSharedPreferences(name:String,mode:Int)=super.getSharedPreferences("test-"+root.name,mode)
@@ -137,7 +175,7 @@ class JournalTest {
         val old=JournalStore.blocks(db,id=id).single()
         val delete=listOf(JournalChange(old,null))
         try {
-            assertFalse(permissions.automatic(isolated))
+            assertFalse(permissions.destructive(isolated))
             assertTrue(runCatching { JournalStore.applyChanges(isolated,delete) }.isFailure)
             permissions.allowDestructive(isolated,true)
             JournalStore.applyChanges(isolated,listOf(JournalChange(old,"After")))
@@ -239,6 +277,39 @@ class JournalTest {
             .put("type", "function_call").put("name", name).put("call_id", "test-call")
             .put("arguments", args.toString()))).toString()
 
+    @Test fun streamingRoutesOnlyAnswerArgumentsToPreview() {
+        val updates = mutableListOf<String>()
+        val decoder = com.locusable.admh.application.memory.JournalAnswerStream { updates.add(it) }
+        val events = listOf(
+            """{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","name":"search_pages"}}""",
+            """{"type":"response.output_item.added","output_index":2,"item":{"type":"function_call","name":"answer_journal"}}""",
+            """{"type":"response.function_call_arguments.delta","output_index":1,"delta":"{\"answer\":\"隐藏\"}"}""",
+            """{"type":"response.function_call_arguments.delta","output_index":2,"delta":"{\"answer\":\"周"}""",
+            """{"type":"response.function_call_arguments.delta","output_index":2,"delta":"五\"}"}""",
+            """{"type":"response.completed","response":{"status":"completed"}}"""
+        ).joinToString("") { "data: $it\n\n" }
+        val result = com.locusable.admh.ai.ResponsesStream.read(events.byteInputStream(), {}, {},
+            onToolDelta = { name, delta -> if (name == "answer_journal") decoder.append(delta) })
+        assertEquals(listOf("周", "周五"), updates)
+        assertEquals("completed", JSONObject(result).getString("status"))
+    }
+
+    @Test fun skippedConversationKeepsTranscriptWithoutRetryOrJournalEntries() = runBlocking {
+        val config = com.locusable.admh.ai.AiConfig(model = "replay-only")
+        val db = RecordingDatabase.get(context).readableDatabase
+        val row = MemorySegment("small-talk", "session", 1000L, 1100L, "嗯，好的")
+        MemoryStore.save(context, row)
+        JournalAgent.organize(context, 2000, config, {}) { _, _, _ ->
+            resultResponse("organize_journal", JSONObject().put("blocks", JSONArray()))
+        }
+        assertEquals(row.text, MemoryStore.read(db, row.id)?.text)
+        assertTrue(JournalStore.blocks(db, 0L, 2000L).isEmpty())
+        assertTrue(JournalStore.pages(db).isEmpty())
+        assertTrue(JournalAgent.organize(context, 2000, config, {}) { _, _, _ ->
+            error("Skipped segments must not be processed again")
+        })
+    }
+
     @Test fun organizationBuildsAndReusesOnlyGroundedPages() = runBlocking {
         val config = com.locusable.admh.ai.AiConfig(model="replay-only")
         val requests = mutableListOf<JSONObject>()
@@ -326,6 +397,29 @@ class JournalTest {
         assertEquals(0,db.rawQuery("SELECT * FROM journal_summary",null).use { it.count })
     }
 
+    @Test fun skillsAndSourceQueriesRespectScopeAndSession() = runBlocking {
+        val now = java.time.ZonedDateTime.parse("2026-12-16T12:00:00+08:00[Asia/Shanghai]")
+        val time = com.locusable.admh.application.memory.ConversationTime(now)
+        val tools = com.locusable.admh.application.memory.conversationTools(context, time, mutableMapOf()) {} +
+            com.locusable.admh.application.memory.processingTools(context, time) {}
+        suspend fun call(name: String, args: JSONObject = JSONObject()) = tools.getValue(name).execute(args)
+        for (skill in listOf("timeline", "evidence", "review")) {
+            assertTrue(call("skill", JSONObject().put("name", skill)).getString("content").isNotBlank())
+        }
+        val at = now.minusDays(1).toInstant().toEpochMilli()
+        fun segment(id: String, offset: Long, session: String = "s") =
+            MemorySegment(id, session, at + offset, at + offset + 10, "测试片段")
+        MemoryStore.saveSegments(context, listOf(segment("earlier", -200000), segment("before", -1000),
+            segment("anchor", 0), segment("other", 100, "another"), segment("after", 1000)))
+        call("resolve_search_date_range", JSONObject().put("time_scope", "today"))
+        assertEquals(0, call("search_sources").getJSONArray("sources").length())
+        val sources = call("read_source_context", JSONObject().put("id", "anchor")).getJSONArray("sources")
+        assertEquals(listOf("before", "anchor", "after"), (0 until sources.length()).map { sources.getJSONObject(it).getString("id") })
+        assertTrue(sources.getJSONObject(0).getBoolean("outside_query_range"))
+        assertEquals(5, call("search_sources", JSONObject().put("time_scope", "all")).getJSONArray("sources").length())
+        assertEquals(0, call("search_sources", JSONObject().put("self_only", true)).getJSONArray("sources").length())
+    }
+
     @Test fun timeAndRecallToolsUseOriginalTimestamp() = runBlocking {
         val now = java.time.ZonedDateTime.parse("2026-12-16T23:45:00+08:00[Asia/Shanghai]")
         val time = com.locusable.admh.application.memory.ConversationTime(now)
@@ -357,8 +451,8 @@ class JournalTest {
                 val (tool, args) = when (turn++) {
                     0 -> "search_pages" to JSONObject()
                     1 -> {
-                        assertEquals(2, output().getInt("total"))
-                        assertTrue(output().getJSONArray("pages").toString().contains("书房"))
+                        assertEquals(1, output().getInt("total"))
+                        assertFalse(output().getJSONArray("pages").toString().contains("书房"))
                         "search_pages" to JSONObject().put("query", "随身")
                     }
                     2 -> {
@@ -396,7 +490,10 @@ class JournalTest {
             request={ _,_,request ->
                 assertTrue(request.getString("instructions").contains("区分发言者"))
                 val tools = request.getJSONArray("tools")
-                assertEquals(13, tools.length())
+                val names = (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }
+                assertEquals(names.size, names.distinct().size)
+                assertTrue(names.containsAll(listOf("skill", "resolve_datetime", "read_source_context", "read_daily_summaries",
+                    "search_journal", "search_pages", "search_sources", "answer_journal")))
                 for (i in 0 until tools.length()) assertTrue(tools.getJSONObject(i).getString("description").isNotBlank())
                 val first = calls++==0
                 if (!first) {

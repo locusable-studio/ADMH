@@ -278,6 +278,14 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 TextButton({ error = null; retry++ }) { Text(appText(R.string.retry_action)) }
             }
         }
+        if (type == "journal" || type == "raw") {
+            MemoryDaySelector(day.date, today, Triple(revision,rawRevision,day.zone),
+                loadMarkers = { month ->
+                    SessionStore.read(context) { db ->
+                        JournalStore.markedDays(db, month.atDay(1), month.plusMonths(1).atDay(1), day.zone)
+                    }
+                }) { go("date/$it") }
+        }
         val state = key(route, day.date.toString(), query) { androidx.compose.foundation.lazy.rememberLazyListState() }
         var collapsed by rememberSaveable(day.date.toString()) { mutableStateOf(arrayListOf<String>()) }
         if (data == null) return@Column
@@ -333,14 +341,6 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 verticalArrangement = if (type == "pages" && data.pages.isEmpty()) Arrangement.Center else Arrangement.Top) {
                 when (type) {
                     "journal","raw" -> {
-                        item {
-                            MemoryDaySelector(day.date, today, Triple(revision,rawRevision,day.zone),
-                                loadMarkers = { month ->
-                                    SessionStore.read(context) { db ->
-                                        JournalStore.markedDays(db, month.atDay(1), month.plusMonths(1).atDay(1), day.zone)
-                                    }
-                                }) { go("date/$it") }
-                        }
                         if (data.summary != null) item {
                             Surface({ go("summary") },Modifier.fillMaxWidth(),shape=AppShapes.container,
                                 color=MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -384,8 +384,8 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     "page" -> if (page!=null) item {
                         Text(page.name,Modifier.padding(top=8.dp),style=MaterialTheme.typography.headlineMedium)
                         if (page.description.isNotBlank()) Text(page.description,Modifier.padding(vertical=8.dp),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (page.count == 0) AppEmptyState(appText(R.string.j_empty_page)) else Caption(appText(R.string.j_count, page.count))
-                    }
+                        Caption(appText(R.string.j_count, page.count))
+                    } else item { AppEmptyState(appText(R.string.j_empty_page), R.drawable.ic_files) }
                     "block" -> if (current!=null) item {
                         current.parent?.let { parent ->
                             TextButton({ go("block/$parent") }) { Text(appText(R.string.j_parent)) }
@@ -438,15 +438,9 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                         go("block/" + links.single().first)
                     }
                     Column(Modifier.fillMaxWidth().then(link).padding(bottom = 8.dp)) {
-                        val speaker = when (segment.speaker.status) {
-                            "matched" -> if (segment.speakerIsSelf) appText(R.string.speaker_me) else null
-                            "other" -> appText(R.string.j_voice_other)
-                            "overlap" -> appText(R.string.j_voice_overlap)
-                            "unidentified" -> appText(R.string.j_voice_unknown)
-                            else -> null
-                        }
+                        val isSelf = segment.speakerIsSelf && segment.speaker.status == "matched"
                         val time = memoryTime(segment.startedAt, if (type == "raw" || type == "sources") "HH:mm" else "MM-dd HH:mm")
-                        Caption(listOfNotNull(time, speaker).joinToString("  "))
+                        Caption(if (isSelf) time + "  " + appText(R.string.speaker_me) else time)
                         AudioTaggedTranscript(com.locusable.admh.ui.components.searchHighlight(segment.text),segment.audioTags.takeIf { showTags })
                         if (links.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             links.forEach { (key, name) ->
@@ -460,9 +454,6 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     Caption(memoryTime(message.at))
                     if (message.steps.isNotEmpty()) ExecutionDetails(message.steps, open) { open = !open }
                     com.locusable.admh.ui.assistant.ConversationMessageText(message.text, message.user, highlightVocabulary = true)
-                    message.links.forEach { target ->
-                        SettingsRow(appText(R.string.j_open_entry), icon = R.drawable.ic_notebook_text) { go("block/$target") }
-                    }
                 }
             }
             }

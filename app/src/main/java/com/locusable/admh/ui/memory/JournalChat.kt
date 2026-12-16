@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import com.locusable.admh.ui.components.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -51,6 +50,8 @@ internal class JournalChatModel : ViewModel() {
     var choices by mutableStateOf(emptyList<String>())
     var steps by mutableStateOf(listOf<String>())
         private set
+    var preview by mutableStateOf("")
+        private set
     var asking by mutableStateOf(false)
         private set
     private fun task(block: suspend () -> Unit) {
@@ -61,7 +62,7 @@ internal class JournalChatModel : ViewModel() {
             try { block() }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { error = if (asking) R.string.j_request_failed else R.string.save_failed }
-            finally { busy=false; asking=false }
+            finally { busy=false; asking=false; preview="" }
         }
     }
     fun ask(context: Context, question: String) = task {
@@ -76,9 +77,10 @@ internal class JournalChatModel : ViewModel() {
         }
         JournalStore.message(context,true,question)
         val queries=mutableListOf<String>()
-        val auto=com.locusable.admh.data.settings.JournalPermissions.automatic(context)
         val answer = try {
-            JournalAgent.ask(context, question, AiSettings.load(context)) { q ->
+            JournalAgent.ask(context, question, AiSettings.load(context), preview = { text ->
+                viewModelScope.launch { if (asking) preview = text }
+            }) { q ->
                 queries.add(q)
                 val snapshot = queries.toList()
                 viewModelScope.launch { steps = snapshot }
@@ -90,12 +92,15 @@ internal class JournalChatModel : ViewModel() {
         }
         JournalStore.message(context,false,answer.text,answer.links,queries)
         asking=false
+        handleAnswer(context, answer)
+    }
+
+    internal suspend fun handleAnswer(context: Context, answer: JournalAgent.Answer) {
         target=answer.target
         choices=answer.choices
         edits=answer.changes
         proposal=answer.proposal
-        if(auto && com.locusable.admh.data.settings.JournalPermissions.automatic(context) &&
-            target==null && proposal.isNotBlank()) saveNote(context)
+        if (target == null && proposal.isNotBlank()) saveNote(context)
     }
     fun save(context: Context) = task {
         if(edits.isNotEmpty()) {
@@ -145,8 +150,6 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
     var latest by rememberSaveable { mutableStateOf<Long?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var messages by remember { mutableStateOf(emptyList<JournalMessage>()) }
-    var pages by remember { mutableStateOf(emptyList<JournalPage>()) }
-    var links by remember { mutableStateOf(emptyMap<String,JournalBlock>()) }
     val scroll=rememberLazyListState()
     var follow by rememberSaveable { mutableStateOf(true) }
     var more by remember { mutableStateOf(false) }
@@ -160,16 +163,11 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
     }
     LaunchedEffect(revision,limit) {
         try {
-            val (batch,blocks,relatedPages)=SessionStore.readSnapshot(context) { db ->
-                val rows=JournalStore.messages(db,limit=limit + 1)
-                val linked=rows.flatMap { it.links }.distinct().mapNotNull {
-                    JournalStore.blocks(db,id=it).firstOrNull()
-                }.associateBy { it.id }
-                Triple(rows,linked,if(linked.isEmpty()) emptyList() else JournalStore.pages(db))
+            val batch = SessionStore.readSnapshot(context) { db ->
+                JournalStore.messages(db, limit = limit + 1)
             }
             more = batch.size > limit
             val rows = batch.take(limit)
-            pages=relatedPages
             val newest = rows.firstOrNull()
             if (newest != null && newest.id != latest) {
                 follow = true
@@ -181,7 +179,6 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
             latest = newest?.id
             loaded = true
             messages=rows
-            links=blocks
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { model.error=R.string.j_failed }
     }
@@ -210,20 +207,20 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
             }
         }
     }
-    if(model.proposal.isNotBlank()) {
+    if (model.proposal.isNotBlank() && (model.target != null || !model.busy)) {
         val cancel={ if(!model.busy) { model.proposal=""; model.target=null; model.error=null } }
         com.locusable.admh.ui.components.AppDialog(
-            title=appText(if(model.target==null) R.string.j_proposal else R.string.j_edit_confirm),
+            title=appText(if(model.target==null) R.string.save_failed else R.string.j_edit_confirm),
             onDismissRequest=cancel, dismissible = !model.busy,
             text={
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     model.target?.let { Text(it.title,style=MaterialTheme.typography.bodySmall) }
                     Text(model.proposal.displayJournalText())
-                    model.error?.let { Text(appText(it),color=MaterialTheme.colorScheme.error) }
+                    if (model.target != null) model.error?.let { Text(appText(it),color=MaterialTheme.colorScheme.error) }
                 }
             },
             dismissButton={ TextButton(cancel,enabled=!model.busy) { Text(appText(R.string.cancel)) } },
-            confirmButton={ Button({ model.save(context.applicationContext) },enabled=!model.busy) { Text(appText(R.string.save)) } }
+            confirmButton={ Button({ model.save(context.applicationContext) },enabled=!model.busy) { Text(appText(if (model.target == null) R.string.retry_action else R.string.save)) } }
         )
     }
     Column(Modifier.fillMaxSize().padding(padding)) {
@@ -252,25 +249,18 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                             expanded = ArrayList(if (message.id in expanded) expanded - message.id else expanded + message.id)
                         }
                     }
-                    Text("ADMH", Modifier.padding(top = 6.dp, bottom = 8.dp),
-                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary)
-                    com.locusable.admh.ui.assistant.ConversationMessageText(message.text, false,
-                        style = MaterialTheme.typography.bodyLarge, highlightVocabulary = true)
-                    for (id in message.links) links[id]?.let { row ->
-                        com.locusable.admh.ui.settings.SettingsRow(row.title.displayJournalText(),
-                            memoryTime(row.at, "MM-dd HH:mm"), R.drawable.ic_notebook_text) { go("block/$id") }
-                    }
-                    val pageIds = message.links.flatMap { links[it]?.pages.orEmpty() }.toSet()
-                    val question = messages.firstOrNull { it.user && it.id < message.id }?.text.orEmpty()
-                    for (page in pages.filter { it.id in pageIds && question.contains(it.name, true) }) {
-                        com.locusable.admh.ui.settings.SettingsRow(page.name, appText(R.string.j_count, page.count),
-                            R.drawable.ic_files) { go("page/" + page.id) }
-                    }
+                    AnswerBody(message.text)
                 }
             }
             if (model.asking) item("working") {
-                ExecutionDetails(model.steps, expanded = liveExpanded, running = true) { liveExpanded = !liveExpanded }
+                Column(Modifier.fillMaxWidth()) {
+                    if (model.steps.isNotEmpty() || model.preview.isEmpty()) {
+                        ExecutionDetails(model.steps, expanded = liveExpanded, running = model.preview.isEmpty()) {
+                            liveExpanded = !liveExpanded
+                        }
+                    }
+                    if (model.preview.isNotEmpty()) AnswerBody(model.preview, streaming = true)
+                }
             }
             if (model.choices.isNotEmpty()) item("choices") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -320,6 +310,12 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
             }
         }
     }
+}
+
+@Composable
+private fun AnswerBody(text: String, streaming: Boolean = false) {
+    com.locusable.admh.ui.assistant.ConversationMessageText(text, false,
+        style = MaterialTheme.typography.bodyLarge, highlightVocabulary = true, streaming = streaming)
 }
 
 @Composable

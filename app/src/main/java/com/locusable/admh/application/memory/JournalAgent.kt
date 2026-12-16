@@ -64,7 +64,7 @@ internal object JournalAgent {
             val rows = pending.take(size)
             val transcript = rows.joinToString(" ") { it.text }
             val terms = com.locusable.admh.data.ContentIndex.terms(transcript)
-            val (direct,others) = SessionStore.read(context) { JournalStore.pages(it) }
+            val (direct,others) = SessionStore.read(context) { JournalStore.pages(it, includeUnlinked = true) }
                 .partition { transcript.contains(it.name,true) }
             val pages = direct + others.sortedByDescending { page ->
                 com.locusable.admh.data.ContentIndex.terms(page.name+" "+page.description)
@@ -85,7 +85,7 @@ internal object JournalAgent {
                 "self_commitment" to JsonSchema.string(), "parent" to JSONObject().put("type","integer"),"pages" to strings(),"new_pages" to strings(),"sources" to strings(),
                 "value" to JsonSchema.string(),"unit" to JsonSchema.string(),
                 required=listOf("title","body","kind","parent","pages","sources"))))
-            val tool = StructuredResultTool("organize_journal","提交按事件整理的日记记录、来源和页面关联。没有有效信息时提交空数组。",AppPrompts.Journal.organize,schema) { parse(it,rows,pages) }
+            val tool = StructuredResultTool("organize_journal","提交按事件整理的日记记录、来源和页面关联。只提交值得回顾或跟进的内容，整批无记录价值时提交空的 blocks 数组。",AppPrompts.Journal.organize,schema) { parse(it,rows,pages) }
             val result=runTaskAgent(config,input(catalog, batch),tool,request=request)
             checkConfig()
             JournalStore.commit(context,rows,result)
@@ -157,7 +157,14 @@ internal object JournalAgent {
         val target: JournalBlock?, val choices: List<String>, val changes: List<JournalChange>)
 
     suspend fun ask(context: Context, question: String, config: AiConfig,
-        request: suspend (AiConfig,AiProfile,JSONObject) -> String = ResponsesClient::request,
+        preview: (String) -> Unit = {},
+        request: suspend (AiConfig,AiProfile,JSONObject) -> String = { settings, profile, body ->
+            preview("")
+            val stream = JournalAnswerStream(preview)
+            ResponsesClient.requestToolStream(settings, profile, body) { name, delta ->
+                if (name == "answer_journal") stream.append(delta)
+            }
+        },
         progress: (String) -> Unit): Answer = withContext(Dispatchers.IO) {
         val read = mutableMapOf<String,JournalBlock>()
         val schema = JsonSchema.obj("answer" to JsonSchema.string(),"links" to strings(),"proposal" to JsonSchema.string(),
@@ -165,7 +172,7 @@ internal object JournalAgent {
         val destructive = com.locusable.admh.data.settings.JournalPermissions.destructive(context)
         if (destructive) schema.getJSONObject("properties").put("changes",JsonSchema.array(JsonSchema.obj(
             "id" to JsonSchema.string(),"action" to JsonSchema.string("delete","rename"),"title" to JsonSchema.string())))
-        val tool = StructuredResultTool("answer_journal","提交给用户的回答、相关记录和待确认的操作提议。此工具不会直接修改日记。",AppPrompts.Journal.answer(destructive),schema) {
+        val tool = StructuredResultTool("answer_journal","提交回答和相关记录。用户明确要求新增的笔记直接保存，修改或删除已有记录须确认。",AppPrompts.Journal.answer(destructive),schema) {
             val links = it.getJSONArray("links").ids()
             require(read.keys.containsAll(links) && it.getString("answer").isNotBlank())
             val target = it.optString("edit_id").takeIf(String::isNotBlank)?.let { id -> requireNotNull(read[id]) }
@@ -200,7 +207,7 @@ internal object JournalAgent {
             .put("description", "原文中可能出现的短关键词。浏览列表时省略，不填问题整句。")
         fun offset() = JSONObject().put("type", "integer").put("minimum", 0).put("maximum", 100_000)
         val pages = ToolDefinition(JsonSchema.obj("query" to keyword(), "offset" to offset(), required = emptyList()),
-            "列出页面或按名称、描述查页面，包括没有关联记录的页面。每次最多 10 个，按 next_offset 翻页。") { args ->
+            "列出有日记关联的页面或按名称、描述查找。每次最多 10 个，按 next_offset 翻页。") { args ->
             val query = args.optString("query").trim()
             val start = args.optInt("offset", 0)
             progress(appText(R.string.j_find_pages, query.ifEmpty { appText(R.string.j_pages) }))

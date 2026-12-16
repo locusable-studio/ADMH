@@ -1,31 +1,34 @@
 package com.locusable.admh.ui.memory
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.unit.sp
-import com.locusable.admh.data.memory.CalendarMarker
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.locusable.admh.ui.components.rowClick
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.locusable.admh.AppLanguage
 import com.locusable.admh.R
 import com.locusable.admh.appText
+import com.locusable.admh.data.memory.CalendarMarker
 import com.locusable.admh.ui.common.AppIcon
-import com.locusable.admh.ui.components.AppShapes
+import com.locusable.admh.ui.components.rowClick
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -40,111 +43,123 @@ internal fun MemoryDaySelector(
     onSelect: (LocalDate) -> Unit,
 ) {
     val locale = AppLanguage.locale()
-    val palette = MaterialTheme.colorScheme
+    val focus = LocalFocusManager.current
+    val selectedMonth = YearMonth.from(day)
     var expanded by remember(day) { mutableStateOf(false) }
-    var month by remember(day) { mutableStateOf(YearMonth.from(day)) }
-    var width by remember { mutableIntStateOf(0) }
-    val columnSpacing = Arrangement.spacedBy(2.dp)
-    val popupWidth = with(LocalDensity.current) { width.toDp() }
-    fun select(date: LocalDate) {
+    var month by remember(day) { mutableStateOf(selectedMonth) }
+    val rotation by animateFloatAsState(if (expanded) 180f else 0f, tween(200), label = "calendar")
+    BackHandler(expanded) { expanded = false }
+    val markers by key(month) {
+        produceState(emptyMap<LocalDate, CalendarMarker>(), expanded, markerVersion) {
+            if (expanded) {
+                value = try { loadMarkers(month) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { emptyMap() }
+            }
+        }
+    }
+    val select: (LocalDate) -> Unit = { date ->
+        focus.clearFocus()
         expanded = false
         if (date != day && date <= today) onSelect(date)
     }
-    Box(Modifier.fillMaxWidth().onSizeChanged { width = it.width }) {
-        Row(Modifier.rowClick {
-            month = YearMonth.from(day)
-            expanded = true
-        }.semantics { contentDescription = appText(R.string.j_date) }.heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            val pattern = if (locale.language == "zh") "M 月 d 日" else "MMM d"
-            Text(day.format(DateTimeFormatter.ofPattern(pattern, locale)), style = MaterialTheme.typography.headlineMedium)
-            Icon(painterResource(R.drawable.ic_expand), null, Modifier.rotate(if (expanded) 180f else 0f))
-        }
-        DropdownMenu(expanded, { expanded = false }, modifier = Modifier.width(popupWidth),
-            shape = AppShapes.container, containerColor = palette.surfaceContainerHigh) {
-            val markers by key(month) {
-                produceState(emptyMap<LocalDate, CalendarMarker>(), markerVersion) {
-                    value = try { loadMarkers(month) }
-                    catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { emptyMap() }
-                }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.weight(1f, fill = false).rowClick {
+                focus.clearFocus()
+                if (!expanded) month = selectedMonth
+                expanded = !expanded
+            }.semantics { contentDescription = appText(R.string.j_date) }
+                .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                val zh = locale.language == "zh"
+                val label = if (expanded) month.format(DateTimeFormatter.ofPattern(if (zh) "yyyy年M月" else "MMM yyyy", locale))
+                    else day.format(DateTimeFormatter.ofPattern(if (zh) "M 月 d 日" else "MMM d", locale))
+                Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.headlineMedium)
+                Icon(painterResource(R.drawable.ic_expand), null, Modifier.rotate(rotation))
             }
-            Column(Modifier.fillMaxWidth().testTag("journal_month")) {
-                Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (expanded) {
+                Row {
                     IconButton({ month = month.minusMonths(1) }) {
                         Icon(painterResource(R.drawable.ic_chevron), appText(R.string.j_prev), Modifier.rotate(180f))
                     }
-                    val pattern = if (locale.language == "zh") "yyyy年M月" else "MMMM yyyy"
-                    Text(month.format(DateTimeFormatter.ofPattern(pattern, locale)), Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                     IconButton({ month = month.plusMonths(1) }, enabled = month < YearMonth.from(today)) {
                         AppIcon(R.drawable.ic_chevron, appText(R.string.j_next))
                     }
                 }
-                val first = java.time.DayOfWeek.MONDAY
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = columnSpacing) {
-                    repeat(7) {
-                        Text(first.plus(it.toLong()).getDisplayName(TextStyle.NARROW, locale), Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
-                            color = palette.onSurfaceVariant)
+            }
+        }
+        val first = month.atDay(1)
+        val offset = first.dayOfWeek.value - 1
+        val firstMonday = first.minusDays(offset.toLong())
+        val weeks = (offset + month.lengthOfMonth() + 6) / 7
+        val pivot = if (month == selectedMonth) (offset + day.dayOfMonth - 1) / 7 else 0
+        val selectedMonday = day.minusDays(day.dayOfWeek.value - 1L)
+        val gridScroll = key(month, expanded) { rememberScrollState() }
+        Column(Modifier.fillMaxWidth().verticalScroll(gridScroll).testTag(if (expanded) "journal_month" else "journal_week")
+            .padding(top = 9.dp, bottom = 15.dp)) {
+            AnimatedVisibility(expanded && pivot > 0, enter = expandVertically(tween(220), Alignment.Bottom),
+                exit = shrinkVertically(tween(200), Alignment.Bottom)) {
+                Column {
+                    repeat(pivot) { week ->
+                        CalendarWeek(firstMonday.plusWeeks(week.toLong()), day, today, month, markers, select)
                     }
                 }
-                val offset = (month.atDay(1).dayOfWeek.value - first.value + 7) % 7
-                repeat((offset + month.lengthOfMonth() + 6) / 7) { week ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = columnSpacing) {
-                        repeat(7) { column ->
-                            val number = week * 7 + column - offset + 1
-                            Box(Modifier.weight(1f).height(48.dp), contentAlignment = Alignment.Center) {
-                                if (number in 1..month.lengthOfMonth()) {
-                                    val date = month.atDay(number)
-                                    val marker = markers[date]
-                                    val label = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
-                                    TextButton({ select(date) }, Modifier.size(42.dp).semantics {
-                                        selected = date == day
-                                        contentDescription = label
-                                        if (marker != null) stateDescription = appText(
-                                            if (marker == CalendarMarker.SUMMARY) R.string.memory_daily_summary else R.string.j_has_content)
-                                    }, enabled = date <= today, shape = CircleShape, contentPadding = PaddingValues(0.dp),
-                                        colors = ButtonDefaults.textButtonColors(
-                                            containerColor = if (date == day) palette.primary else Color.Transparent,
-                                            contentColor = when (date) {
-                                                day -> palette.onPrimary
-                                                today -> palette.primary
-                                                else -> palette.onSurface
-                                            })) {
-                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                            Text(number.toString())
-                                            if (marker != null) {
-                                                val color = if (date == day) palette.onPrimary else if (marker == CalendarMarker.SUMMARY) palette.tertiary else palette.primary
-                                                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
-                                                    .size(5.dp).background(color, CircleShape))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if (day != today || month != YearMonth.from(today)) {
-                    TextButton({ select(today) }, Modifier.align(Alignment.CenterHorizontally)) {
-                        Text(appText(R.string.j_today_back))
+            }
+            CalendarWeek(if (expanded) firstMonday.plusWeeks(pivot.toLong()) else selectedMonday,
+                day, today, month.takeIf { expanded }, markers, select)
+            AnimatedVisibility(expanded && pivot + 1 < weeks, enter = expandVertically(tween(220), Alignment.Top),
+                exit = shrinkVertically(tween(200), Alignment.Top)) {
+                Column {
+                    for (week in pivot + 1 until weeks) {
+                        CalendarWeek(firstMonday.plusWeeks(week.toLong()), day, today, month, markers, select)
                     }
                 }
             }
         }
     }
-    val monday = day.minusDays(day.dayOfWeek.value - 1L)
-    Row(Modifier.fillMaxWidth().testTag("journal_week").padding(top=9.dp,bottom=15.dp),horizontalArrangement=columnSpacing) {
-        repeat(7) {
-            val d = monday.plusDays(it.toLong())
-            Surface({ onSelect(d) },Modifier.weight(1f),shape=RoundedCornerShape(20.dp),
-                color=if(d==day) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface) {
-                Column(Modifier.fillMaxWidth().heightIn(min=60.dp),horizontalAlignment=Alignment.CenterHorizontally,
-                    verticalArrangement=Arrangement.spacedBy(4.dp,Alignment.CenterVertically)) {
-                    Text(d.dayOfWeek.getDisplayName(TextStyle.NARROW,locale),fontSize=12.sp,lineHeight=19.sp,
-                        color=if(d==day) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(d.dayOfMonth.toString(),fontSize=16.sp,lineHeight=25.sp)
+}
+
+@Composable
+private fun CalendarWeek(
+    monday: LocalDate, day: LocalDate, today: LocalDate, month: YearMonth?,
+    markers: Map<LocalDate, CalendarMarker>, select: (LocalDate) -> Unit,
+) {
+    val locale = AppLanguage.locale()
+    val palette = MaterialTheme.colorScheme
+    val format = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        repeat(7) { index ->
+            val date = monday.plusDays(index.toLong())
+            val active = day == date
+            val marker = if (month != null) markers[date] else null
+            val muted = date > today || (month != null && YearMonth.from(date) != month)
+            val label = date.format(format)
+            Surface({ select(date) }, Modifier.weight(1f).semantics {
+                selected = active
+                contentDescription = label
+                if (marker != null) stateDescription = appText(
+                    if (marker == CalendarMarker.SUMMARY) R.string.memory_daily_summary else R.string.j_has_content)
+            }, enabled = date <= today, shape = RoundedCornerShape(20.dp),
+                color = if (active) palette.primary else palette.surface,
+                contentColor = when {
+                    active -> palette.onPrimary
+                    muted -> palette.onSurface.copy(alpha = 0.38f)
+                    date == today -> palette.primary
+                    else -> palette.onSurface
+                }) {
+                Box(contentAlignment = Alignment.Center) {
+                    Column(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
+                        Text(date.dayOfWeek.getDisplayName(TextStyle.NARROW, locale), fontSize = 12.sp, lineHeight = 19.sp,
+                            color = if (active || muted) LocalContentColor.current else palette.onSurfaceVariant)
+                        Text(date.dayOfMonth.toString(), fontSize = 16.sp, lineHeight = 25.sp)
+                    }
+                    if (marker != null) {
+                        val color = if (active) palette.onPrimary else if (marker == CalendarMarker.SUMMARY) palette.tertiary else palette.primary
+                        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(4.dp).background(color, CircleShape))
+                    }
                 }
             }
         }

@@ -7,9 +7,6 @@
     <string name="j_detail">记录详情</string>
     <string name="j_raw_filter">筛选当天原文</string>
     <string name="j_raw">原文</string>
-    <string name="j_voice_other">未匹配本人声纹</string>
-    <string name="j_voice_overlap">多人同时说话</string>
-    <string name="j_voice_unknown">说话人未确认</string>
     <string name="j_search">统一搜索</string>
     <string name="j_todo">待办</string>
     <string name="j_open">展开或收起</string>
@@ -20,7 +17,6 @@
     <string name="j_send">发送</string>
     <string name="j_process">执行过程</string>
     <string name="j_ai_missing">请先到「模型管理」中测试大语言模型连接。</string>
-    <string name="j_proposal">确认添加到今天的日记？</string>
     <string name="j_guide">可以问「今天讨论了什么？」</string>
     <string name="j_recording">录音中</string>
     <string name="j_starting">启动中</string>
@@ -41,7 +37,6 @@
     <string name="j_recording_settings">录音</string>
     <string name="j_has_content">有记录或原文</string>
     <string name="j_date">选择日期</string>
-    <string name="j_today_back">回到今天</string>
     <string name="j_prev">上个月</string>
     <string name="j_next">下个月</string>
     <string name="j_paused">已暂停</string>
@@ -61,8 +56,6 @@
     <string name="j_unsafe_warning">开启后，助手可以提议删除记录或批量修改标题。每次执行前仍需你确认。删除的记录无法恢复。</string>
     <string name="j_unsafe_enable">确认开启</string>
     <string name="j_unsafe_info">助手只能提出建议，每次执行前都要你确认。</string>
-    <string name="j_auto">自动保存对话中的新笔记</string>
-    <string name="j_auto_info">只影响对话中新建的笔记。修改已有记录仍需确认，不影响录音的自动整理。</string>
     <string name="j_confirm_changes">确认以下修改？</string>
     <string name="j_remove_entry">删除记录</string>
     <string name="j_usage_hint">问答和自动整理会向服务商发送相关文本，录音留在本机。</string>
@@ -107,4 +100,7 @@
     <string name="j_time_resolve">核对发言时间</string>
     <string name="j_overview">统计日记和原文</string>
     <string name="j_recall">查找历史对话</string>
+    <string name="j_skill">加载查询规则</string>
+    <string name="j_source_context">核对原文前后文</string>
+    <string name="j_daily_summaries">读取全天总结</string>
 </resources>

@@ -84,7 +84,7 @@ class AdmhApplication : Application() {
             }
         }
         scope.launch {
-            MemoryStore.changes.filter { it > 0 }.debounce(30_000).collect {
+            MemoryStore.changes.filter { it > 0 }.debounce(60_000).collect {
                 if (AiSettings.ready(this@AdmhApplication)) MemoryProcessingWorker.recover(this@AdmhApplication)
             }
         }

@@ -202,12 +202,17 @@ class JournalScreenTest {
         ui.runOnIdle { Assert.assertTrue(done) }
     }
 
+    private fun proposeEdit(title: String) {
+        model.target = JournalBlock("existing", 1000, "note", "原记录", "", null, emptySet(), false, 0)
+        model.proposal = title
+    }
+
     @Test fun swipeDownDismissesConfirmationWithoutSaving() {
         start()
         tap(R.string.j_chat)
         waitFor(appText(R.string.j_guide))
-        ui.runOnIdle { model.proposal = "下滑取消这条记录" }
-        val title = waitFor(appText(R.string.j_proposal))
+        ui.runOnIdle { proposeEdit("下滑取消这条记录") }
+        val title = waitFor(appText(R.string.j_edit_confirm))
         title.assertIsDisplayed().performTouchInput {
             swipe(center, center + androidx.compose.ui.geometry.Offset(0f, 500f), durationMillis = 180)
         }
@@ -324,10 +329,10 @@ class JournalScreenTest {
         waitFor(task)
         list.performScrollToIndex(0)
         icon(R.string.j_date)
-        ui.onNode(isPopup()).assertExists()
-        snap("calendar", true)
+        ui.onNode(isPopup()).assertDoesNotExist()
+        snap("calendar")
         icon(R.string.j_prev)
-        tap(R.string.j_today_back)
+        icon(R.string.j_date)
         waitFor(summary).performClick()
         waitFor(appText(R.string.j_related))
         waitFor("首页设计")
@@ -338,7 +343,7 @@ class JournalScreenTest {
         snap("block")
         tap(R.string.j_raw)
         waitFor("09:30  " + appText(R.string.speaker_me)).assertIsDisplayed()
-        waitFor("09:31  " + appText(R.string.j_voice_other)).assertIsDisplayed()
+        waitFor("09:31").assertIsDisplayed()
         ui.onNodeWithText("今天午饭我付了，六十八。").assertDoesNotExist()
         snap("related-raw")
         back()
@@ -373,6 +378,8 @@ class JournalScreenTest {
         back()
         tap(R.string.j_chat)
         waitFor("ADMH 首页为什么改成日记？")
+        ui.onNodeWithText(meeting).assertDoesNotExist()
+        ui.onNodeWithText("ADMH").assertDoesNotExist()
         snap("chat")
         ui.onNodeWithText(appText(R.string.j_process),substring=true).performClick()
         waitFor("读取 ADMH 页面")
@@ -404,7 +411,7 @@ class JournalScreenTest {
         val weekWidth = ui.onNodeWithTag("journal_week").getUnclippedBoundsInRoot().let { it.right - it.left }
         icon(R.string.j_date)
         Assert.assertEquals(weekWidth, ui.onNodeWithTag("journal_month").getUnclippedBoundsInRoot().let { it.right - it.left })
-        ui.onNode(isPopup()).assertExists()
+        ui.onNode(isPopup()).assertDoesNotExist()
         ui.onNodeWithContentDescription(appText(R.string.j_next)).assertIsNotEnabled()
         icon(R.string.j_prev)
         icon(R.string.j_next)
@@ -416,10 +423,12 @@ class JournalScreenTest {
         waitFor(appText(R.string.j_noentries))
         ui.onNode(isPopup()).assertDoesNotExist()
         icon(R.string.j_date)
-        tap(R.string.j_today_back)
+        icon(R.string.j_next)
+        ui.onNodeWithContentDescription(java.time.LocalDate.now().format(format)).performClick()
         waitFor("Meeting")
         ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Detail 2"))
         waitFor("Detail 2").assertIsDisplayed()
+        ui.onNodeWithTag("journal_week").assertIsDisplayed()
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         waitFor("Updated summary")
         tap(R.string.memory_daily_summary)
@@ -495,12 +504,14 @@ class JournalScreenTest {
         tap(R.string.j_raw)
         waitFor("Transcript number 84")
         val list = ui.onNode(hasScrollToIndexAction())
-        list.performScrollToIndex(80)
+        list.performScrollToIndex(79)
         waitFor("Transcript number 5")
         ui.waitUntil(6000) {
             list.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.IndexForKey]("raw/part0") >= 0
         }
-        list.performScrollToIndex(85)
+        list.performScrollToIndex(84)
+        ui.onNodeWithTag("journal_week").assertIsDisplayed()
+        ui.onNodeWithContentDescription(appText(R.string.j_date)).assertIsDisplayed()
         waitFor("Transcript number 0").assertIsDisplayed()
         icon(R.string.j_search)
         ui.onNode(hasSetTextAction()).performTextInput("Transcript number")
@@ -513,6 +524,22 @@ class JournalScreenTest {
         }
         list.performScrollToNode(hasText("Transcript number 0"))
         waitFor("Transcript number 0").assertIsDisplayed()
+    }
+
+    @Test fun markdownRendersWhileAnswerIsStillStreaming() {
+        val content = androidx.compose.runtime.mutableStateOf("## 本周进展")
+        ui.setContent {
+            AdmhTheme {
+                com.locusable.admh.ui.assistant.ConversationMessageText(
+                    content.value, fromUser = false, streaming = true
+                )
+            }
+        }
+        waitFor("本周进展").assertIsDisplayed()
+        ui.runOnIdle { content.value += "\n\n**原型已完成**" }
+        waitFor("原型已完成").assertIsDisplayed()
+        ui.onNodeWithText("本周进展").assertIsDisplayed()
+        ui.onNodeWithText("**原型已完成**").assertDoesNotExist()
     }
 
     @Test fun sendAndLongReplyFollowTheEndEvenFromHistory() {
@@ -599,7 +626,7 @@ class JournalScreenTest {
         ui.runOnIdle { model.choices=listOf("周五 10:00","自选时间") }
         waitFor("自选时间")
         snap("choices")
-        ui.runOnIdle { model.choices=emptyList(); model.proposal="发送日记原型" }
+        ui.runOnIdle { model.choices=emptyList(); proposeEdit("发送日记原型") }
         waitFor("发送日记原型")
         snap("proposal",true)
         tap(R.string.cancel)
@@ -657,7 +684,7 @@ class JournalScreenTest {
         start(true)
         waitFor(appText(R.string.j_common))
         snap("settings")
-        for (option in listOf(R.string.j_resume, R.string.j_retain, R.string.j_auto_info, R.string.show_audio_tags)) {
+        for (option in listOf(R.string.j_resume, R.string.j_retain, R.string.show_audio_tags)) {
             waitFor(appText(option)).performScrollTo().assertIsDisplayed()
         }
         for (status in listOf("全天记录", appText(R.string.capture_on_status), appText(R.string.capture_off_status),

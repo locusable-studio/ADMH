@@ -7,9 +7,6 @@
     <string name="j_detail">Entry details</string>
     <string name="j_raw_filter">Filter transcripts for this day</string>
     <string name="j_raw">Transcripts</string>
-    <string name="j_voice_other">No voice match</string>
-    <string name="j_voice_overlap">Overlapping voices</string>
-    <string name="j_voice_unknown">Unconfirmed speaker</string>
     <string name="j_search">Search</string>
     <string name="j_todo">Tasks</string>
     <string name="j_open">Expand or collapse</string>
@@ -20,7 +17,6 @@
     <string name="j_send">Send</string>
     <string name="j_process">Activity</string>
     <string name="j_ai_missing">Test the connection in Models first.</string>
-    <string name="j_proposal">Add to today’s journal?</string>
     <string name="j_guide">Try asking “What did we discuss today?”</string>
     <string name="j_recording">Recording</string>
     <string name="j_starting">Starting</string>
@@ -41,7 +37,6 @@
     <string name="j_recording_settings">Recording</string>
     <string name="j_has_content">Has entries or transcripts</string>
     <string name="j_date">Select date</string>
-    <string name="j_today_back">Back to today</string>
     <string name="j_prev">Previous month</string>
     <string name="j_next">Next month</string>
     <string name="j_paused">Paused</string>
@@ -61,8 +56,6 @@
     <string name="j_unsafe_warning">The assistant can propose deleting entries or renaming several at once. Each operation still needs your confirmation. Deleted entries cannot be recovered.</string>
     <string name="j_unsafe_enable">Allow actions</string>
     <string name="j_unsafe_info">The assistant must ask for confirmation before applying each proposal.</string>
-    <string name="j_auto">Auto-save new notes from chat</string>
-    <string name="j_auto_info">Changes to existing entries still need confirmation. This setting does not affect automatic transcript processing.</string>
     <string name="j_confirm_changes">Apply these changes?</string>
     <string name="j_remove_entry">Delete entry</string>
     <string name="j_usage_hint">Chat and journal organization send relevant text to your provider. Audio stays on your device.</string>
@@ -107,4 +100,7 @@
     <string name="j_time_resolve">Check time reference</string>
     <string name="j_overview">Count entries and transcripts</string>
     <string name="j_recall">Find past messages</string>
+    <string name="j_skill">Load search guidance</string>
+    <string name="j_source_context">Check surrounding transcript</string>
+    <string name="j_daily_summaries">Read daily summaries</string>
 </resources>

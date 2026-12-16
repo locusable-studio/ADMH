@@ -144,9 +144,7 @@ internal fun ConversationMessageText(
                     }
                 },
             ),
-            loading = {
-                if (!streaming && !journalSummary) Text(if (highlightVocabulary) searchHighlight(content) else androidx.compose.ui.text.AnnotatedString(content), style = style)
-            },
+            loading = {},
             error = { Text(if (highlightVocabulary) searchHighlight(content) else androidx.compose.ui.text.AnnotatedString(content), style = style) },
         )
     }

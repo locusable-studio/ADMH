@@ -23,15 +23,23 @@ internal class ConversationTime(val now: ZonedDateTime) {
 
     fun schema(schema: JSONObject): JSONObject = schema.apply {
         getJSONObject("properties")
-            .put("time_scope", JsonSchema.string(*searchScopes).put("description","相对提问时间的本地自然日范围，与 date 互斥"))
+            .put("time_scope", JsonSchema.string(*searchScopes).put("description","相对提问时间的本地自然日范围，与 date 互斥。省略时间沿用本轮范围，all 重置为全部历史"))
             .put("count", JSONObject().put("type","integer").put("minimum",1).put("maximum",10000)
                 .put("description","仅 recent_days 或 recent_weeks 使用，默认 3"))
             .put("date", JsonSchema.string().put("description","本地日期 YYYY-MM-DD，单日只填此项"))
             .put("end_date", JsonSchema.string().put("description","结束日期 YYYY-MM-DD，包含当天"))
     }
 
-    fun bounds(args: JSONObject) = searchBounds(now,args.optString("time_scope"),
-        if (args.has("count")) args.getInt("count") else null,args.optString("date"),args.optString("end_date"))
+    private var activeRange: Pair<Long, Long>? = null
+
+    fun bounds(args: JSONObject): Pair<Long, Long> {
+        if (listOf("time_scope", "count", "date", "end_date").none(args::has)) {
+            activeRange?.let { return it }
+        }
+        return searchBounds(now, args.optString("time_scope"),
+            if (args.has("count")) args.getInt("count") else null, args.optString("date"), args.optString("end_date"))
+            .also { activeRange = it }
+    }
 
     fun describe(bounds: Pair<Long, Long>) = JSONObject().put("from",local(bounds.first))
         .put("until_exclusive",local(bounds.second)).put("zone",now.zone.id)
@@ -44,6 +52,24 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
     fun offset() = number().put("minimum",0).put("maximum",100000)
     fun requiredId() = JsonSchema.string().put("minLength",1)
     return mapOf(
+        "skill" to JournalSkills.tool(progress),
+        "read_daily_summaries" to ToolDefinition(time.schema(JsonSchema.obj("offset" to offset(), required = emptyList())),
+            "按本地日期倒序读取已有全天总结，每次最多 3 天。没有总结时可另查日记。") { args ->
+            val range = time.bounds(args)
+            val start = args.optInt("offset")
+            progress(appText(R.string.j_daily_summaries))
+            val summaries = SessionStore.read(context) { db ->
+                db.rawQuery("SELECT day_start,content FROM journal_summary WHERE day_start>=? AND day_start<? ORDER BY day_start DESC LIMIT 4 OFFSET ?",
+                    arrayOf(range.first.toString(), range.second.toString(), start.toString())).use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) add(JSONObject().put("day_start", time.local(cursor.getLong(0)))
+                            .put("content", cursor.getString(1)))
+                    }
+                }
+            }
+            JSONObject().put("query_range", time.describe(range)).put("summaries", JSONArray(summaries.take(3)))
+                .put("has_more", summaries.size > 3).put("next_offset", start + minOf(3, summaries.size))
+        },
         "resolve_search_date_range" to ToolDefinition(time.schema(JsonSchema.obj()),
             "计算查询范围，按本地自然日、周一开始的周和月份计算，返回起点和不含的终点。") { args ->
             progress(appText(R.string.j_time_range))

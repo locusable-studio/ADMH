@@ -114,10 +114,11 @@ internal object JournalStore {
         }
     }
 
-    fun pages(db: SQLiteDatabase): List<JournalPage> = db.rawQuery("""
+    fun pages(db: SQLiteDatabase, includeUnlinked: Boolean = false): List<JournalPage> = db.rawQuery("""
         SELECT p.id,p.name,p.description,count(b.id) FROM page p
         LEFT JOIN block_page l ON l.page_id=p.id AND l.origin!='excluded'
         LEFT JOIN block b ON b.id=l.block_id GROUP BY p.id
+        ${if (includeUnlinked) "" else "HAVING count(b.id) > 0"}
         ORDER BY max(p.updated_at,coalesce(max(b.occurred_at),0)) DESC,p.name""",null).use {
         buildList { while (it.moveToNext()) add(JournalPage(it.getString(0),it.getString(1),it.getString(2),it.getInt(3))) }
     }

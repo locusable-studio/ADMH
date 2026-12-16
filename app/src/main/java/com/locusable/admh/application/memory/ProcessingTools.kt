@@ -15,15 +15,31 @@ internal fun processingTools(context: Context, time: ConversationTime, progress:
     val offsetSchema = JSONObject().put("type", "integer").put("minimum", 0)
     return mapOf(
         "search_sources" to ToolDefinition(time.schema(JsonSchema.obj("query" to JsonSchema.string().put("maxLength", 300),
+            "self_only" to JSONObject().put("type", "boolean").put("description", "仅返回本人声纹明确匹配的发言，不包含仅被提及的片段"),
             "offset" to JSONObject(offsetSchema.toString()).put("maximum", 100_000), required = emptyList())),
             "按关键词查转写原文，每次最多 10 条。has_more 为真时用 next_offset 继续，截断片段用 read_source 核对。") { args ->
             SessionStore.locked(context) { db ->
                 progress(appText(R.string.j_find_source, args.optString("query").ifBlank { appText(R.string.j_raw) }))
                 val offset = args.optInt("offset", 0)
                 val range = time.bounds(args)
-                val rows = MemoryStore.search(db, args.optString("query"), range.first, range.second, offset, 11, endedBy = cutoff)
+                val rows = MemoryStore.search(db, args.optString("query"), range.first, range.second, offset, 11,
+                    speaker = if (args.optBoolean("self_only")) "self" else "", endedBy = cutoff)
                 JSONObject().put("query_range",time.describe(range)).put("sources", JSONArray(rows.take(10).map { it.json(false).put("time",time.local(it.startedAt)) }))
                     .put("has_more", rows.size > 10).put("next_offset", offset + minOf(rows.size, 10))
+            }
+        },
+        "read_source_context" to ToolDefinition(JsonSchema.obj("id" to JsonSchema.string().put("minLength", 1)),
+            "按原文 ID 读取同次录音前后两分钟内各最多 3 条相邻发言。仅供理解上下文，不推定发言者相同。") { args ->
+            progress(appText(R.string.j_source_context))
+            val range = time.bounds(JSONObject())
+            SessionStore.readSnapshot(context) { db ->
+                val center = requireNotNull(MemoryStore.read(db, args.getString("id"))) { "原文不存在" }
+                require(center.endedAt <= cutoff) { "不能读取本轮提问后的原文" }
+                val rows = MemoryStore.neighbors(db, center, cutoff)
+                JSONObject().put("source_id", center.id).put("sources", JSONArray(rows.map {
+                    it.json(false).put("time", time.local(it.startedAt))
+                        .put("outside_query_range", it.startedAt !in range.first until range.second)
+                }))
             }
         },
         "read_source" to ToolDefinition(JsonSchema.obj("id" to JsonSchema.string().put("minLength", 1),

@@ -14,7 +14,7 @@ ADMH (All-Day-Memory Harness) is a personal memory app for Android. AI organizes
 
 - **Journal** opens on today. Choose another date, expand entries or review the original transcript. Mark a task complete with its checkbox. AI identifies tasks, transactions, item locations and measurements. Follow existing references and backlinks from entry details.
 - **Pages** collect references to the same entry across days. The assistant creates pages for recurring subjects named in the source and links related entries automatically.
-- **Chat** searches journal entries, page links and transcripts. Follow a citation to open the entry. You can enable automatic saving for new notes. Changes to existing entries always require confirmation. To let the assistant propose deletions or batch title edits, enable dangerous operations in Settings.
+- **Chat** searches journal entries, page links and transcripts. Explicit requests to add a new note are saved directly to the journal. Changes to existing entries always require confirmation. To let the assistant propose deletions or batch title edits, enable dangerous operations in Settings.
 - **Search** finds pages, entries, transcript excerpts and messages from one field.
 
 The new journal starts empty. Earlier cards, topics and conversations are not imported. Earlier transcripts stay in the untouched legacy database and do not appear in this journal.
