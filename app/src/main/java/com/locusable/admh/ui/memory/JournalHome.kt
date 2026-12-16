@@ -105,7 +105,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                             { go("settings/$it") },{ go("settings/profile:"+it.name) },checkUpdate,chat.busy,
                             { chat.clear(context) })
                     } else if (route == "chat") JournalChat(chat,padding,go)
-                    else JournalScreen(route,day,today,padding,capture,go)
+                    else JournalScreen(route,day,today,padding,capture,go,back)
                 }
             }
             if (showTabs) {
@@ -140,7 +140,7 @@ private data class Snapshot(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, padding: PaddingValues, capture: (Boolean) -> Unit,
-    go: (String) -> Unit) {
+    go: (String) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
     val type = route.substringBefore('/')
     val id = route.substringAfter('/',"")
@@ -213,9 +213,22 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
         "summary" -> R.string.memory_daily_summary
         else -> R.string.j_search
     }
+    var target by remember(route) { mutableStateOf<ActionTarget?>(null) }
+    target?.let { selected ->
+        JournalActions(selected, data?.pages.orEmpty()) { removed ->
+            target = null
+            if (removed && when (selected) {
+                is ActionTarget.Entry -> type == "block" && selected.row.id == id
+                is ActionTarget.Page -> type == "page" && selected.row.id == id
+                is ActionTarget.Source -> type == "sources" && data?.raw?.size == 1
+            }) back()
+        }
+    }
     val cap by AmbientRecorder.state.collectAsState()
     Column(Modifier.fillMaxSize().padding(padding)) {
         SettingsPageTitle(appText(title),actions={
+            if (type == "block") data?.selected?.let { row -> MoreActions { target = ActionTarget.Entry(row) } }
+            if (type == "page" && page != null) MoreActions { target = ActionTarget.Page(page) }
             if (type=="journal") {
                 val label = when (cap.phase) {
                     CapturePhase.Off -> R.string.j_paused
@@ -375,7 +388,8 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                         if (type=="pages" && matches.isEmpty()) item { AppEmptyState(appText(R.string.j_empty), R.drawable.ic_files) }
                         if (matches.isNotEmpty() && type=="search") item { Caption(appText(R.string.j_pages)) }
                         items(matches,key={ it.id }) { p ->
-                            SettingsRow(p.name,appText(R.string.j_count,p.count),R.drawable.ic_note) { go("page/"+p.id) }
+                            SettingsRow(p.name,appText(R.string.j_count,p.count),R.drawable.ic_note,
+                                onLongClick = { target = ActionTarget.Page(p) }) { go("page/"+p.id) }
                         }
                         if (blocks.isNotEmpty()) item { Caption(appText(R.string.j_journal)) }
                         if (query.isNotBlank() && matches.isEmpty() && blocks.isEmpty() && data.messages.isEmpty() && data.raw.isEmpty())
@@ -394,7 +408,8 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     }
                 }
                 if(type=="block" && current!=null) {
-                    items(visible,key={ it.id }) { child -> JournalRow(child,data.pages,go,false,1,null) }
+                    items(visible,key={ it.id }) { child -> JournalRow(child,data.pages,go,false,1,null,
+                        onLongClick = { target = ActionTarget.Entry(child) }) }
                     item {
                         PagePills(current,data.pages,go)
                         if (data.raw.isNotEmpty()) SettingsRow(appText(R.string.j_raw),data.raw.first().text.take(100),R.drawable.ic_text_quote) {
@@ -417,11 +432,12 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     val depth=depths[block.id] ?: 0
                     if(type=="summary" || type=="page" || type=="search") {
                         SettingsRow(block.title.displayJournalText(),memoryTime(block.at,if(type=="summary") "HH:mm" else if(AppLanguage.locale().language=="zh") "M 月 d 日   HH:mm" else "MM-dd   HH:mm"),
-                            when(type) { "page" -> R.drawable.ic_corner_down_right; "search" -> R.drawable.ic_notebook_text; else -> R.drawable.ic_clock_3 }) { go("block/"+block.id) }
+                            when(type) { "page" -> R.drawable.ic_corner_down_right; "search" -> R.drawable.ic_notebook_text; else -> R.drawable.ic_clock_3 },
+                            onLongClick = { target = ActionTarget.Entry(block) }) { go("block/"+block.id) }
                     } else {
                         JournalRow(block,data.pages,go,false,depth,toggle,
                             collapsed = block.id in collapsed || (depth == 0 && toggle == null),
-                            timeline = type == "journal")
+                            timeline = type == "journal", onLongClick = { target = ActionTarget.Entry(block) })
                     }
                 }
                 if (type == "search" && data.messages.isNotEmpty()) {
@@ -434,13 +450,21 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 if(type=="search" && data.raw.isNotEmpty()) item { Caption(appText(R.string.j_raw)) }
                 if(type!="block") items(if (type=="sources") data.raw else data.raw.take(rawLimit), key = { "raw/" + it.id }) { segment ->
                     val links = data.origins[segment.id].orEmpty()
-                    val link = if (links.size != 1 || type == "sources") Modifier else Modifier.rowClick(label = appText(R.string.j_open_entry)) {
-                        go("block/" + links.single().first)
+                    val actions = { target = ActionTarget.Source(segment) }
+                    val linked = links.size == 1 && type != "sources"
+                    val link = Modifier.rowClick(label = appText(if (linked) R.string.j_open_entry else R.string.j_more),
+                        onLongClick = actions) {
+                        if (linked) go("block/" + links.single().first) else actions()
                     }
                     Column(Modifier.fillMaxWidth().then(link).padding(bottom = 8.dp)) {
                         val isSelf = segment.speakerIsSelf && segment.speaker.status == "matched"
                         val time = memoryTime(segment.startedAt, if (type == "raw" || type == "sources") "HH:mm" else "MM-dd HH:mm")
-                        Caption(if (isSelf) time + "  " + appText(R.string.speaker_me) else time)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                Caption(if (isSelf) time + "  " + appText(R.string.speaker_me) else time)
+                            }
+                            MoreActions(actions)
+                        }
                         AudioTaggedTranscript(com.locusable.admh.ui.components.searchHighlight(segment.text),segment.audioTags.takeIf { showTags })
                         if (links.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             links.forEach { (key, name) ->

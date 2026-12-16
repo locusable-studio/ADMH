@@ -2,6 +2,7 @@ package com.locusable.admh.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -26,9 +27,13 @@ internal fun Modifier.rowClick(
     shape: Shape = AppShapes.control,
     label: String? = null,
     role: Role? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ): Modifier {
     val source = remember { MutableInteractionSource() }
+    if (onLongClick != null) return rowFeedback(source, shape).combinedClickable(
+        interactionSource = source, indication = null, enabled = enabled, onClickLabel = label, role = role,
+        onLongClick = onLongClick, onClick = onClick)
     return rowFeedback(source, shape).clickable(interactionSource = source, indication = null,
         enabled = enabled, onClickLabel = label, role = role, onClick = onClick)
 }

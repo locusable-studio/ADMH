@@ -49,7 +49,7 @@ private fun linkedText(text: String, links: List<JournalPage>, go: (String) -> U
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun JournalRow(block: JournalBlock, pages: List<JournalPage>, go: (String) -> Unit, detail: Boolean,
-    depth: Int, toggle: (() -> Unit)?, collapsed: Boolean = false, timeline: Boolean = false) {
+    depth: Int, toggle: (() -> Unit)?, collapsed: Boolean = false, timeline: Boolean = false, onLongClick: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val links = pages.filter { it.id in block.pages }
@@ -79,7 +79,7 @@ internal fun JournalRow(block: JournalBlock, pages: List<JournalPage>, go: (Stri
         else -> Modifier.padding(start = indent)
     }
     Column(Modifier.fillMaxWidth().then(spacing)
-        .then(if(detail) Modifier else Modifier.rowClick(onClick = open))
+        .then(if(detail) Modifier else Modifier.rowClick(onLongClick = onLongClick, onClick = open))
         .then(when {
             root -> Modifier
             timeline -> Modifier.heightIn(min = 48.dp).padding(vertical = 4.dp)

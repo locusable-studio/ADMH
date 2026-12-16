@@ -51,7 +51,7 @@
     <string name="j_completed">已完成</string>
     <string name="j_process_done">已生成回答</string>
     <string name="j_open_entry">查看关联记录</string>
-    <string name="j_unsafe">允许删除记录和批量改标题</string>
+    <string name="j_unsafe">允许助手提议删除记录和批量改标题</string>
     <string name="j_unsafe_confirm">开启危险操作？</string>
     <string name="j_unsafe_warning">开启后，助手可以提议删除记录或批量修改标题。每次执行前仍需你确认。删除的记录无法恢复。</string>
     <string name="j_unsafe_enable">确认开启</string>
@@ -103,4 +103,28 @@
     <string name="j_skill">加载查询规则</string>
     <string name="j_source_context">核对原文前后文</string>
     <string name="j_daily_summaries">读取全天总结</string>
+    <string name="j_more">更多操作</string>
+    <string name="j_edit_entry">修改记录</string>
+    <string name="j_rename_page">重命名页面</string>
+    <string name="j_merge_page">合并页面</string>
+    <string name="j_correct_source">纠正转写</string>
+    <string name="j_remove_entry_title">删除记录？</string>
+    <string name="j_remove_page_title">删除页面？</string>
+    <string name="j_remove_source_title">删除原文？</string>
+    <string name="j_delete_entry_hint">只删除这条记录，保留子记录、原文和录音。删除后无法撤销。</string>
+    <string name="j_delete_page_hint">删除页面及其关联，保留所有日记和原文。删除后无法撤销。</string>
+    <string name="j_delete_source_hint">删除这段原文及其关联，保留录音和已整理的日记。删除后无法撤销。</string>
+    <string name="j_merge_hint">将「%1$s」的日记关联转入「%2$s」，保留目标页面，重复关联只保留一份。合并后无法撤销。</string>
+    <string name="j_merge_to">选择目标页面</string>
+    <string name="j_merge">合并</string>
+    <string name="j_page_search">搜索页面</string>
+    <string name="j_entry_title">标题</string>
+    <string name="j_entry_body">正文</string>
+    <string name="j_entry_value">数值或位置</string>
+    <string name="j_entry_unit">单位</string>
+    <string name="j_page_name">页面名称</string>
+    <string name="j_duplicate_page">同名页面已存在，可以选择合并。</string>
+    <string name="j_update_conflict">内容已变化，请重新打开后再试。</string>
+    <string name="j_correct_hint">只纠正这段原文，已整理的日记保持不变。</string>
+    <string name="j_entry_invalid">请检查数值和单位。</string>
 </resources>
