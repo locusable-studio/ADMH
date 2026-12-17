@@ -3,7 +3,6 @@ package com.locusable.admh.ui.settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,6 +46,10 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
         Caption(appText(R.string.ai_base_url))
         Box {
             var expanded by remember { mutableStateOf(false) }
+            fun chooseProvider() {
+                focus.clearFocus()
+                expanded = true
+            }
             val custom = editor.provider == AiProvider.CUSTOM
             val label = appText(R.string.ai_base_url)
             if (custom) {
@@ -55,10 +58,10 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
                     enabled = enabled, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                     trailingIcon = {
-                        IconButton({ expanded = true }, enabled = enabled) { AppIcon(R.drawable.ic_expand, label) }
+                        IconButton(::chooseProvider, enabled = enabled) { AppIcon(R.drawable.ic_expand, label) }
                     })
             } else {
-                Surface(onClick = { expanded = true }, enabled = enabled, shape = AppShapes.control,
+                Surface(onClick = ::chooseProvider, enabled = enabled, shape = AppShapes.control,
                     color = settingsContainerColor(), contentColor = MaterialTheme.colorScheme.onSurface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
@@ -68,18 +71,10 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
                     }
                 }
             }
-            DropdownMenu(expanded, { expanded = false }, shape = AppShapes.container) {
-                Column(Modifier.width(IntrinsicSize.Max).padding(horizontal = 6.dp)
-                    .selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    AiProvider.entries.forEach { provider ->
-                        AppChoiceRow(provider.label ?: appText(R.string.ai_custom_provider), editor.provider == provider) {
-                            expanded = false
-                            focus.clearFocus()
-                            if (editor.provider != provider) editor.selectProvider(provider)
-                        }
-                    }
-                }
-            }
+            if (expanded) SettingsChoiceDialog(
+                label, AiProvider.entries.map { it.label ?: appText(R.string.ai_custom_provider) },
+                editor.provider.ordinal, { expanded = false },
+            ) { editor.selectProvider(AiProvider.entries[it]) }
         }
         Caption(appText(R.string.model_name))
         AppTextField(value = editor.model, onValueChange = { editor.edit(name = it) },
@@ -92,7 +87,7 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = appText(R.string.api_key) })
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        FlowRow(Modifier.padding(top = 8.dp), itemVerticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(onClick = { focus.clearFocus(); editor.verify() }, enabled = enabled && complete,
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = settingsContainerColor(),
@@ -100,8 +95,10 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
                 Text(if (editor.loading) appText(R.string.loading_config) else editor.action ?: appText(R.string.verify))
             }
             if (editor.verified && editor.failure == null && editor.action == null) {
-                AppIcon(R.drawable.ic_granted)
-                Text(appText(R.string.verified), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AppIcon(R.drawable.ic_granted)
+                    Text(appText(R.string.verified), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
         editor.failure?.let {

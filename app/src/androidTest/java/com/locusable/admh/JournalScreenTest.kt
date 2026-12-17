@@ -24,6 +24,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.locusable.admh.application.memory.JournalAgent
 import com.locusable.admh.data.RecordingDatabase
+import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.data.settings.JournalPermissions
 import com.locusable.admh.data.settings.CustomVocabulary
 import com.locusable.admh.data.settings.HighlightVocabulary
@@ -241,6 +242,10 @@ class JournalScreenTest {
             snap("cards-" + label)
             if (index == 3) {
                 ui.onAllNodesWithText(appText(R.string.model_download_http_error, 503)).assertCountEquals(3)
+                ui.onAllNodesWithText(appText(R.string.model_download_http_error, 503)).onFirst().performClick()
+                waitFor(appText(R.string.j_model_error)).assertIsDisplayed()
+                tap(R.string.close_capsules)
+                Assert.assertEquals(initial, bounds())
                 tap(R.string.redownload)
                 waitFor(appText(R.string.cancel))
                 Assert.assertEquals(initial, bounds())
@@ -738,11 +743,41 @@ class JournalScreenTest {
         Assert.assertTrue(JournalStore.blocks(RecordingDatabase.get(context).readableDatabase).isEmpty())
         ui.onNodeWithContentDescription(appText(R.string.long_term_memory)).assertDoesNotExist()
         icon(R.string.settings)
-        setting(R.string.long_term_memory)
-        waitFor(appText(R.string.long_term_memory_description))
-        ui.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("优先保留产品讨论里的决定和待办，跳过例行进度同步。")
-        snap("preferences",true)
-        tap(R.string.cancel)
+        waitFor(appText(R.string.long_term_memory))
+    }
+
+    @Test fun journalPreferencesUseSettingsNavigationAndExplicitSave() {
+        start(true)
+        fun openEditor(): SemanticsNodeInteraction {
+            setting(R.string.long_term_memory)
+            waitFor(appText(R.string.long_term_memory_description))
+            ui.onNode(isDialog()).assertDoesNotExist()
+            ui.onNodeWithText(appText(R.string.settings_records)).assertDoesNotExist()
+            ui.onNodeWithText(appText(R.string.cancel)).assertDoesNotExist()
+            val editor = hasContentDescription(appText(R.string.long_term_memory)) and hasSetTextAction()
+            ui.waitUntil(5000) { ui.onAllNodes(editor and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+            return ui.onNode(editor)
+        }
+
+        val editor = openEditor()
+        val save = ui.onNodeWithText(appText(R.string.save))
+        save.assertIsNotEnabled()
+        editor.performTextReplacement("临时草稿")
+        back()
+        waitFor(appText(R.string.settings_records))
+        Assert.assertEquals("", ConversationMemory.read(context).text)
+
+        val next = openEditor()
+        next.assertTextContains("").performTextReplacement("字".repeat(ConversationMemory.MAX_LENGTH + 1))
+        save.assertIsNotEnabled()
+        val preference = "优先保留产品讨论里的决定和待办，跳过例行进度同步。"
+        next.performTextReplacement(preference)
+        snap("preferences")
+        save.assertIsDisplayed().assertIsEnabled().performClick()
+        waitFor(appText(R.string.settings_records))
+        Assert.assertEquals(preference, ConversationMemory.read(context).text)
+        openEditor().assertTextContains(preference)
+        back()
     }
 
     private fun setting(id:Int) = waitFor(appText(id)).performScrollTo().performClick()
@@ -766,12 +801,16 @@ class JournalScreenTest {
         waitFor("Android Studio")
         Assert.assertEquals(listOf("Android Studio","ADMH","林檎"),CustomVocabulary.load(context))
         Assert.assertFalse(prefs.contains("words"))
+        val search = ui.onNode(hasSetTextAction())
+        search.performTextInput("Android")
         waitFor("Android Studio").performClick()
         editor().performTextReplacement("Android 开发")
         editor().performImeAction()
         waitFor("Android 开发").performClick()
         waitFor(appText(R.string.delete)).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         ui.waitUntil(5000) { CustomVocabulary.load(context).size == 2 }
+        waitFor(appText(R.string.custom_vocabulary_no_results))
+        ui.onNode(hasSetTextAction()).assertTextContains("Android")
         tap(R.string.highlight_vocabulary)
         tap(R.string.custom_vocabulary_add)
         editor().performTextReplacement("林檎")
@@ -787,25 +826,45 @@ class JournalScreenTest {
                 .put("purpose",purpose).put("totalTokens",total))
         }
         start(true)
-        waitFor(appText(R.string.j_common))
+        waitFor(appText(R.string.settings_records))
+        val recordingOptions = listOf(R.string.j_resume, R.string.j_retain,
+            R.string.filter_low_information, R.string.show_audio_tags)
+        val destinations = listOf(
+            R.string.settings_section_recording to R.string.j_resume,
+            R.string.speakers to R.string.speaker_recognition,
+            R.string.vocabulary_settings to R.string.custom_vocabulary,
+            R.string.chat_settings to R.string.clear_chat_history,
+            R.string.models to R.string.speech_model,
+            R.string.token_usage to R.string.token_usage,
+            R.string.settings_section_appearance to R.string.language,
+            R.string.permissions to R.string.notification_permission,
+            R.string.about to R.string.update_check,
+        )
+        for (entry in destinations.map { it.first } + R.string.long_term_memory) {
+            ui.onAllNodesWithText(appText(entry)).assertCountEquals(1)
+            ui.onNodeWithText(appText(entry)).assertHasClickAction()
+        }
+        ui.onAllNodes(isToggleable()).assertCountEquals(0)
         snap("settings")
-        for (option in listOf(R.string.j_resume, R.string.j_retain, R.string.show_audio_tags)) {
-            waitFor(appText(option)).performScrollTo().assertIsDisplayed()
-        }
-        for (status in listOf("全天记录", appText(R.string.capture_on_status), appText(R.string.capture_off_status),
-            appText(R.string.j_continue_record), appText(R.string.j_stop_record))) {
-            ui.onNodeWithText(status).assertDoesNotExist()
-        }
-        snap("settings-preferences")
-        for ((id,child) in listOf(R.string.permissions to R.string.notification_permission,
-            R.string.appearance to R.string.language,R.string.vocabulary_settings to R.string.custom_vocabulary,
-            R.string.voiceprint_settings to R.string.speakers,R.string.models to R.string.speech_model,
-            R.string.token_usage to R.string.token_usage,R.string.j_danger to R.string.clear_chat_history,R.string.about to R.string.update_check)) {
+        for ((id,child) in destinations) {
             setting(id)
             waitFor(appText(child))
             if(id==R.string.token_usage) waitFor(com.locusable.admh.domain.usage.compactTokenCount(12480L, AppLanguage.locale()))
             snap(app.resources.getResourceEntryName(id))
-            if(id==R.string.j_danger) {
+            if (id == R.string.settings_section_recording) {
+                ui.onAllNodes(isToggleable()).assertCountEquals(recordingOptions.size)
+                for (option in recordingOptions) {
+                    ui.onNode(hasText(appText(option)) and isToggleable()).performScrollTo().assertIsDisplayed()
+                }
+                for (status in listOf("全天记录", appText(R.string.capture_on_status), appText(R.string.capture_off_status),
+                    appText(R.string.j_continue_record), appText(R.string.j_stop_record))) {
+                    ui.onNodeWithText(status).assertDoesNotExist()
+                }
+            }
+            if (id == R.string.chat_settings) {
+                ui.onNode(hasText(appText(R.string.chat_haptics)) and isToggleable()).assertExists()
+                ui.onNodeWithText(appText(R.string.j_danger)).assertExists()
+                ui.onAllNodes(isToggleable()).assertCountEquals(2)
                 val option = ui.onNodeWithText(appText(R.string.j_unsafe))
                 option.assertIsOff().performClick()
                 waitFor(appText(R.string.j_unsafe_confirm))
@@ -823,7 +882,15 @@ class JournalScreenTest {
                 snap("clear-confirm",true)
                 tap(R.string.cancel)
             }
-            if (id == R.string.voiceprint_settings) {
+            if (id == R.string.settings_section_appearance) {
+                ui.onAllNodes(isSelected()).assertCountEquals(1)
+                setting(R.string.language)
+                waitFor("简体中文")
+                ui.onAllNodes(isSelected() and hasAnyAncestor(isDialog())).assertCountEquals(1)
+                tap(R.string.cancel)
+                waitFor(appText(R.string.theme_mode))
+            }
+            if (id == R.string.speakers) {
                 ui.onAllNodesWithText(appText(R.string.speaker_recognition)).assertCountEquals(1)
                 ui.onAllNodes(hasSetTextAction()).assertCountEquals(0)
             }

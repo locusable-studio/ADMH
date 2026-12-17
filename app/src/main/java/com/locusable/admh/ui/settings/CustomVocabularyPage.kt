@@ -3,6 +3,7 @@ package com.locusable.admh.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -38,10 +40,14 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun CustomVocabularyPage(padding: PaddingValues) {
     var highlight by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(padding)) {
-        SettingsPageTitle(appText(R.string.vocabulary_settings))
+    val focus = LocalFocusManager.current
+    SettingsPage(appText(R.string.vocabulary_settings), padding, scroll = null, fixedHeader = {
         AppSectionTabs(listOf(appText(R.string.custom_vocabulary), appText(R.string.highlight_vocabulary)),
-            if (highlight) 1 else 0) { highlight = it == 1 }
+            if (highlight) 1 else 0) {
+            focus.clearFocus()
+            highlight = it == 1
+        }
+    }) {
         rememberSaveableStateHolder().SaveableStateProvider(highlight) { VocabularyTerms(highlight) }
     }
 }
@@ -55,6 +61,8 @@ private fun VocabularyTerms(highlight: Boolean) {
     }
     val words = terms.keys
     val darkTheme = highlightDarkTheme()
+    val focus = LocalFocusManager.current
+    val list = rememberLazyListState()
     var query by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var draft by rememberSaveable { mutableStateOf("") }
@@ -78,7 +86,14 @@ private fun VocabularyTerms(highlight: Boolean) {
                         (current == original && CustomVocabulary.save(context, next.keys)) to current
                     }
                 }
-                if (success) { terms = next; editing = null; query = "" }
+                if (success) {
+                    terms = next
+                    if (editing == "") {
+                        query = ""
+                        list.requestScrollToItem(0)
+                    }
+                    editing = null
+                }
                 else {
                     if (latest != original) {
                         terms = latest
@@ -93,35 +108,41 @@ private fun VocabularyTerms(highlight: Boolean) {
     }
     val visible = remember(terms, query) { words.filter { it.contains(query.trim(), ignoreCase = true) } }
     val hint = if (highlight) R.string.highlight_vocabulary_hint else R.string.custom_vocabulary_hint
-    AppSupportingText(appText(hint), Modifier.padding(top = 12.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(words.size.toString() + " / " + CustomVocabulary.MAX_TERMS, Modifier.weight(1f),
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(enabled = !saving && words.size < CustomVocabulary.MAX_TERMS, onClick = {
-            editing = ""
-            draft = ""
-            draftColor = HighlightColor.RED.name
-            persistenceError = null
-        }) { Text(appText(R.string.custom_vocabulary_add)) }
+    fun edit(word: String) {
+        focus.clearFocus()
+        editing = word
+        draft = word
+        draftColor = terms[word].orEmpty().ifEmpty { HighlightColor.RED.name }
+        persistenceError = null
     }
-    AppTextField(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        singleLine = true, placeholder = { Text(appText(R.string.custom_vocabulary_search)) })
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AppTextField(query, {
+            query = it
+            list.requestScrollToItem(0)
+        }, Modifier.weight(1f), singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+            placeholder = { Text(appText(R.string.custom_vocabulary_search)) })
+        TextButton(enabled = !saving && words.size < CustomVocabulary.MAX_TERMS, onClick = { edit("") }) {
+            Text(appText(R.string.custom_vocabulary_add))
+        }
+    }
     if (editing == null) persistenceError?.let { Text(appText(it), color = MaterialTheme.colorScheme.error) }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AppSupportingText(appText(hint), Modifier.weight(1f))
+                AppSupportingText("${words.size} / ${CustomVocabulary.MAX_TERMS}")
+            }
+        }
         if (words.isNotEmpty() && visible.isEmpty()) item {
             AppEmptyState(appText(R.string.custom_vocabulary_no_results))
         }
         items(visible, key = { it }) { word ->
             SettingsGroup {
                 SettingsRow(word, navigates = false, titleColor = HighlightColor.entries.firstOrNull { it.name == terms[word] }
-                    ?.color(darkTheme) ?: Color.Unspecified) {
-                    if (!saving) {
-                        editing = word
-                        draft = word
-                        draftColor = terms.getValue(word).ifEmpty { HighlightColor.RED.name }
-                        persistenceError = null
-                    }
-                }
+                    ?.color(darkTheme) ?: Color.Unspecified, enabled = !saving) { edit(word) }
             }
         }
     }
@@ -150,10 +171,10 @@ private fun VocabularyTerms(highlight: Boolean) {
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val focus = remember { FocusRequester() }
-                LaunchedEffect(Unit) { focus.requestFocus() }
+                val editorFocus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { editorFocus.requestFocus() }
                 AppTextField(draft, { draft = it.replace(Regex("[\r\n]+"), " ") },
-                    Modifier.fillMaxWidth().focusRequester(focus),
+                    Modifier.fillMaxWidth().focusRequester(editorFocus),
                     enabled = !saving, singleLine = true, isError = error != null,
                     placeholder = { Text(appText(R.string.custom_vocabulary_placeholder)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

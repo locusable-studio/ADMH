@@ -1,23 +1,18 @@
 package com.locusable.admh.ui.settings
 
-import kotlinx.coroutines.launch
-import com.locusable.admh.data.memory.MemoryVectors
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import com.locusable.admh.ui.components.rowFeedback
-import androidx.compose.ui.draw.scale
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.locusable.admh.R
 import com.locusable.admh.appText
+import com.locusable.admh.capture.MemoryVectorWorker
+import com.locusable.admh.data.memory.MemoryVectors
 import com.locusable.admh.data.settings.AssistantOptions
 import com.locusable.admh.data.settings.AssistantPreferences
+import com.locusable.admh.symbols.EmbeddingModelState
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 @Composable
 private fun options(): AssistantOptions {
@@ -66,29 +61,6 @@ internal fun EmbeddingOptions() {
 }
 
 @Composable
-internal fun OptionSwitch(title: String, description: String, checked: Boolean, enabled: Boolean = true,
-    onChange: (Boolean) -> Unit,
-) {
-    val source = remember { MutableInteractionSource() }
-    val shape = settingsItemShape()
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    Row(Modifier.fillMaxWidth().settingsItemBackground(shape).rowFeedback(source)
-        .toggleable(value = checked, interactionSource = source, indication = null, enabled = enabled, role = Role.Switch) {
-            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-            onChange(it)
-        }
-        .heightIn(min = 56.dp).padding(horizontal = settingsItemInset(), vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            if (description.isNotEmpty()) com.locusable.admh.ui.components.AppSupportingText(description)
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.scale(0.83f))
-    }
-}
-
-@Composable
 internal fun SemanticSearchOptions() {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
@@ -97,25 +69,42 @@ internal fun SemanticSearchOptions() {
     val transcripts by com.locusable.admh.data.memory.MemoryStore.changes.collectAsState()
     var enabled by remember { mutableStateOf(MemoryVectors.enabled(context)) }
     var progress by remember { mutableStateOf<Pair<Int,Int>?>(null) }
-    var failed by remember { mutableStateOf(false) }
+    var loadFailed by remember { mutableStateOf(false) }
+    var rebuildFailed by remember { mutableStateOf(false) }
+    var submitting by remember { mutableStateOf(false) }
+    val indexing by remember(context) {
+        WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(MemoryVectorWorker.WORK_NAME).map { jobs ->
+            jobs.any { it.state == WorkInfo.State.RUNNING || (it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 0) }
+        }
+    }.collectAsState(initial = false)
     LaunchedEffect(revision,transcripts) {
-        try { progress=MemoryVectors.progress(context) }
+        try {
+            progress = MemoryVectors.progress(context)
+            loadFailed = false
+        }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (_: Exception) { failed=true }
+        catch (_: Exception) { loadFailed = true }
     }
     OptionSwitch(appText(R.string.j_semantic),"",enabled) {
         com.locusable.admh.data.settings.memoryDisplayPreferences(context).edit().putBoolean("semantic-search",it).apply()
         enabled=it
-        if (it) com.locusable.admh.capture.MemoryVectorWorker.enqueue(context)
+        if (it) MemoryVectorWorker.enqueue(context)
     }
-    SettingsRow(appText(R.string.j_rebuild),if (failed) appText(R.string.j_failed)
-        else progress?.let { appText(R.string.j_indexed,it.first,it.second) },
-        enabled=enabled && model==com.locusable.admh.symbols.EmbeddingModelState.Ready) {
+    val status = when {
+        rebuildFailed -> appText(R.string.j_rebuild_failed)
+        loadFailed -> appText(R.string.j_failed)
+        else -> progress?.let { appText(R.string.j_indexed, it.first, it.second) }
+    }
+    SettingsRow(appText(R.string.j_rebuild), status, navigates = false,
+        enabled = enabled && model == EmbeddingModelState.Ready && !submitting && !indexing) {
+        if (submitting) return@SettingsRow
+        submitting = true
+        rebuildFailed = false
         scope.launch {
-            failed=false
             try { MemoryVectors.rebuild(context) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { failed=true }
+            catch (_: Exception) { rebuildFailed = true }
+            finally { submitting = false }
         }
     }
 }

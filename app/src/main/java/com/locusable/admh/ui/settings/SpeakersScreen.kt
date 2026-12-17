@@ -1,6 +1,8 @@
 package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -44,12 +46,12 @@ internal fun SpeakersScreen(padding: PaddingValues, onModel: () -> Unit) {
         catch (_: Exception) { loadFailed = true }
     }
     SettingsPage(appText(R.string.speakers), padding) {
+        val state by remember { SpeakerModelStore.get(context) }.state.collectAsState()
         SettingsGroup {
             OptionSwitch(appText(R.string.speaker_recognition), appText(R.string.speaker_recognition_hint),
                 rememberSpeakerRecognitionEnabled()) { SpeakerRecognitionPreferences.setEnabled(context, it) }
+            if (state != SpeakerModelState.Ready) SettingsRow(appText(R.string.j_no_model), onClick = onModel)
         }
-        val state by remember { SpeakerModelStore.get(context) }.state.collectAsState()
-        if (state!=SpeakerModelState.Ready) SettingsRow(appText(R.string.j_no_model),onClick=onModel)
         if (loadFailed) AppRetryButton { retry++ }
         else if (loaded) key(profile?.id, profile?.createdAt) {
             SpeakerEditor(profile, onDelete = if (profile == null) null else { {
@@ -62,7 +64,7 @@ internal fun SpeakersScreen(padding: PaddingValues, onModel: () -> Unit) {
         AppDialog(
             title = appText(R.string.speaker_delete),
             onDismissRequest = { deleting = false }, dismissible = !deletingBusy,
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(appText(R.string.speaker_delete_hint))
                 if (deleteFailed) {
                     Text(appText(R.string.delete_failed),
@@ -239,9 +241,10 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
             finally { if (epoch == token) { busy = false; saving = false } }
         }
     }
-    if (onDelete != null) Row(Modifier.fillMaxWidth()) {
-        TextButton(enabled = !busy && session == null, onClick = onDelete) {
-            Text(appText(R.string.delete), color = MaterialTheme.colorScheme.error)
+    if (onDelete != null && !recordingMode && vector == null) {
+        SettingsGroup {
+            SettingsRow(appText(R.string.speaker_delete), enabled = !busy && session == null,
+                titleColor = MaterialTheme.colorScheme.error, navigates = false, onClick = onDelete)
         }
     }
 }

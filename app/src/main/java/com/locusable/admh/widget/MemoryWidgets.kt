@@ -76,12 +76,13 @@ private enum class WidgetSize(val titleLines: Int) {
 @Suppress("DEPRECATION")
 private fun updateWidgets(context: Context, manager: AppWidgetManager, ids: IntArray, list: WidgetList) {
     if (ids.isNotEmpty()) WidgetDayRefreshWorker.schedule(context)
+    val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
     for (id in ids) {
-        val open = Intent(context, MainActivity::class.java).setAction(list.action)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val open = Intent(context, MainActivity::class.java).setAction(list.action).addFlags(flags)
         val openList = PendingIntent.getActivity(context, id, open,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val openItem = PendingIntent.getActivity(context, id, Intent(open).setAction("${list.action}.ITEM"),
+        val item = Intent(context, MainActivity::class.java).setAction("${list.action}.ITEM").addFlags(flags)
+        val openItem = PendingIntent.getActivity(context, id, item,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
         fun layout(size: WidgetSize): RemoteViews {
             val adapter = Intent(context, MemoryWidgetListService::class.java)

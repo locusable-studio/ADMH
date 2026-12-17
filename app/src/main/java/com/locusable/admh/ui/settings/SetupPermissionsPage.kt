@@ -11,7 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import com.locusable.admh.ui.components.Caption
+import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.capture.MemoryCapturePermissions
@@ -29,9 +29,8 @@ internal fun SetupPermissionsPage() {
         notificationsAllowed = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
         openNotificationSettingsAfterDenial(activity, granted)
     }
-    Column {
-        Caption(appText(R.string.j_required))
-        SettingsGroup {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsGroup(appText(R.string.j_required)) {
             MicrophonePermissionRow(required.microphone) { MemoryCapturePermissions.refresh(context) }
             OptionSwitch(appText(R.string.storage_access_title), appText(R.string.storage_access_description), required.storage) {
                 openPermissionSettings(context,
@@ -40,8 +39,7 @@ internal fun SetupPermissionsPage() {
             }
             BackgroundPermissionRows(required.battery)
         }
-        Caption(appText(R.string.permission_optional))
-        SettingsGroup {
+        SettingsGroup(appText(R.string.permission_optional)) {
             OptionSwitch(appText(R.string.notification_permission), "", notificationsAllowed) {
                 openNotificationAccess(context) { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
             }

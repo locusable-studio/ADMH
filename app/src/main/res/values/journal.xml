@@ -52,6 +52,7 @@
     <string name="j_assistant">Assistant</string>
     <string name="j_semantic">Semantic search</string>
     <string name="j_rebuild">Rebuild index</string>
+    <string name="j_rebuild_failed">Could not rebuild the index. Try again.</string>
     <string name="j_indexed">Indexed %1$d of %2$d transcripts</string>
     <string name="j_completed">Completed</string>
     <string name="j_process_done">Answer generated</string>
@@ -78,7 +79,6 @@
     <string name="j_service">Model service</string>
     <string name="j_devices">On-device models</string>
     <string name="j_required">Recording permissions</string>
-    <string name="j_chat_data">Chat data</string>
     <string name="j_welcome_title">Welcome</string>
     <string name="j_before">Before you begin</string>
     <string name="j_stop_record">Pause recording</string>

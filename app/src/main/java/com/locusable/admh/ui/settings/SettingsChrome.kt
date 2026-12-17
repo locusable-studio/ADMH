@@ -2,88 +2,109 @@ package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.locusable.admh.ui.components.rowClick
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import com.locusable.admh.ui.components.AppShapes
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
+import com.locusable.admh.ui.components.AppShapes
+import com.locusable.admh.ui.components.rowClick
+import com.locusable.admh.ui.components.rowFeedback
 import com.locusable.admh.ui.theme.ThemeMode
 import com.locusable.admh.ui.theme.ThemePreference
 
 private val LocalInSettingsGroup = staticCompositionLocalOf { false }
-private val groupShape = RoundedCornerShape(16.dp)
-private val itemShape = RectangleShape
+private val groupInset = 16.dp
 
 @Composable
-internal fun settingsItemShape(): Shape = if (LocalInSettingsGroup.current) itemShape else AppShapes.container
+internal fun settingsItemShape(): Shape = if (LocalInSettingsGroup.current) AppShapes.control else AppShapes.container
 
 @Composable
-internal fun Modifier.settingsItemBackground(shape: Shape): Modifier =
-    if (LocalInSettingsGroup.current) background(settingsContainerColor(), shape) else this
+internal fun SettingsGroup(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth()) {
+        if (title != null) {
+            Text(title, Modifier.padding(start = groupInset, end = groupInset, top = 6.dp, bottom = 6.dp)
+                .semantics { heading() },
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                color = colors.onSurfaceVariant)
+        }
+        CompositionLocalProvider(LocalInSettingsGroup provides true, LocalContentColor provides colors.onSurface) {
+            Column(Modifier.fillMaxWidth().clip(AppShapes.floating).background(settingsContainerColor()), content = content)
+        }
+    }
+}
 
 @Composable
-internal fun SettingsRow(title: String, subtitle: String? = null, icon: Int? = null, enabled: Boolean = true,
-    titleColor: Color = Color.Unspecified, shape: Shape? = null, maxLines: Int = Int.MAX_VALUE,
-    navigates: Boolean = true, onClick: () -> Unit) {
+internal fun SettingsRow(
+    title: String, subtitle: String? = null, icon: Int? = null, enabled: Boolean = true,
+    titleColor: Color = Color.Unspecified, navigates: Boolean = true, onClick: () -> Unit,
+) {
     val haptics = LocalHapticFeedback.current
-    val rowShape = shape ?: settingsItemShape()
-    Box(Modifier.fillMaxWidth().settingsItemBackground(rowShape).rowClick(enabled = enabled, shape = if (rowShape == RectangleShape) AppShapes.control else rowShape) {
-        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        onClick()
-    }) {
-        SettingsRowContent(title, subtitle, icon, if(enabled) titleColor else MaterialTheme.colorScheme.onSurfaceVariant, maxLines,
-            trailing = if (enabled && navigates) ({ SettingsChevron() }) else null)
+    SettingsRowContent(
+        title, subtitle, icon, if (enabled) titleColor else MaterialTheme.colorScheme.onSurfaceVariant,
+        Modifier.rowClick(enabled = enabled, shape = settingsItemShape(), role = Role.Button) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+        trailing = if (enabled && navigates) ({ SettingsChevron() }) else null,
+    )
+}
+
+@Composable
+internal fun OptionSwitch(
+    title: String, description: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
+    SettingsRowContent(
+        title, description, null, if (enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant,
+        Modifier.rowFeedback(source, settingsItemShape())
+            .toggleable(value = checked, interactionSource = source, indication = null, enabled = enabled, role = Role.Switch) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onChange(it)
+            },
+    ) {
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.scale(0.83f))
     }
 }
 
 @Composable
 private fun SettingsRowContent(
-    title: String,
-    subtitle: String?,
-    icon: Int?,
-    titleColor: Color = Color.Unspecified,
-    maxLines: Int,
-    trailing: (@Composable () -> Unit)? = null,
+    title: String, subtitle: String?, icon: Int?, titleColor: Color,
+    modifier: Modifier, trailing: (@Composable () -> Unit)?,
 ) {
-    Row(Modifier.fillMaxWidth().heightIn(min = if (subtitle.isNullOrBlank()) 56.dp else 66.dp).padding(horizontal = settingsItemInset(), vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    val hasSubtitle = !subtitle.isNullOrBlank()
+    Row(modifier.fillMaxWidth().heightIn(min = if (hasSubtitle) 68.dp else 52.dp)
+        .padding(horizontal = if (LocalInSettingsGroup.current) groupInset else 0.dp, vertical = if (hasSubtitle) 12.dp else 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
             Icon(painterResource(icon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(13.dp))
         }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = titleColor, maxLines = maxLines,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            if (!subtitle.isNullOrBlank()) Text(subtitle,Modifier.padding(top=2.dp),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = titleColor)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        if (trailing != null) {
-            Spacer(Modifier.width(12.dp))
-            trailing()
-        }
-    }
-}
-
-@Composable
-internal fun settingsItemInset() = if (LocalInSettingsGroup.current) 16.dp else 0.dp
-
-@Composable
-internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
-    CompositionLocalProvider(LocalInSettingsGroup provides true, LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-        Column(Modifier.fillMaxWidth().clip(groupShape)
-            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-            verticalArrangement = Arrangement.spacedBy(1.dp), content = content)
+        trailing?.invoke()
     }
 }
 

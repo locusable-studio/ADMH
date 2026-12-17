@@ -2,6 +2,8 @@ package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.scale
 import androidx.compose.material3.*
@@ -21,7 +23,6 @@ import com.locusable.admh.appText
 import com.locusable.admh.speech.*
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.components.AppDialog
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun AiConfigurationRow(profile: AiProfile, onClick: () -> Unit) {
@@ -72,7 +73,7 @@ internal fun MicrophonePermissionRow(allowed: Boolean, onPermissionChanged: (Boo
     if (showSettings) AppDialog(
         title = appText(R.string.allow_microphone),
         onDismissRequest = { showSettings = false },
-        text = { Text(appText(R.string.microphone_settings)) },
+        text = { SettingsDialogText(appText(R.string.microphone_settings)) },
         confirmButton = {
             TextButton(onClick = {
                 showSettings = false
@@ -82,6 +83,11 @@ internal fun MicrophonePermissionRow(allowed: Boolean, onPermissionChanged: (Boo
         },
         dismissButton = { TextButton(onClick = { showSettings = false }) { Text(appText(R.string.cancel)) } }
     )
+}
+
+@Composable
+internal fun SettingsDialogText(message: String) {
+    Text(message, Modifier.verticalScroll(rememberScrollState()))
 }
 
 @Composable

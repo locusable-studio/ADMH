@@ -3,12 +3,16 @@ package com.locusable.admh.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,12 +63,17 @@ internal fun AppSectionTabs(
         BoxWithConstraints(Modifier.fillMaxWidth().padding(4.dp)) {
             val minWidth = (if (labels.size > 3) 56.dp else 76.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
             val scrollable = maxWidth < minWidth * labels.size + 4.dp * (labels.size - 1)
+            val selectedTab = remember { BringIntoViewRequester() }
+            if (scrollable) LaunchedEffect(selectedIndex, maxWidth, minWidth) {
+                selectedTab.bringIntoView()
+            }
             val layout = if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth()
             Row(layout.selectableGroup().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 labels.forEachIndexed { index, label ->
                     val selected = index == selectedIndex
                     val width = if (scrollable) Modifier.widthIn(min = minWidth) else Modifier.weight(1f)
                     Column(width.fillMaxHeight().heightIn(min = 48.dp)
+                        .then(if (scrollable && selected) Modifier.bringIntoViewRequester(selectedTab) else Modifier)
                         .choiceFeedback(selected, enabled, if (preview == null) Role.Tab else Role.RadioButton) {
                             if (!selected) onSelect(index)
                         }.padding(horizontal = 4.dp, vertical = 9.dp),

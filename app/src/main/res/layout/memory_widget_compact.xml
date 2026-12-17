@@ -15,12 +15,10 @@
         android:layout_height="match_parent">
 
         <ImageView
+            style="@style/WidgetHeadingIcon"
             android:id="@id/widget_icon"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
             android:layout_gravity="center"
-            android:importantForAccessibility="no"
-            android:tint="@color/widget_accent" />
+            android:importantForAccessibility="no" />
     </FrameLayout>
 
     <include

@@ -15,6 +15,18 @@
     <dimen name="widget_outer_radius">24dp</dimen>
     <dimen name="widget_inner_radius">12dp</dimen>
     <color name="widget_accent">#694D85</color>
+    <style name="WidgetHeadingIcon">
+        <item name="android:layout_width">20dp</item>
+        <item name="android:layout_height">20dp</item>
+        <item name="android:tint">@color/widget_accent</item>
+    </style>
+    <style name="WidgetRowChevron">
+        <item name="android:layout_width">16dp</item>
+        <item name="android:layout_height">16dp</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:src">@drawable/ic_chevron</item>
+        <item name="android:tint">@color/widget_secondary</item>
+    </style>
     <style name="WidgetPreviewRow">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">40dp</item>

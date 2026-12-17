@@ -349,10 +349,10 @@ class AmbientCaptureService : Service() {
         check(minimum > 0)
         val bufferBytes = maxOf(minimum * 2, 16_000 * 2)
         val recorder = try {
-            microphoneOperation {
-                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16_000,
-                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferBytes)
-            }
+            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16_000,
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferBytes)
+        } catch (error: SecurityException) {
+            throw AmbientMicDenied(error)
         } catch (error: IllegalStateException) {
             throw AmbientMicUnavailable("Recorder initialization failed", error)
         }

@@ -35,11 +35,7 @@
             android:textSize="14sp" />
 
         <ImageView
-            android:layout_width="16dp"
-            android:layout_height="16dp"
-            android:layout_marginStart="8dp"
-            android:importantForAccessibility="no"
-            android:src="@drawable/ic_chevron"
-            android:tint="@color/widget_secondary" />
+            style="@style/WidgetRowChevron"
+            android:importantForAccessibility="no" />
     </LinearLayout>
 </LinearLayout>

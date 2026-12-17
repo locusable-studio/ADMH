@@ -15,6 +15,8 @@ import com.locusable.admh.data.createTokenUsageTables
 import com.locusable.admh.data.readTokenUsage
 import com.locusable.admh.domain.usage.TokenUsageCategory
 import com.locusable.admh.domain.usage.TokenUsagePeriod
+import com.locusable.admh.domain.usage.TokenUsageReport
+import com.locusable.admh.domain.usage.TokenUsageTotals
 import com.locusable.admh.domain.usage.compactTokenCount
 import com.locusable.admh.ui.settings.TokenUsagePage
 import com.locusable.admh.ui.settings.TokenUsageBreakdown
@@ -141,6 +143,21 @@ class TokenUsageTest {
         compose.onNodeWithText("40%").assertDoesNotExist()
         compose.runOnIdle { period.value = TokenUsagePeriod.DAY }
         compose.onNodeWithContentDescription("$secondRange, $second").assertDoesNotExist()
+    }
+
+    @Test fun partialReportShowsOnlyMeasuredValues() {
+        val usage = TokenUsageTotals(input = 1500L, total = 2000L, requests = 1)
+        val report = TokenUsageReport(mapOf(TokenUsageCategory.CONVERSATION to usage), emptyList())
+        val date = DateTimeFormatter.ISO_LOCAL_DATE
+        compose.setContent {
+            AdmhTheme {
+                Column { TokenUsageBreakdown(report, TokenUsagePeriod.DAY, today, Locale.US, date, date) }
+            }
+        }
+        compose.onNodeWithText("1.5K").assertExists()
+        compose.onNodeWithText(appText(R.string.token_usage_output_label)).assertDoesNotExist()
+        compose.onNodeWithText(appText(R.string.token_usage_cached_label)).assertDoesNotExist()
+        compose.onNodeWithText(appText(R.string.token_usage_unreported), substring = true).assertDoesNotExist()
     }
 
     @Test fun tokenCountsUseLocalizedCompactUnits() {

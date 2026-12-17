@@ -25,8 +25,10 @@ class MemoryVectorWorker(context: Context, parameters: WorkerParameters) : Corou
         catch (_: LinkageError) { Result.retry() }
     }
     companion object {
+        internal const val WORK_NAME = "memory-vectors"
+
         fun enqueue(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.APPEND_OR_REPLACE) {
-            WorkQueue.enqueue<MemoryVectorWorker>(context, "memory-vectors", policy)
+            WorkQueue.enqueue<MemoryVectorWorker>(context, WORK_NAME, policy)
         }
     }
 }

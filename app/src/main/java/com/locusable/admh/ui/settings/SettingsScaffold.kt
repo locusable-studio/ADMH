@@ -11,7 +11,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+
+@Composable
+internal fun compactSettingsWindow(): Boolean =
+    LocalWindowInfo.current.containerSize.width <= with(LocalDensity.current) { 370.dp.roundToPx() }
 
 internal val LocalPageBack = staticCompositionLocalOf<(() -> Unit)?> { null }
 
@@ -32,7 +37,7 @@ internal fun SettingsScaffold(
             LocalPageBack provides onBack,
         ) {
             Box(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                val side = if (LocalConfiguration.current.screenWidthDp <= 370) 14.dp else 20.dp
+                val side = if (compactSettingsWindow()) 14.dp else 20.dp
                 content(PaddingValues(start = side, end = side, bottom = 16.dp))
             }
         }
@@ -43,8 +48,9 @@ internal fun SettingsScaffold(
 internal fun SettingsPage(
     title: String,
     padding: PaddingValues,
-    scroll: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState(),
+    scroll: androidx.compose.foundation.ScrollState? = androidx.compose.foundation.rememberScrollState(),
     onBack: (() -> Unit)? = LocalPageBack.current,
+    actions: (@Composable () -> Unit)? = null,
     fixedHeader: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -56,12 +62,12 @@ internal fun SettingsPage(
             top = padding.calculateTopPadding(),
         ),
     ) {
-        SettingsPageTitle(title, onBack)
+        SettingsPageTitle(title, onBack, actions = actions)
         if (fixedHeader != null) {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), content = fixedHeader)
         }
         Column(
-            Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)
+            Modifier.fillMaxWidth().weight(1f).then(if (scroll == null) Modifier else Modifier.verticalScroll(scroll))
                 .padding(top = 4.dp, bottom = padding.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             content = content,

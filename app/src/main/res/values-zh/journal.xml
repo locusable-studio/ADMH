@@ -48,10 +48,11 @@
     <string name="j_related">相关记录</string>
     <string name="j_recent">最近关联</string>
     <string name="j_empty_page">还没有关联记录。</string>
-    <string name="j_common">常用</string>
+    <string name="j_common">通用</string>
     <string name="j_assistant">助手</string>
     <string name="j_semantic">语义检索</string>
     <string name="j_rebuild">重建索引</string>
+    <string name="j_rebuild_failed">无法重建索引，请重试。</string>
     <string name="j_indexed">已索引 %1$d / %2$d 条转写</string>
     <string name="j_completed">已完成</string>
     <string name="j_process_done">已生成回答</string>
@@ -78,7 +79,6 @@
     <string name="j_service">模型服务</string>
     <string name="j_devices">本机模型</string>
     <string name="j_required">记录所需权限</string>
-    <string name="j_chat_data">聊天数据</string>
     <string name="j_welcome_title">欢迎</string>
     <string name="j_before">开始之前</string>
     <string name="j_stop_record">暂停记录</string>

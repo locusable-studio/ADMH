@@ -9,8 +9,10 @@
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="48dp"
         android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="8dp">
-        <ImageView android:layout_width="20dp" android:layout_height="20dp" android:importantForAccessibility="no"
-            android:src="@drawable/ic_mic" android:tint="@color/widget_accent" />
+        <ImageView
+            style="@style/WidgetHeadingIcon"
+            android:src="@drawable/ic_mic"
+            android:importantForAccessibility="no" />
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_marginStart="8dp" android:text="@string/widget_journal"
             android:textColor="@color/widget_foreground" android:textSize="16sp" android:textStyle="bold" />

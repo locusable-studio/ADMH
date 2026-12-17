@@ -24,7 +24,6 @@
     <string name="clear_chat_history_done">All chats cleared</string>
     <string name="language">Language</string>
     <string name="system_language">System default</string>
-    <string name="appearance">Appearance</string>
     <string name="models">Models</string>
     <string name="permissions">Permissions</string>
     <string name="about">About</string>
@@ -122,9 +121,7 @@
     <string name="memory_capture_label">All-day recording</string>
     <string name="chat_haptics">Haptic feedback</string>
     <string name="chat_haptics_hint">Vibrate when you send a message and when the assistant finishes replying.</string>
-    <string name="settings_usage_preferences">Usage preferences</string>
     <string name="vocabulary_settings">Vocabulary</string>
-    <string name="voiceprint_settings">Voice recognition</string>
     <string name="speaker_model_settings_summary">Recognize my voice</string>
     <string name="embedding_model_settings_summary">Semantic search</string>
     <string name="custom_vocabulary">Custom vocabulary</string>
@@ -188,13 +185,10 @@
     <string name="token_usage_empty">No usage recorded for this period.</string>
     <string name="token_usage_error">Could not load token usage.</string>
     <string name="filter_low_information">Filter low-information speech</string>
-    <string name="filter_low_information_hint">Hide low-information transcripts such as “yeah” and “mm” in Transcripts. Organizing will still skip them.</string>
+    <string name="filter_low_information_hint">Hide short snippets like “yeah” and “mm” without changing journal processing.</string>
+    <string name="settings_records">Capture</string>
     <string name="settings_section_recording">Recording &amp; transcripts</string>
-    <string name="settings_section_assistant">Organizing &amp; chat</string>
+    <string name="chat_settings">Chat settings</string>
     <string name="settings_section_appearance">Appearance &amp; language</string>
-    <string name="settings_section_data">Data &amp; support</string>
-    <string name="theme_mode_hint">Auto follows your phone’s appearance.</string>
-    <string name="appearance_colors">Colors</string>
-    <string name="dynamic_colors_hint">Use colors from your wallpaper and system theme for buttons and accents.</string>
-    <string name="settings_section_language">Language &amp; region</string>
+    <string name="dynamic_colors_hint">Use colors from your system wallpaper.</string>
 </resources>

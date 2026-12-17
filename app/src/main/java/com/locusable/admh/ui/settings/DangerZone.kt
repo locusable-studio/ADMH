@@ -25,7 +25,7 @@ internal fun DangerZone(clearInProgress: Boolean, onClearConversation: suspend (
     val clearTitle = appText(R.string.clear_chat_history)
     val colors = MaterialTheme.colorScheme
     var destructive by remember { mutableStateOf(JournalPermissions.destructive(context)) }
-    SettingsGroup {
+    SettingsGroup(appText(R.string.j_danger)) {
         OptionSwitch(appText(R.string.j_unsafe),appText(R.string.j_unsafe_info),destructive) {
             if (it) confirmingEnable = true
             else {
@@ -33,9 +33,6 @@ internal fun DangerZone(clearInProgress: Boolean, onClearConversation: suspend (
                 destructive = false
             }
         }
-    }
-    com.locusable.admh.ui.components.Caption(appText(R.string.j_chat_data))
-    SettingsGroup {
         SettingsRow(clearTitle, enabled = !clearInProgress, titleColor = colors.error, navigates = false) { confirmingClear = true }
     }
     if (confirmingEnable) {
@@ -43,7 +40,7 @@ internal fun DangerZone(clearInProgress: Boolean, onClearConversation: suspend (
         AppDialog(
             title = appText(R.string.j_unsafe_confirm),
             onDismissRequest = cancel,
-            text = { Text(appText(R.string.j_unsafe_warning)) },
+            text = { SettingsDialogText(appText(R.string.j_unsafe_warning)) },
             dismissButton = { TextButton(onClick = cancel) { Text(appText(R.string.cancel)) } },
             confirmButton = {
                 Button(onClick = {
@@ -60,7 +57,7 @@ internal fun DangerZone(clearInProgress: Boolean, onClearConversation: suspend (
         AppDialog(
             title = appText(R.string.clear_chat_history_confirm),
             onDismissRequest = { confirmingClear = false },
-            text = { Text(appText(R.string.clear_chat_history_warning)) },
+            text = { SettingsDialogText(appText(R.string.clear_chat_history_warning)) },
             confirmButton = {
                 Button(
                     enabled = !clearInProgress,

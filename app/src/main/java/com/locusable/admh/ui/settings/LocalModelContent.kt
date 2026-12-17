@@ -2,10 +2,8 @@ package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -36,49 +34,56 @@ internal fun LocalModelContent(
     }
     val supporting = MaterialTheme.typography.bodySmall
     val detailsHeight = with(LocalDensity.current) { supporting.lineHeight.toDp() * 2 + 2.dp }
-    val controlWidth = with(LocalDensity.current) {
-        (MaterialTheme.typography.labelLarge.fontSize.toDp() * 4 + 28.dp).coerceAtMost(116.dp)
+    var showError by remember(error) { mutableStateOf(false) }
+    if (showError && error != null) {
+        AppDialog(appText(R.string.j_model_error), { showError = false },
+            text = { SettingsDialogText(error) },
+            confirmButton = { TextButton({ showError = false }) { Text(appText(R.string.close_capsules)) } })
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(36.dp).background(colors.primaryContainer, AppShapes.control),
-            contentAlignment = Alignment.Center) {
-            Icon(painterResource(model.icon), null, Modifier.size(20.dp), tint = colors.primary)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(appText(model.title), style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium, color = colors.onSurface)
-            Box(Modifier.fillMaxWidth().height(detailsHeight), contentAlignment = Alignment.CenterStart) {
-                when {
-                    verifying || progress != null -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (verifying) {
-                            AppSupportingText(appText(R.string.checking_model))
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                        } else if (progress != null) {
-                            AppSupportingText("${progress / 1_000_000} / $megabytes MB")
-                            LinearProgressIndicator(progress = { (progress.toFloat() / size).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth())
+    @Composable
+    fun ModelDetails(modifier: Modifier) {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(36.dp).background(colors.primaryContainer, AppShapes.control),
+                contentAlignment = Alignment.Center) {
+                Icon(painterResource(model.icon), null, Modifier.size(20.dp), tint = colors.primary)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(appText(model.title), style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium, color = colors.onSurface)
+                Box(Modifier.fillMaxWidth().height(detailsHeight), contentAlignment = Alignment.CenterStart) {
+                    when {
+                        verifying || progress != null -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (verifying) {
+                                AppSupportingText(appText(R.string.checking_model))
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                            } else if (progress != null) {
+                                AppSupportingText("${progress / 1_000_000} / $megabytes MB")
+                                LinearProgressIndicator(progress = { (progress.toFloat() / size).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth())
+                            }
                         }
-                    }
-                    error != null && !ready && LocalSetupError.current != null -> {
-                        val showError = checkNotNull(LocalSetupError.current)
-                        Row(Modifier.fillMaxSize().rowClick(label = appText(R.string.j_model_error)) { showError(error) }
-                            .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
-                            Text(error, Modifier.weight(1f), style = supporting, color = colors.error,
-                                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp), tint = colors.error)
+                        error != null && !ready -> {
+                            Row(Modifier.fillMaxSize().rowClick(label = appText(R.string.j_model_error)) { showError = true }
+                                .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+                                Text(error, Modifier.weight(1f), style = supporting, color = colors.error,
+                                    maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp), tint = colors.error)
+                            }
                         }
-                    }
-                    error != null && !ready -> Text(error, Modifier.verticalScroll(rememberScrollState())
-                        .semantics { liveRegion = LiveRegionMode.Polite }, style = supporting, color = colors.error)
-                    else -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                        AppSupportingText(name)
-                        AppSupportingText("$megabytes MB")
+                        else -> Column {
+                            Text(name, style = supporting, color = colors.onSurfaceVariant, maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            AppSupportingText("$megabytes MB")
+                        }
                     }
                 }
             }
         }
-        Box(Modifier.width(controlWidth).height(detailsHeight.coerceAtLeast(48.dp)), contentAlignment = Alignment.Center) {
+    }
+    @Composable
+    fun ModelAction(modifier: Modifier) {
+        Box(modifier.height(detailsHeight.coerceAtLeast(48.dp)), contentAlignment = Alignment.Center) {
             when {
                 ready -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp), tint = colors.primary)
@@ -89,6 +94,21 @@ internal fun LocalModelContent(
                     onClick = if (progress != null) onCancel else onDownload,
                     modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
                 ) { Text(appText(action)) }
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val actionWidth = 108.dp * scale
+        if (maxWidth < 304.dp * scale) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ModelDetails(Modifier.fillMaxWidth())
+                ModelAction(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ModelDetails(Modifier.weight(1f))
+                ModelAction(Modifier.width(actionWidth))
             }
         }
     }

@@ -17,11 +17,9 @@
         android:paddingHorizontal="8dp">
 
         <ImageView
+            style="@style/WidgetHeadingIcon"
             android:id="@+id/widget_icon"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:importantForAccessibility="no"
-            android:tint="@color/widget_accent" />
+            android:importantForAccessibility="no" />
 
         <TextView
             android:id="@+id/widget_title"
