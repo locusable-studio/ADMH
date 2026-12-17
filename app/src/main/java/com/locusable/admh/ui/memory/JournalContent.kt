@@ -1,12 +1,23 @@
 package com.locusable.admh.ui.memory
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.locusable.admh.R
+import com.locusable.admh.appText
+import com.locusable.admh.domain.memory.DailySummary
+import com.locusable.admh.ui.components.AppShapes
 import com.locusable.admh.ui.components.LocalSearchQuery
 import com.locusable.admh.ui.components.rowClick
 import com.locusable.admh.ui.components.searchHighlight
@@ -44,6 +55,38 @@ internal fun JournalProgress(waiting: Boolean) {
 internal fun JournalMeta(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+internal fun JournalSummaryRow(summary: DailySummary, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val title = remember(summary.title) { previewText(summary.title, "", markdown = true) }
+    val excerpt = remember(summary) { previewText(summary.abstract.ifBlank { summary.body }, "", markdown = true) }
+    Column(
+        Modifier.fillMaxWidth()
+            .background(colors.primaryContainer.copy(alpha = .55f), AppShapes.container)
+            .rowClick(shape = AppShapes.container, role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(painterResource(R.drawable.ic_ai), null, Modifier.size(16.dp), tint = colors.primary)
+            Text(appText(R.string.memory_daily_summary), Modifier.weight(1f), color = colors.primary,
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp, lineHeight = 17.sp)
+            Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp), tint = colors.primary)
+        }
+        if (title.isNotBlank()) {
+            Text(searchHighlight(title), Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium, color = colors.onSurface,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (excerpt.isNotBlank() && excerpt != title) {
+            Text(searchHighlight(excerpt), style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 @Composable

@@ -6,18 +6,21 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
@@ -29,6 +32,7 @@ import com.locusable.admh.appText
 import com.locusable.admh.data.memory.CalendarMarker
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.components.rowClick
+import com.locusable.admh.ui.components.rowFeedback
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -165,6 +169,7 @@ private fun CalendarWeek(
 ) {
     val locale = AppLanguage.locale()
     val palette = MaterialTheme.colorScheme
+    val diameter = with(LocalDensity.current) { maxOf(32.dp, 24.sp.toDp() + 6.dp) }
     val format = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         repeat(7) { index ->
@@ -172,33 +177,40 @@ private fun CalendarWeek(
             val active = day == date
             val marker = markers[date]
             val muted = date > today || (month != null && YearMonth.from(date) != month)
-            val label = date.format(format)
-            Surface({ select(date) }, Modifier.weight(1f).semantics {
-                selected = active
-                contentDescription = label
-                if (marker != null) stateDescription = appText(
-                    if (marker == CalendarMarker.SUMMARY) R.string.memory_daily_summary else R.string.j_has_content)
-            }, enabled = date <= today, shape = RoundedCornerShape(20.dp),
-                color = if (active) palette.primary else palette.surface,
-                contentColor = when {
-                    active -> palette.onPrimary
-                    muted -> palette.onSurface.copy(alpha = 0.38f)
-                    date == today -> palette.primary
-                    else -> palette.onSurface
-                }) {
-                Box(contentAlignment = Alignment.Center) {
-                    Column(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
-                        AnimatedVisibility(showWeekdays, enter = expandVertically(tween(180)), exit = shrinkVertically(tween(180))) {
-                            Text(weekdays.getValue(date.dayOfWeek), fontSize = 12.sp, lineHeight = 19.sp,
-                                color = if (active || muted) LocalContentColor.current else palette.onSurfaceVariant)
-                        }
-                        Text(date.dayOfMonth.toString(), fontSize = 16.sp, lineHeight = 25.sp)
-                    }
+            val mutedColor = palette.onSurface.copy(alpha = 0.38f)
+            val interaction = remember(date) { MutableInteractionSource() }
+            Column(
+                Modifier.weight(1f).heightIn(min = 60.dp)
+                    .selectable(selected = active, enabled = date <= today, role = Role.Button,
+                        interactionSource = interaction, indication = null) { select(date) }
+                    .semantics {
+                        contentDescription = date.format(format)
+                        if (marker != null) stateDescription = appText(
+                            if (marker == CalendarMarker.SUMMARY) R.string.memory_daily_summary else R.string.j_has_content)
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                AnimatedVisibility(showWeekdays, enter = expandVertically(tween(180)), exit = shrinkVertically(tween(180))) {
+                    Text(weekdays.getValue(date.dayOfWeek), Modifier.padding(bottom = 2.dp),
+                        fontSize = 12.sp, lineHeight = 19.sp,
+                        color = if (muted) mutedColor else palette.onSurfaceVariant)
+                }
+                Box(Modifier.width(diameter).aspectRatio(1f)
+                    .background(if (active) palette.primary else Color.Transparent, CircleShape)
+                    .rowFeedback(interaction, CircleShape), contentAlignment = Alignment.Center) {
+                    Text(date.dayOfMonth.toString(), fontSize = 16.sp, lineHeight = 20.sp, maxLines = 1,
+                        color = when {
+                            active -> palette.onPrimary
+                            muted -> mutedColor
+                            date == today -> palette.primary
+                            else -> palette.onSurface
+                        })
+                }
+                Box(Modifier.height(9.dp), contentAlignment = Alignment.Center) {
                     if (marker != null) {
-                        val color = if (active) palette.onPrimary else if (marker == CalendarMarker.SUMMARY) palette.tertiary else palette.primary
-                        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(4.dp).background(color, CircleShape))
+                        val color = if (marker == CalendarMarker.SUMMARY) palette.tertiary else palette.primary
+                        Box(Modifier.size(4.dp).background(color, CircleShape))
                     }
                 }
             }

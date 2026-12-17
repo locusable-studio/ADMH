@@ -27,6 +27,8 @@ import com.locusable.admh.appText
 import com.locusable.admh.ui.components.AppShapes
 import com.locusable.admh.ui.components.rowClick
 import com.locusable.admh.ui.components.rowFeedback
+import com.locusable.admh.ui.theme.AdmhDarkColors
+import com.locusable.admh.ui.theme.AdmhLightColors
 import com.locusable.admh.ui.theme.ThemeMode
 import com.locusable.admh.ui.theme.ThemePreference
 
@@ -121,8 +123,8 @@ internal fun ThemeModeSetting() {
 
 @Composable
 private fun ThemeModePreview(mode: ThemeMode) {
-    val light = Color(0xFFF4F1F7)
-    val dark = Color(0xFF2B2930)
+    val light = AdmhLightColors.surfaceContainerLow
+    val dark = AdmhDarkColors.surfaceContainerLow
     val shape = RoundedCornerShape(6.dp)
     Box(Modifier.size(38.dp, 25.dp).clip(shape)
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)) {

@@ -72,16 +72,14 @@ internal fun ConversationMessageText(
     highlightVocabulary: Boolean = false,
     streaming: Boolean = false,
     prepared: PreparedMarkdown? = null,
-    compact: Boolean = false,
     journalSummary: Boolean = false,
-    textColor: Color = if (compact) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
 ) {
     val summaryHeading = if (journalSummary) style.copy(
-        fontSize = if (compact) 15.sp else 17.sp,
-        lineHeight = if (compact) 20.sp else 23.sp,
+        fontSize = 17.sp,
+        lineHeight = 25.sp,
         fontWeight = FontWeight.SemiBold,
     ) else null
-    val subheading = summaryHeading?.copy(fontSize = 15.sp, lineHeight = 20.sp)
+    val subheading = summaryHeading?.copy(fontSize = 15.sp, lineHeight = 23.sp)
     val minorHeading = if (journalSummary) style.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.titleSmall
     val terms = if (highlightVocabulary) LocalHighlightVocabulary.current else emptyMap()
     val darkTheme = highlightDarkTheme()
@@ -104,7 +102,7 @@ internal fun ConversationMessageText(
             annotator = annotator,
             modifier = Modifier.fillMaxWidth(),
             colors = markdownColor(
-                text = textColor,
+                text = MaterialTheme.colorScheme.onSurface,
                 dividerColor = Color.Transparent,
             ),
             typography = markdownTypography(
@@ -116,7 +114,7 @@ internal fun ConversationMessageText(
                 code = style.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
                 inlineCode = style.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
             ),
-            padding = markdownPadding(block = if (compact) 4.dp else if (journalSummary) 8.dp else 6.dp, listItemTop = 2.dp, listItemBottom = 2.dp),
+            padding = markdownPadding(block = if (journalSummary) 8.dp else 6.dp, listItemTop = 2.dp, listItemBottom = 2.dp),
             success = { state, components, layoutModifier ->
                 val blocks = remember(state.node) {
                     state.node.children.filter { it.type != MarkdownTokenTypes.EOL }
@@ -158,8 +156,10 @@ internal fun ConversationMessageText(
                     val components = LocalMarkdownComponents.current
                     val accent = MaterialTheme.colorScheme.primary
                     Column(Modifier.fillMaxWidth().drawBehind {
-                        val x = 1.5.dp.toPx()
-                        drawLine(accent, Offset(x, 0f), Offset(x, size.height), 3.dp.toPx())
+                        val width = if (journalSummary) 2.dp.toPx() else 3.dp.toPx()
+                        val x = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - width / 2 else width / 2
+                        drawLine(if (journalSummary) accent.copy(alpha = .45f) else accent,
+                            Offset(x, 0f), Offset(x, size.height), width)
                     }.padding(start = 12.dp, top = 2.dp, bottom = 2.dp)) {
                         model.node.children.forEach { child ->
                             MarkdownElement(child, components, model.content, includeSpacer = false)

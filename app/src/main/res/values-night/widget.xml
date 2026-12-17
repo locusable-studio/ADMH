@@ -1,7 +1,7 @@
 <resources>
-    <color name="widget_surface">#211C27</color>
-    <color name="widget_row_surface">#2A2530</color>
-    <color name="widget_foreground">#F3EDF7</color>
-    <color name="widget_secondary">#CCC2D4</color>
-    <color name="widget_accent">#D6B6F2</color>
+    <color name="widget_surface">#1D242D</color>
+    <color name="widget_row_surface">#222A34</color>
+    <color name="widget_foreground">#E7EDF5</color>
+    <color name="widget_secondary">#B5C1D1</color>
+    <color name="widget_accent">#9CCAFF</color>
 </resources>

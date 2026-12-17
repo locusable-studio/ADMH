@@ -30,7 +30,9 @@ import com.locusable.admh.data.settings.CustomVocabulary
 import com.locusable.admh.data.settings.HighlightVocabulary
 import com.locusable.admh.data.settings.StoragePreferences
 import com.locusable.admh.data.memory.*
+import com.locusable.admh.domain.memory.DailySummary
 import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.ui.memory.JournalSummaryRow
 import com.locusable.admh.ui.memory.JournalApp
 import com.locusable.admh.ui.memory.JournalChatModel
 import com.locusable.admh.ui.memory.JournalItem
@@ -70,6 +72,35 @@ class JournalScreenTest {
                 AdmhTheme { JournalApp(settings,false,null,capture, {},model) }
             }
         }
+    }
+
+    @Test fun dailySummaryIsOneCompactTargetWithAReadableFallback() {
+        val excerpt = "周五发布前确认录音权限和首页布局。".repeat(10)
+        val summary = androidx.compose.runtime.mutableStateOf(
+            DailySummary("**本周安排**", excerpt, "仅在详情出现"))
+        var opened = 0
+        ui.setContent {
+            AdmhTheme {
+                Box(Modifier.width(280.dp)) {
+                    JournalSummaryRow(summary.value) { opened++ }
+                }
+            }
+        }
+        val row = ui.onNodeWithText(appText(R.string.memory_daily_summary))
+        row.assertTextContains("本周安排").assertHasClickAction()
+        ui.onNodeWithText("仅在详情出现").assertDoesNotExist()
+        val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        ui.onNodeWithText(excerpt, useUnmergedTree = true)
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(results) }
+        Assert.assertEquals(2, results.single().lineCount)
+        Assert.assertTrue(results.single().isLineEllipsized(1))
+        row.performClick()
+        ui.runOnIdle {
+            Assert.assertEquals(1, opened)
+            summary.value = DailySummary.parse("## 周会\n\n- **确认**排期")
+        }
+        row.assertTextContains("周会 确认排期").performClick()
+        ui.runOnIdle { Assert.assertEquals(2, opened) }
     }
 
     @Test fun onlyJournalArrowTogglesWhileTitleAndBodyOpenDetails() {

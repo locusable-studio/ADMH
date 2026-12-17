@@ -2,10 +2,8 @@ package com.locusable.admh.ui.memory
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
@@ -161,7 +159,7 @@ private data class TabSnapshot(
 
 private data class Snapshot(
     val pages: List<JournalPage>, val blocks: List<JournalBlock>, val selected: JournalBlock?,
-    val raw: List<MemorySegment>, val messages: List<JournalMessage>, val summary: String?,
+    val raw: List<MemorySegment>, val messages: List<JournalMessage>, val summary: DailySummary?,
     val outgoing: Map<String,String>, val incoming: Map<String,String>,
     val origins: Map<String,List<Pair<String,String>>>,
     val markdown: PreparedMarkdown? = null,
@@ -230,7 +228,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 val messages = if (type=="message") JournalStore.messages(db,id=id.toLong()) else if (type=="search" && q.isNotBlank()) JournalStore.messages(db,q,chatLimit+1) else emptyList()
                 val summary = if (type=="journal" || type=="summary") db.rawQuery(
                     "SELECT content FROM journal_summary WHERE day_start=? AND NOT EXISTS (SELECT 1 FROM journal_dirty WHERE occurred_at=day_start)",arrayOf(day.start.toString())).use {
-                    if (it.moveToFirst()) it.getString(0) else null
+                    if (it.moveToFirst()) DailySummary.parse(it.getString(0).displayJournalText()) else null
                 } else null
                 val outgoing = if (type == "block") JournalStore.related(db,id,false) else emptyMap()
                 val incoming = if (type=="block") JournalStore.related(db,id,true) else emptyMap()
@@ -243,9 +241,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 Snapshot(pages,blocks,selected,raw,messages,summary,outgoing,incoming,origins)
             }
             val content = when (type) {
-                "journal", "summary" -> rows.summary?.let {
-                    DailySummary.parse(it.displayJournalText()).markdown(preview = type == "journal")
-                }
+                "summary" -> rows.summary?.markdown()
                 "message" -> rows.messages.firstOrNull()?.takeUnless { it.user }?.text
                 else -> null
             }
@@ -399,23 +395,8 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 }) Arrangement.Center else Arrangement.Top) {
                 when (type) {
                     "journal" -> {
-                        if (data.markdown != null) item {
-                            Surface({ go("summary") },Modifier.fillMaxWidth(),shape=AppShapes.container,
-                                color=MaterialTheme.colorScheme.surfaceContainerLow) {
-                                Column(Modifier.background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer,
-                                    MaterialTheme.colorScheme.surfaceContainerLow))).padding(horizontal=16.dp,vertical=10.dp),
-                                    verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) {
-                                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                                            Icon(painterResource(R.drawable.ic_ai),null,Modifier.size(17.dp))
-                                            Text(appText(R.string.memory_daily_summary),Modifier.weight(1f),style=MaterialTheme.typography.labelMedium,
-                                                fontSize=12.sp,lineHeight=16.sp)
-                                            Icon(painterResource(R.drawable.ic_chevron),null,Modifier.size(17.dp))
-                                        }
-                                    }
-                                    SummaryMarkdown(data.markdown, preview = true)
-                                }
-                            }
+                        if (data.summary != null) item(key = "summary:${day.start}") {
+                            JournalSummaryRow(data.summary) { go("summary") }
                         }
                         if (blocks.isEmpty() && data.summary == null) item {
                             AppEmptyState(appText(R.string.j_noentries), R.drawable.ic_notebook_text)
@@ -423,7 +404,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     }
                     "summary" -> item {
                         JournalMeta(formatSummaryDate(day.date), Modifier.padding(bottom = 8.dp))
-                        data.markdown?.let { SummaryMarkdown(it, preview = false) }
+                        data.markdown?.let { SummaryMarkdown(it) }
                         if (visible.isNotEmpty()) Caption(appText(R.string.j_related))
                     }
                     "pages","search" -> {
@@ -600,9 +581,8 @@ internal fun CaptureStatusPill(cap: CaptureState, capture: (Boolean) -> Unit, co
 }
 
 @Composable
-private fun SummaryMarkdown(markdown: PreparedMarkdown, preview: Boolean) {
+private fun SummaryMarkdown(markdown: PreparedMarkdown) {
     ConversationMessageText(markdown.content, fromUser = false, prepared = markdown,
-        style = if (preview) MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp)
-            else MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp),
-        compact = preview, journalSummary = true, textColor = MaterialTheme.colorScheme.onSurface)
+        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 22.sp),
+        journalSummary = true, highlightVocabulary = true)
 }

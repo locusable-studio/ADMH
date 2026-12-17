@@ -1,3 +1,5 @@
 <resources>
-    <color name="ic_launcher_background">#65558F</color>
+    <color name="ic_launcher_background">#F2F7FD</color>
+    <color name="ic_launcher_wave">#1479EA</color>
+    <color name="ic_launcher_dot">#08B79F</color>
 </resources>
