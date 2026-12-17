@@ -1,17 +1,16 @@
 package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import com.locusable.admh.ui.components.rowClick
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import com.locusable.admh.ui.components.AppShapes
@@ -26,8 +25,7 @@ import com.locusable.admh.ui.theme.ThemePreference
 
 private val LocalInSettingsGroup = staticCompositionLocalOf { false }
 private val groupShape = RoundedCornerShape(16.dp)
-private val itemShape = RoundedCornerShape(4.dp)
-private val itemSpacing = Arrangement.spacedBy(4.dp)
+private val itemShape = RectangleShape
 
 @Composable
 internal fun settingsItemShape(): Shape = if (LocalInSettingsGroup.current) itemShape else AppShapes.container
@@ -42,7 +40,7 @@ internal fun SettingsRow(title: String, subtitle: String? = null, icon: Int? = n
     navigates: Boolean = true, onClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val rowShape = shape ?: settingsItemShape()
-    Box(Modifier.fillMaxWidth().settingsItemBackground(rowShape).rowClick(enabled = enabled, shape = rowShape) {
+    Box(Modifier.fillMaxWidth().settingsItemBackground(rowShape).rowClick(enabled = enabled, shape = if (rowShape == RectangleShape) AppShapes.control else rowShape) {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onClick()
     }) {
@@ -83,7 +81,9 @@ internal fun settingsItemInset() = if (LocalInSettingsGroup.current) 16.dp else 
 @Composable
 internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
     CompositionLocalProvider(LocalInSettingsGroup provides true, LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-        Column(Modifier.fillMaxWidth().clip(groupShape), verticalArrangement = itemSpacing, content = content)
+        Column(Modifier.fillMaxWidth().clip(groupShape)
+            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            verticalArrangement = Arrangement.spacedBy(1.dp), content = content)
     }
 }
 
@@ -91,31 +91,27 @@ internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
 internal fun ThemeModeSetting() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val mode by ThemePreference.modeState(context).collectAsState()
-    val haptics = LocalHapticFeedback.current
-    val shape = settingsItemShape()
-    val colors = MaterialTheme.colorScheme
-    Column(Modifier.selectableGroup(), verticalArrangement = itemSpacing) {
-        ThemeMode.entries.forEach { option ->
-            val selected = mode == option
-            Surface(
-                modifier = Modifier.fillMaxWidth().clip(shape).selectable(selected, role = Role.RadioButton) {
-                    if (!selected) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        ThemePreference.setMode(context, option)
-                    }
-                },
-                shape = shape,
-                color = if (selected) colors.secondaryContainer else settingsContainerColor(),
-                contentColor = if (selected) colors.onSecondaryContainer else colors.onSurface,
-            ) {
-                SettingsRowContent(
-                    title = if (option == ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(option.label),
-                    subtitle = null, icon = null, maxLines = Int.MAX_VALUE,
-                ) {
-                    RadioButton(selected = selected, onClick = null,
-                        colors = RadioButtonDefaults.colors(selectedColor = colors.onSecondaryContainer))
-                }
+    com.locusable.admh.ui.components.AppSectionTabs(
+        labels = ThemeMode.entries.map { if (it == ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(it.label) },
+        selectedIndex = mode.ordinal,
+        preview = { ThemeModePreview(ThemeMode.entries[it]) },
+    ) { ThemePreference.setMode(context, ThemeMode.entries[it]) }
+}
+
+@Composable
+private fun ThemeModePreview(mode: ThemeMode) {
+    val light = Color(0xFFF4F1F7)
+    val dark = Color(0xFF2B2930)
+    val shape = RoundedCornerShape(6.dp)
+    Box(Modifier.size(38.dp, 25.dp).clip(shape)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)) {
+        when (mode) {
+            ThemeMode.SYSTEM -> Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxHeight().background(light))
+                Box(Modifier.weight(1f).fillMaxHeight().background(dark))
             }
+            ThemeMode.LIGHT -> Box(Modifier.fillMaxSize().background(light))
+            ThemeMode.DARK -> Box(Modifier.fillMaxSize().background(dark))
         }
     }
 }

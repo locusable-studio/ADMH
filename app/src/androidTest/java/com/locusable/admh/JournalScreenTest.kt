@@ -32,6 +32,8 @@ import com.locusable.admh.data.memory.*
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.ui.memory.JournalApp
 import com.locusable.admh.ui.memory.JournalChatModel
+import com.locusable.admh.ui.memory.JournalItem
+import com.locusable.admh.ui.memory.JournalRow
 import com.locusable.admh.ui.theme.AdmhTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.*
@@ -66,6 +68,78 @@ class JournalScreenTest {
             CompositionLocalProvider(LocalContext provides wrapped) {
                 AdmhTheme { JournalApp(settings,false,null,capture, {},model) }
             }
+        }
+    }
+
+    @Test fun onlyJournalArrowTogglesWhileTitleAndBodyOpenDetails() {
+        val routes = mutableListOf<String>()
+        var toggles = 0
+        val page = JournalPage("page", "ADMH", "")
+        val meeting = JournalBlock("meeting", 1000L, "note", "项目讨论", "会议摘要", null, emptySet(), false, 0)
+        val topic = meeting.copy(id = "topic", parent = meeting.id, title = "ADMH", body = "ADMH 进展", pages = setOf(page.id))
+        ui.setContent {
+            AdmhTheme {
+                Column {
+                    for (item in listOf(JournalItem(meeting, children = 1), JournalItem(topic, depth = 1))) {
+                        JournalRow(item, listOf(page), { routes.add(it) }, collapsed = false, onToggle = { toggles++ })
+                    }
+                }
+            }
+        }
+        for (text in listOf(meeting.title, meeting.body, topic.title, topic.body)) {
+            ui.onNodeWithText(text, useUnmergedTree = true).performTouchInput { click() }
+        }
+        ui.runOnIdle {
+            Assert.assertEquals(listOf("block/meeting", "block/meeting", "block/topic", "block/topic"), routes)
+            Assert.assertEquals(0, toggles)
+        }
+        val arrows = ui.onAllNodesWithContentDescription(appText(R.string.j_open))
+        arrows[0].performTouchInput { click() }
+        arrows[1].performTouchInput { click() }
+        ui.runOnIdle {
+            Assert.assertEquals(2, toggles)
+            Assert.assertEquals(4, routes.size)
+        }
+    }
+
+    @Test fun detailShowsNestedTopicsAndFoldsOnlyTheSelectedBranch() {
+        captureScreens = false
+        val now = System.currentTimeMillis()
+        runBlocking {
+            val root = JournalStore.saveBlock(context, null, now, EntryDraft("产品周会"), null)
+            val topic = JournalStore.saveBlock(context, null, now, EntryDraft("日历调整"), root)
+            JournalStore.saveBlock(context, null, now, EntryDraft("翻月标题"), topic)
+            JournalStore.saveBlock(context, null, now, EntryDraft("搜索预览"), root)
+        }
+        start()
+        waitFor("产品周会").performClick()
+        waitFor(appText(R.string.j_detail))
+        waitFor("翻月标题").assertIsDisplayed()
+        val arrows = ui.onAllNodesWithContentDescription(appText(R.string.j_open))
+        arrows[1].performClick()
+        ui.onNodeWithText("翻月标题").assertDoesNotExist()
+        waitFor("搜索预览").assertIsDisplayed()
+        arrows[1].performClick()
+        waitFor("翻月标题").assertIsDisplayed()
+    }
+
+    @Test fun recordingControlStaysOnTopLevelWhenOpeningDetails() {
+        val state = com.locusable.admh.capture.AmbientRecorder.mutableState
+        val original = state.value
+        val title = "会议记录"
+        runBlocking { JournalStore.saveBlock(context, null, System.currentTimeMillis(), EntryDraft(title), null) }
+        try {
+            state.value = original.copy(phase = com.locusable.admh.capture.CapturePhase.Recording)
+            start { error("Opening details must not change recording") }
+            waitFor(appText(R.string.j_recording)).assertIsDisplayed()
+            waitFor(title).performClick()
+            waitFor(appText(R.string.j_detail)).assertIsDisplayed()
+            ui.onNodeWithText(appText(R.string.j_recording)).assertDoesNotExist()
+            ui.onNodeWithContentDescription(appText(R.string.j_stop_record)).assertDoesNotExist()
+            back()
+            waitFor(appText(R.string.j_recording)).assertIsDisplayed()
+        } finally {
+            state.value = original
         }
     }
 
@@ -413,10 +487,12 @@ class JournalScreenTest {
         Assert.assertEquals(weekWidth, ui.onNodeWithTag("journal_month").getUnclippedBoundsInRoot().let { it.right - it.left })
         ui.onNode(isPopup()).assertDoesNotExist()
         ui.onNodeWithContentDescription(appText(R.string.j_next)).assertIsNotEnabled()
-        icon(R.string.j_prev)
-        icon(R.string.j_next)
-        icon(R.string.j_prev)
         val date = java.time.LocalDate.now().minusMonths(1)
+        icon(R.string.j_prev)
+        waitFor(com.locusable.admh.ui.memory.formatDateHeading(date, expanded = true)).assertIsDisplayed()
+        icon(R.string.j_next)
+        waitFor(com.locusable.admh.ui.memory.formatDateHeading(java.time.LocalDate.now(), expanded = true)).assertIsDisplayed()
+        icon(R.string.j_prev)
         val format = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL)
             .withLocale(AppLanguage.locale())
         ui.onNodeWithContentDescription(date.format(format)).performClick()

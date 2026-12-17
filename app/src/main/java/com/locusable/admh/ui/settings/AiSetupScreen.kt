@@ -19,6 +19,10 @@ import com.locusable.admh.speech.SpeechModelStore
 import com.locusable.admh.ui.components.AppPrimaryButton
 import com.locusable.admh.ui.components.AppShapes
 import com.locusable.admh.ui.components.Caption
+import com.locusable.admh.ui.components.AppDialog
+import com.locusable.admh.ui.components.AppSupportingText
+
+internal val LocalSetupError = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 @Composable
 internal fun AiSetupGate(storageAvailable: Boolean, content: @Composable () -> Unit) {
@@ -65,19 +69,34 @@ internal fun SetupPage(step: Int, permissionsReady: Boolean, navigate: (Int) -> 
                         val context = LocalContext.current
                         val speech = remember(context) { SpeechModelStore.get(context) }
                         val state by speech.state.collectAsState()
-                        Column(body.padding(vertical = 4.dp)) {
-                            Caption(appText(R.string.j_devices))
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                LocalModelSurface { ModelDownloadCard(speech) }
-                                SpeakerModelCard()
-                                EmbeddingModelCard()
+                        var error by remember { mutableStateOf<String?>(null) }
+                        CompositionLocalProvider(LocalSetupError provides { message -> error = message }) {
+                            Column(body.padding(vertical = 4.dp)) {
+                                Caption(appText(R.string.j_devices))
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    LocalModelSurface { ModelDownloadCard(speech) }
+                                    SpeakerModelCard()
+                                    EmbeddingModelCard()
+                                }
                             }
+                        }
+                        error?.let { message ->
+                            AppDialog(appText(R.string.j_model_error), { error = null },
+                                text = { Text(message, Modifier.verticalScroll(rememberScrollState())) },
+                                confirmButton = { TextButton({ error = null }) { Text(appText(R.string.close_capsules)) } })
                         }
                         AppPrimaryButton(appText(R.string.next), enabled = state == ModelState.Ready) { navigate(3) }
                     }
                     3 -> {
-                        Column(body.padding(bottom = 12.dp)) { AiSettingsCard() }
-                        AppPrimaryButton(appText(R.string.finish_setup), onClick = onFinish)
+                        val editor = rememberAiEditor()
+                        Column(body.padding(bottom = 12.dp)) {
+                            AiSettingsCard()
+                            if (!editor.loading && !editor.verified && editor.action == null) {
+                                AppSupportingText(appText(R.string.j_setup_later), Modifier.padding(top = 8.dp))
+                            }
+                        }
+                        AppPrimaryButton(appText(R.string.finish_setup),
+                            enabled = !editor.loading && editor.action == null, onClick = onFinish)
                     }
                 }
             }

@@ -3,6 +3,7 @@ package com.locusable.admh.ui.settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,11 +25,16 @@ import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.components.*
 
 @Composable
-internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
+internal fun rememberAiEditor(profile: AiProfile = AiProfile.GENERAL): AiSettingsViewModel {
     val activity = LocalActivity.current as ComponentActivity
-    val editor = remember(activity, profile) {
+    return remember(activity, profile) {
         ViewModelProvider(activity)["ai-editor-${profile.name}", AiSettingsViewModel::class.java].also { it.initialize(profile) }
     }
+}
+
+@Composable
+internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
+    val editor = rememberAiEditor(profile)
     val focus = LocalFocusManager.current
     val enabled = !editor.loading && editor.action == null && !editor.unreadable
     val complete = editor.baseUrl.isNotBlank() && editor.model.isNotBlank() && editor.apiKey.isNotBlank()
@@ -62,14 +68,16 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
                     }
                 }
             }
-            DropdownMenu(expanded, { expanded = false }) {
-                AiProvider.entries.forEach { provider ->
-                    DropdownMenuItem(text = { Text(provider.label ?: appText(R.string.ai_custom_provider)) },
-                        onClick = {
+            DropdownMenu(expanded, { expanded = false }, shape = AppShapes.container) {
+                Column(Modifier.width(IntrinsicSize.Max).padding(horizontal = 6.dp)
+                    .selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    AiProvider.entries.forEach { provider ->
+                        AppChoiceRow(provider.label ?: appText(R.string.ai_custom_provider), editor.provider == provider) {
                             expanded = false
                             focus.clearFocus()
-                            editor.selectProvider(provider)
-                        })
+                            if (editor.provider != provider) editor.selectProvider(provider)
+                        }
+                    }
                 }
             }
         }

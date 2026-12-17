@@ -12,6 +12,7 @@ import com.locusable.admh.ai.ResponsesClient
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.application.agent.StructuredResultTool
 import com.locusable.admh.application.agent.runTaskAgent
+import com.locusable.admh.application.agent.TaskCheckpoint
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.data.session.SessionStore
@@ -149,16 +150,8 @@ internal object JournalAgent {
         val zone = java.time.ZoneId.systemDefault()
         val firstAt = pending.first().startedAt
         val day = MemoryDay(java.time.Instant.ofEpochMilli(firstAt).atZone(zone).toLocalDate(), zone)
-        val existing = SessionStore.read(context) { db ->
-            val latest = JournalStore.blocks(db, day.start, firstAt + 1, limit = 40, recordedOnly = true)
-            val contextBlocks = latest.associateByTo(linkedMapOf()) { it.id }
-            for (parent in latest.mapNotNull { it.parent }.distinct()) {
-                if (parent !in contextBlocks) {
-                    JournalStore.blocks(db,day.start,firstAt + 1,id = parent,recordedOnly = true)
-                        .singleOrNull()?.let { contextBlocks[parent] = it }
-                }
-            }
-            contextBlocks
+        val recorded = SessionStore.read(context) { db ->
+            JournalStore.blocks(db,day.start,firstAt + 1,limit=Int.MAX_VALUE,recordedOnly=true)
         }
         processSummaryPrefix(pending.size) { size ->
             val rows = pending.take(size)
@@ -175,6 +168,39 @@ internal object JournalAgent {
                     .sumOf { if (it in terms) it.length else 0 }
             }.take((50-direct.size).coerceAtLeast(0))
             // Select by relevance first. Recency and transcript mentions must not reorder an unchanged catalog.
+            val byId = recorded.associateBy { it.id }
+            val existing = linkedMapOf<String, JournalBlock>()
+            val related = recorded.sortedByDescending { block ->
+                com.locusable.admh.data.ContentIndex.terms(block.title + " " + block.body.takeLast(240))
+                    .count { it in terms } + block.pages.count { id -> direct.any { it.id == id } } * 3
+            }
+            val budget = if (size == pending.size) 64 else 24
+            for (block in recorded.take(budget / 2) + related.take(budget / 2)) {
+                var current: JournalBlock? = block
+                while (current != null && current.id !in existing) {
+                    existing[current.id] = current
+                    current = byId[current.parent]
+                }
+            }
+            val (evidence, lastAt) = SessionStore.readSnapshot(context) { db ->
+                val ids = existing.mapValues { JournalStore.sourceIds(db, it.key) }
+                ids to ids.mapValues { (_, list) -> list.lastOrNull()?.let { MemoryStore.read(db,it)?.endedAt } }
+            }
+            val contextReplies = SessionStore.read(context) { db ->
+                db.rawQuery("""SELECT id, session_id, started_at FROM ambient_memory
+                    WHERE low_info=1 AND started_at BETWEEN ? AND ? AND ended_at<=? ORDER BY started_at,id""",
+                    arrayOf(maxOf(day.start, firstAt-15000).toString(),
+                        minOf(day.end-1,rows.last().endedAt+15000).toString(),cutoff.toString())).use { cursor ->
+                    buildList {
+                        while (this.size < 40 && cursor.moveToNext()) {
+                            val at = cursor.getLong(2)
+                            if (rows.any { it.sessionId == cursor.getString(1) && at in it.startedAt-15000..it.endedAt+15000 }) {
+                                MemoryStore.read(db,cursor.getString(0))?.let { add(it) }
+                            }
+                        }
+                    }
+                }
+            }
             val catalog = JSONObject()
                 .put("preferences", ConversationMemory.read(context).text)
                 .put("pages", JSONArray(pages.sortedBy { it.id }.map {
@@ -183,9 +209,13 @@ internal object JournalAgent {
                 }))
             val batch = JSONObject().put("existing_blocks", JSONArray(existing.values.map {
                 JSONObject().put("id",it.id).put("parent_id",it.parent ?: JSONObject.NULL)
-                    .put("kind",it.kind).put("title",it.title).put("body",it.body.takeLast(240))
+                    .put("kind",it.kind).put("title",it.title).put("body",it.body.takeLast(320))
+                    .put("page_ids",JSONArray(it.pages)).put("revision",it.revision)
+                    .put("source_ids",JSONArray(evidence.getValue(it.id).takeLast(4)))
+                    .put("last_at",lastAt[it.id]?.let { at -> java.time.Instant.ofEpochMilli(at).atZone(zone).toString() })
                     .put("local_time",java.time.Instant.ofEpochMilli(it.at).atZone(zone).toString())
-            })).put("segments", JSONArray(rows.map {
+            })).put("context_replies", JSONArray(contextReplies.map { it.json(false) }))
+                .put("segments", JSONArray(rows.map {
                 it.json().put("local_time",java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toString())
             }))
             val schema = JsonSchema.obj(
@@ -206,16 +236,22 @@ internal object JournalAgent {
                 pageDescriptions = parsePageDescriptions(it,rows,drafts,pages)
                 drafts
             }
-            val result=runTaskAgent(config,input(catalog, batch),tool,request=request)
+            val checkpoint = TaskCheckpoint(context)
+            val payload = input(catalog, batch)
+            val allowed = rows.mapTo(hashSetOf()) { it.id } + evidence.values.flatten()
+            val result = checkpoint.run(config,payload,tool) { checked ->
+                runTaskAgent(config,payload,checked,request=request, tools=evidenceTools(context,allowed,existing,cutoff))
+            }
             checkConfig()
             JournalStore.commit(context,rows,result,pageDescriptions)
+            checkpoint.clear()
         }
         return false
     }
 
     suspend fun finishDay(context: Context, checkConfig: suspend () -> Unit,
         now: ZonedDateTime = ZonedDateTime.now(),
-        generate: suspend (Context, List<JournalBlock>) -> String = ::summarize): Boolean {
+        generate: (suspend (Context, List<JournalBlock>) -> String)? = null): Boolean {
         val today = MemoryDay(now.toLocalDate(), now.zone)
         val until = if (now < today.summaryTime) today.start else today.end
         val day = SessionStore.read(context) { db ->
@@ -225,18 +261,28 @@ internal object JournalAgent {
                     .atZone(now.zone).toLocalDate(),now.zone)
             }
         } ?: return true
-        val blocks = SessionStore.read(context) { JournalStore.blocks(it,day.start,day.end,ascending=true,limit=Int.MAX_VALUE) }
+        val boundary = day.summaryTime.toInstant().toEpochMilli()
+        val blocks = SessionStore.readSnapshot(context) { db ->
+            val pending = db.rawQuery("SELECT 1 FROM journal_pending WHERE started_at>=? AND started_at<? LIMIT 1",
+                arrayOf(day.start.toString(), boundary.toString())).use { it.moveToFirst() }
+            val reviewing = db.rawQuery("SELECT 1 FROM event_review WHERE first_at>=? AND first_at<? LIMIT 1",
+                arrayOf(day.start.toString(), boundary.toString())).use { it.moveToFirst() }
+            if (pending || (reviewing && now < day.summaryTime.plusMinutes(15))) return@readSnapshot null
+            JournalStore.blocks(db,day.start,boundary,ascending=true,limit=Int.MAX_VALUE)
+        } ?: return true
         if (blocks.isEmpty()) {
             SessionStore.locked(context) { db ->
                 db.execSQL("""DELETE FROM journal_dirty WHERE occurred_at>=? AND occurred_at<?
                     AND NOT EXISTS(SELECT 1 FROM block WHERE occurred_at>=? AND occurred_at<?)""",
-                    arrayOf(day.start,day.end,day.start,day.end))
+                    arrayOf(day.start,day.end,day.start,boundary))
             }
             return false
         }
-        val summary = generate(context,blocks)
+        val checkpoint = TaskCheckpoint(context)
+        val summary = generate?.invoke(context,blocks) ?: summarize(context,blocks,day,checkpoint,checkConfig)
         checkConfig()
         JournalStore.summary(context,day,blocks,summary)
+        checkpoint.clear()
         return false
     }
 
@@ -249,26 +295,58 @@ internal object JournalAgent {
         summary.markdown().also { text -> require(text.length <= 4000) { "请将回顾精简至 4000 字符内" } }
     }
 
-    private suspend fun summarize(context: Context, blocks: List<JournalBlock>): String = withContext(Dispatchers.IO) {
+    private suspend fun summarize(context: Context, blocks: List<JournalBlock>, day: MemoryDay,
+        checkpoint: TaskCheckpoint, checkConfig: suspend () -> Unit): String = withContext(Dispatchers.IO) {
         check(AiSettings.ready(context))
         val tool = summaryTool()
         val config = AiSettings.load(context)
-        var texts = blocks.map { "${it.title} ${it.value} ${it.unit} ${it.body} ${if (it.kind == "todo") "done="+it.done else ""}" }
-        require(texts.isNotEmpty())
+        val preferences = ConversationMemory.read(context).text
+        val (names,sources) = SessionStore.readSnapshot(context) { db ->
+            JournalStore.pages(db).associate { it.id to it.name } to
+                blocks.associate { it.id to JournalStore.sourceIds(db,it.id) }
+        }
+        val records = blocks.associateBy { it.id }
+        val tools = evidenceTools(context,sources.values.flatten().toSet(),records)
+        val fields = blocks.map { b ->
+            JSONObject().put("id",b.id).put("parent_id",b.parent ?: JSONObject.NULL)
+                .put("time",java.time.Instant.ofEpochMilli(b.at).atZone(day.zone).toString())
+                .put("title",b.title).put("body",b.body).put("kind",b.kind)
+                .put("value",b.value).put("unit",b.unit).put("done",b.done)
+                .put("pages",JSONArray(b.pages.mapNotNull(names::get)))
+                .put("source_ids",JSONArray(sources.getValue(b.id).take(8))).toString()
+        }
+        suspend fun reduce(parts: List<String>, partial: Boolean): String {
+            checkConfig()
+            val payload = input(JSONObject().put("date",day.date.toString()).put("preferences",preferences)
+                .put("partial_summaries",partial).put("journal",JSONArray(parts)))
+            return try {
+                checkpoint.run(config,payload,tool) { checked ->
+                    runTaskAgent(config,payload,checked,tools=tools)
+                }
+            } catch (error: Exception) {
+                if (!error.canReduceMemoryBatch() || parts.size < 2 || (partial && parts.size == 2)) throw error
+                val mid = parts.size / 2
+                reduce(listOf(reduce(parts.take(mid),partial),reduce(parts.drop(mid),partial)),true)
+            }
+        }
+        var texts = fields
+        var partial = false
         do {
             val chunks = mutableListOf<String>()
-            val part = StringBuilder()
+            val part = mutableListOf<String>()
+            var size = 0
             for (text in texts) {
-                if (part.length + text.length > 16000 && part.isNotEmpty()) {
-                    chunks.add(part.toString())
+                if (size + text.length > 16000 && part.isNotEmpty()) {
+                    chunks.add(reduce(part,partial))
                     part.clear()
+                    size = 0
                 }
-                part.appendLine(text)
+                part.add(text)
+                size += text.length
             }
-            chunks.add(part.toString())
-            texts = chunks.map {
-                runTaskAgent(config,input(JSONObject().put("journal",it)),tool)
-            }
+            chunks.add(reduce(part,partial))
+            texts = chunks
+            partial = true
         } while (texts.size > 1)
         texts.single()
     }
@@ -299,6 +377,9 @@ internal object JournalAgent {
             val proposal = it.getString("proposal").trim()
             val choices = it.optJSONArray("choices")?.ids().orEmpty().filter { choice -> choice.length in 1..100 }.take(4)
             require(proposal.length<=4000 && (target==null || proposal.isNotEmpty()))
+            if (proposal.isNotEmpty() && target == null) {
+                require(directNoteRequest(question)) { "本轮没有明确新增笔记的指令，proposal 留空，必要时询问用户。" }
+            }
             require(choices.isEmpty() || proposal.isEmpty())
             val edits=it.optJSONArray("changes") ?: JSONArray()
             require(edits.length()==0 || (destructive && proposal.isEmpty() && choices.isEmpty()))
@@ -376,7 +457,7 @@ internal object JournalAgent {
             val matches = MemoryVectors.search(context,q,range.first,range.second,limit=8)
             JSONObject().put("query_range", time.describe(range)).put("matches",JSONArray(matches.map { it.json(false).put("time",time.local(it.startedAt)) }))
         }
-        runTaskAgent(config,input(*conversation.toTypedArray()),tool,request=request,maxRequests=8,
+        runTaskAgent(config,input(*conversation.toTypedArray()),tool,request=request,maxRequests=16,scope=time::scopeKey,
             tools=processingTools(context,time,progress) + conversationTools(context,time,read,progress) +
                 ("search_journal" to search)+("search_pages" to pages)+("semantic_sources" to semantic))
     }

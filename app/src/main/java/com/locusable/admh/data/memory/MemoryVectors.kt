@@ -24,7 +24,8 @@ internal object MemoryVectors {
         .getBoolean("semantic-search",true)
 
     suspend fun progress(context: Context) = SessionStore.readSnapshot(context) { db ->
-        db.rawQuery("SELECT (SELECT count(*) FROM memory_vector WHERE version=?),count(*) FROM ambient_memory",
+        db.rawQuery("""SELECT (SELECT count(*) FROM memory_vector v JOIN ambient_memory m ON m.id=v.memory_id
+            WHERE v.version=? AND m.low_info=0), (SELECT count(*) FROM ambient_memory WHERE low_info=0)""",
             arrayOf(VERSION)).use { it.moveToFirst(); it.getInt(0) to it.getInt(1) }
     }
 
@@ -35,7 +36,7 @@ internal object MemoryVectors {
     }
 
     suspend fun pending(context: Context): List<MemorySegment> = SessionStore.locked(context) { db ->
-        db.rawQuery("SELECT m.id FROM ambient_memory m LEFT JOIN memory_vector v ON v.memory_id=m.id AND v.version=? WHERE v.memory_id IS NULL ORDER BY m.started_at, m.id LIMIT 32", arrayOf(VERSION)).use { cursor ->
+        db.rawQuery("SELECT m.id FROM ambient_memory m LEFT JOIN memory_vector v ON v.memory_id=m.id AND v.version=? WHERE v.memory_id IS NULL AND m.low_info=0 ORDER BY m.started_at, m.id LIMIT 32", arrayOf(VERSION)).use { cursor ->
             buildList { while (cursor.moveToNext()) MemoryStore.read(db, cursor.getString(0))?.let(::add) }
         }
     }
@@ -62,7 +63,7 @@ internal object MemoryVectors {
             val terms = ContentIndex.terms(q)
             val lexical = mutableListOf<Pair<MemorySegment, Int>>()
             val semantic = mutableListOf<Pair<MemorySegment, Double>>()
-            db.rawQuery("SELECT m.id,m.session_id,m.started_at,m.ended_at,m.text,v.embedding,m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self,m.audio_tags,m.speaker_self_coverage FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id=m.speaker_id AND p.id='${SpeakerStore.SELF_ID}' AND p.model_version='${SpeakerModelStore.VERSION}' LEFT JOIN memory_vector v ON v.memory_id=m.id AND v.version=? WHERE m.started_at>=? AND m.started_at<? AND (?='' OR (p.id IS NOT NULL AND (?='self' OR p.id=? OR p.name=?))) ORDER BY m.started_at DESC,m.id DESC",
+            db.rawQuery("SELECT m.id,m.session_id,m.started_at,m.ended_at,m.text,v.embedding,m.speaker_id,m.speaker_status,m.speaker_score,p.name,m.is_self,m.audio_tags,m.speaker_self_coverage FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id=m.speaker_id AND p.id='${SpeakerStore.SELF_ID}' AND p.model_version='${SpeakerModelStore.VERSION}' LEFT JOIN memory_vector v ON v.memory_id=m.id AND v.version=? WHERE m.started_at>=? AND m.started_at<? AND m.low_info=0 AND (?='' OR (p.id IS NOT NULL AND (?='self' OR p.id=? OR p.name=?))) ORDER BY m.started_at DESC,m.id DESC",
                 arrayOf(VERSION, after.toString(), before.toString(), speaker, speaker, speaker, speaker)).use { cursor ->
                 while (cursor.moveToNext()) {
                     val status = cursor.getString(7).let { if(it == "matched" && cursor.isNull(9)) "unidentified" else it }

@@ -14,7 +14,7 @@ internal enum class TokenUsageCategory {
     companion object {
         fun fromPurpose(purpose: String) = when (purpose) {
             "background:answer_journal" -> CONVERSATION
-            "background:organize_journal" -> MEMORIES
+            "background:organize_journal", "background:review_events" -> MEMORIES
             "background:summarize_journal" -> DAILY_SUMMARY
             else -> OTHER
         }

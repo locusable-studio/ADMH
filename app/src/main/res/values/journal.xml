@@ -45,7 +45,6 @@
     <string name="j_prev">Previous month</string>
     <string name="j_next">Next month</string>
     <string name="j_paused">Not recording</string>
-    <string name="j_today">Today</string>
     <string name="j_related">Related entries</string>
     <string name="j_recent">Recently linked</string>
     <string name="j_empty_page">No linked entries yet.</string>
@@ -98,11 +97,10 @@
     <string name="j_expand">Expand</string>
     <string name="j_search_hint">Search entries, pages, chats and transcripts</string>
     <string name="j_search_empty">Enter a keyword to search entries, pages, chats, and transcripts.</string>
-    <string name="j_rename_page">Rename</string>
-    <string name="j_page_name_hint">Page name</string>
-    <string name="j_rename_hint">Renaming updates the name in entries and transcripts.</string>
-    <string name="j_rename_merge_hint">A page with this name already exists. Saving merges them and keeps their original names.</string>
-    <string name="j_rename_invalid">Page names must be 1–80 characters and cannot contain brackets or control characters.</string>
+    <string name="j_transcript_count">%1$d transcripts</string>
+    <string name="j_setup_later">Assistant unverified. You can connect later in Settings.</string>
+    <string name="j_model_error">View download error</string>
+    <string name="j_low_info_tag">Low information</string>
     <string name="j_page_aliases">Former names: %1$s</string>
     <string name="j_close_search">Clear search</string>
     <string name="j_ai_settings">Set up assistant</string>
@@ -116,4 +114,8 @@
     <string name="j_skill">Load search guidance</string>
     <string name="j_source_context">Check surrounding transcript</string>
     <string name="j_daily_summaries">Read daily summaries</string>
+    <plurals name="j_topics">
+        <item quantity="one">%1$d topic</item>
+        <item quantity="other">%1$d topics</item>
+    </plurals>
 </resources>

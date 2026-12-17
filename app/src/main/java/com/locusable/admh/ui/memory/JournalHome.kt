@@ -3,6 +3,7 @@ package com.locusable.admh.ui.memory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.*
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,8 +25,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import com.locusable.admh.domain.memory.DailySummary
 import com.locusable.admh.ui.assistant.ConversationMessageText
+import com.locusable.admh.ui.assistant.PreparedMarkdown
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.AppLanguage
 import com.locusable.admh.R
@@ -36,9 +40,11 @@ import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.capture.CapturePhase
 import com.locusable.admh.capture.CaptureState
 import com.locusable.admh.data.memory.*
+import com.locusable.admh.data.settings.rememberFilterLowInformation
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.text.isLowInformationTranscript
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.components.*
 import com.locusable.admh.ui.settings.*
@@ -47,7 +53,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.launch
 
 private val tabs = listOf(R.string.j_journal to R.drawable.ic_notebook_text, R.string.j_raw to R.drawable.ic_text_quote,
     R.string.j_pages to R.drawable.ic_files,
@@ -77,6 +82,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
     }
     val day = MemoryDay(LocalDate.parse(date),zone)
     val holder = rememberSaveableStateHolder()
+    val tabSnapshots = remember { mutableMapOf<String, TabSnapshot>() }
     var chatReselected by remember { mutableIntStateOf(0) }
     val listReselected = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val route = stack.lastOrNull() ?: listOf("journal","raw","pages","chat")[root]
@@ -90,20 +96,18 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
     }
     val go: (String) -> Unit = { next ->
         focus.clearFocus()
-        if (route.startsWith("sources/") && next == stack.dropLast(1).lastOrNull()) {
+        if (next.startsWith("block/") && next == stack.dropLast(1).lastOrNull()) {
             back()
         } else if (next.startsWith("date/")) {
             date = next.substringAfter('/')
         } else stack = ArrayList(stack + next)
     }
-    val replace: (String) -> Unit = { next ->
-        focus.clearFocus()
-        if (stack.isNotEmpty()) {
-            holder.removeState(stateKey)
-            stack = ArrayList(stack.dropLast(1) + next)
-        }
-    }
     BackHandler(stack.isNotEmpty() || root != 0, onBack=back)
+    val recorder by AmbientRecorder.state.collectAsState()
+    val notices = remember { SnackbarHostState() }
+    LaunchedEffect(recorder.error) {
+        if (recorder.error.isNotBlank()) notices.showSnackbar(recorder.error)
+    }
     val showTabs = stack.isEmpty() && !WindowInsets.isImeVisible
     SettingsScaffold(onBack = back.takeIf { stack.isNotEmpty() }, hasTabBar = showTabs) { padding ->
         Column(Modifier.fillMaxSize()) {
@@ -117,8 +121,9 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                             { go("settings/$it") },{ go("settings/profile:"+it.name) },checkUpdate,chat.busy,
                             { chat.clear(context) })
                     } else if (route == "chat") JournalChat(chat,padding,go,chatReselected,capture)
-                    else JournalScreen(route,day,today,padding,capture,go,listReselected,replace)
+                    else JournalScreen(route,day,today,padding,capture,go,listReselected,tabSnapshots)
                 }
+                if (stack.isEmpty()) SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
             }
             if (showTabs) {
                 val palette = MaterialTheme.colorScheme
@@ -149,17 +154,23 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
     }
 }
 
+private data class TabSnapshot(
+    val day: MemoryDay, val query: String, val showLowInfo: Boolean,
+    val revision: Long, val rawRevision: Long, val data: Snapshot,
+)
+
 private data class Snapshot(
     val pages: List<JournalPage>, val blocks: List<JournalBlock>, val selected: JournalBlock?,
     val raw: List<MemorySegment>, val messages: List<JournalMessage>, val summary: String?,
     val outgoing: Map<String,String>, val incoming: Map<String,String>,
     val origins: Map<String,List<Pair<String,String>>>,
+    val markdown: PreparedMarkdown? = null,
 )
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, padding: PaddingValues, capture: (Boolean) -> Unit,
-    go: (String) -> Unit, listReselected: Flow<Unit>, replace: (String) -> Unit) {
+    go: (String) -> Unit, listReselected: Flow<Unit>, tabSnapshots: MutableMap<String, TabSnapshot>) {
     val context = LocalContext.current
     val type = route.substringBefore('/')
     val id = route.substringAfter('/',"")
@@ -167,39 +178,48 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
     var limit by rememberSaveable(route,day.date.toString(),query) { mutableIntStateOf(80) }
     var rawLimit by rememberSaveable(route,day.date.toString(),query) { mutableIntStateOf(80) }
     var chatLimit by rememberSaveable(route,query) { mutableIntStateOf(80) }
+    val showLowInfo = !rememberFilterLowInformation()
     val revision by JournalStore.changes.collectAsState()
     val rawRevision by MemoryStore.changes.collectAsState()
-    var snapshot by remember(day,route) { mutableStateOf<Snapshot?>(null) }
-    var error by remember { mutableStateOf<Int?>(null) }
+    var snapshot by remember(day,route,query,showLowInfo) {
+        mutableStateOf(tabSnapshots[route]?.takeIf {
+            it.day == day && it.query == query && it.showLowInfo == showLowInfo &&
+                it.revision == revision && it.rawRevision == rawRevision
+        }?.data)
+    }
+    var error by remember(day,route,query,showLowInfo) { mutableStateOf<Int?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
-    var renameTarget by remember { mutableStateOf<String?>(null) }
-    var renameInput by remember { mutableStateOf("") }
-    var renameBusy by remember { mutableStateOf(false) }
-    var renameError by remember { mutableStateOf<Int?>(null) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(route,day,revision,rawRevision,query,limit,rawLimit,chatLimit,retry) {
+    LaunchedEffect(route,day,revision,rawRevision,query,limit,rawLimit,chatLimit,retry,showLowInfo) {
         loading = true
-        if (query.isNotBlank()) delay(160)
+        if (query.isNotBlank() && snapshot == null) delay(160)
         try {
             val queryText = query.trim()
-            snapshot = SessionStore.readSnapshot(context) { db ->
+            val rows = SessionStore.readSnapshot(context) { db ->
                 val q = db.canonicalPageText(queryText)
                 val pages = JournalStore.pages(db)
                 val selected = if (type == "block")
                     JournalStore.blocks(db,id=id).firstOrNull() else null
                 val blocks = when (type) {
                     "journal","summary" -> JournalStore.blocks(db,day.start,day.end,ascending=true,limit=Int.MAX_VALUE)
-                    "block" -> JournalStore.blocks(db,parent=id,ascending=true,limit=limit+1)
+                    "block" -> JournalStore.blocks(db,descendantOf=id,ascending=true,limit=Int.MAX_VALUE)
                     "page" -> JournalStore.blocks(db,page=id,limit=limit+1)
                     "search" -> if (q.isBlank()) emptyList() else JournalStore.blocks(db,query=q,limit=limit+1)
                     else -> emptyList()
                 }
                 val raw = when (type) {
                     "block","sources" -> JournalStore.sources(db,id).asReversed()
-                    "raw","search" -> if (type=="search" && q.isBlank()) emptyList() else {
-                        val args = arrayOf((if (type=="raw") day.start else 0).toString(),
-                            (if (type=="raw") day.end else Long.MAX_VALUE).toString(),q,(rawLimit+1).toString())
+                    "raw" -> {
+                        val noiseFilter = if (showLowInfo) "" else " AND low_info=0"
+                        val args = arrayOf(day.start.toString(), day.end.toString(), q, (rawLimit+1).toString())
+                        db.rawQuery("""SELECT id FROM ambient_memory WHERE started_at>=? AND started_at<?
+                            AND instr(lower(text),lower(?))>0 $noiseFilter
+                            ORDER BY started_at DESC,id DESC LIMIT ?""",args).use {
+                            buildList { while (it.moveToNext()) MemoryStore.read(db,it.getString(0))?.let(::add) }
+                        }
+                    }
+                    "search" -> if (q.isBlank()) emptyList() else {
+                        val args = arrayOf("0", Long.MAX_VALUE.toString(), q, (rawLimit+1).toString())
                         db.rawQuery("""SELECT id FROM ambient_memory WHERE started_at>=? AND started_at<?
                             AND instr(lower(text),lower(?))>0 ORDER BY started_at DESC,id DESC LIMIT ?""",args).use {
                             buildList { while (it.moveToNext()) MemoryStore.read(db,it.getString(0))?.let(::add) }
@@ -222,6 +242,20 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 }
                 Snapshot(pages,blocks,selected,raw,messages,summary,outgoing,incoming,origins)
             }
+            val content = when (type) {
+                "journal", "summary" -> rows.summary?.let {
+                    DailySummary.parse(it.displayJournalText()).markdown(preview = type == "journal")
+                }
+                "message" -> rows.messages.firstOrNull()?.takeUnless { it.user }?.text
+                else -> null
+            }
+            val ready = if (content == null) rows else rows.copy(
+                markdown = PreparedMarkdown.prepare(content, snapshot?.markdown)
+            )
+            if (route == "journal" || route == "raw" || route == "pages") {
+                tabSnapshots[route] = TabSnapshot(day, query, showLowInfo, revision, rawRevision, ready)
+            }
+            snapshot = ready
             error = null
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = R.string.j_failed }
@@ -238,25 +272,9 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
         "summary" -> R.string.memory_daily_summary
         else -> R.string.j_search
     }
-    val cap by AmbientRecorder.state.collectAsState()
     Column(Modifier.fillMaxSize().padding(padding)) {
-        SettingsPageTitle(appText(title),actions={
-            if (type == "journal" || cap.engaged) CaptureStatusPill(cap, capture)
-            if (type == "page" && page != null) {
-                TextButton({
-                    renameTarget = page.id
-                    renameInput = page.name
-                    renameError = null
-                }, shape = AppShapes.control,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                    Text(appText(R.string.j_rename_page), style = MaterialTheme.typography.labelLarge)
-                }
-            }
-            if (type=="journal" || type=="pages" || type=="raw") {
-                IconButton({ go("search") }) { AppIcon(R.drawable.ic_search,appText(R.string.j_search)) }
-                IconButton({ go("settings") }) { AppIcon(R.drawable.ic_settings,appText(R.string.settings)) }
-            }
-        })
+        if (type == "journal" || type == "pages" || type == "raw") JournalHeader(title, capture, go)
+        else SettingsPageTitle(appText(title))
         if (type == "search" || type == "raw") {
             val hint = appText(if (type == "raw") R.string.j_raw_filter else R.string.j_search_hint)
             val focus = LocalFocusManager.current
@@ -272,23 +290,12 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 trailingIcon = {
                     if (query.isNotEmpty()) IconButton({ query = ""; inputFocus.requestFocus() }) {
                         AppIcon(R.drawable.ic_close, appText(R.string.j_close_search))
-                    } else AppIcon(R.drawable.ic_search)
+                    } else {
+                        AppIcon(R.drawable.ic_search)
+                    }
                 })
         }
-        Box(Modifier.fillMaxWidth().height(4.dp)) {
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-        if (type == "journal" && cap.error.isNotBlank()) {
-            Text(cap.error, Modifier.padding(horizontal=20.dp), color=MaterialTheme.colorScheme.error,
-                style=MaterialTheme.typography.bodySmall)
-        }
-        error?.let { message ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(appText(message), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error)
-                TextButton({ error = null; retry++ }) { Text(appText(R.string.retry_action)) }
-            }
-        }
+        JournalProgress(loading && data == null)
         if (type == "journal" || type == "raw") {
             MemoryDaySelector(day.date, today, Triple(revision,rawRevision,day.zone),
                 loadMarkers = { month ->
@@ -301,31 +308,50 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
         LaunchedEffect(listReselected) {
             listReselected.collect { state.requestScrollToItem(0) }
         }
-        var collapsed by rememberSaveable(day.date.toString()) { mutableStateOf(arrayListOf<String>()) }
-        if (data == null) return@Column
+        var collapsed by rememberSaveable(route, day.date.toString()) { mutableStateOf(arrayListOf<String>()) }
+        if (data == null) {
+            error?.let { message ->
+                Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center) {
+                    JournalMeta(appText(message))
+                    TextButton({ error = null; retry++ }) { Text(appText(R.string.retry_action)) }
+                }
+            }
+            return@Column
+        }
         val showTags = com.locusable.admh.data.settings.rememberShowAudioTags()
         val blocks = data.blocks
         val current = data.selected
-        val byParent = remember(blocks) { blocks.groupBy { it.parent } }
-        val depths = remember(blocks) { mutableMapOf<String,Int>() }
-        val roots=remember(blocks) {
-            val ids=blocks.mapTo(hashSetOf()) { it.id }
-            blocks.filter { it.parent !in ids }
-        }
-        val visible = remember(blocks,collapsed,limit) {
-            if(type=="summary") roots else if (type!="journal") blocks.take(limit) else buildList {
-                fun visit(row: JournalBlock, depth: Int) {
-                    depths[row.id]=depth
-                    add(row)
-                    if (row.id !in collapsed) byParent[row.id]?.forEach { visit(it,depth+1) }
+        val term = query.trim()
+        val matches = remember(type, data.pages, term) {
+            when {
+                type == "pages" -> data.pages
+                type != "search" || term.isEmpty() -> emptyList()
+                else -> data.pages.filter { page ->
+                    page.name.contains(term, true) || page.description.contains(term, true) ||
+                        page.aliases.any { it.contains(term, true) }
                 }
-                roots.asReversed().forEach { visit(it,0) }
             }
+        }
+        val emptySearch = matches.isEmpty() && blocks.isEmpty() && data.messages.isEmpty() && data.raw.isEmpty()
+        val visible = remember(type, blocks, collapsed, limit) {
+            when (type) {
+                "journal" -> journalTree(blocks, collapsed.toSet())
+                "summary" -> {
+                    val ids = blocks.mapTo(hashSetOf()) { it.id }
+                    blocks.filter { it.parent !in ids }.map { JournalItem(it) }
+                }
+                "block" -> journalTree(blocks, collapsed.toSet(), rootId = id)
+                else -> blocks.take(limit).map { JournalItem(it) }
+            }
+        }
+        fun toggle(id: String) {
+            collapsed = ArrayList(if (id in collapsed) collapsed - id else collapsed + id)
         }
         if (!loading && error == null) {
             val edges = remember(data, limit, chatLimit, rawLimit) {
                 buildMap<String, String> {
-                    if (type in listOf("search","page","block") && blocks.size > limit)
+                    if (type in listOf("search","page") && blocks.size > limit)
                         for (i in limit - 4 until limit) put(blocks[i].id, "block")
                     if (type == "search" && data.messages.size > chatLimit)
                         for (i in chatLimit - 4 until chatLimit) put("message/" + data.messages[i].id, "chat")
@@ -350,12 +376,30 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
             LaunchedEffect(dragging) { if (dragging) focus.clearFocus() }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            CompositionLocalProvider(com.locusable.admh.ui.components.LocalSearchQuery provides query) {
+            val notices = remember { SnackbarHostState() }
+            LaunchedEffect(error) {
+                val message = error ?: return@LaunchedEffect
+                if (notices.showSnackbar(appText(message), appText(R.string.retry_action),
+                        duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                    error = null
+                    retry++
+                }
+            }
+            CompositionLocalProvider(LocalSearchQuery provides query) {
             LazyColumn(Modifier.fillMaxSize(),state=state,contentPadding=PaddingValues(bottom=8.dp),
-                verticalArrangement = if (type == "pages" && data.pages.isEmpty()) Arrangement.Center else Arrangement.Top) {
+                verticalArrangement = if (when (type) {
+                    "pages" -> data.pages.isEmpty()
+                    "page" -> page == null
+                    "search" -> emptySearch
+                    "journal" -> blocks.isEmpty() && data.summary == null
+                    "raw", "sources" -> data.raw.isEmpty()
+                    "message" -> data.messages.isEmpty()
+                    "block" -> current == null
+                    else -> false
+                }) Arrangement.Center else Arrangement.Top) {
                 when (type) {
-                    "journal","raw" -> {
-                        if (data.summary != null) item {
+                    "journal" -> {
+                        if (data.markdown != null) item {
                             Surface({ go("summary") },Modifier.fillMaxWidth(),shape=AppShapes.container,
                                 color=MaterialTheme.colorScheme.surfaceContainerLow) {
                                 Column(Modifier.background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer,
@@ -369,110 +413,122 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                                             Icon(painterResource(R.drawable.ic_chevron),null,Modifier.size(17.dp))
                                         }
                                     }
-                                    SummaryMarkdown(data.summary, preview = true)
+                                    SummaryMarkdown(data.markdown, preview = true)
                                 }
                             }
                         }
-                        if (type=="journal" && blocks.isEmpty() && data.summary == null) item {
-                            Box(Modifier.fillParentMaxHeight(0.58f), contentAlignment = Alignment.Center) {
-                                AppEmptyState(appText(R.string.j_noentries), R.drawable.ic_notebook_text,
-                                    verticalPadding = 0.dp)
-                            }
+                        if (blocks.isEmpty() && data.summary == null) item {
+                            AppEmptyState(appText(R.string.j_noentries), R.drawable.ic_notebook_text)
                         }
                     }
                     "summary" -> item {
-                        Text(formatSummaryDate(day.date),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                        data.summary?.let { SummaryMarkdown(it, preview = false) }
-                        Caption(appText(R.string.j_related))
+                        JournalMeta(formatSummaryDate(day.date), Modifier.padding(bottom = 8.dp))
+                        data.markdown?.let { SummaryMarkdown(it, preview = false) }
+                        if (visible.isNotEmpty()) Caption(appText(R.string.j_related))
                     }
                     "pages","search" -> {
                         if (type == "search" && query.isBlank()) {
                             item { AppEmptyState(appText(R.string.j_search_empty), R.drawable.ic_search) }
                         } else {
-                            val term = query.trim()
-                            val matches = data.pages.filter { page ->
-                                page.name.contains(term,true) || page.description.contains(term,true) ||
-                                    page.aliases.any { it.contains(term,true) }
-                            }
                             if (type=="pages" && matches.isNotEmpty()) item { Caption(appText(R.string.j_recent)) }
                             if (type=="pages" && matches.isEmpty()) item { AppEmptyState(appText(R.string.j_empty), R.drawable.ic_files) }
                             if (matches.isNotEmpty() && type=="search") item { Caption(appText(R.string.j_pages)) }
                             items(matches,key={ it.id }) { p ->
-                                SettingsRow(p.name,appText(R.string.j_count,p.count),R.drawable.ic_note) { go("page/"+p.id) }
+                                val alias = p.aliases.firstOrNull { term.isNotEmpty() && it.contains(term, true) }
+                                ContentRow(p.name, summary = alias?.let { appText(R.string.j_page_aliases, it) } ?: p.description,
+                                    footer = appText(R.string.j_count, p.count)) { go("page/" + p.id) }
                             }
                             if (blocks.isNotEmpty()) item { Caption(appText(R.string.j_journal)) }
-                            if (query.isNotBlank() && matches.isEmpty() && blocks.isEmpty() && data.messages.isEmpty() && data.raw.isEmpty())
-                                item { AppEmptyState(appText(R.string.no_results)) }
+                            if (type == "search" && emptySearch)
+                                item { AppEmptyState(appText(R.string.no_results), R.drawable.ic_search) }
                         }
                     }
                     "page" -> if (page!=null) item {
-                        Text(page.name,Modifier.padding(top=8.dp),style=MaterialTheme.typography.headlineMedium)
+                        Text(page.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.headlineLarge)
                         if (page.aliases.isNotEmpty()) {
                             val separator = if (AppLanguage.locale().language == "zh") "、" else ", "
                             Text(appText(R.string.j_page_aliases, page.aliases.joinToString(separator)),
                                 Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (page.description.isNotBlank()) Text(page.description,Modifier.padding(vertical=8.dp),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (page.description.isNotBlank()) Text(page.description,Modifier.padding(vertical=8.dp),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         Caption(appText(R.string.j_count, page.count))
                     } else item { AppEmptyState(appText(R.string.j_empty_page), R.drawable.ic_files) }
                     "block" -> if (current!=null) item {
                         current.parent?.let { parent ->
-                            TextButton({ go("block/$parent") }) { Text(appText(R.string.j_parent)) }
+                            AppPill(appText(R.string.j_parent)) { go("block/$parent") }
                         }
-                        JournalRow(current,data.pages,go,true,0,null)
+                        JournalRow(JournalItem(current, children = blocks.count { it.parent == id }), data.pages, go,
+                            detail = true, collapsed = current.id in collapsed, onToggle = { toggle(current.id) })
                     }
                 }
                 if(type=="block" && current!=null) {
-                    items(visible,key={ it.id }) { child -> JournalRow(child,data.pages,go,false,1,null) }
+                    items(visible, key = { it.block.id }) { child ->
+                        JournalRow(child, data.pages, go, collapsed = child.block.id in collapsed,
+                            onToggle = { toggle(child.block.id) })
+                    }
                     item {
                         PagePills(current,data.pages,go)
-                        if (data.raw.isNotEmpty()) SettingsRow(appText(R.string.j_raw),data.raw.first().text.take(100),R.drawable.ic_text_quote) {
-                            go("sources/"+current.id)
-                        }
                         for ((label,links) in listOf(R.string.j_refs to data.outgoing,R.string.j_backlinks to data.incoming)) {
                             if (links.isNotEmpty()) Caption(appText(label))
                             links.forEach { (key,name) ->
-                                TextButton({ go("block/$key") }, shape = AppShapes.control) { Text(name.displayJournalText()) }
+                                ContentRow(name.displayJournalText()) { go("block/$key") }
                             }
+                        }
+                        if (data.raw.isNotEmpty()) ContentRow(appText(R.string.j_raw),
+                            summary = data.raw.first().text, footer = appText(R.string.j_transcript_count, data.raw.size)) {
+                            go("sources/" + current.id)
                         }
                     }
                 }
                 if (type == "raw" && data.raw.isEmpty())
-                    item { AppEmptyState(appText(if (query.isBlank()) R.string.j_no_raw else R.string.no_results)) }
-                if ((type == "sources" && data.raw.isEmpty()) || (type == "block" && current == null))
+                    item { AppEmptyState(appText(if (query.isBlank()) R.string.j_no_raw else R.string.no_results), R.drawable.ic_text_quote) }
+                if ((type == "message" && data.messages.isEmpty()) || (type == "sources" && data.raw.isEmpty()) || (type == "block" && current == null))
                     item { AppEmptyState(appText(R.string.no_results)) }
-                if(type!="block") items(visible, key = { it.id }) { block ->
-                    val toggle: (() -> Unit)? = if (type=="journal" && byParent.containsKey(block.id)) ({
-                        collapsed=ArrayList(if (block.id in collapsed) collapsed-block.id else collapsed+block.id)
-                    }) else null
-                    val depth=depths[block.id] ?: 0
+                if (type != "block") items(visible, key = { it.block.id }) { entry ->
+                    val block = entry.block
                     if(type=="summary" || type=="page" || type=="search") {
-                        SettingsRow(block.title.displayJournalText(),if(type=="summary") formatClock(block.at) else formatDayTime(block.at),
-                            when(type) { "page" -> R.drawable.ic_corner_down_right; "search" -> R.drawable.ic_notebook_text; else -> R.drawable.ic_clock_3 }) { go("block/"+block.id) }
+                        val detail = remember(block, query, data.pages) {
+                            val fields = listOf(block.body.displayJournalText(), (block.value + " " + block.unit).trim())
+                            if (term.isEmpty()) fields.firstOrNull { it.isNotEmpty() }.orEmpty()
+                            else fields.firstOrNull { it.contains(term, true) }
+                                ?: data.pages.asSequence().filter { it.id in block.pages }
+                                    .flatMap { listOf(it.name) + it.aliases }.firstOrNull { it.contains(term, true) }
+                                ?: fields.first()
+                        }
+                        ContentRow(block.title.displayJournalText(),
+                            time = if (type == "summary") formatClock(block.at) else formatDayTime(block.at, dot = true),
+                            summary = detail) { go("block/" + block.id) }
                     } else {
-                        JournalRow(block,data.pages,go,false,depth,toggle,
-                            collapsed = block.id in collapsed || (depth == 0 && toggle == null),
-                            timeline = type == "journal")
+                        JournalRow(entry, data.pages, go, collapsed = block.id in collapsed,
+                            onToggle = { toggle(block.id) })
                     }
                 }
                 if (type == "search" && data.messages.isNotEmpty()) {
                     item { Caption(appText(R.string.j_chat)) }
                     items(data.messages.take(chatLimit), key = { "message/" + it.id }) { message ->
-                        SettingsRow(message.text, formatDayTime(message.at), R.drawable.ic_chat,
-                            maxLines = 2) { go("message/" + message.id) }
+                        val preview = remember(message, query) { previewText(message.text, query, markdown = !message.user) }
+                        ContentRow(preview, time = formatDayTime(message.at, dot = true)) { go("message/" + message.id) }
                     }
                 }
                 if(type=="search" && data.raw.isNotEmpty()) item { Caption(appText(R.string.j_raw)) }
                 if(type!="block") items(if (type=="sources") data.raw else data.raw.take(rawLimit), key = { "raw/" + it.id }) { segment ->
                     val links = data.origins[segment.id].orEmpty()
-                    val link = if (links.size != 1 || type == "sources") Modifier else Modifier.rowClick(label = appText(R.string.j_open_entry)) {
+                    val singleLink = links.size == 1 && type != "sources"
+                    val link = if (!singleLink) Modifier else Modifier.rowClick(label = appText(R.string.j_open_entry)) {
                         go("block/" + links.single().first)
                     }
-                    Column(Modifier.fillMaxWidth().then(link).padding(bottom = 8.dp)) {
+                    Column(Modifier.fillMaxWidth().then(link).padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         val isSelf = segment.speakerIsSelf && segment.speaker.status == "matched"
                         val time = if (type == "raw" || type == "sources") formatClock(segment.startedAt) else formatDayTime(segment.startedAt)
-                        Caption(if (isSelf) time + "  " + appText(R.string.speaker_me) else time)
+                        val caption = if (isSelf) time + "  " + appText(R.string.speaker_me) else time
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            JournalMeta(if (type == "raw" && isLowInformationTranscript(segment.text))
+                                caption + "  ·  " + appText(R.string.j_low_info_tag) else caption, Modifier.weight(1f))
+                            if (singleLink) Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         AudioTaggedTranscript(com.locusable.admh.ui.components.searchHighlight(segment.text),segment.audioTags.takeIf { showTags })
                         if (links.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             links.forEach { (key, name) ->
@@ -483,65 +539,30 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 }
                 if (type == "message") items(data.messages) { message ->
                     var open by rememberSaveable(message.id) { mutableStateOf(false) }
-                    Caption(formatDayTime(message.at, dot = true))
-                    if (message.steps.isNotEmpty()) ExecutionDetails(message.steps, open) { open = !open }
-                    com.locusable.admh.ui.assistant.ConversationMessageText(message.text, message.user, highlightVocabulary = true)
+                    ChatMessage(message, data.markdown, open, detail = true) { open = !open }
                 }
             }
             }
+            SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
         }
-    }
-    if (renameTarget != null && page != null && page.id == renameTarget) {
-        val trimmed = renameInput.trim()
-        val valid = trimmed.length in 1..80 && trimmed.none { it == '[' || it == ']' || it.isISOControl() } &&
-            trimmed != page.name
-        val merging = (data?.pages ?: emptyList()).any { candidate ->
-            candidate.id != page.id && (candidate.name.equals(trimmed, true) ||
-                candidate.aliases.any { it.equals(trimmed, true) })
-        }
-        AppDialog(
-            title = appText(R.string.j_rename_page),
-            onDismissRequest = { if (!renameBusy) { renameTarget = null; renameError = null } },
-            dismissible = !renameBusy,
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppTextField(renameInput, { renameInput = it.take(80); renameError = null },
-                        Modifier.fillMaxWidth(), enabled = !renameBusy, singleLine = true,
-                        placeholder = { Text(appText(R.string.j_page_name_hint)) })
-                    Text(appText(if (merging) R.string.j_rename_merge_hint else R.string.j_rename_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    renameError?.let { Text(appText(it), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            dismissButton = {
-                TextButton({ renameTarget = null; renameError = null }, enabled = !renameBusy) {
-                    Text(appText(R.string.cancel))
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    renameBusy = true
-                    renameError = null
-                    scope.launch {
-                        try {
-                            val target = JournalStore.renamePage(context, page.id, trimmed)
-                            renameTarget = null
-                            if (target != page.id) replace("page/$target")
-                        } catch (e: CancellationException) { throw e }
-                        catch (_: IllegalArgumentException) { renameError = R.string.j_rename_invalid }
-                        catch (_: Exception) { renameError = R.string.save_failed }
-                        finally { renameBusy = false }
-                    }
-                }, enabled = valid && !renameBusy) { Text(appText(R.string.save)) }
-            }
-        )
     }
 }
 
 @Composable
-internal fun CaptureStatusPill(cap: CaptureState, capture: (Boolean) -> Unit) {
+internal fun JournalHeader(title: Int, capture: (Boolean) -> Unit, go: (String) -> Unit) {
+    val cap by AmbientRecorder.state.collectAsState()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 290.dp || maxWidth.value / LocalDensity.current.fontScale < 245f
+        SettingsPageTitle(appText(title), actions = {
+            CaptureStatusPill(cap, capture, compact)
+            IconButton({ go("search") }) { AppIcon(R.drawable.ic_search, appText(R.string.j_search)) }
+            IconButton({ go("settings") }) { AppIcon(R.drawable.ic_settings, appText(R.string.settings)) }
+        })
+    }
+}
+
+@Composable
+internal fun CaptureStatusPill(cap: CaptureState, capture: (Boolean) -> Unit, compact: Boolean = false) {
     val label = when (cap.phase) {
         CapturePhase.Off -> R.string.j_paused
         CapturePhase.Starting -> R.string.j_starting
@@ -550,31 +571,37 @@ internal fun CaptureStatusPill(cap: CaptureState, capture: (Boolean) -> Unit) {
         CapturePhase.Stopping -> R.string.j_stopping
     }
     val busy = cap.phase == CapturePhase.Starting || cap.stopping
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < 0.5f
     Surface(onClick = { capture(!cap.engaged) }, enabled = !busy,
-        shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = if (compact) Modifier.semantics { stateDescription = appText(label) } else Modifier,
+        shape = RoundedCornerShape(24.dp),
+        color = when {
+            !cap.recording -> colors.surfaceContainerLow
+            dark -> Color(0xFF20332E)
+            else -> Color(0xFFEAF4EF)
+        },
         contentColor = when {
-            !cap.recording -> MaterialTheme.colorScheme.onSurfaceVariant
-            MaterialTheme.colorScheme.surface.luminance() < 0.5f -> Color(0xFF92DDBF)
+            !cap.recording -> colors.onSurfaceVariant
+            dark -> Color(0xFF96DBBF)
             else -> Color(0xFF20745D)
         }) {
-        Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 12.dp, vertical = 5.dp),
+        Row(Modifier.widthIn(max = 148.dp).heightIn(min = 32.dp).padding(horizontal = 12.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             else Icon(painterResource(if (cap.engaged) R.drawable.ic_pause else R.drawable.ic_mic),
                 appText(if (cap.engaged) R.string.j_stop_record else R.string.start_recording),
                 Modifier.size(16.dp))
-            Text(appText(label), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            if (!compact) Text(appText(label), style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
-private fun SummaryMarkdown(text: String, preview: Boolean) {
-    val markdown = remember(text, preview) {
-        DailySummary.parse(text.displayJournalText()).markdown(preview)
-    }
-    ConversationMessageText(markdown, fromUser = false,
+private fun SummaryMarkdown(markdown: PreparedMarkdown, preview: Boolean) {
+    ConversationMessageText(markdown.content, fromUser = false, prepared = markdown,
         style = if (preview) MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp)
             else MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp),
         compact = preview, journalSummary = true, textColor = MaterialTheme.colorScheme.onSurface)

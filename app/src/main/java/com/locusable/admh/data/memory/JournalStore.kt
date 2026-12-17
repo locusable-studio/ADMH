@@ -84,6 +84,7 @@ internal fun SQLiteDatabase.createJournal() {
     execSQL("CREATE INDEX block_time ON block(occurred_at,id)")
     execSQL("CREATE INDEX block_parent ON block(parent_id,occurred_at)")
     execSQL("CREATE INDEX block_kind ON block(kind,occurred_at,id)")
+    createEventReview()
     execSQL("""CREATE TABLE block_page(block_id TEXT NOT NULL REFERENCES block(id) ON DELETE CASCADE,
         page_id TEXT NOT NULL REFERENCES page(id) ON DELETE CASCADE,origin TEXT NOT NULL,PRIMARY KEY(block_id,page_id))""")
     execSQL("CREATE INDEX page_blocks ON block_page(page_id,block_id)")
@@ -93,12 +94,13 @@ internal fun SQLiteDatabase.createJournal() {
     execSQL("""CREATE TABLE journal_pending(memory_id TEXT PRIMARY KEY NOT NULL REFERENCES ambient_memory(id)
         ON DELETE CASCADE,started_at INTEGER NOT NULL)""")
     execSQL("CREATE INDEX journal_pending_time ON journal_pending(started_at,memory_id)")
-    execSQL("""CREATE TRIGGER journal_capture AFTER INSERT ON ambient_memory BEGIN
+    execSQL("""CREATE TRIGGER journal_capture AFTER INSERT ON ambient_memory WHEN NEW.low_info=0 BEGIN
         INSERT INTO journal_pending VALUES(NEW.id,NEW.started_at);
     END""")
     execSQL("CREATE TABLE journal_summary(day_start INTEGER PRIMARY KEY,day_end INTEGER NOT NULL,content TEXT NOT NULL)")
     execSQL("CREATE TABLE journal_dirty(occurred_at INTEGER PRIMARY KEY)")
     createSummaryTriggers()
+    createTaskCheckpoints()
     execSQL("""CREATE TABLE journal_chat(id INTEGER PRIMARY KEY AUTOINCREMENT,user INTEGER NOT NULL,
         content TEXT NOT NULL,links TEXT NOT NULL,steps TEXT NOT NULL,created_at INTEGER NOT NULL)""")
 }
@@ -109,15 +111,47 @@ internal fun SQLiteDatabase.createPageAliases() {
     execSQL("CREATE INDEX IF NOT EXISTS page_alias_page ON page_alias(page_id)")
 }
 
+internal fun SQLiteDatabase.migrateLowInformationTranscripts() {
+    val hasLowInfo = rawQuery("PRAGMA table_info(ambient_memory)", null).use { columns ->
+        val name = columns.getColumnIndexOrThrow("name")
+        generateSequence { if (columns.moveToNext()) columns.getString(name) else null }.any { it == "low_info" }
+    }
+    if (!hasLowInfo) execSQL("ALTER TABLE ambient_memory ADD COLUMN low_info INTEGER NOT NULL DEFAULT 0")
+    val rows = buildList {
+        rawQuery("SELECT id,text FROM ambient_memory", null).use { cursor ->
+            while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getString(1))
+        }
+    }
+    for ((id, text) in rows) {
+        execSQL("UPDATE ambient_memory SET low_info=? WHERE id=?", arrayOf<Any>(
+            if (com.locusable.admh.domain.text.isLowInformationTranscript(text)) 1 else 0, id))
+    }
+    execSQL("DROP TRIGGER IF EXISTS journal_capture")
+    execSQL("""CREATE TRIGGER journal_capture AFTER INSERT ON ambient_memory WHEN NEW.low_info=0 BEGIN
+        INSERT INTO journal_pending VALUES(NEW.id,NEW.started_at);
+    END""")
+    restoreLinkedLowInformation()
+    execSQL("DELETE FROM journal_pending WHERE memory_id IN (SELECT id FROM ambient_memory WHERE low_info=1)")
+}
+
+internal fun SQLiteDatabase.restoreLinkedLowInformation() {
+    execSQL("UPDATE ambient_memory SET low_info=0 WHERE id IN (SELECT memory_id FROM block_source)")
+}
+
 private fun SQLiteDatabase.createSummaryTriggers() {
     execSQL("""CREATE TRIGGER block_summary_INSERT AFTER INSERT ON block
         WHEN NOT EXISTS (SELECT 1 FROM journal_summary WHERE day_start<=NEW.occurred_at AND day_end>NEW.occurred_at)
         BEGIN
             INSERT OR IGNORE INTO journal_dirty VALUES(NEW.occurred_at);
         END""")
-    execSQL("""CREATE TRIGGER block_summary_UPDATE AFTER UPDATE OF title,body,kind,value,unit ON block BEGIN
-        DELETE FROM journal_summary WHERE day_start<=OLD.occurred_at AND day_end>OLD.occurred_at;
-    END""")
+}
+
+internal fun SQLiteDatabase.createTaskCheckpoints() {
+    execSQL("CREATE INDEX IF NOT EXISTS event_review_due ON event_review(last_at,first_at,root_id)")
+    execSQL("DROP TRIGGER IF EXISTS block_summary_UPDATE")
+    execSQL("""CREATE TABLE IF NOT EXISTS journal_checkpoint(
+        fingerprint TEXT PRIMARY KEY NOT NULL, created_at INTEGER NOT NULL, result TEXT NOT NULL)""")
+    execSQL("CREATE INDEX IF NOT EXISTS checkpoint_time ON journal_checkpoint(created_at)")
 }
 
 internal fun SQLiteDatabase.upgradeDailySummary(now: java.time.ZonedDateTime) {
@@ -140,7 +174,7 @@ internal object JournalStore {
         val from = start.atStartOfDay(zone).toInstant().toEpochMilli().toString()
         val until = end.atStartOfDay(zone).toInstant().toEpochMilli().toString()
         return db.rawQuery("""SELECT occurred_at,0 FROM block WHERE occurred_at>=? AND occurred_at<?
-            UNION ALL SELECT started_at,0 FROM ambient_memory WHERE started_at>=? AND started_at<?
+            UNION ALL SELECT started_at,0 FROM ambient_memory WHERE started_at>=? AND started_at<? AND low_info=0
             UNION ALL SELECT day_start,1 FROM journal_summary WHERE day_start>=? AND day_start<?
             AND NOT EXISTS (SELECT 1 FROM journal_dirty WHERE occurred_at=day_start)""",
             arrayOf(from,until,from,until,from,until)).use { rows ->
@@ -176,11 +210,20 @@ internal object JournalStore {
 
     fun blocks(db: SQLiteDatabase, start: Long = 0, end: Long = Long.MAX_VALUE, page: String? = null,
         query: String = "", id: String? = null, parent: String? = null,
-        limit: Int = 101, offset: Int = 0, ascending: Boolean = false, recordedOnly: Boolean = false): List<JournalBlock> {
+        limit: Int = 101, offset: Int = 0, ascending: Boolean = false, recordedOnly: Boolean = false,
+        descendantOf: String? = null): List<JournalBlock> {
         val args = mutableListOf(start.toString(),end.toString())
         val filter = buildString {
             if (recordedOnly) append(" AND EXISTS (SELECT 1 FROM block_source s WHERE s.block_id=b.id)")
             if (parent != null) { append(" AND b.parent_id=?"); args.add(parent) }
+            if (descendantOf != null) {
+                append(""" AND b.id IN (WITH RECURSIVE topics(id) AS (
+                    SELECT id FROM block WHERE parent_id=?
+                    UNION SELECT child.id FROM block child JOIN topics ON child.parent_id=topics.id
+                ) SELECT id FROM topics WHERE id<>?)""")
+                args.add(descendantOf)
+                args.add(descendantOf)
+            }
             if (page != null) {
                 append(" AND b.id IN (SELECT block_id FROM block_page WHERE page_id=? AND origin!='excluded')")
                 args.add(page)
@@ -219,7 +262,7 @@ internal object JournalStore {
 
     fun pending(db: SQLiteDatabase, cutoff: Long, limit: Int): List<MemorySegment> = db.rawQuery("""
         SELECT p.memory_id FROM journal_pending p JOIN ambient_memory m ON m.id=p.memory_id
-        WHERE p.started_at<=? AND m.ended_at<=? ORDER BY p.started_at,p.memory_id LIMIT ?""",
+        WHERE p.started_at<=? AND m.ended_at<=? AND m.low_info=0 ORDER BY p.started_at,p.memory_id LIMIT ?""",
         arrayOf(cutoff.toString(),cutoff.toString(),limit.toString())).use {
         val zone = ZoneId.systemDefault()
         buildList<MemorySegment> {
@@ -256,6 +299,7 @@ internal object JournalStore {
                 if (draft.kind != "todo") put("done",0)
             }
             check(update("block",values,"id=? AND revision=?",arrayOf(id,old.revision.toString())) == 1)
+            if (!automatic) invalidateSummary(old.at)
             if (!automatic) execSQL("DELETE FROM block_page WHERE block_id=? AND origin IN ('name','inline')",arrayOf(id))
         }
         val text = listOf(title,body,value,unit).joinToString(" ")
@@ -269,7 +313,8 @@ internal object JournalStore {
         for (page in draft.pages) execSQL("INSERT OR REPLACE INTO block_page VALUES(?,?,?)",
             arrayOf(id,page,"agent"))
         if (!automatic) execSQL("INSERT OR IGNORE INTO block_page SELECT ?,id,'name' FROM page WHERE instr(lower(?),lower(name))>0",arrayOf(id,text))
-        for (source in draft.sources) execSQL("INSERT INTO block_source VALUES(?,?)",arrayOf(id,source))
+        for (source in draft.sources) execSQL("INSERT OR IGNORE INTO block_source VALUES(?,?)",arrayOf(id,source))
+        execSQL("UPDATE ambient_memory SET low_info=0 WHERE id IN (SELECT memory_id FROM block_source WHERE block_id=?)",arrayOf(id))
         id
     }
 
@@ -278,8 +323,12 @@ internal object JournalStore {
 
     private fun SQLiteDatabase.deleteEntry(old: JournalBlock) {
         check(delete("block","id=? AND revision=?",arrayOf(old.id,old.revision.toString()))==1)
-        execSQL("DELETE FROM journal_summary WHERE day_start<=? AND day_end>?",arrayOf(old.at,old.at))
-        execSQL("INSERT OR IGNORE INTO journal_dirty VALUES(?)", arrayOf(old.at))
+        invalidateSummary(old.at)
+    }
+
+    private fun SQLiteDatabase.invalidateSummary(at: Long) {
+        execSQL("DELETE FROM journal_summary WHERE day_start<=? AND day_end>?",arrayOf(at,at))
+        execSQL("INSERT OR IGNORE INTO journal_dirty VALUES(?)", arrayOf(at))
     }
 
     suspend fun applyChanges(context: Context, changes: List<JournalChange>) = write(context) {
@@ -403,7 +452,10 @@ internal object JournalStore {
         for ((id, text) in memories) {
             val next = renamed(text)
             if (next != text) {
-                execSQL("UPDATE ambient_memory SET text=? WHERE id=?", arrayOf<Any>(next, id))
+                val lowInfo = if (com.locusable.admh.domain.text.isLowInformationTranscript(next)) 1 else 0
+                execSQL("UPDATE ambient_memory SET text=?,low_info=? WHERE id=?", arrayOf<Any>(next, lowInfo, id))
+                execSQL("UPDATE ambient_memory SET low_info=0 WHERE id IN (SELECT memory_id FROM block_source WHERE memory_id=?)", arrayOf(id))
+                if (lowInfo == 1) execSQL("DELETE FROM journal_pending WHERE memory_id=?", arrayOf(id))
                 delete("memory_vector", "memory_id=?", arrayOf(id))
                 memoryChanged = true
             }
@@ -475,6 +527,9 @@ internal object JournalStore {
                 current.speaker.id == row.speaker.id && current.speakerIsSelf == row.speakerIsSelf)
             check(delete("journal_pending","memory_id=?",arrayOf(row.id)) == 1)
         }
+        for (root in drafts.mapNotNull { it.existingRoot }.distinctBy { it.id }) {
+            check(blocks(this, id = root.id).singleOrNull() == root)
+        }
         val ids = mutableListOf<String>()
         for (draft in drafts) {
             val evidence = draft.sources.map { sources.getValue(it) }
@@ -482,6 +537,7 @@ internal object JournalStore {
             val parent = if (draft.parentIndex < 0) draft.existingRoot?.id else ids[draft.parentIndex]
             val blockId = put(this, draft.mergeInto, at, draft.forCommit(), parent, true)
             ids.add(blockId)
+            queueReview(blockId, evidence, rows)
             for (candidate in draft.newPages) {
                 val name = candidate.trim()
                 if (name.length !in 1..80 || name.any { it == '[' || it == ']' || it.isISOControl() }) continue
@@ -518,9 +574,12 @@ internal object JournalStore {
     }
 
     suspend fun summary(context: Context, day: MemoryDay, snapshot: List<JournalBlock>, text: String) = write(context) {
-        val current = blocks(this,day.start,day.end,limit=Int.MAX_VALUE,ascending=true)
+        val boundary = day.summaryTime.toInstant().toEpochMilli()
+        if (rawQuery("SELECT 1 FROM journal_pending WHERE started_at>=? AND started_at<? LIMIT 1",
+                arrayOf(day.start.toString(),boundary.toString())).use { it.moveToFirst() }) return@write false
+        val current = blocks(this,day.start,boundary,limit=Int.MAX_VALUE,ascending=true)
         val revisions = current.associate { it.id to it.revision }
-        if (snapshot.any { revisions[it.id] != it.revision }) return@write false
+        if (current.size != snapshot.size || snapshot.any { revisions[it.id] != it.revision }) return@write false
         execSQL("INSERT OR REPLACE INTO journal_summary VALUES(?,?,?)",arrayOf<Any>(day.start,day.end,canonicalPageText(text)))
         execSQL("DELETE FROM journal_dirty WHERE occurred_at>=? AND occurred_at<?",arrayOf(day.start,day.end))
         true

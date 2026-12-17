@@ -187,4 +187,14 @@
     <string name="token_usage_other">其他</string>
     <string name="token_usage_empty">这段时间暂无用量记录。</string>
     <string name="token_usage_error">无法读取 Token 用量。</string>
+    <string name="filter_low_information">低信息过滤</string>
+    <string name="filter_low_information_hint">在原文中隐藏 Yeah、嗯等低信息转写；整理时仍会跳过它们。</string>
+    <string name="settings_section_recording">录音与原文</string>
+    <string name="settings_section_assistant">整理与对话</string>
+    <string name="settings_section_appearance">外观与语言</string>
+    <string name="settings_section_data">数据与支持</string>
+    <string name="theme_mode_hint">跟随系统会随手机外观自动切换。</string>
+    <string name="appearance_colors">配色</string>
+    <string name="dynamic_colors_hint">跟随壁纸和系统主题，调整按钮与强调色。</string>
+    <string name="settings_section_language">语言与地区</string>
 </resources>

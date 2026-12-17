@@ -60,6 +60,15 @@ internal fun LocalModelContent(
                                 modifier = Modifier.fillMaxWidth())
                         }
                     }
+                    error != null && !ready && LocalSetupError.current != null -> {
+                        val showError = checkNotNull(LocalSetupError.current)
+                        Row(Modifier.fillMaxSize().rowClick(label = appText(R.string.j_model_error)) { showError(error) }
+                            .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+                            Text(error, Modifier.weight(1f), style = supporting, color = colors.error,
+                                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp), tint = colors.error)
+                        }
+                    }
                     error != null && !ready -> Text(error, Modifier.verticalScroll(rememberScrollState())
                         .semantics { liveRegion = LiveRegionMode.Polite }, style = supporting, color = colors.error)
                     else -> Column(Modifier.verticalScroll(rememberScrollState())) {

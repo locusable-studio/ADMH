@@ -3,10 +3,15 @@ package com.locusable.admh.ui.settings
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.appText
+import com.locusable.admh.ui.components.AppSupportingText
+import com.locusable.admh.ui.components.Caption
 import com.locusable.admh.speech.SpeechModelStore
 import com.locusable.admh.ui.settings.SettingsDestination.*
 import com.locusable.admh.ui.theme.ThemePreference
@@ -38,16 +43,20 @@ internal fun SettingsContent(
             when (destination) {
                 PERMISSIONS -> SetupPermissionsPage()
                 APPEARANCE -> {
-                    com.locusable.admh.ui.components.Caption(appText(R.string.theme_mode))
-                    SettingsGroup {
-                        ThemeModeSetting()
-                        if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    Caption(appText(R.string.theme_mode))
+                    ThemeModeSetting()
+                    AppSupportingText(appText(R.string.theme_mode_hint),
+                        Modifier.padding(start = 4.dp, top = 6.dp))
+                    if (android.os.Build.VERSION.SDK_INT >= 31) {
+                        Caption(appText(R.string.appearance_colors))
+                        SettingsGroup {
                             val dynamic by ThemePreference.state(context).collectAsState()
-                            OptionSwitch(appText(R.string.dynamic_colors), "", dynamic) {
+                            OptionSwitch(appText(R.string.dynamic_colors), appText(R.string.dynamic_colors_hint), dynamic) {
                                 ThemePreference.setDynamic(context, it)
                             }
                         }
                     }
+                    Caption(appText(R.string.settings_section_language))
                     SettingsGroup { LanguageSetting() }
                 }
                 MODELS -> {
@@ -82,22 +91,28 @@ internal fun SettingsContent(
         else -> SettingsPage(appText(R.string.settings), padding, settingsScroll) {
             var preferences by remember { mutableStateOf(false) }
             if (preferences) ConversationMemoryDialog { preferences=false }
-            com.locusable.admh.ui.components.Caption(appText(R.string.j_common))
+            Caption(appText(R.string.settings_section_recording))
             SettingsGroup {
-                for (destination in listOf(PERMISSIONS,APPEARANCE,VOCABULARY,VOICEPRINTS)) {
-                    SettingsDestinationRow(destination) { onPage(destination.route) }
-                }
+                LowInformationFilterSetting()
+                CaptureOptions()
+                AudioTagSetting()
+                SettingsDestinationRow(PERMISSIONS) { onPage(PERMISSIONS.route) }
+                SettingsDestinationRow(VOICEPRINTS) { onPage(VOICEPRINTS.route) }
             }
-            com.locusable.admh.ui.components.Caption(appText(R.string.j_recording_settings))
-            SettingsGroup { CaptureOptions() }
-            com.locusable.admh.ui.components.Caption(appText(R.string.j_assistant))
+            Caption(appText(R.string.settings_section_assistant))
             SettingsGroup {
                 SettingsRow(appText(R.string.long_term_memory),icon=R.drawable.ic_sliders_horizontal) { preferences=true }
                 for (destination in listOf(MODELS,TOKEN_USAGE)) {
                     SettingsDestinationRow(destination) { onPage(destination.route) }
                 }
+                ChatHapticsSetting()
             }
-            UsagePreferences()
+            Caption(appText(R.string.settings_section_appearance))
+            SettingsGroup {
+                SettingsDestinationRow(APPEARANCE) { onPage(APPEARANCE.route) }
+                SettingsDestinationRow(VOCABULARY) { onPage(VOCABULARY.route) }
+            }
+            Caption(appText(R.string.settings_section_data))
             SettingsGroup {
                 SettingsRow(appText(R.string.j_danger),icon=R.drawable.ic_shield_alert) { onPage("danger") }
                 val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName }

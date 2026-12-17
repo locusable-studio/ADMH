@@ -187,4 +187,14 @@
     <string name="token_usage_other">Other</string>
     <string name="token_usage_empty">No usage recorded for this period.</string>
     <string name="token_usage_error">Could not load token usage.</string>
+    <string name="filter_low_information">Filter low-information speech</string>
+    <string name="filter_low_information_hint">Hide low-information transcripts such as “yeah” and “mm” in Transcripts. Organizing will still skip them.</string>
+    <string name="settings_section_recording">Recording &amp; transcripts</string>
+    <string name="settings_section_assistant">Organizing &amp; chat</string>
+    <string name="settings_section_appearance">Appearance &amp; language</string>
+    <string name="settings_section_data">Data &amp; support</string>
+    <string name="theme_mode_hint">Auto follows your phone’s appearance.</string>
+    <string name="appearance_colors">Colors</string>
+    <string name="dynamic_colors_hint">Use colors from your wallpaper and system theme for buttons and accents.</string>
+    <string name="settings_section_language">Language &amp; region</string>
 </resources>

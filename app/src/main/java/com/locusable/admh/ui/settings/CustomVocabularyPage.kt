@@ -8,7 +8,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -19,12 +18,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -43,14 +40,8 @@ internal fun CustomVocabularyPage(padding: PaddingValues) {
     var highlight by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(padding)) {
         SettingsPageTitle(appText(R.string.vocabulary_settings))
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf(R.string.custom_vocabulary, R.string.highlight_vocabulary).forEachIndexed { index, label ->
-                SegmentedButton(selected = highlight == (index == 1), onClick = { highlight = index == 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index, 2), icon = {}) {
-                    Text(appText(label))
-                }
-            }
-        }
+        AppSectionTabs(listOf(appText(R.string.custom_vocabulary), appText(R.string.highlight_vocabulary)),
+            if (highlight) 1 else 0) { highlight = it == 1 }
         rememberSaveableStateHolder().SaveableStateProvider(highlight) { VocabularyTerms(highlight) }
     }
 }
@@ -206,8 +197,8 @@ private fun HighlightColorPicker(selectedColor: String, enabled: Boolean, darkTh
             val label = appText(option.label)
             val color = option.color(darkTheme)
             Box(
-                Modifier.weight(1f).height(48.dp).clip(CircleShape)
-                    .selectable(selected, enabled = enabled, role = Role.RadioButton) { onSelect(option.name) }
+                Modifier.weight(1f).height(48.dp)
+                    .choiceFeedback(selected, enabled) { if (!selected) onSelect(option.name) }
                     .semantics { contentDescription = label },
                 contentAlignment = Alignment.Center,
             ) {

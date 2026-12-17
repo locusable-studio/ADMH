@@ -32,6 +32,8 @@ internal class ConversationTime(val now: ZonedDateTime) {
 
     private var activeRange: Pair<Long, Long>? = null
 
+    fun scopeKey() = activeRange.toString()
+
     fun bounds(args: JSONObject): Pair<Long, Long> {
         if (listOf("time_scope", "count", "date", "end_date").none(args::has)) {
             activeRange?.let { return it }
@@ -107,7 +109,7 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
                 }
                 JSONObject().put("query_range",time.describe(range))
                     .put("journal",counts("SELECT count(*),max(occurred_at) FROM block WHERE occurred_at>=? AND occurred_at<?"))
-                    .put("sources",counts("SELECT count(*),max(started_at) FROM ambient_memory WHERE started_at>=? AND started_at<?"))
+                    .put("sources",counts("SELECT count(*),max(started_at) FROM ambient_memory WHERE started_at>=? AND started_at<? AND low_info=0"))
             }
         },
         "read_journal" to ToolDefinition(JsonSchema.obj("id" to requiredId(),"offset" to offset(), required=listOf("id")),

@@ -67,12 +67,16 @@ internal fun EmbeddingOptions() {
 
 @Composable
 internal fun OptionSwitch(title: String, description: String, checked: Boolean, enabled: Boolean = true,
-    colors: SwitchColors = SwitchDefaults.colors(), onChange: (Boolean) -> Unit,
+    onChange: (Boolean) -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val shape = settingsItemShape()
-    Row(Modifier.fillMaxWidth().settingsItemBackground(shape).rowFeedback(source, shape)
-        .toggleable(value = checked, interactionSource = source, indication = null, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Row(Modifier.fillMaxWidth().settingsItemBackground(shape).rowFeedback(source)
+        .toggleable(value = checked, interactionSource = source, indication = null, enabled = enabled, role = Role.Switch) {
+            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+            onChange(it)
+        }
         .heightIn(min = 56.dp).padding(horizontal = settingsItemInset(), vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -80,7 +84,7 @@ internal fun OptionSwitch(title: String, description: String, checked: Boolean, 
             if (description.isNotEmpty()) com.locusable.admh.ui.components.AppSupportingText(description)
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled, colors = colors, modifier = Modifier.scale(0.83f))
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.scale(0.83f))
     }
 }
 

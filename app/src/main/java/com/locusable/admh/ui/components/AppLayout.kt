@@ -21,7 +21,7 @@ internal fun AppPanel(modifier: Modifier = Modifier, content: @Composable Column
 
 @Composable
 internal fun AppPill(text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled, shape = AppShapes.control, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+    TextButton(onClick = onClick, enabled = enabled, shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         colors = ButtonDefaults.textButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             contentColor = MaterialTheme.colorScheme.onSurface)) {
         Text(text, style = MaterialTheme.typography.labelLarge)

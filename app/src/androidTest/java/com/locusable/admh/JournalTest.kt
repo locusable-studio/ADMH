@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.locusable.admh.application.memory.JournalAgent
+import com.locusable.admh.application.memory.EventReview
 import com.locusable.admh.data.RecordingDatabase
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.domain.memory.MemorySegment
@@ -134,8 +135,9 @@ class JournalTest {
         val page = fixturePage(context, "旧项目", "旧项目的说明")
         val source = MemorySegment("rename-source", "session", 5000, 5100, "旧项目今天有新进展")
         MemoryStore.save(context, source)
-        val first = JournalStore.saveBlock(context, null, 5000,
-            EntryDraft("讨论旧项目", "旧项目的结论", pages = setOf(page), sources = setOf(source.id)), null)
+        JournalStore.commit(context, listOf(source), listOf(
+            EntryDraft("讨论旧项目", "旧项目的结论", pages = setOf(page), sources = setOf(source.id))))
+        val first = JournalStore.blocks(db).single().id
         val day = com.locusable.admh.domain.memory.MemoryDay(java.time.LocalDate.ofEpochDay(0), java.time.ZoneOffset.UTC)
         assertTrue(JournalStore.summary(context, day, JournalStore.blocks(db), "旧项目摘要"))
         JournalStore.message(context, true, "旧项目呢")
@@ -187,6 +189,19 @@ class JournalTest {
         assertEquals(blocks.toSet(), JournalStore.blocks(db, page = first).map { it.id }.toSet())
         assertEquals(listOf("合并记录：合并记录"), JournalStore.blocks(db, id = blocks.first()).map { it.title })
         assertEquals("合并和合并和合并", MemoryStore.read(db, source.id)?.text)
+    }
+
+    @Test fun lowInformationTranscriptsStayInRawButLeavePendingAndSearch() = runBlocking {
+        val db = RecordingDatabase.get(context).writableDatabase
+        for ((index, text) in listOf("Yeah.", "嗯。", "あ。").withIndex()) {
+            MemoryStore.save(context, MemorySegment("noise-$index", "s", 1000L + index, 1100L + index, text))
+        }
+        val useful = MemorySegment("useful-fragment", "s", 2000, 2100, "就20分")
+        MemoryStore.save(context, useful)
+        assertEquals(setOf(useful.id), JournalStore.pending(db, 3000, 10).map { it.id }.toSet())
+        assertEquals("Yeah.", MemoryStore.read(db, "noise-0")?.text)
+        assertTrue(MemoryStore.search(db, "Yeah", 0, 3000, 0, 10).isEmpty())
+        assertEquals(listOf(useful.id), MemoryStore.search(db, "就20分", 0, 3000, 0, 10).map { it.id })
     }
 
     @Test fun structuredDetailsAndReferencesPersist() = runBlocking {
@@ -352,6 +367,71 @@ class JournalTest {
             onToolDelta = { name, delta -> if (name == "answer_journal") decoder.append(delta) })
         assertEquals(listOf("周", "周五"), updates)
         assertEquals("completed", JSONObject(result).getString("status"))
+    }
+
+    @Test fun reviewRejectsEvidenceFromAnotherEvent() = runBlocking {
+        val db = RecordingDatabase.get(context).writableDatabase
+        val rows = listOf(MemorySegment("meeting","s",1000,1500,"开会讨论方案"),
+            MemorySegment("lunch","s",2000,2200,"午饭去楼下"))
+        MemoryStore.saveSegments(context, rows)
+        JournalStore.commit(context, rows, listOf(EntryDraft("会议",sources=setOf("meeting")),
+            EntryDraft("午饭",sources=setOf("lunch"))))
+        val snapshot = EventReviewStore.snapshot(db,EventReviewStore.next(db))
+        val bad = JSONObject("""{"events":[{"roots":[0],"title":"会议","body":"",
+            "topics":[{"title":"无关","body":"","sources":[1]}]},
+            {"roots":[1],"title":"午饭","body":"","topics":[]}]}""")
+        assertTrue(runCatching { EventReview.tool(snapshot).prepare(bad) }.isFailure)
+    }
+
+    @Test fun extractionGetsShortRepliesAsContextOnly() = runBlocking {
+        val rows = listOf(MemorySegment("plan","s",1000,1500,"明天下午三点发布可以吗"),
+            MemorySegment("response","s",2000,2200,"可以"), MemorySegment("other","t",2100,2300,"好"))
+        MemoryStore.saveSegments(context, rows)
+        JournalAgent.organize(context,3000,com.locusable.admh.ai.AiConfig(model="test"),{}) { _,_,request ->
+            val batch = JSONObject(request.getJSONArray("input").getJSONObject(1).getString("content"))
+            assertEquals(1,batch.getJSONArray("segments").length())
+            val replies = batch.getJSONArray("context_replies")
+            assertEquals(1,replies.length())
+            assertEquals("response",replies.getJSONObject(0).getString("id"))
+            resultResponse("organize_journal",JSONObject("""{"blocks":[],"page_descriptions":[]}"""))
+        }
+        Unit
+    }
+
+    @Test fun reviewWaitsForIdleMergesRootsAndKeepsEvidenceAndTasks() = runBlocking {
+        val db = RecordingDatabase.get(context).writableDatabase
+        val page = fixturePage(context,"Project","")
+        val rows = listOf(MemorySegment("a","s",1000,1500,"讨论方案"),
+            MemorySegment("b","s",2000,2500,"周五交付"))
+        MemoryStore.saveSegments(context,rows)
+        JournalStore.commit(context,rows,listOf(
+            EntryDraft("讨论",sources=setOf("a")),
+            EntryDraft("交付",pages=setOf(page),sources=setOf("b")),
+            EntryDraft("准备材料",kind="todo",parentIndex=1,sources=setOf("b"))
+        ))
+        val config = com.locusable.admh.ai.AiConfig(model="replay-only")
+        val due = 2500L + REVIEW_IDLE_MS
+        var scheduled = 0L
+        assertTrue(EventReview.run(context,due-1,config,{}, { scheduled=it }) { _,_,_ -> error("early review") })
+        assertEquals(due,scheduled)
+        val before = EventReviewStore.snapshot(db,EventReviewStore.next(db))
+        val event = JSONObject("""{"roots":[0,1],"title":"交付讨论","body":"已定交付时间",
+            "topics":[{"title":"时间安排","body":"周五交付","sources":[1]}]}""")
+        val response = JSONObject().put("events",JSONArray().put(event))
+        val plan = EventReview.tool(before).prepare(response)
+        db.execSQL("UPDATE block SET revision=revision+1 WHERE kind='note'")
+        assertTrue(runCatching { EventReviewStore.commit(context,before,plan) }.isFailure)
+        assertEquals(3,JournalStore.blocks(db).size)
+        assertFalse(EventReview.run(context,due,config,{}, {}) { _,_,_ -> resultResponse("review_events",response) })
+        val blocks = JournalStore.blocks(db)
+        val root = blocks.single { it.parent == null }
+        assertEquals("交付讨论",root.title)
+        assertEquals(listOf("a","b"),JournalStore.sourceIds(db,root.id))
+        val topic = blocks.single { it.title == "时间安排" }
+        assertEquals(root.id,topic.parent)
+        assertTrue(page in topic.pages)
+        assertEquals(topic.id,blocks.single { it.kind == "todo" }.parent)
+        assertTrue(EventReview.run(context,due,config,{}, {}) { _,_,_ -> error("duplicate review") })
     }
 
     @Test fun meetingContinuesAcrossBatchesWithoutDuplicatingRoots() = runBlocking {

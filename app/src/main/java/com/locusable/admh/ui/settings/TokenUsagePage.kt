@@ -4,7 +4,6 @@ import android.text.format.DateFormat.getBestDateTimePattern
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -20,7 +19,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -40,6 +38,7 @@ import com.locusable.admh.domain.usage.TokenUsageTotals
 import com.locusable.admh.domain.usage.compactTokenCount
 import com.locusable.admh.ui.components.AppEmptyState
 import com.locusable.admh.ui.components.AppSectionTabs
+import com.locusable.admh.ui.components.choiceFeedback
 import com.locusable.admh.ui.components.AppShapes
 import java.text.NumberFormat
 import java.time.LocalDate
@@ -203,7 +202,7 @@ private fun TokenUsageTrend(
 ) {
     val colors = MaterialTheme.colorScheme
     val barColor = if (dark) Color(0xFF338CED) else Color(0xFF2370CD)
-    val selectedColor = if (dark) Color(0xFF84B9F3) else Color(0xFF0F4A96)
+    val selectedColor = colors.primary
     val labels = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val elapsed = buckets.indices.filter { buckets[it].range.start <= today }
     var selection by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -263,8 +262,7 @@ private fun TokenUsageTrend(
                             }
                             else -> labels.format(day.monthValue)
                         }
-                        Column(Modifier.weight(1f).clip(RoundedCornerShape(4.dp))
-                            .selectable(selected, enabled = enabled, role = Role.RadioButton) { selection = index }
+                        Column(Modifier.weight(1f).choiceFeedback(selected, enabled) { selection = index }
                             .semantics { contentDescription = description },
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(Modifier.fillMaxWidth().height(chartHeight).padding(bottom = edge),

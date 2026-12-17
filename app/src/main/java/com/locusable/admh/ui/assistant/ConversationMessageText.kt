@@ -15,6 +15,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import com.mikepenz.markdown.model.State
+import com.mikepenz.markdown.model.parseMarkdownFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import com.locusable.admh.ui.components.LocalHighlightVocabulary
 import com.locusable.admh.ui.components.addVocabularyHighlights
 import com.locusable.admh.ui.components.highlightDarkTheme
@@ -46,6 +52,17 @@ import com.mikepenz.markdown.compose.elements.MarkdownTableRow
 import com.mikepenz.markdown.model.markdownPadding
 import com.mikepenz.markdown.model.rememberMarkdownState
 
+internal class PreparedMarkdown private constructor(val content: String, val state: State) {
+    companion object {
+        suspend fun prepare(content: String, previous: PreparedMarkdown? = null): PreparedMarkdown {
+            if (previous?.content == content) return previous
+            return withContext(Dispatchers.Default) {
+                PreparedMarkdown(content, parseMarkdownFlow(content).first { it !is State.Loading })
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ConversationMessageText(
     content: String,
@@ -54,6 +71,7 @@ internal fun ConversationMessageText(
     style: TextStyle = MaterialTheme.typography.bodyLarge,
     highlightVocabulary: Boolean = false,
     streaming: Boolean = false,
+    prepared: PreparedMarkdown? = null,
     compact: Boolean = false,
     journalSummary: Boolean = false,
     textColor: Color = if (compact) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
@@ -81,7 +99,8 @@ internal fun ConversationMessageText(
     SelectionContainer(modifier) {
         if (fromUser) Text(if (highlightVocabulary) searchHighlight(content) else androidx.compose.ui.text.AnnotatedString(content), style = style)
         else Markdown(
-            markdownState = rememberMarkdownState(content = content, retainState = streaming),
+            state = prepared?.takeIf { it.content == content }?.state
+                ?: rememberMarkdownState(content = content, retainState = streaming).state.collectAsState().value,
             annotator = annotator,
             modifier = Modifier.fillMaxWidth(),
             colors = markdownColor(

@@ -1,6 +1,8 @@
 package com.locusable.admh.data
 
 import com.locusable.admh.data.memory.createJournal
+import com.locusable.admh.data.memory.createTaskCheckpoints
+import com.locusable.admh.data.memory.createEventReview
 import com.locusable.admh.data.memory.createPageAliases
 import com.locusable.admh.data.memory.upgradeDailySummary
 import android.content.Context
@@ -8,6 +10,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.locusable.admh.data.memory.createMemoryTables
 import com.locusable.admh.data.memory.createMemoryVectors
+import com.locusable.admh.data.memory.migrateLowInformationTranscripts
+import com.locusable.admh.data.memory.restoreLinkedLowInformation
 import com.locusable.admh.speaker.createSpeakerTables
 import java.io.File
 
@@ -30,10 +34,14 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.upgradeDailySummary(java.time.ZonedDateTime.now())
         if (oldVersion < 3) db.createPageAliases()
+        if (oldVersion < 4) db.createEventReview()
+        if (oldVersion < 5) db.migrateLowInformationTranscripts()
+        if (oldVersion < 6) db.restoreLinkedLowInformation()
+        if (oldVersion < 7) db.createTaskCheckpoints()
     }
 
     companion object {
-        const val VERSION = 3
+        const val VERSION = 7
         private val databases = java.util.concurrent.ConcurrentHashMap<String, RecordingDatabase>()
 
         fun get(context: Context): RecordingDatabase {

@@ -7,6 +7,7 @@ import com.locusable.admh.data.inTransaction
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.text.hasTranscriptContent
+import com.locusable.admh.domain.text.isLowInformationTranscript
 import com.locusable.admh.speaker.SpeakerStore
 import com.locusable.admh.speaker.SpeakerModelStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,7 +15,7 @@ import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
 internal fun SQLiteDatabase.createMemoryTables() {
-    execSQL("CREATE TABLE ambient_memory (id TEXT PRIMARY KEY NOT NULL, session_id TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, text TEXT NOT NULL, audio_tags TEXT)")
+    execSQL("CREATE TABLE ambient_memory (id TEXT PRIMARY KEY NOT NULL, session_id TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, text TEXT NOT NULL, audio_tags TEXT, low_info INTEGER NOT NULL DEFAULT 0)")
     execSQL("CREATE INDEX ambient_memory_time ON ambient_memory(started_at, id)")
 }
 
@@ -28,13 +29,14 @@ internal object MemoryStore {
             val before = android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null)
             content.forEach { original ->
                 val segment = original.copy(text = db.canonicalPageText(original.text))
+                val lowInfo = if (isLowInformationTranscript(segment.text)) 1 else 0
                 require(segment.text.isNotBlank() && segment.endedAt >= segment.startedAt)
                 val speakerId = segment.speaker.id?.takeIf { id ->
                     rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(id)).use { it.moveToFirst() }
                 }
-                execSQL("INSERT OR IGNORE INTO ambient_memory(id, session_id, started_at, ended_at, text, speaker_id, speaker_status, speaker_score, audio_tags, speaker_self_coverage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                execSQL("INSERT OR IGNORE INTO ambient_memory(id, session_id, started_at, ended_at, text, speaker_id, speaker_status, speaker_score, audio_tags, speaker_self_coverage, low_info) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     arrayOf<Any?>(segment.id, segment.sessionId, segment.startedAt, segment.endedAt, segment.text, speakerId,
-                        segment.speaker.status, segment.speaker.score, segment.audioTags?.json()?.toString(), segment.speaker.selfCoverage))
+                        segment.speaker.status, segment.speaker.score, segment.audioTags?.json()?.toString(), segment.speaker.selfCoverage, lowInfo))
             }
             android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null) > before
         } }
@@ -67,7 +69,7 @@ internal object MemoryStore {
             val op = if (before) "<" else ">"
             val order = if (before) "DESC" else "ASC"
             return db.rawQuery("""
-                SELECT id FROM ambient_memory WHERE session_id=? AND started_at BETWEEN ? AND ? AND ended_at<=?
+                SELECT id FROM ambient_memory WHERE session_id=? AND started_at BETWEEN ? AND ? AND ended_at<=? AND low_info=0
                 AND (started_at $op ? OR (started_at=? AND id $op ?))
                 ORDER BY started_at $order, id $order LIMIT 3
             """, arrayOf(center.sessionId, (center.startedAt - 120_000).toString(), (center.endedAt + 120_000).toString(),
@@ -82,7 +84,7 @@ internal object MemoryStore {
         speaker: String = "", endedBy: Long = Long.MAX_VALUE): List<MemorySegment> {
         require(query.length <= 300 && after >= 0 && before >= after && offset in 0..100_000 && limit in 1..101)
         val q = db.canonicalPageText(query)
-        return db.rawQuery("SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE started_at >= ? AND started_at < ? AND ended_at <= ? AND instr(lower(text), lower(?)) > 0 AND (? != 'self' OR speaker_status='matched') AND (?='' OR speaker_id IN (SELECT id FROM speaker_profile WHERE id='${SpeakerStore.SELF_ID}' AND model_version='${SpeakerModelStore.VERSION}' AND is_self=1 AND (?='self' OR id=? OR name=?))) ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?",
+        return db.rawQuery("SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE started_at >= ? AND started_at < ? AND ended_at <= ? AND low_info=0 AND instr(lower(text), lower(?)) > 0 AND (? != 'self' OR speaker_status='matched') AND (?='' OR speaker_id IN (SELECT id FROM speaker_profile WHERE id='${SpeakerStore.SELF_ID}' AND model_version='${SpeakerModelStore.VERSION}' AND is_self=1 AND (?='self' OR id=? OR name=?))) ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?",
             arrayOf(after.toString(), before.toString(), endedBy.toString(), q, speaker, speaker, speaker, speaker, speaker, limit.toString(), offset.toString())).use { cursor ->
             buildList { while (cursor.moveToNext()) add(withSpeaker(db, MemorySegment(cursor.getString(0), cursor.getString(1), cursor.getLong(2), cursor.getLong(3), cursor.getString(4)))) }
         }

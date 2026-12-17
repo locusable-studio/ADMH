@@ -28,7 +28,6 @@ import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.memory.CalendarMarker
 import com.locusable.admh.ui.common.AppIcon
-import com.locusable.admh.ui.components.AppShapes
 import com.locusable.admh.ui.components.rowClick
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -93,22 +92,19 @@ internal fun MemoryDaySelector(
 
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.rowClick {
+            Box(Modifier.weight(1f)) {
+                Row(Modifier.rowClick(role = Role.Button) {
                     focus.clearFocus()
                     if (!expanded) month = selectedMonth
                     expanded = !expanded
-                }.semantics { contentDescription = appText(R.string.j_date) }
-                    .heightIn(min = 48.dp).padding(vertical = 6.dp),
+                }.semantics {
+                    contentDescription = appText(R.string.j_date)
+                    stateDescription = appText(if (expanded) R.string.j_expanded else R.string.j_collapsed)
+                }.heightIn(min = 48.dp).padding(6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(formatDateHeading(day, expanded), style = MaterialTheme.typography.headlineMedium)
-                    Icon(painterResource(R.drawable.ic_expand), null, Modifier.rotate(rotation))
-                }
-                if (day != today) {
-                    TextButton({ select(today) }, shape = AppShapes.control,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                        Text(appText(R.string.j_today), style = MaterialTheme.typography.labelLarge)
-                    }
+                    Text(formatDateHeading(if (expanded) month.atDay(1) else day, expanded),
+                        Modifier.weight(1f, fill = false), style = MaterialTheme.typography.headlineMedium)
+                    Icon(painterResource(R.drawable.ic_expand), null, Modifier.size(20.dp).rotate(rotation))
                 }
             }
             if (expanded) {
@@ -125,7 +121,7 @@ internal fun MemoryDaySelector(
         val gridScroll = key(month, expanded) { rememberScrollState() }
         Column(Modifier.fillMaxWidth().verticalScroll(gridScroll).testTag(if (expanded) "journal_month" else "journal_week")
             .padding(top = 9.dp, bottom = 15.dp)) {
-            if (expanded) {
+            AnimatedVisibility(expanded, enter = expandVertically(tween(180)), exit = shrinkVertically(tween(180))) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     repeat(7) { index ->
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -141,7 +137,7 @@ internal fun MemoryDaySelector(
                 Column {
                     repeat(pivot) { week ->
                         CalendarWeek(gridStart.plusWeeks(week.toLong()), day, today, month, markers, weekdays,
-                            showWeekdays = !expanded, select = select)
+                            showWeekdays = false, select = select)
                     }
                 }
             }
@@ -153,7 +149,7 @@ internal fun MemoryDaySelector(
                 Column {
                     for (week in pivot + 1 until weeks) {
                         CalendarWeek(gridStart.plusWeeks(week.toLong()), day, today, month, markers, weekdays,
-                            showWeekdays = !expanded, select = select)
+                            showWeekdays = false, select = select)
                     }
                 }
             }
@@ -191,12 +187,13 @@ private fun CalendarWeek(
                     else -> palette.onSurface
                 }) {
                 Box(contentAlignment = Alignment.Center) {
-                    Column(Modifier.fillMaxWidth().heightIn(min = if (showWeekdays) 60.dp else 44.dp)
-                        .padding(vertical = if (showWeekdays) 6.dp else 4.dp),
+                    Column(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
-                        if (showWeekdays) Text(weekdays.getValue(date.dayOfWeek), fontSize = 12.sp, lineHeight = 19.sp,
-                            color = if (active || muted) LocalContentColor.current else palette.onSurfaceVariant)
+                        AnimatedVisibility(showWeekdays, enter = expandVertically(tween(180)), exit = shrinkVertically(tween(180))) {
+                            Text(weekdays.getValue(date.dayOfWeek), fontSize = 12.sp, lineHeight = 19.sp,
+                                color = if (active || muted) LocalContentColor.current else palette.onSurfaceVariant)
+                        }
                         Text(date.dayOfMonth.toString(), fontSize = 16.sp, lineHeight = 25.sp)
                     }
                     if (marker != null) {

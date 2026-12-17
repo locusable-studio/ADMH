@@ -1,6 +1,15 @@
 package com.locusable.admh.ui.memory
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -46,58 +55,80 @@ private fun linkedText(text: String, links: List<JournalPage>, go: (String) -> U
     }
 }
 
+@Composable
+private fun Modifier.topicBranch(entry: JournalItem, collapsed: Boolean): Modifier {
+    val color = MaterialTheme.colorScheme.primary
+    val line = color.copy(alpha = .22f)
+    val dot = color.copy(alpha = .76f)
+    val maxDepth = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 370 ||
+        androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) 3 else 6
+    val level = entry.depth.coerceAtMost(maxDepth)
+    return drawBehind {
+        fun x(depth: Int): Float {
+            val start = (6 + (depth - 1) * 18).dp.toPx()
+            return if (layoutDirection == LayoutDirection.Rtl) size.width - start else start
+        }
+        fun segment(x: Float, start: Float, end: Float) {
+            if (end > start) drawLine(line, Offset(x, start), Offset(x, end), 1.dp.toPx())
+        }
+        entry.continuing.forEach { if (it < level) segment(x(it), 0f, size.height) }
+        val center = Offset(x(level), maxOf(24.dp.toPx(), 12.dp.toPx() + 12.sp.toPx()))
+        val gap = 8.dp.toPx()
+        if (!entry.first) segment(center.x, 0f, center.y - gap)
+        if (!entry.last) segment(center.x, center.y + gap, size.height)
+        if (collapsed) drawCircle(dot, 3.75.dp.toPx(), center, style = Stroke(1.5.dp.toPx()))
+        else drawCircle(dot, 4.5.dp.toPx(), center)
+    }.padding(start = (23 + (level - 1) * 18).dp)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun JournalRow(block: JournalBlock, pages: List<JournalPage>, go: (String) -> Unit, detail: Boolean,
-    depth: Int, toggle: (() -> Unit)?, collapsed: Boolean = false, timeline: Boolean = false) {
+internal fun JournalRow(
+    entry: JournalItem, pages: List<JournalPage>, go: (String) -> Unit,
+    collapsed: Boolean, onToggle: () -> Unit, detail: Boolean = false,
+) {
+    val block = entry.block
+    val root = entry.depth == 0
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val links = pages.filter { it.id in block.pages }
-    val primary = MaterialTheme.colorScheme.primary
-    val title = linkedText(block.title,links,go)
-    var failed by remember { mutableStateOf(false) }
+    val links = if (detail) pages.filter { it.id in block.pages } else emptyList()
+    val title = linkedText(block.title, links, go)
+    var failed by remember(block.id) { mutableStateOf(false) }
     val palette = MaterialTheme.colorScheme
-    val root = timeline && depth == 0
-    val branch = Modifier.padding(start=5.dp).drawBehind {
-        val x=1.dp.toPx()
-        val color = if (timeline) primary.copy(alpha = 0.32f) else palette.outlineVariant
-        drawLine(color,Offset(x,0f),Offset(x,size.height),2.dp.toPx())
-    }.padding(start=16.dp)
-    val small = MaterialTheme.typography.bodyMedium.copy(fontSize=14.sp,lineHeight=24.sp,fontWeight=FontWeight.Medium)
-    val titleStyle = when {
-        root -> MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
-        timeline -> small.copy(fontSize = 15.sp)
-        depth > 0 -> small
-        else -> MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, lineHeight = 26.sp)
-    }
-    val indent = (depth.coerceIn(1,6)-1).times(18).dp
-    val task = block.kind=="todo"
-    val open = { go("block/"+block.id) }
-    val spacing = when {
-        root -> Modifier.padding(top = 24.dp)
-        timeline -> branch.padding(start = indent)
-        else -> Modifier.padding(start = indent)
-    }
-    Column(Modifier.fillMaxWidth().then(spacing)
-        .then(if(detail) Modifier else Modifier.rowClick(onClick = open))
-        .then(when {
-            root -> Modifier
-            timeline -> Modifier.heightIn(min = 48.dp).padding(vertical = 4.dp)
-            depth > 0 -> branch
-            else -> Modifier.padding(top = 8.dp)
-        }), verticalArrangement = Arrangement.Center) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (depth == 0) {
-                    val cost=if(block.kind=="ledger") {
-                        val amount=block.value.toBigDecimalOrNull()
-                        val sign=if(amount?.signum()==-1) R.string.j_spent else R.string.j_received
-                        "    "+appText(sign)+" "+(if(block.unit=="CNY") "¥" else block.unit+" ")+(amount?.abs()?.toPlainString() ?: block.value)
+    val task = block.kind == "todo"
+    val folded = entry.expandable && collapsed
+    val open = { go("block/" + block.id) }
+    val openDetail = if (detail) Modifier else Modifier.rowClick(onClick = open)
+    val titleStyle = MaterialTheme.typography.titleMedium.copy(
+        fontSize = if (root) 17.sp else 15.sp,
+        lineHeight = if (root) 25.sp else 24.sp,
+        fontWeight = if (root) FontWeight.SemiBold else FontWeight.Medium,
+    )
+    val spacing = if (root) Modifier.padding(top = if (detail) 8.dp else 26.dp)
+        else Modifier.topicBranch(entry, folded).animateContentSize(tween(180))
+    Column(Modifier.fillMaxWidth().then(spacing).then(openDetail)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = if (root) Alignment.CenterVertically else Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                if (root) {
+                    val cost = if (block.kind == "ledger") {
+                        val amount = block.value.toBigDecimalOrNull()
+                        val sign = if (amount?.signum() == -1) R.string.j_spent else R.string.j_received
+                        "    " + appText(sign) + (if (block.unit == "CNY") "¥" else block.unit + " ") +
+                            (amount?.abs()?.toPlainString() ?: block.value)
                     } else ""
-                    Text((if (detail) formatDayTime(block.at, dot = true) else formatClock(block.at)) + cost,
-                        style=MaterialTheme.typography.bodySmall,color=palette.onSurfaceVariant)
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text((if (detail) formatDayTime(block.at, dot = true) else formatClock(block.at)) + cost,
+                            style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 20.sp,
+                            color = palette.onSurfaceVariant)
+                        if (entry.children > 0) {
+                            val count = androidx.compose.ui.res.pluralStringResource(R.plurals.j_topics, entry.children, entry.children)
+                            Text("·  " + count, color = palette.primary, style = MaterialTheme.typography.labelMedium,
+                                fontSize = 13.sp, lineHeight = 20.sp)
+                        }
+                    }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = if (root) 36.dp else 48.dp),
+                    verticalAlignment = if (root) Alignment.CenterVertically else Alignment.Top) {
                     if (task) Checkbox(
                         checked = block.done,
                         onCheckedChange = {
@@ -107,42 +138,46 @@ internal fun JournalRow(block: JournalBlock, pages: List<JournalPage>, go: (Stri
                                 catch (_: Exception) { failed = true }
                             }
                         },
-                        modifier = Modifier.semantics {
+                        modifier = Modifier.size(48.dp).semantics {
                             contentDescription = appText(if (block.done) R.string.j_completed else R.string.j_todo)
                         },
                     )
                     Text(title, style = titleStyle,
-                        modifier = if (root) Modifier.semantics { heading() } else Modifier,
+                        modifier = Modifier.weight(1f).padding(vertical = if (root) 5.dp else 12.dp)
+                            .then(if (root) Modifier.semantics { heading() } else Modifier),
                         color = when {
                             task && block.done -> palette.onSurfaceVariant
-                            task -> primary
+                            task -> palette.primary
                             else -> palette.onSurface
                         },
                         textDecoration = if (task && block.done) TextDecoration.LineThrough else null)
                 }
             }
-            if (toggle != null) {
-                IconButton(toggle) {
-                    val image = if (collapsed) R.drawable.ic_chevron else R.drawable.ic_expand
-                    Icon(painterResource(image), appText(R.string.j_open),
-                        Modifier.size(20.dp), tint = palette.onSurfaceVariant)
+            if (entry.expandable) {
+                val angle by animateFloatAsState(if (folded) 0f else 180f, tween(180), label = "journalChevron")
+                val state = appText(if (folded) R.string.j_collapsed else R.string.j_expanded)
+                IconButton(onToggle, Modifier.size(48.dp).semantics { stateDescription = state }) {
+                    val icon = if (root) Modifier.size(32.dp).background(palette.surfaceContainerLow, CircleShape).padding(6.dp)
+                        else Modifier.size(17.dp)
+                    Icon(painterResource(R.drawable.ic_expand), appText(R.string.j_open), icon.rotate(angle),
+                        tint = if (root) palette.primary else palette.onSurfaceVariant)
                 }
             }
         }
-        if (root && !collapsed) Spacer(Modifier.height(8.dp))
-        if (block.value.isNotEmpty() && (detail || depth>0) && block.kind!="ledger")
-            Text((block.value+" "+block.unit).trim(),style=small,color=primary)
-        if (failed) Text(appText(R.string.save_failed),color=palette.error)
-        if (!collapsed && block.body.isNotBlank()) {
-            val bodyInset = when {
-                root -> branch.padding(bottom = 4.dp)
-                timeline -> Modifier.padding(top = 3.dp)
-                else -> Modifier.padding(top = 10.dp).then(branch)
+        if (failed) Text(appText(R.string.save_failed), color = palette.error)
+        if (root || !folded) {
+            val inset = if (task) 48.dp else 0.dp
+            if (block.value.isNotEmpty() && (detail || !root) && block.kind != "ledger")
+                Text((block.value + " " + block.unit).trim(), Modifier.padding(start = inset),
+                    style = MaterialTheme.typography.bodyMedium, color = palette.primary)
+            if (block.body.isNotBlank()) {
+                Text(linkedText(block.body, links, go),
+                    Modifier.fillMaxWidth().padding(start = inset, bottom = if (root) 0.dp else 7.dp),
+                    style = MaterialTheme.typography.bodyMedium, fontSize = 14.sp, lineHeight = 23.sp,
+                    color = palette.onSurfaceVariant,
+                    maxLines = if (root && !detail) 3 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
             }
-            Text(linkedText(block.body,links,go), bodyInset,
-                style = if (timeline) small.copy(fontWeight = FontWeight.Normal, lineHeight = 22.sp) else small,
-                color = if (timeline) palette.onSurfaceVariant else palette.onSurface,
-                maxLines=if(detail) Int.MAX_VALUE else 3,overflow=TextOverflow.Ellipsis)
+            if (root && entry.expandable && !folded) Spacer(Modifier.height(8.dp))
         }
     }
 }

@@ -45,7 +45,6 @@
     <string name="j_prev">上个月</string>
     <string name="j_next">下个月</string>
     <string name="j_paused">未在录音</string>
-    <string name="j_today">今天</string>
     <string name="j_related">相关记录</string>
     <string name="j_recent">最近关联</string>
     <string name="j_empty_page">还没有关联记录。</string>
@@ -98,11 +97,10 @@
     <string name="j_expand">展开</string>
     <string name="j_search_hint">搜索日记、页面、对话和原文</string>
     <string name="j_search_empty">输入关键词，搜索日记、页面、对话和原文。</string>
-    <string name="j_rename_page">重命名</string>
-    <string name="j_page_name_hint">页面名称</string>
-    <string name="j_rename_hint">改名会同步更新日记和原文中的名称。</string>
-    <string name="j_rename_merge_hint">已有同名页面，保存后会合并，原名称会保留。</string>
-    <string name="j_rename_invalid">页面名称需为 1–80 个字符，不能包含方括号或控制字符。</string>
+    <string name="j_transcript_count">%1$d 条原文</string>
+    <string name="j_setup_later">暂未验证助手，进入日记后可在设置中连接。</string>
+    <string name="j_model_error">查看下载错误</string>
+    <string name="j_low_info_tag">低信息</string>
     <string name="j_page_aliases">原名称：%1$s</string>
     <string name="j_close_search">清空搜索</string>
     <string name="j_ai_settings">配置助手</string>
@@ -116,4 +114,7 @@
     <string name="j_skill">加载查询规则</string>
     <string name="j_source_context">核对原文前后文</string>
     <string name="j_daily_summaries">读取全天总结</string>
+    <plurals name="j_topics">
+        <item quantity="other">%1$d 个议题</item>
+    </plurals>
 </resources>
