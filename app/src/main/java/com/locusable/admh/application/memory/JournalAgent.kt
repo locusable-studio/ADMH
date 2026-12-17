@@ -19,6 +19,7 @@ import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.tools.ToolDefinition
 import java.time.ZonedDateTime
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -31,7 +32,13 @@ internal object JournalAgent {
     private fun strings() = JsonSchema.array(JsonSchema.string())
     private fun JSONArray.ids() = List(length()) { getString(it) }.toSet()
 
-    internal fun parse(json: JSONObject, rows: List<MemorySegment>, pages: List<JournalPage>): List<EntryDraft> {
+    internal fun parse(json: JSONObject, rows: List<MemorySegment>, pages: List<JournalPage>,
+        existing: Map<String,JournalBlock> = emptyMap()): List<EntryDraft> {
+        val merged = hashSetOf<String>()
+        fun target(id: String): JournalBlock? {
+            if (id.isBlank()) return null
+            return requireNotNull(existing[id]?.takeIf { it.kind == "note" }) { "只能使用 existing_blocks 中的 note ID" }
+        }
         val allowed = pages.map { it.id }.toSet()
         val sources = rows.associateBy { it.id }
         val blocks = json.getJSONArray("blocks")
@@ -42,7 +49,18 @@ internal object JournalAgent {
                 val draft = EntryDraft(b.getString("title").trim(),b.getString("body").trim(),b.getString("kind"),
                     b.getJSONArray("pages").ids(),b.getJSONArray("sources").ids(),b.getInt("parent"),
                     b.optString("value").trim(),b.optString("unit").trim(),
-                    newPages = b.optJSONArray("new_pages")?.ids().orEmpty())
+                    newPages = b.optJSONArray("new_pages")?.ids().orEmpty(),
+                    existingRoot = target(b.optString("continue_root")),
+                    mergeInto = target(b.optString("merge_into")))
+                draft.existingRoot?.let {
+                    require(it.parent == null && draft.parentIndex == -1 && draft.mergeInto == null) {
+                        "continue_root 只能指向根记录，parent 填 -1，不能同时使用 merge_into"
+                    }
+                }
+                draft.mergeInto?.let {
+                    require(merged.add(it.id)) { "同一 note 只能合并一次" }
+                    draft.forCommit()
+                }
                 require(draft.title.length in 1..300 && draft.body.length <= 4000 && draft.kind in journalKinds)
                 require(draft.parentIndex in -1 until i && draft.validDetails())
                 require(draft.sources.isNotEmpty() && sources.keys.containsAll(draft.sources) && allowed.containsAll(draft.pages))
@@ -56,18 +74,104 @@ internal object JournalAgent {
         }
     }
 
+    private fun normalizedName(name: String) = name.trim().lowercase(Locale.ROOT)
+
+    internal fun parsePageDescriptions(
+        json: JSONObject, sources: List<MemorySegment>, drafts: List<EntryDraft>, pages: List<JournalPage>,
+    ): Map<String, String> {
+        val byId = pages.associateBy { it.id }
+        val sourceById = sources.associateBy { it.id }
+        val aliasOwners = pages.flatMap { page ->
+            page.aliases.map { normalizedName(it) to page.name }
+        }.toMap()
+        fun canonicalName(name: String): String = aliasOwners[normalizedName(name)] ?: name
+        val referenced = drafts.flatMap { it.pages }.toSet()
+        require(referenced.all { it in byId }) { "page_descriptions 引用了不在页面目录中的页面" }
+        val existing = referenced.map { byId.getValue(it).name }
+
+        val declaredNew = buildList {
+            for (draft in drafts) for (candidate in draft.newPages) {
+                val name = candidate.trim()
+                if (name.length in 1..80 && name.none { it == '[' || it == ']' || it.isISOControl() }) add(canonicalName(name))
+            }
+        }.distinctBy(::normalizedName)
+        val acceptedNew = buildList {
+            for (draft in drafts) {
+                val evidence = draft.sources.mapNotNull { sourceById[it] }
+                for (candidate in draft.newPages) {
+                    val name = candidate.trim()
+                    if (name.length in 1..80 && name.none { it == '[' || it == ']' || it.isISOControl() } &&
+                        evidence.any { it.text.contains(name, ignoreCase = true) }) add(canonicalName(name))
+                }
+            }
+        }.distinctBy(::normalizedName)
+
+        val canonical = linkedMapOf<String, String>()
+        existing.forEach { canonical.putIfAbsent(normalizedName(it), it) }
+        declaredNew.forEach { canonical.putIfAbsent(normalizedName(it), it) }
+        val wanted = linkedMapOf<String, String>()
+        existing.forEach { wanted[normalizedName(it)] = it }
+        acceptedNew.forEach { wanted.putIfAbsent(normalizedName(it), it) }
+
+        val descriptions = linkedMapOf<String, String>()
+        val array = json.optJSONArray("page_descriptions") ?: JSONArray()
+        for (index in 0 until array.length()) {
+            val entry = array.getJSONObject(index)
+            val id = entry.optString("id").trim()
+            val name = entry.optString("name").trim()
+            val description = entry.optString("description").trim()
+            require(description.length in 1..200) {
+                "page_descriptions[$index].description 必须为 1–200 字的页面描述"
+            }
+            val key = if (id.isNotEmpty()) {
+                val page = byId[id] ?: throw IllegalArgumentException("page_descriptions[$index].id 不是已知页面")
+                val key = normalizedName(page.name)
+                require(key in wanted) { "page_descriptions 只能写本次 blocks 引用或新建的页面" }
+                require(normalizedName(canonicalName(name)) == key) { "page_descriptions[$index].name 与页面 ID 对应的名称不一致" }
+                key
+            } else {
+                val key = normalizedName(canonicalName(name))
+                require(key in canonical) { "page_descriptions[$index].name 不是本次涉及或 new_pages 声明的页面名称" }
+                key
+            }
+            require(descriptions.put(key, description) == null) { "同一页面在 page_descriptions 中只能出现一次" }
+        }
+        val missing = wanted.filterKeys { it !in descriptions }.values
+        require(missing.isEmpty()) { "page_descriptions 缺少本次涉及页面的描述：${missing.joinToString("、")}" }
+        return descriptions.entries.associate { (key, description) -> canonical.getValue(key) to description }
+    }
+
     suspend fun organize(context: Context, cutoff: Long, config: AiConfig, checkConfig: suspend () -> Unit,
         request: suspend (AiConfig,AiProfile,JSONObject) -> String = ResponsesClient::request): Boolean {
         val pending = SessionStore.read(context) { JournalStore.pending(it,cutoff,60) }
         if (pending.isEmpty()) return true
+        if (com.locusable.admh.speaker.MemorySpeakerJobs.awaitingMatches(context, pending)) throw SpeakerBatchPending()
+        val zone = java.time.ZoneId.systemDefault()
+        val firstAt = pending.first().startedAt
+        val day = MemoryDay(java.time.Instant.ofEpochMilli(firstAt).atZone(zone).toLocalDate(), zone)
+        val existing = SessionStore.read(context) { db ->
+            val latest = JournalStore.blocks(db, day.start, firstAt + 1, limit = 40, recordedOnly = true)
+            val contextBlocks = latest.associateByTo(linkedMapOf()) { it.id }
+            for (parent in latest.mapNotNull { it.parent }.distinct()) {
+                if (parent !in contextBlocks) {
+                    JournalStore.blocks(db,day.start,firstAt + 1,id = parent,recordedOnly = true)
+                        .singleOrNull()?.let { contextBlocks[parent] = it }
+                }
+            }
+            contextBlocks
+        }
         processSummaryPrefix(pending.size) { size ->
             val rows = pending.take(size)
             val transcript = rows.joinToString(" ") { it.text }
             val terms = com.locusable.admh.data.ContentIndex.terms(transcript)
             val (direct,others) = SessionStore.read(context) { JournalStore.pages(it, includeUnlinked = true) }
-                .partition { transcript.contains(it.name,true) }
+                .partition { page ->
+                    (listOf(page.name) + page.aliases).any { transcript.contains(it, true) }
+                }
             val pages = direct + others.sortedByDescending { page ->
-                com.locusable.admh.data.ContentIndex.terms(page.name+" "+page.description)
+                com.locusable.admh.data.ContentIndex.terms(
+                    (listOf(page.name) + page.aliases + page.description).joinToString(" ")
+                )
                     .sumOf { if (it in terms) it.length else 0 }
             }.take((50-direct.size).coerceAtLeast(0))
             // Select by relevance first. Recency and transcript mentions must not reorder an unchanged catalog.
@@ -75,20 +179,36 @@ internal object JournalAgent {
                 .put("preferences", ConversationMemory.read(context).text)
                 .put("pages", JSONArray(pages.sortedBy { it.id }.map {
                     JSONObject().put("id", it.id).put("name", it.name).put("description", it.description.take(160))
+                        .put("aliases", JSONArray(it.aliases))
                 }))
-            val zone = java.time.ZoneId.systemDefault()
-            val batch = JSONObject().put("segments", JSONArray(rows.map {
+            val batch = JSONObject().put("existing_blocks", JSONArray(existing.values.map {
+                JSONObject().put("id",it.id).put("parent_id",it.parent ?: JSONObject.NULL)
+                    .put("kind",it.kind).put("title",it.title).put("body",it.body.takeLast(240))
+                    .put("local_time",java.time.Instant.ofEpochMilli(it.at).atZone(zone).toString())
+            })).put("segments", JSONArray(rows.map {
                 it.json().put("local_time",java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toString())
             }))
-            val schema = JsonSchema.obj("blocks" to JsonSchema.array(JsonSchema.obj(
-                "title" to JsonSchema.string(),"body" to JsonSchema.string(),"kind" to JsonSchema.string(*journalKinds.toTypedArray()),
-                "self_commitment" to JsonSchema.string(), "parent" to JSONObject().put("type","integer"),"pages" to strings(),"new_pages" to strings(),"sources" to strings(),
-                "value" to JsonSchema.string(),"unit" to JsonSchema.string(),
-                required=listOf("title","body","kind","parent","pages","sources"))))
-            val tool = StructuredResultTool("organize_journal","提交按事件整理的日记记录、来源和页面关联。只提交值得回顾或跟进的内容，整批无记录价值时提交空的 blocks 数组。",AppPrompts.Journal.organize,schema) { parse(it,rows,pages) }
+            val schema = JsonSchema.obj(
+                "blocks" to JsonSchema.array(JsonSchema.obj(
+                    "title" to JsonSchema.string(),"body" to JsonSchema.string(),"kind" to JsonSchema.string(*journalKinds.toTypedArray()),
+                    "self_commitment" to JsonSchema.string(), "parent" to JSONObject().put("type","integer"),"pages" to strings(),"new_pages" to strings(),"sources" to strings(),
+                    "continue_root" to JsonSchema.string(), "merge_into" to JsonSchema.string(),
+                    "value" to JsonSchema.string(),"unit" to JsonSchema.string(),
+                    required=listOf("title","body","kind","parent","pages","sources"))),
+                "page_descriptions" to JsonSchema.array(JsonSchema.obj(
+                    "id" to JsonSchema.string(), "name" to JsonSchema.string(),
+                    "description" to JsonSchema.string().put("minLength", 1).put("maxLength", 200),
+                )),
+            )
+            var pageDescriptions = emptyMap<String,String>()
+            val tool = StructuredResultTool("organize_journal","提交按事件整理的日记记录、来源和页面关联，以及本次涉及页面的最新描述。只提交值得回顾或跟进的内容，整批无记录价值时提交空的 blocks 数组和 page_descriptions 数组。",AppPrompts.Journal.organize,schema) {
+                val drafts = parse(it,rows,pages,existing)
+                pageDescriptions = parsePageDescriptions(it,rows,drafts,pages)
+                drafts
+            }
             val result=runTaskAgent(config,input(catalog, batch),tool,request=request)
             checkConfig()
-            JournalStore.commit(context,rows,result)
+            JournalStore.commit(context,rows,result,pageDescriptions)
         }
         return false
     }
@@ -212,12 +332,16 @@ internal object JournalAgent {
             val start = args.optInt("offset", 0)
             progress(appText(R.string.j_find_pages, query.ifEmpty { appText(R.string.j_pages) }))
             val matches = SessionStore.read(context) { db ->
-                JournalStore.pages(db).filter { it.name.contains(query, true) || it.description.contains(query, true) }
+                JournalStore.pages(db).filter { page ->
+                    page.name.contains(query, true) || page.description.contains(query, true) ||
+                        page.aliases.any { it.contains(query, true) }
+                }
             }
             val batch = matches.drop(start).take(10)
             JSONObject().put("total", matches.size).put("has_more", start + batch.size < matches.size)
                 .put("next_offset", start + batch.size).put("pages", JSONArray(batch.map {
                     JSONObject().put("page_id", it.id).put("name", it.name).put("description", it.description.take(600))
+                        .put("aliases", JSONArray(it.aliases))
                         .put("entry_count", it.count)
                 }))
         }

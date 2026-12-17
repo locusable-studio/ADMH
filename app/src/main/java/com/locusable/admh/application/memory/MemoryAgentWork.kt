@@ -10,6 +10,8 @@ import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.data.AppStorage
 import kotlinx.coroutines.CancellationException
 
+internal class SpeakerBatchPending : Exception()
+
 internal suspend fun runMemoryAgentWork(
     context: Context,
     tag: String,
@@ -31,6 +33,8 @@ internal suspend fun runMemoryAgentWork(
         }
         if (!finished) enqueueContinuation()
         Result.success()
+    } catch (_: SpeakerBatchPending) {
+        Result.retry()
     } catch (error: CancellationException) {
         throw error
     } catch (error: com.locusable.admh.ai.AiTransportException) {

@@ -94,8 +94,7 @@ internal fun JournalRow(block: JournalBlock, pages: List<JournalPage>, go: (Stri
                         val sign=if(amount?.signum()==-1) R.string.j_spent else R.string.j_received
                         "    "+appText(sign)+" "+(if(block.unit=="CNY") "¥" else block.unit+" ")+(amount?.abs()?.toPlainString() ?: block.value)
                     } else ""
-                    Text(memoryTime(block.at,if(detail && com.locusable.admh.AppLanguage.locale().language=="zh") "M 月 d 日 · HH:mm"
-                        else if(detail) "MMM d · HH:mm" else "HH:mm")+cost,
+                    Text((if (detail) formatDayTime(block.at, dot = true) else formatClock(block.at)) + cost,
                         style=MaterialTheme.typography.bodySmall,color=palette.onSurfaceVariant)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -114,7 +113,11 @@ internal fun JournalRow(block: JournalBlock, pages: List<JournalPage>, go: (Stri
                     )
                     Text(title, style = titleStyle,
                         modifier = if (root) Modifier.semantics { heading() } else Modifier,
-                        color = if (task) primary else palette.onSurface,
+                        color = when {
+                            task && block.done -> palette.onSurfaceVariant
+                            task -> primary
+                            else -> palette.onSurface
+                        },
                         textDecoration = if (task && block.done) TextDecoration.LineThrough else null)
                 }
             }
@@ -153,6 +156,3 @@ internal fun PagePills(block: JournalBlock, pages:List<JournalPage>,go:(String)-
         for (page in pages.filter { it.id in block.pages }) AppPill(page.name) { go("page/" + page.id) }
     }
 }
-
-internal fun memoryTime(at: Long, pattern: String = "MM-dd HH:mm:ss"): String =
-    java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern(pattern))

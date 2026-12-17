@@ -26,7 +26,8 @@ internal object MemoryStore {
         if (content.isEmpty()) return false
         val changed = SessionStore.locked(context) { db -> db.inTransaction {
             val before = android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null)
-            content.forEach { segment ->
+            content.forEach { original ->
+                val segment = original.copy(text = db.canonicalPageText(original.text))
                 require(segment.text.isNotBlank() && segment.endedAt >= segment.startedAt)
                 val speakerId = segment.speaker.id?.takeIf { id ->
                     rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(id)).use { it.moveToFirst() }
@@ -80,8 +81,9 @@ internal object MemoryStore {
     fun search(db: SQLiteDatabase, query: String, after: Long, before: Long, offset: Int, limit: Int,
         speaker: String = "", endedBy: Long = Long.MAX_VALUE): List<MemorySegment> {
         require(query.length <= 300 && after >= 0 && before >= after && offset in 0..100_000 && limit in 1..101)
+        val q = db.canonicalPageText(query)
         return db.rawQuery("SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE started_at >= ? AND started_at < ? AND ended_at <= ? AND instr(lower(text), lower(?)) > 0 AND (? != 'self' OR speaker_status='matched') AND (?='' OR speaker_id IN (SELECT id FROM speaker_profile WHERE id='${SpeakerStore.SELF_ID}' AND model_version='${SpeakerModelStore.VERSION}' AND is_self=1 AND (?='self' OR id=? OR name=?))) ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?",
-            arrayOf(after.toString(), before.toString(), endedBy.toString(), query, speaker, speaker, speaker, speaker, speaker, limit.toString(), offset.toString())).use { cursor ->
+            arrayOf(after.toString(), before.toString(), endedBy.toString(), q, speaker, speaker, speaker, speaker, speaker, limit.toString(), offset.toString())).use { cursor ->
             buildList { while (cursor.moveToNext()) add(withSpeaker(db, MemorySegment(cursor.getString(0), cursor.getString(1), cursor.getLong(2), cursor.getLong(3), cursor.getString(4)))) }
         }
     }

@@ -29,6 +29,29 @@ internal object MemorySpeakerJobs {
     private val lock = Mutex()
     private fun directory(context: Context) = com.locusable.admh.data.AppStorage.directory(context, "tasks/speaker").apply { mkdirs() }
     fun pendingBytes(context: Context) = directory(context).listFiles().orEmpty().sumOf { it.length() }
+
+    suspend fun awaitingMatches(context: Context, rows: List<MemorySegment>): Boolean = withContext(Dispatchers.IO) {
+        val ids = rows.filter { it.speaker.status == "disabled" }.mapTo(hashSetOf()) { it.id }
+        if (ids.isEmpty()) return@withContext false
+        val enabledSince = SpeakerRecognitionPreferences.enabledSince(context)
+        if (enabledSince < 0 || blocked(context)) return@withContext false
+        val folder = directory(context)
+        val queuedForBatch = folder.listFiles().orEmpty().any { file ->
+            if (file.extension != "json" || File(folder,"${file.nameWithoutExtension}.failed").exists()) return@any false
+            try {
+                val meta = JSONObject(file.readText())
+                val queued = meta.getJSONArray("rows")
+                meta.getLong("enabled_since") == enabledSince &&
+                    (0 until queued.length()).any { queued.getJSONObject(it).getString("id") in ids }
+            } catch (_: java.io.FileNotFoundException) {
+                false
+            } catch (_: org.json.JSONException) {
+                false
+            }
+        }
+        queuedForBatch && SpeakerModelStore.get(context).state.value == SpeakerModelState.Ready &&
+            SpeakerStore.currentSelf(context) != null
+    }
     suspend fun enqueue(context: Context, id: String, samples: FloatArray, startedAt: Long,
         session: String, enabledSince: Long, rows: List<MemorySegment>, schedule: Boolean = true) {
         if (rows.isEmpty() || enabledSince < 0 || startedAt + samples.size / 16 <= enabledSince) return

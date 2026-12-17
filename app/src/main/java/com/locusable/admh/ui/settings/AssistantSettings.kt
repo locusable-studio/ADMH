@@ -70,7 +70,8 @@ internal fun OptionSwitch(title: String, description: String, checked: Boolean, 
     colors: SwitchColors = SwitchDefaults.colors(), onChange: (Boolean) -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
-    Row(Modifier.fillMaxWidth().rowFeedback(source, settingsItemShape())
+    val shape = settingsItemShape()
+    Row(Modifier.fillMaxWidth().settingsItemBackground(shape).rowFeedback(source, shape)
         .toggleable(value = checked, interactionSource = source, indication = null, enabled = enabled, role = Role.Switch, onValueChange = onChange)
         .heightIn(min = 56.dp).padding(horizontal = settingsItemInset(), vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {

@@ -8,22 +8,35 @@ import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.MemoryDay
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
-internal data class JournalPage(val id: String, val name: String, val description: String, val count: Int = 0)
+internal data class JournalPage(val id: String, val name: String, val description: String, val count: Int = 0,
+    val aliases: List<String> = emptyList())
 internal data class JournalBlock(
     val id: String, val at: Long, val kind: String, val title: String, val body: String,
     val parent: String?, val pages: Set<String>, val done: Boolean, val revision: Int,
     val value: String = "", val unit: String = "",
 )
+
 internal data class EntryDraft(
     val title: String, val body: String = "", val kind: String = "note",
     val pages: Set<String> = emptySet(), val sources: Set<String> = emptySet(), val parentIndex: Int = -1,
     val value: String = "", val unit: String = "",
     val newPages: Set<String> = emptySet(),
+    val existingRoot: JournalBlock? = null, val mergeInto: JournalBlock? = null,
 ) {
+    fun forCommit(): EntryDraft {
+        val old = mergeInto ?: return this
+        require(old.kind == "note" && kind == "note" && body.isNotBlank() &&
+            existingRoot == null && parentIndex == -1) { "合并 note 时 parent 填 -1，body 写新增信息" }
+        val combined = if (old.body.isBlank()) body else old.body + "\n" + body
+        require(combined.length <= 4000) { "合并超过4000字，请改为子记录" }
+        return copy(title = old.title, body = combined)
+    }
+
     fun validDetails(): Boolean = when (kind) {
         "item" -> value.isNotBlank() && value.length <= 300 && unit.isEmpty()
         "ledger", "measurement" -> unit.isNotBlank() && unit.length <= 24 &&
@@ -38,9 +51,30 @@ internal data class JournalMessage(val id: Long, val user: Boolean, val text: St
     val steps: List<String>, val at: Long)
 internal val journalKinds = listOf("note","todo","ledger","item","measurement")
 
+private fun pageNamePattern(names: Collection<String>): Regex? {
+    val values = names.map { it.trim() }.filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase(Locale.ROOT) }.sortedByDescending { it.length }
+    if (values.isEmpty()) return null
+    return Regex(values.joinToString("|") { Regex.escape(it) }, RegexOption.IGNORE_CASE)
+}
+
+internal fun SQLiteDatabase.canonicalPageText(text: String): String {
+    if (text.isEmpty()) return text
+    val replacements = mutableMapOf<String, String>()
+    rawQuery("SELECT a.name,p.name FROM page_alias a JOIN page p ON p.id=a.page_id", null).use { cursor ->
+        while (cursor.moveToNext()) {
+            replacements[cursor.getString(0).lowercase(Locale.ROOT)] = cursor.getString(1)
+        }
+    }
+    if (replacements.isEmpty()) return text
+    val pattern = pageNamePattern(replacements.keys) ?: return text
+    return pattern.replace(text) { replacements[it.value.lowercase(Locale.ROOT)] ?: it.value }
+}
+
 internal fun SQLiteDatabase.createJournal() {
     execSQL("""CREATE TABLE page(id TEXT PRIMARY KEY NOT NULL,name TEXT NOT NULL COLLATE NOCASE UNIQUE,
         description TEXT NOT NULL,updated_at INTEGER NOT NULL)""")
+    createPageAliases()
     execSQL("""CREATE TABLE block(id TEXT PRIMARY KEY NOT NULL,occurred_at INTEGER NOT NULL,
         kind TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,parent_id TEXT REFERENCES block(id) ON DELETE SET NULL,
         value TEXT NOT NULL,unit TEXT NOT NULL,done INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0)""")
@@ -67,6 +101,12 @@ internal fun SQLiteDatabase.createJournal() {
     createSummaryTriggers()
     execSQL("""CREATE TABLE journal_chat(id INTEGER PRIMARY KEY AUTOINCREMENT,user INTEGER NOT NULL,
         content TEXT NOT NULL,links TEXT NOT NULL,steps TEXT NOT NULL,created_at INTEGER NOT NULL)""")
+}
+
+internal fun SQLiteDatabase.createPageAliases() {
+    execSQL("""CREATE TABLE IF NOT EXISTS page_alias(page_id TEXT NOT NULL REFERENCES page(id) ON DELETE CASCADE,
+        name TEXT NOT NULL COLLATE NOCASE UNIQUE,created_at INTEGER NOT NULL,PRIMARY KEY(page_id,name))""")
+    execSQL("CREATE INDEX IF NOT EXISTS page_alias_page ON page_alias(page_id)")
 }
 
 private fun SQLiteDatabase.createSummaryTriggers() {
@@ -114,20 +154,32 @@ internal object JournalStore {
         }
     }
 
-    fun pages(db: SQLiteDatabase, includeUnlinked: Boolean = false): List<JournalPage> = db.rawQuery("""
-        SELECT p.id,p.name,p.description,count(b.id) FROM page p
-        LEFT JOIN block_page l ON l.page_id=p.id AND l.origin!='excluded'
-        LEFT JOIN block b ON b.id=l.block_id GROUP BY p.id
-        ${if (includeUnlinked) "" else "HAVING count(b.id) > 0"}
-        ORDER BY max(p.updated_at,coalesce(max(b.occurred_at),0)) DESC,p.name""",null).use {
-        buildList { while (it.moveToNext()) add(JournalPage(it.getString(0),it.getString(1),it.getString(2),it.getInt(3))) }
+    fun pages(db: SQLiteDatabase, includeUnlinked: Boolean = false): List<JournalPage> {
+        val aliases = mutableMapOf<String, MutableList<String>>()
+        db.rawQuery("SELECT page_id,name FROM page_alias ORDER BY created_at,name", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                aliases.getOrPut(cursor.getString(0)) { mutableListOf() }.add(cursor.getString(1))
+            }
+        }
+        return db.rawQuery("""
+            SELECT p.id,p.name,p.description,count(b.id) FROM page p
+            LEFT JOIN block_page l ON l.page_id=p.id AND l.origin!='excluded'
+            LEFT JOIN block b ON b.id=l.block_id GROUP BY p.id
+            ${if (includeUnlinked) "" else "HAVING count(b.id) > 0"}
+            ORDER BY max(p.updated_at,coalesce(max(b.occurred_at),0)) DESC,p.name""",null).use {
+            buildList {
+                while (it.moveToNext()) add(JournalPage(it.getString(0),it.getString(1),it.getString(2),it.getInt(3),
+                    aliases[it.getString(0)].orEmpty()))
+            }
+        }
     }
 
     fun blocks(db: SQLiteDatabase, start: Long = 0, end: Long = Long.MAX_VALUE, page: String? = null,
         query: String = "", id: String? = null, parent: String? = null,
-        limit: Int = 101, offset: Int = 0, ascending: Boolean = false): List<JournalBlock> {
+        limit: Int = 101, offset: Int = 0, ascending: Boolean = false, recordedOnly: Boolean = false): List<JournalBlock> {
         val args = mutableListOf(start.toString(),end.toString())
         val filter = buildString {
+            if (recordedOnly) append(" AND EXISTS (SELECT 1 FROM block_source s WHERE s.block_id=b.id)")
             if (parent != null) { append(" AND b.parent_id=?"); args.add(parent) }
             if (page != null) {
                 append(" AND b.id IN (SELECT block_id FROM block_page WHERE page_id=? AND origin!='excluded')")
@@ -137,8 +189,10 @@ internal object JournalStore {
             if (query.isNotBlank()) {
                 append(""" AND (instr(lower(b.title||' '||b.body||' '||b.value||' '||b.unit),lower(?))>0 OR b.id IN
                     (SELECT block_id FROM block_page l JOIN page p ON p.id=l.page_id
-                    WHERE l.origin!='excluded' AND instr(lower(p.name),lower(?))>0))""")
-                args.add(query); args.add(query)
+                    WHERE l.origin!='excluded' AND instr(lower(p.name),lower(?))>0) OR b.id IN
+                    (SELECT block_id FROM block_page l JOIN page_alias a ON a.page_id=l.page_id
+                    WHERE l.origin!='excluded' AND instr(lower(a.name),lower(?))>0))""")
+                args.add(query); args.add(query); args.add(query)
             }
         }
         val order = if (ascending) "ASC" else "DESC"
@@ -187,26 +241,30 @@ internal object JournalStore {
     internal fun put(db: SQLiteDatabase, old: JournalBlock?, at: Long, draft: EntryDraft, parent: String?,
         automatic: Boolean = false): String = with(db) {
         require(draft.title.isNotBlank() && draft.kind in journalKinds && draft.validDetails())
+        val title = canonicalPageText(draft.title)
+        val body = canonicalPageText(draft.body)
+        val value = canonicalPageText(draft.value)
+        val unit = canonicalPageText(draft.unit)
         val id = old?.id ?: UUID.randomUUID().toString()
         if (old == null) execSQL("INSERT INTO block(id,occurred_at,kind,title,body,parent_id,value,unit) VALUES(?,?,?,?,?,?,?,?)",
-            arrayOf<Any?>(id,at,draft.kind,draft.title,draft.body,parent,draft.value,draft.unit))
+            arrayOf<Any?>(id,at,draft.kind,title,body,parent,value,unit))
         else {
             val values = android.content.ContentValues().apply {
-                put("title",draft.title); put("body",draft.body); put("kind",draft.kind)
-                put("value",draft.value); put("unit",draft.unit)
+                put("title",title); put("body",body); put("kind",draft.kind)
+                put("value",value); put("unit",unit)
                 put("revision",old.revision+1)
                 if (draft.kind != "todo") put("done",0)
             }
             check(update("block",values,"id=? AND revision=?",arrayOf(id,old.revision.toString())) == 1)
-            execSQL("DELETE FROM block_page WHERE block_id=? AND origin IN ('name','inline')",arrayOf(id))
+            if (!automatic) execSQL("DELETE FROM block_page WHERE block_id=? AND origin IN ('name','inline')",arrayOf(id))
         }
-        val text = listOf(draft.title,draft.body,draft.value,draft.unit).joinToString(" ")
+        val text = listOf(title,body,value,unit).joinToString(" ")
         if (!automatic) for (match in reference.findAll(text)) {
             val name = match.groupValues[1].trim()
             if (name.isBlank()) continue
-            if (old == null) ensurePage(name)
-            execSQL("""INSERT INTO block_page SELECT ?,id,'inline' FROM page WHERE name=?
-                ON CONFLICT(block_id,page_id) DO UPDATE SET origin='inline' WHERE origin='excluded'""",arrayOf(id,name))
+            val pageId = ensurePage(name)
+            execSQL("""INSERT INTO block_page(block_id,page_id,origin) VALUES(?,?,'inline')
+                ON CONFLICT(block_id,page_id) DO UPDATE SET origin='inline' WHERE origin='excluded'""",arrayOf(id,pageId))
         }
         for (page in draft.pages) execSQL("INSERT OR REPLACE INTO block_page VALUES(?,?,?)",
             arrayOf(id,page,"agent"))
@@ -248,29 +306,197 @@ internal object JournalStore {
             arrayOf(id)).use { rows -> buildMap { while (rows.moveToNext()) put(rows.getString(0),rows.getString(1)) } }
     }
 
-    private fun SQLiteDatabase.ensurePage(name: String) {
-        execSQL("INSERT OR IGNORE INTO page(id,name,description,updated_at) VALUES(?,?,?,?)",
-            arrayOf<Any>(UUID.randomUUID().toString(), name, "", System.currentTimeMillis()))
+    private fun SQLiteDatabase.pageIdByName(name: String): String? {
+        rawQuery("SELECT id FROM page WHERE name=? COLLATE NOCASE LIMIT 1", arrayOf(name)).use {
+            if (it.moveToFirst()) return it.getString(0)
+        }
+        rawQuery("SELECT page_id FROM page_alias WHERE name=? COLLATE NOCASE LIMIT 1", arrayOf(name)).use {
+            if (it.moveToFirst()) return it.getString(0)
+        }
+        return null
     }
 
-    suspend fun commit(context: Context, rows: List<MemorySegment>, drafts: List<EntryDraft>) = write(context) {
+    private fun SQLiteDatabase.ensurePage(name: String): String {
+        pageIdByName(name)?.let { return it }
+        val id = UUID.randomUUID().toString()
+        execSQL("INSERT INTO page(id,name,description,updated_at) VALUES(?,?,?,?)",
+            arrayOf<Any>(id, name, "", System.currentTimeMillis()))
+        return id
+    }
+
+    private fun SQLiteDatabase.insertAlias(pageId: String, name: String, now: Long) {
+        execSQL("INSERT OR REPLACE INTO page_alias(page_id,name,created_at) VALUES(?,?,?)",
+            arrayOf<Any>(pageId, name, now))
+    }
+
+    private fun SQLiteDatabase.promotePageName(page: JournalPage, newName: String, now: Long) {
+        delete("page_alias", "name=? COLLATE NOCASE", arrayOf(newName))
+        if (!page.name.equals(newName, true)) insertAlias(page.id, page.name, now)
+        execSQL("UPDATE page SET name=?,updated_at=? WHERE id=?", arrayOf<Any>(newName, now, page.id))
+    }
+
+    private fun SQLiteDatabase.rewritePageNames(oldNames: Collection<String>, newName: String): Boolean {
+        val names = (oldNames + newName)
+        val pattern = pageNamePattern(names) ?: return false
+        fun renamed(value: String) = pattern.replace(value) { newName }
+
+        val summaries = buildList {
+            rawQuery("SELECT day_start,day_end,content FROM journal_summary", null).use { cursor ->
+                while (cursor.moveToNext()) add(Triple(cursor.getLong(0), cursor.getLong(1), cursor.getString(2)))
+            }
+        }
+        val blocks = buildList {
+            rawQuery("SELECT id,title,body,value,unit FROM block", null).use { cursor ->
+                while (cursor.moveToNext()) add(
+                    listOf(cursor.getString(0), cursor.getString(1), cursor.getString(2),
+                        cursor.getString(3), cursor.getString(4))
+                )
+            }
+        }
+        for (row in blocks) {
+            val nextTitle = renamed(row[1])
+            val nextBody = renamed(row[2])
+            val nextValue = renamed(row[3])
+            val nextUnit = renamed(row[4])
+            if (nextTitle != row[1] || nextBody != row[2] || nextValue != row[3] || nextUnit != row[4]) {
+                execSQL("UPDATE block SET title=?,body=?,value=?,unit=?,revision=revision+1 WHERE id=?",
+                    arrayOf<Any>(nextTitle, nextBody, nextValue, nextUnit, row[0]))
+            }
+        }
+        // The block trigger deletes summaries on title/body updates. The rename is only a name substitution,
+        // so restore the summaries with the same substitution instead of forcing the day to be regenerated.
+        for ((start, end, content) in summaries) {
+            execSQL("INSERT OR REPLACE INTO journal_summary(day_start,day_end,content) VALUES(?,?,?)",
+                arrayOf<Any>(start, end, renamed(content)))
+        }
+
+        val pageRows = buildList {
+            rawQuery("SELECT id,description FROM page", null).use { cursor ->
+                while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getString(1))
+            }
+        }
+        for ((id, description) in pageRows) {
+            val next = renamed(description)
+            if (next != description) execSQL("UPDATE page SET description=? WHERE id=?", arrayOf<Any>(next, id))
+        }
+
+        val chats = buildList {
+            rawQuery("SELECT id,content,steps FROM journal_chat", null).use { cursor ->
+                while (cursor.moveToNext()) add(Triple(cursor.getLong(0), cursor.getString(1), cursor.getString(2)))
+            }
+        }
+        for ((id, content, steps) in chats) {
+            val nextContent = renamed(content)
+            val nextSteps = renamed(steps)
+            if (nextContent != content || nextSteps != steps) {
+                execSQL("UPDATE journal_chat SET content=?,steps=? WHERE id=?",
+                    arrayOf<Any>(nextContent, nextSteps, id))
+            }
+        }
+
+        var memoryChanged = false
+        val memories = buildList {
+            rawQuery("SELECT id,text FROM ambient_memory", null).use { cursor ->
+                while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getString(1))
+            }
+        }
+        for ((id, text) in memories) {
+            val next = renamed(text)
+            if (next != text) {
+                execSQL("UPDATE ambient_memory SET text=? WHERE id=?", arrayOf<Any>(next, id))
+                delete("memory_vector", "memory_id=?", arrayOf(id))
+                memoryChanged = true
+            }
+        }
+
+        val memory = rawQuery("SELECT text FROM conversation_memory WHERE id=1", null).use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+        if (memory != null) {
+            val next = renamed(memory)
+            if (next != memory) execSQL("UPDATE conversation_memory SET text=? WHERE id=1", arrayOf<Any>(next))
+        }
+        return memoryChanged
+    }
+
+    suspend fun renamePage(context: Context, pageId: String, requestedName: String): String {
+        val newName = requestedName.trim()
+        require(newName.length in 1..80 && newName.none { it == '[' || it == ']' || it.isISOControl() }) {
+            "页面名称需为 1–80 个字符，不能包含方括号或控制字符"
+        }
+        val (resultId, memoryChanged) = write(context) {
+            val all = pages(this, includeUnlinked = true)
+            val source = all.firstOrNull { it.id == pageId } ?: throw IllegalArgumentException("页面不存在")
+            if (source.name == newName) return@write pageId to false
+            val target = all.firstOrNull { it.id != source.id && it.name.equals(newName, true) }
+                ?: all.firstOrNull { it.id != source.id && it.aliases.any { alias -> alias.equals(newName, true) } }
+            val now = System.currentTimeMillis()
+            val oldNames = mutableListOf<String>()
+            oldNames += source.name
+            oldNames += source.aliases
+            if (target == null) {
+                promotePageName(source, newName, now)
+                pageId to rewritePageNames(oldNames, newName)
+            } else {
+                if (target.name != newName) {
+                    oldNames += target.name
+                    oldNames += target.aliases
+                    promotePageName(target, newName, now)
+                }
+                oldNames.filterNot { it.equals(newName, true) }.forEach { insertAlias(target.id, it, now) }
+                val memoryChanged = rewritePageNames(oldNames, newName)
+                execSQL("""INSERT INTO block_page(block_id,page_id,origin)
+                    SELECT block_id,?, 'agent' FROM block_page WHERE page_id=? AND origin!='excluded'
+                    ON CONFLICT(block_id,page_id) DO UPDATE SET origin='agent'""", arrayOf(target.id, source.id))
+                val description = rawQuery("SELECT description FROM page WHERE id=?", arrayOf(target.id)).use {
+                    if (it.moveToFirst()) it.getString(0) else ""
+                }
+                val sourceDescription = rawQuery("SELECT description FROM page WHERE id=?", arrayOf(source.id)).use {
+                    if (it.moveToFirst()) it.getString(0) else ""
+                }
+                val mergedDescription = listOf(description, sourceDescription).map { it.trim() }
+                    .filter { it.isNotEmpty() }.distinct().joinToString("\n")
+                execSQL("UPDATE page SET description=?,updated_at=? WHERE id=?",
+                    arrayOf<Any>(mergedDescription, now, target.id))
+                delete("page", "id=?", arrayOf(source.id))
+                target.id to memoryChanged
+            }
+        }
+        if (memoryChanged) MemoryStore.changes.update { it + 1 }
+        return resultId
+    }
+
+    suspend fun commit(context: Context, rows: List<MemorySegment>, drafts: List<EntryDraft>,
+        pageDescriptions: Map<String, String> = emptyMap()) = write(context) {
         val sources = rows.associateBy { it.id }
         for (row in rows) {
-            check(MemoryStore.read(this, row.id)?.text == row.text)
+            val current = checkNotNull(MemoryStore.read(this, row.id))
+            check(current.text == row.text && current.speaker.status == row.speaker.status &&
+                current.speaker.id == row.speaker.id && current.speakerIsSelf == row.speakerIsSelf)
             check(delete("journal_pending","memory_id=?",arrayOf(row.id)) == 1)
         }
         val ids = mutableListOf<String>()
         for (draft in drafts) {
             val evidence = draft.sources.map { sources.getValue(it) }
             val at = evidence.minOf { it.startedAt }
-            val blockId = put(this, null, at, draft, if (draft.parentIndex < 0) null else ids[draft.parentIndex], true)
+            val parent = if (draft.parentIndex < 0) draft.existingRoot?.id else ids[draft.parentIndex]
+            val blockId = put(this, draft.mergeInto, at, draft.forCommit(), parent, true)
             ids.add(blockId)
             for (candidate in draft.newPages) {
                 val name = candidate.trim()
                 if (name.length !in 1..80 || name.any { it == '[' || it == ']' || it.isISOControl() }) continue
                 if (evidence.none { it.text.contains(name, ignoreCase = true) }) continue
-                ensurePage(name)
-                execSQL("INSERT OR IGNORE INTO block_page SELECT ?,id,'agent' FROM page WHERE name=?", arrayOf(blockId, name))
+                val pageId = ensurePage(name)
+                execSQL("INSERT OR IGNORE INTO block_page(block_id,page_id,origin) VALUES(?,?,'agent')",
+                    arrayOf(blockId, pageId))
+            }
+        }
+        for ((name, description) in pageDescriptions) {
+            val text = canonicalPageText(description.trim())
+            if (text.isNotEmpty()) {
+                pageIdByName(name)?.let { pageId ->
+                    execSQL("UPDATE page SET description=? WHERE id=?", arrayOf(text, pageId))
+                }
             }
         }
     }
@@ -287,14 +513,15 @@ internal object JournalStore {
     suspend fun message(context: Context, user: Boolean, text: String, links: List<String> = emptyList(),
         steps: List<String> = emptyList()) = write(context) {
         execSQL("INSERT INTO journal_chat(user,content,links,steps,created_at) VALUES(?,?,?,?,?)",
-            arrayOf<Any>(if (user) 1 else 0,text,links.joinToString(","),steps.joinToString("\n") { it.replace('\n',' ') },System.currentTimeMillis()))
+            arrayOf<Any>(if (user) 1 else 0,canonicalPageText(text),links.joinToString(","),
+                steps.joinToString("\n") { canonicalPageText(it).replace('\n',' ') },System.currentTimeMillis()))
     }
 
     suspend fun summary(context: Context, day: MemoryDay, snapshot: List<JournalBlock>, text: String) = write(context) {
         val current = blocks(this,day.start,day.end,limit=Int.MAX_VALUE,ascending=true)
         val revisions = current.associate { it.id to it.revision }
         if (snapshot.any { revisions[it.id] != it.revision }) return@write false
-        execSQL("INSERT OR REPLACE INTO journal_summary VALUES(?,?,?)",arrayOf<Any>(day.start,day.end,text))
+        execSQL("INSERT OR REPLACE INTO journal_summary VALUES(?,?,?)",arrayOf<Any>(day.start,day.end,canonicalPageText(text)))
         execSQL("DELETE FROM journal_dirty WHERE occurred_at>=? AND occurred_at<?",arrayOf(day.start,day.end))
         true
     }

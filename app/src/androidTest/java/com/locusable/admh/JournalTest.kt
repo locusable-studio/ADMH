@@ -129,6 +129,66 @@ class JournalTest {
         assertEquals(1, restored.count)
     }
 
+    @Test fun renamingPageUpdatesAllStoredTextAndRemembersOriginalName() = runBlocking {
+        val db = RecordingDatabase.get(context).writableDatabase
+        val page = fixturePage(context, "旧项目", "旧项目的说明")
+        val source = MemorySegment("rename-source", "session", 5000, 5100, "旧项目今天有新进展")
+        MemoryStore.save(context, source)
+        val first = JournalStore.saveBlock(context, null, 5000,
+            EntryDraft("讨论旧项目", "旧项目的结论", pages = setOf(page), sources = setOf(source.id)), null)
+        val day = com.locusable.admh.domain.memory.MemoryDay(java.time.LocalDate.ofEpochDay(0), java.time.ZoneOffset.UTC)
+        assertTrue(JournalStore.summary(context, day, JournalStore.blocks(db), "旧项目摘要"))
+        JournalStore.message(context, true, "旧项目呢")
+
+        assertEquals(page, JournalStore.renamePage(context, page, "新项目"))
+        val stored = JournalStore.pages(db).single()
+        assertEquals("新项目", stored.name)
+        assertEquals(listOf("旧项目"), stored.aliases)
+        assertEquals("新项目的说明", stored.description)
+        val block = JournalStore.blocks(db, id = first).single()
+        assertEquals("讨论新项目", block.title)
+        assertEquals("新项目的结论", block.body)
+        assertEquals("新项目今天有新进展", MemoryStore.read(db, source.id)?.text)
+        assertEquals("新项目呢", JournalStore.messages(db).single().text)
+        assertEquals("新项目摘要", db.rawQuery("SELECT content FROM journal_summary", null).use {
+            it.moveToFirst(); it.getString(0)
+        })
+        assertEquals(first, JournalStore.blocks(db, query = "旧项目").single().id)
+
+        val later = MemorySegment("rename-follow", "session", 5200, 5300, "旧项目继续推进")
+        MemoryStore.save(context, later)
+        assertEquals("新项目继续推进", MemoryStore.read(db, later.id)?.text)
+        val second = JournalStore.saveBlock(context, null, 5200, EntryDraft("继续讨论[[旧项目]]"), null)
+        assertEquals(setOf(first, second), JournalStore.blocks(db, page = page).map { it.id }.toSet())
+        assertEquals("继续讨论[[新项目]]", JournalStore.blocks(db, id = second).single().title)
+        assertEquals(1, JournalStore.pages(db).size)
+    }
+
+    @Test fun renamingPagesToSameNameMergesLinksDescriptionsAndAliases() = runBlocking {
+        val db = RecordingDatabase.get(context).writableDatabase
+        val first = fixturePage(context, "甲", "甲的说明")
+        val second = fixturePage(context, "乙", "乙的说明")
+        val third = fixturePage(context, "丙", "丙的说明")
+        val source = MemorySegment("merge-source", "session", 7000, 7100, "甲和乙和丙")
+        MemoryStore.save(context, source)
+        val blocks = listOf(first to "甲记录", second to "乙记录", third to "丙记录").map { (page, title) ->
+            JournalStore.saveBlock(context, null, 7000,
+                EntryDraft("$title：$title", pages = setOf(page), sources = setOf(source.id)), null)
+        }
+
+        assertEquals(first, JournalStore.renamePage(context, first, "合并"))
+        assertEquals(first, JournalStore.renamePage(context, second, "合并"))
+        assertEquals(first, JournalStore.renamePage(context, third, "合并"))
+        val page = JournalStore.pages(db).single()
+        assertEquals("合并", page.name)
+        assertEquals(setOf("甲", "乙", "丙"), page.aliases.toSet())
+        assertEquals(3, page.count)
+        assertEquals("合并的说明", page.description)
+        assertEquals(blocks.toSet(), JournalStore.blocks(db, page = first).map { it.id }.toSet())
+        assertEquals(listOf("合并记录：合并记录"), JournalStore.blocks(db, id = blocks.first()).map { it.title })
+        assertEquals("合并和合并和合并", MemoryStore.read(db, source.id)?.text)
+    }
+
     @Test fun structuredDetailsAndReferencesPersist() = runBlocking {
         val db = RecordingDatabase.get(context).readableDatabase
         val amount = EntryDraft("Lunch",kind="ledger",value="-19.50",unit="CNY")
@@ -294,13 +354,58 @@ class JournalTest {
         assertEquals("completed", JSONObject(result).getString("status"))
     }
 
+    @Test fun meetingContinuesAcrossBatchesWithoutDuplicatingRoots() = runBlocking {
+        val config = com.locusable.admh.ai.AiConfig(model = "replay-only")
+        val db = RecordingDatabase.get(context).readableDatabase
+        val first = MemorySegment("meeting-start","session",1000,1100,"开项目周会，先讨论上线")
+        MemoryStore.save(context,first)
+        JournalStore.commit(context,listOf(first),listOf(EntryDraft("项目周会","讨论上线",sources=setOf(first.id))))
+        val root = JournalStore.blocks(db).single()
+        JournalStore.saveBlock(context,null,1200,EntryDraft("私人笔记"),null)
+        val next = MemorySegment("meeting-next","session",2000,2100,"周五上线。问卷月底截止")
+        MemoryStore.save(context,next)
+        fun entry(title: String, body: String) = JSONObject().put("title",title).put("body",body)
+            .put("kind","note").put("parent",-1).put("pages",JSONArray()).put("sources",JSONArray().put(next.id))
+        val update = entry(root.title,"周五上线").put("merge_into",root.id)
+        val topic = entry("问卷","月底截止").put("continue_root",root.id)
+        JournalAgent.organize(context,3000,config,{}) { _,_,request ->
+            val batch = JSONObject(request.getJSONArray("input").getJSONObject(1).getString("content"))
+            val existing = batch.getJSONArray("existing_blocks")
+            assertEquals(1,existing.length())
+            assertEquals(root.id,existing.getJSONObject(0).getString("id"))
+            resultResponse("organize_journal",JSONObject().put("blocks",JSONArray().put(update).put(topic))
+                .put("page_descriptions",JSONArray()))
+        }
+        val blocks = JournalStore.blocks(db,recordedOnly=true)
+        assertEquals(2,blocks.size)
+        assertEquals("讨论上线\n周五上线",blocks.single { it.parent == null }.body)
+        assertEquals(root.id,blocks.single { it.title == "问卷" }.parent)
+        assertEquals(listOf(first.id,next.id),JournalStore.sourceIds(db,root.id))
+        assertTrue(JournalStore.pending(db,3000,10).isEmpty())
+        fun invalid(item: JSONObject) = runCatching {
+            JournalAgent.parse(JSONObject().put("blocks",JSONArray().put(item)),listOf(next),emptyList(),mapOf(root.id to root))
+        }.isFailure
+        assertTrue(invalid(entry("补充","内容").put("merge_into","unknown")))
+        assertTrue(invalid(topic.put("merge_into",root.id)))
+    }
+
+    @Test fun lateSpeakerResultLeavesTranscriptPendingForAnotherPass() = runBlocking {
+        val db = RecordingDatabase.get(context).writableDatabase
+        val row = MemorySegment("late-match","session",1000,1100,"我会处理")
+        MemoryStore.save(context,row)
+        db.execSQL("UPDATE ambient_memory SET speaker_status='other' WHERE id=?",arrayOf(row.id))
+        assertTrue(runCatching { JournalStore.commit(context,listOf(row),emptyList()) }.isFailure)
+        assertEquals("other",JournalStore.pending(db,2000,10).single().speaker.status)
+    }
+
     @Test fun skippedConversationKeepsTranscriptWithoutRetryOrJournalEntries() = runBlocking {
         val config = com.locusable.admh.ai.AiConfig(model = "replay-only")
         val db = RecordingDatabase.get(context).readableDatabase
         val row = MemorySegment("small-talk", "session", 1000L, 1100L, "嗯，好的")
         MemoryStore.save(context, row)
         JournalAgent.organize(context, 2000, config, {}) { _, _, _ ->
-            resultResponse("organize_journal", JSONObject().put("blocks", JSONArray()))
+            resultResponse("organize_journal", JSONObject().put("blocks", JSONArray())
+                .put("page_descriptions", JSONArray()))
         }
         assertEquals(row.text, MemoryStore.read(db, row.id)?.text)
         assertTrue(JournalStore.blocks(db, 0L, 2000L).isEmpty())
@@ -322,11 +427,17 @@ class JournalTest {
                 val entry = JSONObject().put("title", text).put("kind", "note").put("body", "").put("parent", -1)
                     .put("sources", JSONArray().put(id)).put("pages", JSONArray())
                     .put("new_pages", JSONArray(listOf("ADMH", "admh", "林澈", "无来源", " ")))
-                resultResponse("organize_journal", JSONObject().put("blocks", JSONArray().put(entry)))
+                val descriptions = JSONArray()
+                    .put(JSONObject().put("id", "").put("name", "ADMH").put("description", "ADMH 项目"))
+                    .put(JSONObject().put("id", "").put("name", "林澈").put("description", "共同讨论项目的伙伴"))
+                resultResponse("organize_journal", JSONObject().put("blocks", JSONArray().put(entry))
+                    .put("page_descriptions", descriptions))
             }
         }
         val pages = JournalStore.pages(db)
         assertEquals(mapOf("ADMH" to 2, "林澈" to 2), pages.associate { it.name to it.count })
+        assertEquals(mapOf("ADMH" to "ADMH 项目", "林澈" to "共同讨论项目的伙伴"),
+            pages.associate { it.name to it.description })
         assertTrue(JournalStore.pending(db, 2000, 10).isEmpty())
         val before = requests[1]
         val after = requests[2]
@@ -336,6 +447,33 @@ class JournalTest {
         assertNotEquals(before.getJSONArray("input").get(1).toString(), after.getJSONArray("input").get(1).toString())
         assertTrue(before.getJSONArray("input").getJSONObject(0).getString("content").contains("林澈"))
         assertFalse(before.getJSONArray("input").getJSONObject(0).getString("content").contains("segment-"))
+    }
+
+    @Test fun pageDescriptionsMustCoverEveryTouchedPage() {
+        val row = MemorySegment("pd-source", "session", 1, 2, "ADMH 有新进展，新页面也提到")
+        val page = JournalPage("existing", "ADMH", "旧描述")
+        val drafts = listOf(
+            EntryDraft("更新", pages = setOf("existing"), sources = setOf(row.id)),
+            EntryDraft("新建", newPages = setOf("新页面"), sources = setOf(row.id)),
+        )
+        fun descriptions(vararg entries: JSONObject) = JSONObject().put("page_descriptions",
+            JSONArray().apply { entries.forEach { put(it) } })
+        val existing = JSONObject().put("id", "existing").put("name", "ADMH").put("description", "ADMH 项目进展")
+        val fresh = JSONObject().put("id", "").put("name", "新页面").put("description", "新页面当前进展")
+        assertEquals(mapOf("ADMH" to "ADMH 项目进展", "新页面" to "新页面当前进展"),
+            JournalAgent.parsePageDescriptions(descriptions(existing, fresh), listOf(row), drafts, listOf(page)))
+        assertTrue(runCatching {
+            JournalAgent.parsePageDescriptions(descriptions(existing), listOf(row), drafts, listOf(page))
+        }.isFailure)
+        assertTrue(runCatching {
+            JournalAgent.parsePageDescriptions(descriptions(existing, fresh,
+                JSONObject().put("id", "other").put("name", "无关").put("description", "不应更新")),
+                listOf(row), drafts, listOf(page))
+        }.isFailure)
+        assertTrue(runCatching {
+            JournalAgent.parsePageDescriptions(descriptions(existing,
+                fresh.put("description", "")), listOf(row), drafts, listOf(page))
+        }.isFailure)
     }
 
     @Test fun chatKeepsOldTurnsStableAndScopesRoutingToOpenAI() = runBlocking {
@@ -377,6 +515,8 @@ class JournalTest {
         val payload = JSONObject().put("blocks",JSONArray().put(JSONObject().put("title","Prototype")
             .put("kind","todo").put("self_commitment",row.text).put("body","Send the prototype").put("parent",-1)
             .put("sources",JSONArray().put("m1")).put("pages",JSONArray().put(p))))
+            .put("page_descriptions",JSONArray().put(JSONObject().put("id",p).put("name","Work")
+                .put("description","原型设计与交付进度")))
         val result = JournalAgent.organize(context,200000,com.locusable.admh.ai.AiConfig(model="replay-only"),{}) { _,_,request ->
             assertTrue(request.getString("instructions").contains("区分发言者"))
             val tools = request.getJSONArray("tools")
@@ -390,6 +530,7 @@ class JournalTest {
         val db = RecordingDatabase.get(context).readableDatabase
         val linked = JournalStore.blocks(db,page=p).single()
         assertEquals("note",linked.kind)
+        assertEquals("原型设计与交付进度", JournalStore.pages(db).single { it.id == p }.description)
         val day = com.locusable.admh.domain.memory.MemoryDay(java.time.LocalDate.ofEpochDay(0),java.time.ZoneOffset.UTC)
         assertTrue(JournalStore.summary(context,day,listOf(linked),"Summary"))
         JournalStore.saveBlock(context,linked,linked.at,EntryDraft("Updated prototype"),null)

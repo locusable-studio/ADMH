@@ -1,6 +1,7 @@
 package com.locusable.admh.data
 
 import com.locusable.admh.data.memory.createJournal
+import com.locusable.admh.data.memory.createPageAliases
 import com.locusable.admh.data.memory.upgradeDailySummary
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -28,10 +29,11 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.upgradeDailySummary(java.time.ZonedDateTime.now())
+        if (oldVersion < 3) db.createPageAliases()
     }
 
     companion object {
-        const val VERSION = 2
+        const val VERSION = 3
         private val databases = java.util.concurrent.ConcurrentHashMap<String, RecordingDatabase>()
 
         fun get(context: Context): RecordingDatabase {

@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.data.RecordingDatabase
 import com.locusable.admh.data.inTransaction
+import com.locusable.admh.data.memory.canonicalPageText
 
 internal object ConversationMemory {
     const val MAX_LENGTH = 500
@@ -23,11 +24,12 @@ internal object ConversationMemory {
         fun write(): Boolean {
             val current = snapshot(db)
             if (current.revision != revision) return false
-            require(fits(text))
-            if (current.text == text) return true
+            val next = db.canonicalPageText(text)
+            require(fits(next))
+            if (current.text == next) return true
             db.execSQL("""INSERT INTO conversation_memory(id, text, revision) VALUES (1, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET text=excluded.text, revision=excluded.revision""",
-                arrayOf<Any>(text, revision + 1))
+                arrayOf<Any>(next, revision + 1))
             return true
         }
         return if (db.inTransaction()) write() else db.inTransaction { write() }

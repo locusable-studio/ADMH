@@ -34,6 +34,7 @@ import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.appText
 import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.capture.CapturePhase
+import com.locusable.admh.capture.CaptureState
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.MemoryDay
@@ -42,9 +43,11 @@ import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.components.*
 import com.locusable.admh.ui.settings.*
 import java.time.*
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 
 private val tabs = listOf(R.string.j_journal to R.drawable.ic_notebook_text, R.string.j_raw to R.drawable.ic_text_quote,
     R.string.j_pages to R.drawable.ic_files,
@@ -75,6 +78,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
     val day = MemoryDay(LocalDate.parse(date),zone)
     val holder = rememberSaveableStateHolder()
     var chatReselected by remember { mutableIntStateOf(0) }
+    val listReselected = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val route = stack.lastOrNull() ?: listOf("journal","raw","pages","chat")[root]
     val stateKey = if (stack.isEmpty()) route else "level:${stack.size}:$route"
     val back: () -> Unit = {
@@ -92,6 +96,13 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
             date = next.substringAfter('/')
         } else stack = ArrayList(stack + next)
     }
+    val replace: (String) -> Unit = { next ->
+        focus.clearFocus()
+        if (stack.isNotEmpty()) {
+            holder.removeState(stateKey)
+            stack = ArrayList(stack.dropLast(1) + next)
+        }
+    }
     BackHandler(stack.isNotEmpty() || root != 0, onBack=back)
     val showTabs = stack.isEmpty() && !WindowInsets.isImeVisible
     SettingsScaffold(onBack = back.takeIf { stack.isNotEmpty() }, hasTabBar = showTabs) { padding ->
@@ -105,8 +116,8 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                             rememberScrollState(),
                             { go("settings/$it") },{ go("settings/profile:"+it.name) },checkUpdate,chat.busy,
                             { chat.clear(context) })
-                    } else if (route == "chat") JournalChat(chat,padding,go,chatReselected)
-                    else JournalScreen(route,day,today,padding,capture,go)
+                    } else if (route == "chat") JournalChat(chat,padding,go,chatReselected,capture)
+                    else JournalScreen(route,day,today,padding,capture,go,listReselected,replace)
                 }
             }
             if (showTabs) {
@@ -117,7 +128,10 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                             selected = root == index,
                             onClick = {
                                 focus.clearFocus()
-                                if (index == root && route == "chat") chatReselected++
+                                if (index == root) {
+                                    if (route == "chat") chatReselected++
+                                    else listReselected.tryEmit(Unit)
+                                }
                                 root = index
                             },
                             icon = { Icon(painterResource(icon), null, Modifier.size(22.dp)) },
@@ -145,7 +159,7 @@ private data class Snapshot(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, padding: PaddingValues, capture: (Boolean) -> Unit,
-    go: (String) -> Unit) {
+    go: (String) -> Unit, listReselected: Flow<Unit>, replace: (String) -> Unit) {
     val context = LocalContext.current
     val type = route.substringBefore('/')
     val id = route.substringAfter('/',"")
@@ -155,16 +169,22 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
     var chatLimit by rememberSaveable(route,query) { mutableIntStateOf(80) }
     val revision by JournalStore.changes.collectAsState()
     val rawRevision by MemoryStore.changes.collectAsState()
-    var snapshot by remember(day,route,query) { mutableStateOf<Snapshot?>(null) }
+    var snapshot by remember(day,route) { mutableStateOf<Snapshot?>(null) }
     var error by remember { mutableStateOf<Int?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
+    var renameTarget by remember { mutableStateOf<String?>(null) }
+    var renameInput by remember { mutableStateOf("") }
+    var renameBusy by remember { mutableStateOf(false) }
+    var renameError by remember { mutableStateOf<Int?>(null) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(route,day,revision,rawRevision,query,limit,rawLimit,chatLimit,retry) {
-        if (query.isNotBlank()) delay(160)
         loading = true
+        if (query.isNotBlank()) delay(160)
         try {
-            val q = query.trim()
+            val queryText = query.trim()
             snapshot = SessionStore.readSnapshot(context) { db ->
+                val q = db.canonicalPageText(queryText)
                 val pages = JournalStore.pages(db)
                 val selected = if (type == "block")
                     JournalStore.blocks(db,id=id).firstOrNull() else null
@@ -221,29 +241,15 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
     val cap by AmbientRecorder.state.collectAsState()
     Column(Modifier.fillMaxSize().padding(padding)) {
         SettingsPageTitle(appText(title),actions={
-            if (type=="journal") {
-                val label = when (cap.phase) {
-                    CapturePhase.Off -> R.string.j_paused
-                    CapturePhase.Starting -> R.string.j_starting
-                    CapturePhase.Recording -> R.string.j_recording
-                    CapturePhase.Waiting -> R.string.j_waiting_mic
-                    CapturePhase.Stopping -> R.string.j_stopping
-                }
-                val busy = cap.phase == CapturePhase.Starting || cap.stopping
-                Surface(onClick = { capture(!cap.engaged) }, enabled = !busy,
-                    shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surfaceContainerLow,
-                    contentColor = when {
-                        !cap.recording -> MaterialTheme.colorScheme.onSurfaceVariant
-                        MaterialTheme.colorScheme.surface.luminance() < 0.5f -> Color(0xFF92DDBF)
-                        else -> Color(0xFF20745D)
-                    }) {
-                    Row(Modifier.heightIn(min=32.dp).padding(horizontal=12.dp, vertical=5.dp),verticalAlignment=Alignment.CenterVertically,
-                        horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-                        if (busy) CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp)
-                        else Icon(painterResource(if(cap.engaged) R.drawable.ic_pause else R.drawable.ic_mic),
-                            appText(if(cap.engaged) R.string.j_stop_record else R.string.j_continue_record),Modifier.size(16.dp))
-                        Text(appText(label),style=MaterialTheme.typography.bodySmall,maxLines=1)
-                    }
+            if (type == "journal" || cap.engaged) CaptureStatusPill(cap, capture)
+            if (type == "page" && page != null) {
+                TextButton({
+                    renameTarget = page.id
+                    renameInput = page.name
+                    renameError = null
+                }, shape = AppShapes.control,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                    Text(appText(R.string.j_rename_page), style = MaterialTheme.typography.labelLarge)
                 }
             }
             if (type=="journal" || type=="pages" || type=="raw") {
@@ -270,7 +276,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 })
         }
         Box(Modifier.fillMaxWidth().height(4.dp)) {
-            if (loading && data == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         if (type == "journal" && cap.error.isNotBlank()) {
             Text(cap.error, Modifier.padding(horizontal=20.dp), color=MaterialTheme.colorScheme.error,
@@ -292,6 +298,9 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 }) { go("date/$it") }
         }
         val state = key(route, day.date.toString(), query) { androidx.compose.foundation.lazy.rememberLazyListState() }
+        LaunchedEffect(listReselected) {
+            listReselected.collect { state.requestScrollToItem(0) }
+        }
         var collapsed by rememberSaveable(day.date.toString()) { mutableStateOf(arrayListOf<String>()) }
         if (data == null) return@Column
         val showTags = com.locusable.admh.data.settings.rememberShowAudioTags()
@@ -366,29 +375,44 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                         }
                         if (type=="journal" && blocks.isEmpty() && data.summary == null) item {
                             Box(Modifier.fillParentMaxHeight(0.58f), contentAlignment = Alignment.Center) {
-                                AppEmptyState(appText(R.string.j_noentries), R.drawable.ic_notebook_text)
+                                AppEmptyState(appText(R.string.j_noentries), R.drawable.ic_notebook_text,
+                                    verticalPadding = 0.dp)
                             }
                         }
                     }
                     "summary" -> item {
-                        Text(day.date.format(DateTimeFormatter.ofPattern(if(AppLanguage.locale().language=="zh") "M 月 d 日 · yyyy" else "MMM d · yyyy",AppLanguage.locale())),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(formatSummaryDate(day.date),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         data.summary?.let { SummaryMarkdown(it, preview = false) }
                         Caption(appText(R.string.j_related))
                     }
                     "pages","search" -> {
-                        val matches = data.pages.filter { it.name.contains(query.trim(),true) || it.description.contains(query.trim(),true) }
-                        if (type=="pages" && matches.isNotEmpty()) item { Caption(appText(R.string.j_recent)) }
-                        if (type=="pages" && matches.isEmpty()) item { AppEmptyState(appText(R.string.j_empty), R.drawable.ic_files) }
-                        if (matches.isNotEmpty() && type=="search") item { Caption(appText(R.string.j_pages)) }
-                        items(matches,key={ it.id }) { p ->
-                            SettingsRow(p.name,appText(R.string.j_count,p.count),R.drawable.ic_note) { go("page/"+p.id) }
+                        if (type == "search" && query.isBlank()) {
+                            item { AppEmptyState(appText(R.string.j_search_empty), R.drawable.ic_search) }
+                        } else {
+                            val term = query.trim()
+                            val matches = data.pages.filter { page ->
+                                page.name.contains(term,true) || page.description.contains(term,true) ||
+                                    page.aliases.any { it.contains(term,true) }
+                            }
+                            if (type=="pages" && matches.isNotEmpty()) item { Caption(appText(R.string.j_recent)) }
+                            if (type=="pages" && matches.isEmpty()) item { AppEmptyState(appText(R.string.j_empty), R.drawable.ic_files) }
+                            if (matches.isNotEmpty() && type=="search") item { Caption(appText(R.string.j_pages)) }
+                            items(matches,key={ it.id }) { p ->
+                                SettingsRow(p.name,appText(R.string.j_count,p.count),R.drawable.ic_note) { go("page/"+p.id) }
+                            }
+                            if (blocks.isNotEmpty()) item { Caption(appText(R.string.j_journal)) }
+                            if (query.isNotBlank() && matches.isEmpty() && blocks.isEmpty() && data.messages.isEmpty() && data.raw.isEmpty())
+                                item { AppEmptyState(appText(R.string.no_results)) }
                         }
-                        if (blocks.isNotEmpty()) item { Caption(appText(R.string.j_journal)) }
-                        if (query.isNotBlank() && matches.isEmpty() && blocks.isEmpty() && data.messages.isEmpty() && data.raw.isEmpty())
-                            item { AppEmptyState(appText(R.string.no_results)) }
                     }
                     "page" -> if (page!=null) item {
                         Text(page.name,Modifier.padding(top=8.dp),style=MaterialTheme.typography.headlineMedium)
+                        if (page.aliases.isNotEmpty()) {
+                            val separator = if (AppLanguage.locale().language == "zh") "、" else ", "
+                            Text(appText(R.string.j_page_aliases, page.aliases.joinToString(separator)),
+                                Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         if (page.description.isNotBlank()) Text(page.description,Modifier.padding(vertical=8.dp),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         Caption(appText(R.string.j_count, page.count))
                     } else item { AppEmptyState(appText(R.string.j_empty_page), R.drawable.ic_files) }
@@ -414,7 +438,9 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                         }
                     }
                 }
-                if (type in listOf("raw","sources") && data.raw.isEmpty() || type=="block" && current==null)
+                if (type == "raw" && data.raw.isEmpty())
+                    item { AppEmptyState(appText(if (query.isBlank()) R.string.j_no_raw else R.string.no_results)) }
+                if ((type == "sources" && data.raw.isEmpty()) || (type == "block" && current == null))
                     item { AppEmptyState(appText(R.string.no_results)) }
                 if(type!="block") items(visible, key = { it.id }) { block ->
                     val toggle: (() -> Unit)? = if (type=="journal" && byParent.containsKey(block.id)) ({
@@ -422,7 +448,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     }) else null
                     val depth=depths[block.id] ?: 0
                     if(type=="summary" || type=="page" || type=="search") {
-                        SettingsRow(block.title.displayJournalText(),memoryTime(block.at,if(type=="summary") "HH:mm" else if(AppLanguage.locale().language=="zh") "M 月 d 日   HH:mm" else "MM-dd   HH:mm"),
+                        SettingsRow(block.title.displayJournalText(),if(type=="summary") formatClock(block.at) else formatDayTime(block.at),
                             when(type) { "page" -> R.drawable.ic_corner_down_right; "search" -> R.drawable.ic_notebook_text; else -> R.drawable.ic_clock_3 }) { go("block/"+block.id) }
                     } else {
                         JournalRow(block,data.pages,go,false,depth,toggle,
@@ -433,7 +459,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 if (type == "search" && data.messages.isNotEmpty()) {
                     item { Caption(appText(R.string.j_chat)) }
                     items(data.messages.take(chatLimit), key = { "message/" + it.id }) { message ->
-                        SettingsRow(message.text, memoryTime(message.at, "MM-dd HH:mm"), R.drawable.ic_chat,
+                        SettingsRow(message.text, formatDayTime(message.at), R.drawable.ic_chat,
                             maxLines = 2) { go("message/" + message.id) }
                     }
                 }
@@ -445,7 +471,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     }
                     Column(Modifier.fillMaxWidth().then(link).padding(bottom = 8.dp)) {
                         val isSelf = segment.speakerIsSelf && segment.speaker.status == "matched"
-                        val time = memoryTime(segment.startedAt, if (type == "raw" || type == "sources") "HH:mm" else "MM-dd HH:mm")
+                        val time = if (type == "raw" || type == "sources") formatClock(segment.startedAt) else formatDayTime(segment.startedAt)
                         Caption(if (isSelf) time + "  " + appText(R.string.speaker_me) else time)
                         AudioTaggedTranscript(com.locusable.admh.ui.components.searchHighlight(segment.text),segment.audioTags.takeIf { showTags })
                         if (links.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -457,12 +483,88 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 }
                 if (type == "message") items(data.messages) { message ->
                     var open by rememberSaveable(message.id) { mutableStateOf(false) }
-                    Caption(memoryTime(message.at))
+                    Caption(formatDayTime(message.at, dot = true))
                     if (message.steps.isNotEmpty()) ExecutionDetails(message.steps, open) { open = !open }
                     com.locusable.admh.ui.assistant.ConversationMessageText(message.text, message.user, highlightVocabulary = true)
                 }
             }
             }
+        }
+    }
+    if (renameTarget != null && page != null && page.id == renameTarget) {
+        val trimmed = renameInput.trim()
+        val valid = trimmed.length in 1..80 && trimmed.none { it == '[' || it == ']' || it.isISOControl() } &&
+            trimmed != page.name
+        val merging = (data?.pages ?: emptyList()).any { candidate ->
+            candidate.id != page.id && (candidate.name.equals(trimmed, true) ||
+                candidate.aliases.any { it.equals(trimmed, true) })
+        }
+        AppDialog(
+            title = appText(R.string.j_rename_page),
+            onDismissRequest = { if (!renameBusy) { renameTarget = null; renameError = null } },
+            dismissible = !renameBusy,
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppTextField(renameInput, { renameInput = it.take(80); renameError = null },
+                        Modifier.fillMaxWidth(), enabled = !renameBusy, singleLine = true,
+                        placeholder = { Text(appText(R.string.j_page_name_hint)) })
+                    Text(appText(if (merging) R.string.j_rename_merge_hint else R.string.j_rename_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    renameError?.let { Text(appText(it), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            dismissButton = {
+                TextButton({ renameTarget = null; renameError = null }, enabled = !renameBusy) {
+                    Text(appText(R.string.cancel))
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    renameBusy = true
+                    renameError = null
+                    scope.launch {
+                        try {
+                            val target = JournalStore.renamePage(context, page.id, trimmed)
+                            renameTarget = null
+                            if (target != page.id) replace("page/$target")
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: IllegalArgumentException) { renameError = R.string.j_rename_invalid }
+                        catch (_: Exception) { renameError = R.string.save_failed }
+                        finally { renameBusy = false }
+                    }
+                }, enabled = valid && !renameBusy) { Text(appText(R.string.save)) }
+            }
+        )
+    }
+}
+
+@Composable
+internal fun CaptureStatusPill(cap: CaptureState, capture: (Boolean) -> Unit) {
+    val label = when (cap.phase) {
+        CapturePhase.Off -> R.string.j_paused
+        CapturePhase.Starting -> R.string.j_starting
+        CapturePhase.Recording -> R.string.j_recording
+        CapturePhase.Waiting -> R.string.j_waiting_mic
+        CapturePhase.Stopping -> R.string.j_stopping
+    }
+    val busy = cap.phase == CapturePhase.Starting || cap.stopping
+    Surface(onClick = { capture(!cap.engaged) }, enabled = !busy,
+        shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = when {
+            !cap.recording -> MaterialTheme.colorScheme.onSurfaceVariant
+            MaterialTheme.colorScheme.surface.luminance() < 0.5f -> Color(0xFF92DDBF)
+            else -> Color(0xFF20745D)
+        }) {
+        Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            else Icon(painterResource(if (cap.engaged) R.drawable.ic_pause else R.drawable.ic_mic),
+                appText(if (cap.engaged) R.string.j_stop_record else R.string.start_recording),
+                Modifier.size(16.dp))
+            Text(appText(label), style = MaterialTheme.typography.bodySmall, maxLines = 1)
         }
     }
 }

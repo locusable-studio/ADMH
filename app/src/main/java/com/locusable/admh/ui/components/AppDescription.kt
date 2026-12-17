@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -21,9 +22,10 @@ internal fun AppDescription(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun AppEmptyState(title: String, @DrawableRes icon: Int? = null) {
+internal fun AppEmptyState(title: String, @DrawableRes icon: Int? = null,
+    verticalPadding: Dp = if (icon == null) 28.dp else 56.dp) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (icon == null) 28.dp else 56.dp),
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = verticalPadding),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (icon != null) {
             Box(Modifier.size(56.dp).background(colors.primaryContainer.copy(alpha = .62f), AppShapes.container),

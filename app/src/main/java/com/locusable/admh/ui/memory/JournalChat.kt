@@ -15,7 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,11 +32,13 @@ import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.application.memory.JournalAgent
+import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.settings.SettingsPageTitle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 internal class JournalChatModel : ViewModel() {
@@ -56,16 +58,26 @@ internal class JournalChatModel : ViewModel() {
         private set
     var asking by mutableStateOf(false)
         private set
+    var stopped by mutableStateOf(false)
+        private set
+    private var job: Job? = null
     private fun task(block: suspend () -> Unit) {
         if (busy) return
         busy=true
         error=null
-        viewModelScope.launch {
+        stopped=false
+        job=viewModelScope.launch {
             try { block() }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { error = if (asking) R.string.j_request_failed else R.string.save_failed }
-            finally { busy=false; asking=false; preview="" }
+            finally { busy=false; asking=false; preview=""; job=null }
         }
+    }
+    fun stop() {
+        if (!asking) return
+        stopped=true
+        failedQuestion=null
+        job?.cancel()
     }
     fun ask(context: Context, question: String) = task {
         asking=true
@@ -136,17 +148,22 @@ internal class JournalChatModel : ViewModel() {
         failedQuestion=null
         steps=emptyList()
         error=null
+        stopped=false
         return true
     }
 }
 
 @Composable
-internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (String) -> Unit, reselected: Int) {
+internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (String) -> Unit,
+    reselected: Int, capture: (Boolean) -> Unit) {
     val context=LocalContext.current
     val view=androidx.compose.ui.platform.LocalView.current
+    val cap by AmbientRecorder.state.collectAsState()
     var answering by remember { mutableStateOf(false) }
     LaunchedEffect(model.busy) {
-        if (answering && !model.busy && model.error==null) com.locusable.admh.ui.assistant.vibrateChatFeedback(context,view,48)
+        if (answering && !model.busy && model.error==null && !model.stopped) {
+            com.locusable.admh.ui.assistant.vibrateChatFeedback(context,view,48)
+        }
         answering=model.busy
     }
     val revision by JournalStore.changes.collectAsState()
@@ -164,7 +181,18 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
     var messages by remember { mutableStateOf(emptyList<JournalMessage>()) }
     // Index zero is the bottom. Re-enter there even when the tab restores its draft.
     val scroll = remember { LazyListState() }
+    val awayFromLatest by remember(scroll) {
+        derivedStateOf { scroll.firstVisibleItemIndex > 0 || scroll.firstVisibleItemScrollOffset > 0 }
+    }
+    var unread by remember { mutableStateOf(false) }
+    var newestSeen by remember { mutableStateOf<Long?>(null) }
     var readingHistory by remember { mutableStateOf(false) }
+    LaunchedEffect(awayFromLatest) {
+        if (!awayFromLatest) {
+            unread = false
+            readingHistory = false
+        }
+    }
     LaunchedEffect(scroll) {
         scroll.interactionSource.interactions.collect {
             if (it is DragInteraction.Start && model.asking) readingHistory = true
@@ -172,6 +200,7 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
     }
     LaunchedEffect(reselected) {
         readingHistory = false
+        unread = false
         scroll.requestScrollToItem(0)
     }
     var more by remember { mutableStateOf(false) }
@@ -193,9 +222,10 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
             more = batch.size > limit
             val rows = batch.take(limit)
             val newest = rows.firstOrNull()
+            if (newestSeen != null && newest?.id != newestSeen && awayFromLatest) unread = true
+            newestSeen = newest?.id
             if (newest != null && newest.id != messages.firstOrNull()?.id) {
                 if (newest.user || !readingHistory || !scroll.canScrollBackward) scroll.requestScrollToItem(0)
-                if (!newest.user) readingHistory = false
                 val keepOpen = liveExpanded && !newest.user && newest.steps.isNotEmpty()
                 if (keepOpen) expanded = ArrayList(expanded + newest.id)
                 if (!newest.user) liveExpanded = false
@@ -229,11 +259,13 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
     }
     Column(Modifier.fillMaxSize().padding(padding)) {
         SettingsPageTitle(appText(R.string.j_chat),actions={
+            if (cap.engaged) CaptureStatusPill(cap, capture)
             IconButton({ go("search") }) { AppIcon(R.drawable.ic_search,appText(R.string.j_search)) }
             IconButton({ go("settings") }) { AppIcon(R.drawable.ic_settings,appText(R.string.settings)) }
         })
         val showGuide = loaded && messages.isEmpty() && !model.busy
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll, reverseLayout = true,
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(Modifier.fillMaxSize(), state = scroll, reverseLayout = true,
             contentPadding = PaddingValues(vertical = 12.dp),
             verticalArrangement = if (showGuide) Arrangement.Center else Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
             if (showGuide) item("guide") {
@@ -269,23 +301,42 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                     if (model.preview.isNotEmpty()) AnswerBody(model.preview, streaming = true)
                 }
             }
-            items(messages, key = { it.id }) { message ->
-                if (message.user) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        Surface(Modifier.widthIn(max = 320.dp), shape = AppShapes.container,
-                            color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
-                            Text(message.text, Modifier.padding(horizontal = 15.dp, vertical = 11.dp))
-                        }
+            itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
+                val older = messages.getOrNull(index + 1)
+                Column(Modifier.fillMaxWidth()) {
+                    if (older == null || !sameLocalDay(message.at, older.at)) {
+                        ChatDaySeparator(message.at)
                     }
-                } else Column(Modifier.fillMaxWidth().heightIn(min = 24.dp)) {
-                    if (message.steps.isNotEmpty()) {
-                        ExecutionDetails(message.steps, expanded = message.id in expanded) {
-                            expanded = ArrayList(if (message.id in expanded) expanded - message.id else expanded + message.id)
+                    if (message.user) {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                            Surface(Modifier.widthIn(max = 320.dp), shape = AppShapes.container,
+                                color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
+                                Text(message.text, Modifier.padding(horizontal = 15.dp, vertical = 11.dp))
+                            }
+                            Text(formatClock(message.at), Modifier.padding(top = 3.dp, end = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                    } else Column(Modifier.fillMaxWidth().heightIn(min = 24.dp)) {
+                        if (message.steps.isNotEmpty()) {
+                            ExecutionDetails(message.steps, expanded = message.id in expanded) {
+                                expanded = ArrayList(if (message.id in expanded) expanded - message.id else expanded + message.id)
+                            }
+                        }
+                        AnswerBody(message.text)
+                        Text(formatClock(message.at), Modifier.padding(top = 4.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    AnswerBody(message.text)
                 }
             }
+        }
+        if (awayFromLatest) {
+            FilledTonalButton(
+                onClick = { unread = false; readingHistory = false; scroll.requestScrollToItem(0) },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+            ) { Text(appText(if (unread) R.string.j_new_answer else R.string.j_back_to_latest)) }
+        }
         }
         if (model.proposal.isEmpty()) model.error?.let { error ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -302,20 +353,32 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                 }
             }
         }
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        if (model.stopped && !model.busy && model.proposal.isEmpty()) {
+            AppSupportingText(appText(R.string.j_answer_stopped), Modifier.padding(top = 2.dp))
+        }
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppTextField(input, { input = it.take(4000); if (!model.busy) model.error = null },
                 Modifier.weight(1f), maxLines = 5, placeholder = { Text(appText(R.string.j_ask)) })
-            FilledIconButton({
-                liveExpanded = false
-                model.ask(context, input.trim())
-                input = ""
-            }, modifier = Modifier.size(49.dp), shape = AppShapes.floating,
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.primary, disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant),
-                enabled = input.isNotBlank() && !model.busy && model.proposal.isBlank() && model.edits.isEmpty()) {
-                AppIcon(R.drawable.ic_send, appText(R.string.j_send))
+            if (model.asking) {
+                FilledIconButton({ model.stop() }, modifier = Modifier.size(49.dp), shape = AppShapes.floating,
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer)) {
+                    AppIcon(R.drawable.ic_stop, appText(R.string.j_stop_answer))
+                }
+            } else {
+                FilledIconButton({
+                    liveExpanded = false
+                    model.ask(context, input.trim())
+                    input = ""
+                }, modifier = Modifier.size(49.dp), shape = AppShapes.floating,
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.primary, disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                    enabled = input.isNotBlank() && !model.busy && model.proposal.isBlank() && model.edits.isEmpty()) {
+                    AppIcon(R.drawable.ic_send, appText(R.string.j_send))
+                }
             }
         }
     }
@@ -325,6 +388,17 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
 private fun AnswerBody(text: String, streaming: Boolean = false) {
     com.locusable.admh.ui.assistant.ConversationMessageText(text, false,
         style = MaterialTheme.typography.bodyLarge, highlightVocabulary = true, streaming = streaming)
+}
+
+@Composable
+private fun ChatDaySeparator(at: Long) {
+    Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)))
+        Text(formatChatDay(at), Modifier.padding(horizontal = 10.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.weight(1f).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)))
+    }
 }
 
 @Composable
