@@ -1,10 +1,18 @@
 package com.locusable.admh.ui.components
 
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -14,15 +22,20 @@ internal fun AppDescription(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun AppEmptyState(title: String, description: String? = null, onClear: (() -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface)
-        if (description != null) AppDescription(description)
-        if (onClear != null) androidx.compose.material3.TextButton(onClick = onClear) {
-            Text(com.locusable.admh.appText(com.locusable.admh.R.string.clear_search))
+internal fun AppEmptyState(title: String, @DrawableRes icon: Int? = null,
+    verticalPadding: Dp = if (icon == null) 28.dp else 56.dp) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = verticalPadding),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (icon != null) {
+            Box(Modifier.size(56.dp).background(colors.primaryContainer.copy(alpha = .62f), AppShapes.container),
+                contentAlignment = Alignment.Center) {
+                Icon(painterResource(icon), null, Modifier.size(26.dp), tint = colors.primary)
+            }
         }
+        Text(title, Modifier.widthIn(max = 280.dp), textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading),
+            color = colors.onSurfaceVariant)
     }
 }
 

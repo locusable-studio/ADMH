@@ -1,7 +1,5 @@
 package com.locusable.admh.capture
 
-import com.locusable.admh.application.memory.NightlyDailySummaryWorker
-import com.locusable.admh.domain.memory.MemoryTextSegments
 import com.locusable.admh.domain.memory.MemoryTranscriptQuality
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.AudioTags
@@ -199,7 +197,9 @@ internal class AmbientChunk private constructor(private val folder: File, val id
             active.add(chunk.id)
             val file = chunk.metadata.startWrite()
             try {
-                file.write(JSONObject().put("session", session).put("started_at", startedAt).toString().toByteArray())
+                file.write(JSONObject().put("session", session).put("started_at", startedAt)
+                    .put("retain_audio",com.locusable.admh.data.settings.AssistantPreferences.load(context).retainAudio)
+                    .toString().toByteArray())
                 chunk.metadata.finishWrite(file)
             } catch (error: Throwable) { active.remove(chunk.id); chunk.metadata.failWrite(file); throw error }
             return chunk
@@ -305,7 +305,9 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                                 val result = recognize(audio)
                                 val window = transcriptWindow(result, audio.size, meta.optBoolean("continuation"), skip)
                                 android.util.Log.i("AudioPipeline","audioMs=${audio.size/16} aligned=${result.aligned} parts=${result.parts.size} retained=${window.retainedFrom!=null}")
-                                timedSentences(window.committed).forEach { part ->
+                                val sentences = if (result.aligned) turnSentences(window.committed, speakers)
+                                    else timedSentences(window.committed)
+                                sentences.forEach { part ->
                                     val index = rows.length()
                                     val speaker = if (speakers.isEmpty()) SpeakerMatch()
                                         else if (result.aligned) matchForRange(part.start, part.end, speakers)
@@ -368,10 +370,7 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                                 audioTags = AudioTags.fromJson(row.optJSONObject("audio_tags")))
                         }.filter { hasTranscriptContent(it.text) }
                     }
-                    if (MemoryStore.saveSegments(context, rows)) {
-                        // A running summary worker may already be exiting; leave it a successor.
-                        NightlyDailySummaryWorker.recover(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
-                    }
+                    MemoryStore.saveSegments(context, rows)
                     if (speakerBytes != null) {
                         val buffer = ByteBuffer.wrap(speakerBytes).order(ByteOrder.LITTLE_ENDIAN)
                         enqueueSpeakers(id, FloatArray(speakerBytes.size / 2) { buffer.short / 32768f },
@@ -380,6 +379,19 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                     val out=tailFile.startWrite()
                     try { out.write(next.toString().toByteArray()); tailFile.finishWrite(out) }
                     catch(error: Throwable) { tailFile.failWrite(out); throw error }
+                    if (chunk.pcm.exists() && meta.optBoolean("retain_audio") &&
+                        com.locusable.admh.data.settings.AssistantPreferences.load(context).retainAudio) {
+                        val target = com.locusable.admh.data.AppStorage.directory(context,"recordings/retained")
+                        val archive = AtomicFile(File(target,chunk.pcm.name))
+                        val stream = archive.startWrite()
+                        try {
+                            chunk.pcm.inputStream().use { it.copyTo(stream) }
+                            archive.finishWrite(stream)
+                        } catch (error: Throwable) {
+                            archive.failWrite(stream)
+                            throw error
+                        }
+                    }
                     chunk.finish()
                     if(!next.has("pcm")) tailFile.delete()
                     true

@@ -1,6 +1,8 @@
 package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,6 +19,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.locusable.admh.R
 import com.locusable.admh.AppLanguage
 import com.locusable.admh.appText
+import com.locusable.admh.data.settings.SpeakerRecognitionPreferences
 import com.locusable.admh.speaker.*
 import com.locusable.admh.ui.components.*
 import kotlinx.coroutines.*
@@ -26,7 +29,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @Composable
-internal fun SpeakersScreen(padding: PaddingValues) {
+internal fun SpeakersScreen(padding: PaddingValues, onModel: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val revision by SpeakerStore.changes.collectAsState()
@@ -43,6 +46,12 @@ internal fun SpeakersScreen(padding: PaddingValues) {
         catch (_: Exception) { loadFailed = true }
     }
     SettingsPage(appText(R.string.speakers), padding) {
+        val state by remember { SpeakerModelStore.get(context) }.state.collectAsState()
+        SettingsGroup {
+            OptionSwitch(appText(R.string.speaker_recognition), appText(R.string.speaker_recognition_hint),
+                rememberSpeakerRecognitionEnabled()) { SpeakerRecognitionPreferences.setEnabled(context, it) }
+            if (state != SpeakerModelState.Ready) SettingsRow(appText(R.string.j_no_model), onClick = onModel)
+        }
         if (loadFailed) AppRetryButton { retry++ }
         else if (loaded) key(profile?.id, profile?.createdAt) {
             SpeakerEditor(profile, onDelete = if (profile == null) null else { {
@@ -54,8 +63,8 @@ internal fun SpeakersScreen(padding: PaddingValues) {
     if (deleting) {
         AppDialog(
             title = appText(R.string.speaker_delete),
-            onDismissRequest = { if (!deletingBusy) deleting = false },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            onDismissRequest = { deleting = false }, dismissible = !deletingBusy,
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(appText(R.string.speaker_delete_hint))
                 if (deleteFailed) {
                     Text(appText(R.string.delete_failed),
@@ -141,7 +150,7 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
                 VoiceprintWaveform(session.takeIf { recording })
                 val (source, passage) = passages[recordings.size]
                 AppDescription(appText(source))
-                Text(appText(passage))
+                Text(appText(passage), style = MaterialTheme.typography.bodyMedium)
             }
         }
         if (!permission) SettingsGroup { MicrophonePermissionRow(permission) { permission = it } }
@@ -211,7 +220,7 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
         title = appText(R.string.speaker_checked),
         description = appText(R.string.speaker_ready),
     )
-    error?.let { AppDescription(it) }
+    error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     if (vector != null || recordedAudio != null) OutlinedButton(onClick = {
         if (vector != null) recordings = emptyList()
         vector = null
@@ -232,9 +241,10 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
             finally { if (epoch == token) { busy = false; saving = false } }
         }
     }
-    if (onDelete != null) Row(Modifier.fillMaxWidth()) {
-        TextButton(enabled = !busy && session == null, onClick = onDelete) {
-            Text(appText(R.string.delete), color = MaterialTheme.colorScheme.error)
+    if (onDelete != null && !recordingMode && vector == null) {
+        SettingsGroup {
+            SettingsRow(appText(R.string.speaker_delete), enabled = !busy && session == null,
+                titleColor = MaterialTheme.colorScheme.error, navigates = false, onClick = onDelete)
         }
     }
 }

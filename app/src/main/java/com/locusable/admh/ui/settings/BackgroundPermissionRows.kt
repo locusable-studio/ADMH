@@ -12,9 +12,8 @@ import com.locusable.admh.appText
 @Composable
 internal fun BackgroundPermissionRows(exempt: Boolean) {
     val context = LocalContext.current
-    PermissionStatusCard(R.drawable.ic_nav_permission, appText(R.string.battery_optimization_permission),
-        appText(R.string.battery_optimization_description), exempt, required = true,
-        actionLabel = appText(R.string.open_settings)) {
+    OptionSwitch(appText(R.string.battery_optimization_permission),
+        appText(R.string.battery_optimization_description), exempt) {
         val action = if (exempt) "android.settings.VIEW_ADVANCED_POWER_USAGE_DETAIL"
             else Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
         openPermissionSettings(context, Intent(action, Uri.parse("package:${context.packageName}")))
@@ -33,7 +32,7 @@ internal fun openPermissionSettings(context: Context, vararg preferred: Intent) 
     }
 }
 
-internal fun openReminderNotificationAccess(context: Context, requestPermission: (() -> Unit)? = null) {
+internal fun openNotificationAccess(context: Context, requestPermission: (() -> Unit)? = null) {
     if (requestPermission != null && android.os.Build.VERSION.SDK_INT >= 33 &&
         androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
         android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -42,17 +41,9 @@ internal fun openReminderNotificationAccess(context: Context, requestPermission:
         return
     }
 
-    val manager = context.getSystemService(android.app.NotificationManager::class.java)
-    val channel = com.locusable.admh.reminders.ReminderManager.CHANNEL
     val appSettings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
         .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-    if (manager.getNotificationChannel(channel)?.importance == android.app.NotificationManager.IMPORTANCE_NONE) {
-        openPermissionSettings(context, Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-            .putExtra(Settings.EXTRA_CHANNEL_ID, channel), appSettings)
-    } else {
-        openPermissionSettings(context, appSettings)
-    }
+    openPermissionSettings(context, appSettings)
 }
 
 internal fun openNotificationSettingsAfterDenial(activity: android.app.Activity?, granted: Boolean) {
@@ -60,6 +51,6 @@ internal fun openNotificationSettingsAfterDenial(activity: android.app.Activity?
             activity, android.Manifest.permission.POST_NOTIFICATIONS,
         )
     ) {
-        openReminderNotificationAccess(activity)
+        openNotificationAccess(activity)
     }
 }

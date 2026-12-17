@@ -1,0 +1,68 @@
+package com.locusable.admh.ui.memory
+
+import com.locusable.admh.AppLanguage
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+
+private fun datePattern(locale: Locale, zh: String, other: String) = if (locale.language == "zh") zh else other
+
+private fun formatter(pattern: String, locale: Locale = AppLanguage.locale()) =
+    DateTimeFormatter.ofPattern(pattern, locale)
+
+internal fun formatClock(at: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+    Instant.ofEpochMilli(at).atZone(zone).format(formatter("HH:mm"))
+
+internal fun formatTranscriptTime(at: Long, includeDate: Boolean, zone: ZoneId = ZoneId.systemDefault()): String {
+    val locale = AppLanguage.locale()
+    val pattern = if (includeDate) datePattern(locale, "M月d日 · HH:mm:ss", "MMM d · HH:mm:ss") else "HH:mm:ss"
+    return Instant.ofEpochMilli(at).atZone(zone).format(formatter(pattern, locale))
+}
+
+internal fun formatDayTime(at: Long, dot: Boolean = false, zone: ZoneId = ZoneId.systemDefault()): String {
+    val locale = AppLanguage.locale()
+    val pattern = datePattern(locale, if (dot) "M月d日 · HH:mm" else "M月d日 HH:mm",
+        if (dot) "MMM d · HH:mm" else "MMM d, HH:mm")
+    return Instant.ofEpochMilli(at).atZone(zone).format(formatter(pattern, locale))
+}
+
+internal fun formatDateHeading(date: LocalDate, expanded: Boolean): String {
+    val locale = AppLanguage.locale()
+    val month = YearMonth.from(date)
+    val pattern = if (expanded) datePattern(locale, "yyyy年M月", "MMM yyyy")
+        else datePattern(locale, "M月d日", "MMM d")
+    return if (expanded) month.format(formatter(pattern, locale)) else date.format(formatter(pattern, locale))
+}
+
+internal fun formatSummaryDate(date: LocalDate): String {
+    val locale = AppLanguage.locale()
+    return date.format(formatter(datePattern(locale, "M月d日 · yyyy", "MMM d · yyyy"), locale))
+}
+
+internal fun formatChatDay(at: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    val locale = AppLanguage.locale()
+    val date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    val thisYear = LocalDate.now(zone).year == date.year
+    val pattern = when {
+        locale.language == "zh" && thisYear -> "M月d日 EEE"
+        locale.language == "zh" -> "yyyy年M月d日 EEE"
+        thisYear -> "EEE, MMM d"
+        else -> "EEE, MMM d, yyyy"
+    }
+    return date.format(formatter(pattern, locale))
+}
+
+internal fun sameLocalDay(first: Long, second: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean =
+    Instant.ofEpochMilli(first).atZone(zone).toLocalDate() ==
+        Instant.ofEpochMilli(second).atZone(zone).toLocalDate()
+
+internal fun weekdayLabels(locale: Locale = AppLanguage.locale()): Map<DayOfWeek, String> {
+    val narrow = DayOfWeek.entries.associateWith { it.getDisplayName(TextStyle.NARROW, locale) }
+    val style = if (narrow.values.distinct().size == 7) TextStyle.NARROW else TextStyle.SHORT
+    return DayOfWeek.entries.associateWith { it.getDisplayName(style, locale) }
+}

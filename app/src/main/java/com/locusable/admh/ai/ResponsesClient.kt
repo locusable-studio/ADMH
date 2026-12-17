@@ -43,6 +43,7 @@ object ResponsesClient {
         .put("input", JSONArray().put(JSONObject().put("role", "user")
             .put("content", "Call connection_test with ok=true. After receiving its result, reply with a short confirmation.")))
         .put("tools", JSONArray().put(JSONObject().put("type", "function").put("name", "connection_test")
+            .put("description", "Confirm tool calling support by submitting ok=true. No user data is needed.")
             .put("parameters", JsonSchema.obj("ok" to JSONObject().put("type", "boolean")))
             .put("strict", false)))
         .put("tool_choice", "required").put("parallel_tool_calls", false)
@@ -98,10 +99,11 @@ object ResponsesClient {
     internal suspend fun request(config: AiConfig, profile: AiProfile, request: JSONObject): String =
         coroutineScope { exchange(config, profile, request) }
 
-    internal suspend fun requestChat(config: AiConfig, profile: AiProfile, request: JSONObject): String =
-        coroutineScope { exchange(config, profile, request, window = ContextTokens.CHAT_CONTEXT_WINDOW) }
+    internal suspend fun requestToolStream(
+        config: AiConfig, profile: AiProfile, request: JSONObject, onToolDelta: (String, String) -> Unit,
+    ): String = coroutineScope { exchange(config, profile, request, onToolDelta = onToolDelta) }
 
-    internal suspend fun requestStreaming(
+    private suspend fun requestStreaming(
         config: AiConfig, profile: AiProfile, request: JSONObject,
         onReasoning: ((JSONObject) -> Unit)?, window: Int = ContextTokens.CONTEXT_WINDOW, onText: (String) -> Unit,
     ): String = coroutineScope { exchange(config, profile, request, onText, onReasoning, window) }
@@ -109,7 +111,9 @@ object ResponsesClient {
     private suspend fun CoroutineScope.exchange(
         config: AiConfig, profile: AiProfile, request: JSONObject, onText: ((String) -> Unit)? = null,
         onReasoning: ((JSONObject) -> Unit)? = null, window: Int = ContextTokens.CONTEXT_WINDOW,
+        onToolDelta: ((String, String) -> Unit)? = null,
     ): String = suspendCancellableCoroutine { continuation ->
+        val streaming = onText != null || onToolDelta != null
         val background = continuation.context[BackgroundNetwork]
         if (background != null && background.connectivity.activeNetwork == null) {
             throw java.net.UnknownHostException("设备离线")
@@ -130,10 +134,10 @@ object ResponsesClient {
                 connection.connectTimeout = 15_000
                 connection.readTimeout = 90_000
                 connection.doOutput = true
-                connection.setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
+                connection.setRequestProperty("Authorization", "Bearer ${bearerToken(config.apiKey)}")
                 connection.setRequestProperty("Content-Type", "application/json")
-                connection.setRequestProperty("Accept", if (onText == null) "application/json" else "text/event-stream")
-                val bytes = serializeRequest(request, streaming = onText != null, window = window).toByteArray(Charsets.UTF_8)
+                connection.setRequestProperty("Accept", if (!streaming) "application/json" else "text/event-stream")
+                val bytes = serializeRequest(request, streaming = streaming, window = window).toByteArray(Charsets.UTF_8)
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
                 continuation.context.ensureActive()
@@ -160,11 +164,12 @@ object ResponsesClient {
                     }.getOrDefault("") else ""
                 )
                 val result = connection.inputStream.use { input ->
-                    if (onText != null) {
-                        check(connection.contentType?.substringBefore(';')?.trim()
-                            .equals("text/event-stream", ignoreCase = true)) { "服务未返回流式响应" }
-                        return@use ResponsesStream.read(input, { continuation.context.ensureActive() }, onText,
-                            onFailedResponse = { response = it }, onReasoning = onReasoning)
+                    if (streaming) {
+                        val sse = connection.contentType?.substringBefore(';')?.trim()
+                            .equals("text/event-stream", ignoreCase = true)
+                        if (sse) return@use ResponsesStream.read(input, { continuation.context.ensureActive() }, onText ?: {},
+                            onFailedResponse = { response = it }, onReasoning = onReasoning, onToolDelta = onToolDelta)
+                        check(onToolDelta != null) { "服务未返回流式响应" }
                     }
                     val output = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(8192)
@@ -193,13 +198,5 @@ object ResponsesClient {
                 continuation.resumeWith(Result.failure(failure))
             } finally { connection.disconnect() }
         }
-    }
-
-    fun userMessage(error: Exception): String = when (error) {
-        is RequestContextLimitException, is com.locusable.admh.agent.AgentRequestLimitException -> error.message.orEmpty()
-        is java.net.SocketTimeoutException -> "连接超时，请稍后重试"
-        is java.io.IOException -> "网络连接失败，请检查服务地址和网络"
-        is IllegalStateException, is IllegalArgumentException -> error.message ?: "AI 配置或响应异常"
-        else -> "响应格式异常，请确认服务支持所选接口"
     }
 }

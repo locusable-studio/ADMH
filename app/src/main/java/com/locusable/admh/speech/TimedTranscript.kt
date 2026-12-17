@@ -3,10 +3,35 @@ package com.locusable.admh.speech
 import com.locusable.admh.domain.memory.MemoryTextSegments
 import com.locusable.admh.domain.memory.AudioTags
 import com.locusable.admh.domain.text.hasTranscriptContent
+import com.locusable.admh.speaker.SpeakerSpan
 
 internal data class TimedText(val text: String, val start: Int, val end: Int)
 internal data class TimedTranscript(val text: String, val parts: List<TimedText>, val aligned: Boolean,
     val words: List<TimedText> = parts, val audioTags: AudioTags? = null)
+
+internal fun turnSentences(words: List<TimedText>, spans: List<SpeakerSpan>): List<TimedText> {
+    if (spans.size < 2) return timedSentences(words)
+    return buildList {
+        var start = 0
+        var cursor = 0
+        var previous: SpeakerSpan? = null
+        for ((i, word) in words.withIndex()) {
+            if (!hasTranscriptContent(word.text)) continue
+            val middle = word.start + (word.end - word.start) / 2
+            while (cursor < spans.size && spans[cursor].end <= middle) cursor++
+            val span = spans.getOrNull(cursor) ?: break
+            if (middle < span.start) continue
+            if (span.localSpeaker == null && span.match.status in listOf("disabled", "unidentified")) continue
+            val last = previous
+            if (last != null && (last.localSpeaker != span.localSpeaker || last.match.status != span.match.status)) {
+                addAll(timedSentences(words.subList(start, i)))
+                start = i
+            }
+            previous = span
+        }
+        addAll(timedSentences(words.subList(start, words.size)))
+    }
+}
 
 internal fun timedSentences(words: List<TimedText>): List<TimedText> {
     if (words.isEmpty()) return emptyList()

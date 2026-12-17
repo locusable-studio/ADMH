@@ -9,7 +9,8 @@ import org.json.JSONObject
 internal object ResponsesStream {
     fun read(input: InputStream, ensureActive: () -> Unit, onText: (String) -> Unit,
         onFailedResponse: (JSONObject?) -> Unit = {},
-        onReasoning: ((JSONObject) -> Unit)? = null): String {
+        onReasoning: ((JSONObject) -> Unit)? = null,
+        onToolDelta: ((String, String) -> Unit)? = null): String {
         val bounded = object : FilterInputStream(input) {
             var remaining = 8 * 1024 * 1024
 
@@ -22,6 +23,7 @@ internal object ResponsesStream {
         val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
         val reader = InputStreamReader(bounded, decoder).buffered()
+        val tools = mutableMapOf<Int, String>()
         val data = StringBuilder()
         while (true) {
             ensureActive()
@@ -38,6 +40,15 @@ internal object ResponsesStream {
             val event = JSONObject(payload)
             ensureActive()
             when (event.optString("type")) {
+                "response.output_item.added" -> {
+                    val item = event.optJSONObject("item")
+                    if (item?.optString("type") == "function_call") {
+                        tools[event.optInt("output_index", 0)] = item.optString("name")
+                    }
+                }
+                "response.function_call_arguments.delta" -> tools[event.optInt("output_index", 0)]?.let {
+                    onToolDelta?.invoke(it, event.getString("delta"))
+                }
                 "response.output_text.delta" -> onText(event.getString("delta"))
                 "response.reasoning_summary_text.delta", "response.reasoning_text.delta" ->
                     if (event.opt("delta") is String) onReasoning?.invoke(event)

@@ -25,9 +25,9 @@ internal object ConversationMemory {
             if (current.revision != revision) return false
             require(fits(text))
             if (current.text == text) return true
-            db.execSQL("""INSERT INTO conversation_memory(id, text, through_position, revision) VALUES (1, ?, 0, ?)
+            db.execSQL("""INSERT INTO conversation_memory(id, text, revision) VALUES (1, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET text=excluded.text, revision=excluded.revision""",
-                arrayOf(text, revision + 1))
+                arrayOf<Any>(text, revision + 1))
             return true
         }
         return if (db.inTransaction()) write() else db.inTransaction { write() }

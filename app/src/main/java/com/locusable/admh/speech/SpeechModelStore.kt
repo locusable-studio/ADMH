@@ -23,12 +23,9 @@ class SpeechModelStore private constructor(context: Context) {
     val model = File(directory, "model.int8.onnx")
     val tokens = File(directory, "tokens.txt")
     private val marker = File(directory, "version")
-    @Volatile private var installedVersion = if (marker.isFile) runCatching { marker.readText().trim() }.getOrNull()
-        else null
-    val updateAvailable: Boolean get() = installedVersion != null && installedVersion != VERSION && state.value != ModelState.Ready
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutableState = MutableStateFlow<ModelState>(
-        if (installedVersion == VERSION && FILES.all { File(directory, it.name).length() == it.size })
+        if (marker.isFile && runCatching { marker.readText().trim() }.getOrNull() == VERSION && FILES.all { File(directory, it.name).length() == it.size })
             ModelState.Ready else ModelState.Missing
     )
     val state = mutableState.asStateFlow()
@@ -44,7 +41,7 @@ class SpeechModelStore private constructor(context: Context) {
                 var completed = 0L
                 for (spec in FILES) {
                     val target = File(directory, spec.name)
-                    if (!updateAvailable && target.length() == spec.size) {
+                    if (target.length() == spec.size && ModelDownload.matches(target, spec.sha256)) {
                         completed += spec.size
                         continue
                     }
@@ -57,7 +54,6 @@ class SpeechModelStore private constructor(context: Context) {
                     completed += spec.size
                 }
                 ModelDownload.writeVersion(marker, VERSION)
-                installedVersion = VERSION
                 mutableState.value = ModelState.Ready
             } catch (error: CancellationException) {
                 mutableState.value = ModelState.Missing
@@ -82,7 +78,6 @@ fun remove() {
                     check(!file.exists() || file.delete()) { "无法移除语音模型，请重试" }
                 }
                 check(!marker.exists() || marker.delete())
-                installedVersion = null
             }
         } catch (error: CancellationException) { throw error }
         catch (_: Exception) { mutableState.value = ModelState.Failed("无法移除语音模型，请重试") }

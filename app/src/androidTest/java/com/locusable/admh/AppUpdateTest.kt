@@ -3,14 +3,14 @@ package com.locusable.admh
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
-import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -129,7 +129,7 @@ class AppUpdateTest {
     @Test fun setupDoesNotOfferUpdateChecks() {
         compose.setContent { AiSetupScreen(onFinish = {}) }
 
-        compose.onNodeWithText(appText(R.string.setup_step, 1, 5)).assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.j_start)).assertIsDisplayed()
         compose.onNodeWithText(appText(R.string.update_check)).assertDoesNotExist()
     }
 
@@ -264,14 +264,14 @@ class AppUpdateTest {
         val model = AppUpdateCoordinator(context, signedTestClient(context, ::updateResponse), scope)
         val blocked = mutableStateOf(true)
         compose.setContent {
-            val activity = LocalContext.current as ComponentActivity
+            val activity = checkNotNull(LocalActivity.current)
             MaterialTheme {
                 if (blocked.value) AlertDialog(
                     onDismissRequest = { blocked.value = false },
                     title = { Text("Speech setup") },
                     confirmButton = { TextButton(onClick = { blocked.value = false }) { Text("Done with setup") } },
                 )
-                AppUpdateHost(activity, activity.lifecycle, model, blockedByDialog = blocked.value)
+                AppUpdateHost(activity, LocalLifecycleOwner.current.lifecycle, model, blockedByDialog = blocked.value)
             }
         }
         awaitStatus(model) { it is UpdateStatus.Available }

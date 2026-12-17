@@ -15,6 +15,8 @@ import com.locusable.admh.data.createTokenUsageTables
 import com.locusable.admh.data.readTokenUsage
 import com.locusable.admh.domain.usage.TokenUsageCategory
 import com.locusable.admh.domain.usage.TokenUsagePeriod
+import com.locusable.admh.domain.usage.TokenUsageReport
+import com.locusable.admh.domain.usage.TokenUsageTotals
 import com.locusable.admh.domain.usage.compactTokenCount
 import com.locusable.admh.ui.settings.TokenUsagePage
 import com.locusable.admh.ui.settings.TokenUsageBreakdown
@@ -41,6 +43,30 @@ class TokenUsageTest {
         compose.onNodeWithText(appText(R.string.token_usage_month)).performClick().assertIsSelected()
     }
 
+    @Test fun rejectedCallsDoNotProduceFictitiousCountsOrRevealServerMessages() {
+        val error = com.locusable.admh.ai.AiHttpException(401, "private response")
+        assertEquals(appText(R.string.model_auth_error), com.locusable.admh.ui.settings.connectionFailure(error))
+        assertEquals("sample", com.locusable.admh.ai.bearerToken(" Bearer sample "))
+        val report = usageDatabase().use { db ->
+            db.record(today)
+            db.report(TokenUsagePeriod.DAY)
+        }
+        val date = DateTimeFormatter.ISO_LOCAL_DATE
+        compose.setContent {
+            AdmhTheme { Column { TokenUsageBreakdown(report, TokenUsagePeriod.DAY, today, Locale.US, date, date) } }
+        }
+        compose.onNodeWithText(appText(R.string.token_usage_requests, 1L)).assertExists()
+        compose.onNodeWithText("—").assertDoesNotExist()
+    }
+
+    @Test fun alternateUsageNamesAreCounted() {
+        val usage = org.json.JSONObject().put("prompt_tokens", 17).put("completion_tokens", 8).put("prompt_cache_hit_tokens", 10)
+        val entry = com.locusable.admh.ai.ResponseUsage.entry(org.json.JSONObject(), org.json.JSONObject().put("usage", usage))
+        assertEquals(17L, entry.getLong("inputTokens"))
+        assertEquals(8L, entry.getLong("outputTokens"))
+        assertEquals(10L, entry.getLong("cachedInputTokens"))
+    }
+
     @Test fun monthlyBucketsClipToTheMonthAndUseLocalMidnightAcrossDst() {
         usageDatabase().use { db ->
             val first = today.withDayOfMonth(1)
@@ -48,8 +74,8 @@ class TokenUsageTest {
             db.record(first, total = 990L, fromStartMillis = -1)
             db.record(first, input = 85L, output = 15L, cached = 12L, total = 100L)
             db.record(monday, input = 60L, output = 30L, fromStartMillis = -1)
-            db.record(monday, TokenUsageCategory.TOPICS, total = 250L)
-            db.record(today, TokenUsageCategory.COMPACTION)
+            db.record(monday, TokenUsageCategory.MEMORIES, total = 250L)
+            db.record(today, TokenUsageCategory.DAILY_SUMMARY)
             db.record(today.plusDays(1), total = 700L)
             db.record(first.plusMonths(1), total = 900L)
 
@@ -61,7 +87,7 @@ class TokenUsageTest {
             assertEquals(4L, report.total.requests)
             assertEquals(12L, report.total.cachedInput)
             assertEquals(2L, report.total.incomplete)
-            assertNull(report.categories.getValue(TokenUsageCategory.COMPACTION).total)
+            assertNull(report.categories.getValue(TokenUsageCategory.DAILY_SUMMARY).total)
             assertNull(db.report(TokenUsagePeriod.DAY).total.total)
             assertEquals(1430L, db.report(TokenUsagePeriod.ALL).total.total)
         }
@@ -89,7 +115,7 @@ class TokenUsageTest {
     @Test fun selectingAColumnDoesNotChangeThePeriodTotalOrShares() {
         val (monthReport, dayReport) = usageDatabase().use { db ->
             db.record(today.withDayOfMonth(1), input = 1_000L, output = 200L)
-            db.record(today.withDayOfMonth(4), TokenUsageCategory.TOPICS, input = 700L, output = 100L)
+            db.record(today.withDayOfMonth(4), TokenUsageCategory.MEMORIES, input = 700L, output = 100L)
             db.record(today, total = 0L)
             db.report(TokenUsagePeriod.MONTH) to db.report(TokenUsagePeriod.DAY)
         }
@@ -119,6 +145,21 @@ class TokenUsageTest {
         compose.onNodeWithContentDescription("$secondRange, $second").assertDoesNotExist()
     }
 
+    @Test fun partialReportShowsOnlyMeasuredValues() {
+        val usage = TokenUsageTotals(input = 1500L, total = 2000L, requests = 1)
+        val report = TokenUsageReport(mapOf(TokenUsageCategory.CONVERSATION to usage), emptyList())
+        val date = DateTimeFormatter.ISO_LOCAL_DATE
+        compose.setContent {
+            AdmhTheme {
+                Column { TokenUsageBreakdown(report, TokenUsagePeriod.DAY, today, Locale.US, date, date) }
+            }
+        }
+        compose.onNodeWithText("1.5K").assertExists()
+        compose.onNodeWithText(appText(R.string.token_usage_output_label)).assertDoesNotExist()
+        compose.onNodeWithText(appText(R.string.token_usage_cached_label)).assertDoesNotExist()
+        compose.onNodeWithText(appText(R.string.token_usage_unreported), substring = true).assertDoesNotExist()
+    }
+
     @Test fun tokenCountsUseLocalizedCompactUnits() {
         assertEquals("999", compactTokenCount(999L, Locale.US))
         assertEquals("12.4K", compactTokenCount(12_400L, Locale.US))
@@ -140,6 +181,6 @@ class TokenUsageTest {
         fromStartMillis: Long = 0,
     ) {
         val at = date.atStartOfDay(zone).toInstant().toEpochMilli() + fromStartMillis
-        execSQL("INSERT INTO token_usage VALUES (?, ?, ?, ?, ?, ?)", arrayOf(at, category.name, input, output, cached, total))
+        execSQL("INSERT INTO token_usage VALUES (?, ?, ?, ?, ?, ?)", arrayOf<Any?>(at, category.name, input, output, cached, total))
     }
 }

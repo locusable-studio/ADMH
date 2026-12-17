@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun AppPrimaryButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
     Button(onClick = onClick, enabled = enabled, shape = AppShapes.container,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)) {
+        modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
         Text(text)
     }
 }

@@ -1,7 +1,8 @@
 package com.locusable.admh
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -17,18 +18,25 @@ import org.junit.runner.RunWith
 class SettingsStyleTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun groupedItemsFillTheRoundedGroupAndStandaloneItemsStayRounded() {
+    @Test fun groupedAndStandalonePressTargetsAreRounded() {
         lateinit var standalone: Shape
         lateinit var grouped: Shape
+        var groupText = Color.Unspecified
+        var expected = Color.Unspecified
         compose.setContent {
             MaterialTheme {
                 standalone = settingsItemShape()
-                SettingsGroup { grouped = settingsItemShape() }
+                expected = MaterialTheme.colorScheme.onSurface
+                SettingsGroup {
+                    grouped = settingsItemShape()
+                    groupText = LocalContentColor.current
+                }
             }
         }
         compose.runOnIdle {
             assertEquals(AppShapes.container, standalone)
-            assertEquals(RectangleShape, grouped)
+            assertEquals(AppShapes.control, grouped)
+            assertEquals(expected, groupText)
         }
     }
 }

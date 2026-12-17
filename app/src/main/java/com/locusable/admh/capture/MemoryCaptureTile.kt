@@ -3,10 +3,11 @@ package com.locusable.admh.capture
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.util.Log
+import androidx.core.service.quicksettings.PendingIntentActivityWrapper
+import androidx.core.service.quicksettings.TileServiceCompat
 import com.locusable.admh.MainActivity
 import com.locusable.admh.R
 import com.locusable.admh.appText
@@ -73,13 +74,8 @@ class MemoryCaptureTile : TileService() {
             }
             val home = Intent(this@MemoryCaptureTile, MainActivity::class.java).setIdentifier(id)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            if (Build.VERSION.SDK_INT >= 34) {
-                startActivityAndCollapse(PendingIntent.getActivity(this@MemoryCaptureTile, 0, home,
-                    PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE))
-            } else {
-                @Suppress("DEPRECATION")
-                startActivityAndCollapse(home)
-            }
+            val launch = PendingIntentActivityWrapper(this@MemoryCaptureTile, 0, home, PendingIntent.FLAG_ONE_SHOT, false)
+            TileServiceCompat.startActivityAndCollapse(this@MemoryCaptureTile, launch)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {

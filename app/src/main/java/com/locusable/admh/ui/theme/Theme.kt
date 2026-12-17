@@ -12,12 +12,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 internal enum class ThemeMode(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色") }
 
 internal object ThemePreference {
-    private val dynamic = MutableStateFlow(true)
+    private val dynamic = MutableStateFlow(false)
     private val mode = MutableStateFlow(ThemeMode.SYSTEM)
     private var initialized = false
     fun state(context: Context): MutableStateFlow<Boolean> {
         if (!initialized && com.locusable.admh.data.AppStorage.available()) {
-            dynamic.value = com.locusable.admh.data.settings.StoragePreferences.get(context, "appearance").getBoolean("dynamic", true)
+            dynamic.value = com.locusable.admh.data.settings.StoragePreferences.get(context, "appearance").getBoolean("dynamic", false)
             mode.value = runCatching { ThemeMode.valueOf(com.locusable.admh.data.settings.StoragePreferences.get(context, "appearance").getString("mode", "SYSTEM")!!) }.getOrDefault(ThemeMode.SYSTEM)
             initialized = true
         }
@@ -39,37 +39,37 @@ internal object ThemePreference {
 }
 
 internal val AdmhLightColors = lightColorScheme(
-    primary = Color(0xFF756B9E), onPrimary = Color.White,
-    primaryContainer = Color(0xFFE8DFF8), onPrimaryContainer = Color(0xFF241B3E),
-    secondary = Color(0xFF625B71), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE8E0F2), onSecondaryContainer = Color(0xFF211B2D),
-    tertiary = Color(0xFF79576B), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFFD8E9), onTertiaryContainer = Color(0xFF301322),
-    background = Color(0xFFF9F9FA), onBackground = Color(0xFF1B1C1E),
-    surface = Color(0xFFF9F9FA), onSurface = Color(0xFF1B1C1E),
-    surfaceVariant = Color(0xFFE5E5E8), onSurfaceVariant = Color(0xFF494A4F),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF1F1F3),
-    surfaceContainer = Color(0xFFEBEBEE), surfaceContainerHigh = Color(0xFFE5E5E9),
-    surfaceContainerHighest = Color(0xFFE0E0E4), surfaceDim = Color(0xFFDADADD),
-    surfaceBright = Color(0xFFF9F9FA), outline = Color(0xFF76777D), outlineVariant = Color(0xFFCACACF),
-    inverseSurface = Color(0xFF322F36), inverseOnSurface = Color(0xFFF5EFF8), inversePrimary = Color(0xFFCFC0EF)
+    primary = Color(0xFF0961C3), onPrimary = Color.White,
+    primaryContainer = Color(0xFFD6E8FF), onPrimaryContainer = Color(0xFF082F61),
+    secondary = Color(0xFF465F7B), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFD6E8FF), onSecondaryContainer = Color(0xFF174E89),
+    tertiary = Color(0xFF006E60), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFC5F5E9), onTertiaryContainer = Color(0xFF003D34),
+    background = Color(0xFFF9FBFE), onBackground = Color(0xFF19212B),
+    surface = Color(0xFFF9FBFE), onSurface = Color(0xFF19212B),
+    surfaceVariant = Color(0xFFEEF3F9), onSurfaceVariant = Color(0xFF536173),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFEEF3F9),
+    surfaceContainer = Color(0xFFE9EFF6), surfaceContainerHigh = Color(0xFFE3EAF2),
+    surfaceContainerHighest = Color(0xFFDDE5EF), surfaceDim = Color(0xFFD7DFEA),
+    surfaceBright = Color(0xFFF9FBFE), outline = Color(0xFF707D8D), outlineVariant = Color(0xFFD9E2ED),
+    inverseSurface = Color(0xFF2C3540), inverseOnSurface = Color(0xFFF1F5FA), inversePrimary = Color(0xFF9CCAFF)
 )
 
 internal val AdmhDarkColors = darkColorScheme(
-    primary = Color(0xFFCFC0EF), onPrimary = Color(0xFF362B50),
-    primaryContainer = Color(0xFF4D4267), onPrimaryContainer = Color(0xFFE8DFF8),
-    secondary = Color(0xFFCCC2DB), onSecondary = Color(0xFF332D40),
-    secondaryContainer = Color(0xFF4A4358), onSecondaryContainer = Color(0xFFE8E0F2),
-    tertiary = Color(0xFFE9B9D0), onTertiary = Color(0xFF482639),
-    tertiaryContainer = Color(0xFF603D51), onTertiaryContainer = Color(0xFFFFD8E9),
-    background = Color(0xFF161719), onBackground = Color(0xFFE5E5E8),
-    surface = Color(0xFF161719), onSurface = Color(0xFFE5E5E8),
-    surfaceVariant = Color(0xFF494A4F), onSurfaceVariant = Color(0xFFCACACF),
-    surfaceContainerLowest = Color(0xFF101113), surfaceContainerLow = Color(0xFF212224),
-    surfaceContainer = Color(0xFF222325), surfaceContainerHigh = Color(0xFF2C2D31),
-    surfaceContainerHighest = Color(0xFF36373B), surfaceDim = Color(0xFF161719),
-    surfaceBright = Color(0xFF3B3C40), outline = Color(0xFF93949B), outlineVariant = Color(0xFF494A4F),
-    inverseSurface = Color(0xFFE5E5E8), inverseOnSurface = Color(0xFF322F36), inversePrimary = Color(0xFF675B8B)
+    primary = Color(0xFF9CCAFF), onPrimary = Color(0xFF003264),
+    primaryContainer = Color(0xFF183F6D), onPrimaryContainer = Color(0xFFD6E8FF),
+    secondary = Color(0xFFB4CAE4), onSecondary = Color(0xFF1D334A),
+    secondaryContainer = Color(0xFF183F6D), onSecondaryContainer = Color(0xFFD6E8FF),
+    tertiary = Color(0xFF74DFCA), onTertiary = Color(0xFF003D34),
+    tertiaryContainer = Color(0xFF005248), onTertiaryContainer = Color(0xFFC5F5E9),
+    background = Color(0xFF11151B), onBackground = Color(0xFFE7EDF5),
+    surface = Color(0xFF11151B), onSurface = Color(0xFFE7EDF5),
+    surfaceVariant = Color(0xFF303A47), onSurfaceVariant = Color(0xFFB5C1D1),
+    surfaceContainerLowest = Color(0xFF0C1016), surfaceContainerLow = Color(0xFF1D242D),
+    surfaceContainer = Color(0xFF222A34), surfaceContainerHigh = Color(0xFF2A333E),
+    surfaceContainerHighest = Color(0xFF333D49), surfaceDim = Color(0xFF11151B),
+    surfaceBright = Color(0xFF39434F), outline = Color(0xFF909EAF), outlineVariant = Color(0xFF35404D),
+    inverseSurface = Color(0xFFE7EDF5), inverseOnSurface = Color(0xFF2C3540), inversePrimary = Color(0xFF0961C3)
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

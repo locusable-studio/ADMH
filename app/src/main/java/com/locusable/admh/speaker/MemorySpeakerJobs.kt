@@ -1,19 +1,14 @@
 package com.locusable.admh.speaker
 
+import com.locusable.admh.domain.memory.MemorySegment
 import android.content.ContentValues
 import android.content.Context
 import android.util.AtomicFile
 import androidx.work.*
-import com.locusable.admh.application.memory.NightlyDailySummaryWorker
-import com.locusable.admh.application.memory.TopicSummaryWorker
 import com.locusable.admh.data.inTransaction
-import com.locusable.admh.data.memory.ClosedTopicSummaries
-import com.locusable.admh.data.memory.DailyMemoryStore
 import com.locusable.admh.data.memory.MemoryStore
-import com.locusable.admh.data.memory.MemoryTopics
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.settings.SpeakerRecognitionPreferences
-import com.locusable.admh.domain.memory.MemorySegment
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -34,6 +29,29 @@ internal object MemorySpeakerJobs {
     private val lock = Mutex()
     private fun directory(context: Context) = com.locusable.admh.data.AppStorage.directory(context, "tasks/speaker").apply { mkdirs() }
     fun pendingBytes(context: Context) = directory(context).listFiles().orEmpty().sumOf { it.length() }
+
+    suspend fun awaitingMatches(context: Context, rows: List<MemorySegment>): Boolean = withContext(Dispatchers.IO) {
+        val ids = rows.filter { it.speaker.status == "disabled" }.mapTo(hashSetOf()) { it.id }
+        if (ids.isEmpty()) return@withContext false
+        val enabledSince = SpeakerRecognitionPreferences.enabledSince(context)
+        if (enabledSince < 0 || blocked(context)) return@withContext false
+        val folder = directory(context)
+        val queuedForBatch = folder.listFiles().orEmpty().any { file ->
+            if (file.extension != "json" || File(folder,"${file.nameWithoutExtension}.failed").exists()) return@any false
+            try {
+                val meta = JSONObject(file.readText())
+                val queued = meta.getJSONArray("rows")
+                meta.getLong("enabled_since") == enabledSince &&
+                    (0 until queued.length()).any { queued.getJSONObject(it).getString("id") in ids }
+            } catch (_: java.io.FileNotFoundException) {
+                false
+            } catch (_: org.json.JSONException) {
+                false
+            }
+        }
+        queuedForBatch && SpeakerModelStore.get(context).state.value == SpeakerModelState.Ready &&
+            SpeakerStore.currentSelf(context) != null
+    }
     suspend fun enqueue(context: Context, id: String, samples: FloatArray, startedAt: Long,
         session: String, enabledSince: Long, rows: List<MemorySegment>, schedule: Boolean = true) {
         if (rows.isEmpty() || enabledSince < 0 || startedAt + samples.size / 16 <= enabledSince) return
@@ -143,9 +161,7 @@ internal object MemorySpeakerJobs {
                             }
                         }
                     }
-                    val (daily, topics) = storeMatches(context, matches, enabledSince)
-                    if (daily) NightlyDailySummaryWorker.recover(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
-                    if (topics) TopicSummaryWorker.enqueue(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
+                    storeMatches(context, matches, enabledSince)
                     android.util.Log.i("MemorySpeaker", "rows=${matches.size} matchedRows=${matches.count { it.second.status == "matched" }} spans=${spans.size} matchedSpans=${spans.count { it.match.status == "matched" }}")
                 }
             }
@@ -156,37 +172,24 @@ internal object MemorySpeakerJobs {
         }
         return@withLock true
     }
-    internal suspend fun storeMatches(context: Context, matches: List<Pair<String, SpeakerMatch>>, enabledSince: Long): Pair<Boolean, Boolean> {
-        val (changed, daily, topics) = SessionStore.locked(context) { db -> db.inTransaction {
-            if (SpeakerRecognitionPreferences.enabledSince(context) != enabledSince) return@inTransaction Triple(false, false, false)
+    internal suspend fun storeMatches(context: Context, matches: List<Pair<String, SpeakerMatch>>, enabledSince: Long) {
+        val changed = SessionStore.locked(context) { db -> db.inTransaction {
+            if (SpeakerRecognitionPreferences.enabledSince(context) != enabledSince) return@inTransaction false
             var changed = false
-            val confirmed = buildList<MemorySegment> {
-                for ((id, match) in matches) {
-                    val valid = match.id?.takeIf { key -> rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(key)).use { it.moveToFirst() } }
-                    val status = if (match.status == "matched" && valid == null) "unidentified" else match.status
-                    val updated = update("ambient_memory", ContentValues().apply {
-                        put("speaker_id", valid)
-                        put("speaker_status", status)
-                        put("speaker_score", match.score)
-                        put("speaker_self_coverage", match.selfCoverage)
-                    }, "id=? AND speaker_status='disabled'", arrayOf(id)) > 0
-                    if (updated) {
-                        changed = true
-                        if (valid == SpeakerStore.SELF_ID && status == "matched" && match.hasFullSelfCoverage) {
-                            MemoryStore.read(this@inTransaction, id)?.takeIf { it.hasConfirmedSelfSpeech }?.let(::add)
-                        }
-                    }
-                }
+            for ((id, match) in matches) {
+                val valid = match.id?.takeIf { key -> rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(key)).use { it.moveToFirst() } }
+                val status = if (match.status == "matched" && valid == null) "unidentified" else match.status
+                val updated = update("ambient_memory", ContentValues().apply {
+                    put("speaker_id", valid)
+                    put("speaker_status", status)
+                    put("speaker_score", match.score)
+                    put("speaker_self_coverage", match.selfCoverage)
+                }, "id=? AND speaker_status='disabled'", arrayOf(id)) > 0
+                if (updated) changed = true
             }
-            val daily = DailyMemoryStore.refreshAfterTranscription(this, confirmed, System.currentTimeMillis(),
-                java.time.ZoneId.systemDefault(), selfSpeechChanged = true)
-            val topics = ClosedTopicSummaries.refreshAfterSelfRecognition(this, confirmed.map { it.id })
-            Triple(changed, daily, topics)
+            changed
         } }
         if (changed) MemoryStore.changes.update { it + 1 }
-        if (daily) DailyMemoryStore.changes.update { it + 1 }
-        if (topics) MemoryTopics.changes.update { it + 1 }
-        return daily to topics
     }
 }
 

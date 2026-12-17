@@ -8,42 +8,45 @@ import androidx.compose.ui.unit.sp
 
 private val Heading = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
     fontSize = 18.sp, lineHeight = 26.sp, letterSpacing = 0.sp)
-private val PageTitle = Heading.copy(fontSize = 22.sp, lineHeight = 28.sp)
-private val ContentTitle = Heading.copy(fontSize = 16.sp, lineHeight = 22.sp)
+private val PageTitle = Heading.copy(fontSize = 19.sp, lineHeight = 30.sp)
+private val EntryTitle = Heading.copy(fontSize = 17.sp, lineHeight = 25.sp)
+private val ContentTitle = Heading.copy(fontSize = 16.sp, lineHeight = 24.sp)
+private val Subheading = Heading.copy(fontSize = 15.sp, lineHeight = 22.sp)
 private val Body = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Normal,
-    fontSize = 14.sp, lineHeight = 22.sp, letterSpacing = 0.sp)
-private val Button = Body.copy(fontWeight = FontWeight.Medium, lineHeight = 20.sp)
-private val Supporting = Body.copy(fontSize = 12.sp, lineHeight = 18.sp)
+    fontSize = 15.sp, lineHeight = 24.sp, letterSpacing = 0.sp)
+private val Button = Body.copy(fontSize=14.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
+private val Supporting = Body.copy(fontSize = 13.sp, lineHeight = 21.sp)
+private val Metadata = Supporting.copy(fontSize = 12.sp, lineHeight = 18.sp)
 
 val Typography = Typography(
     displayLarge = PageTitle,
     displayMedium = PageTitle,
     displaySmall = PageTitle,
     headlineLarge = PageTitle,
-    headlineMedium = PageTitle,
+    headlineMedium = PageTitle.copy(fontSize=28.sp,lineHeight=39.sp,letterSpacing=(-0.6).sp),
     headlineSmall = PageTitle,
-    titleLarge = ContentTitle,
+    titleLarge = EntryTitle,
     titleMedium = ContentTitle,
-    titleSmall = ContentTitle,
+    titleSmall = Subheading,
     bodyLarge = Body,
     bodyMedium = Body,
-    bodySmall = Body,
+    bodySmall = Supporting,
     labelLarge = Button,
     labelMedium = Supporting,
-    labelSmall = Supporting,
+    labelSmall = Metadata,
     displayLargeEmphasized = PageTitle.copy(fontWeight = FontWeight.Bold),
     displayMediumEmphasized = PageTitle.copy(fontWeight = FontWeight.Bold),
     displaySmallEmphasized = PageTitle.copy(fontWeight = FontWeight.Bold),
     headlineLargeEmphasized = PageTitle.copy(fontWeight = FontWeight.Bold),
     headlineMediumEmphasized = PageTitle.copy(fontWeight = FontWeight.Bold),
     headlineSmallEmphasized = PageTitle.copy(fontWeight = FontWeight.Bold),
-    titleLargeEmphasized = ContentTitle.copy(fontWeight = FontWeight.Bold),
+    titleLargeEmphasized = EntryTitle.copy(fontWeight = FontWeight.Bold),
     titleMediumEmphasized = ContentTitle.copy(fontWeight = FontWeight.Bold),
-    titleSmallEmphasized = ContentTitle.copy(fontWeight = FontWeight.Bold),
+    titleSmallEmphasized = Subheading.copy(fontWeight = FontWeight.Bold),
     bodyLargeEmphasized = Body.copy(fontWeight = FontWeight.Medium),
     bodyMediumEmphasized = Body.copy(fontWeight = FontWeight.Medium),
     bodySmallEmphasized = Body.copy(fontWeight = FontWeight.Medium),
     labelLargeEmphasized = Button.copy(fontWeight = FontWeight.SemiBold),
     labelMediumEmphasized = Supporting.copy(fontWeight = FontWeight.Medium),
-    labelSmallEmphasized = Supporting.copy(fontWeight = FontWeight.Medium),
+    labelSmallEmphasized = Metadata.copy(fontWeight = FontWeight.Medium),
 )

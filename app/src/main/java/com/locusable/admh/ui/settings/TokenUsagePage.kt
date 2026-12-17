@@ -3,8 +3,9 @@ package com.locusable.admh.ui.settings
 import android.text.format.DateFormat.getBestDateTimePattern
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -19,10 +20,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,6 +43,7 @@ import com.locusable.admh.domain.usage.compactTokenCount
 import com.locusable.admh.ui.components.AppEmptyState
 import com.locusable.admh.ui.components.AppSectionTabs
 import com.locusable.admh.ui.components.AppShapes
+import com.locusable.admh.ui.components.choiceFeedback
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.ZoneId
@@ -67,7 +70,8 @@ internal fun TokenUsagePage(padding: PaddingValues) {
     val date = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
     val month = remember(locale) { DateTimeFormatter.ofPattern(getBestDateTimePattern(locale, "yMMMM"), locale) }
     val year = remember(locale) { DateTimeFormatter.ofPattern(getBestDateTimePattern(locale, "y"), locale) }
-    SettingsPage(appText(R.string.token_usage), padding, fixedHeader = {
+    val scroll = key(period, offset) { rememberScrollState() }
+    SettingsPage(appText(R.string.token_usage), padding, scroll, fixedHeader = {
         AppSectionTabs(
             labels = TokenUsagePeriod.entries.map { appText(it.label()) },
             selectedIndex = period.ordinal,
@@ -90,7 +94,7 @@ internal fun TokenUsagePage(padding: PaddingValues) {
                     Icon(painterResource(R.drawable.ic_chevron), appText(R.string.token_usage_previous), Modifier.rotate(180f))
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(label, style = MaterialTheme.typography.bodyMedium,
+                    Text(label, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = { offset-- }, enabled = offset > 0) {
@@ -132,27 +136,35 @@ internal fun TokenUsageBreakdown(
     val total = report.total
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val dark = settingsContainerColor().luminance() < 0.5f
-    val format: (Long?) -> String = { value -> value?.let { compactTokenCount(it, locale) } ?: "—" }
+    if (total.total == null) {
+        Text(appText(R.string.token_usage_requests, total.requests), style = MaterialTheme.typography.titleMedium)
+        return
+    }
+    val format: (Long?) -> String = { value ->
+        when {
+            value == null -> appText(R.string.token_usage_unreported)
+            else -> compactTokenCount(value, locale)
+        }
+    }
     val cardColors = CardDefaults.cardColors(containerColor = settingsContainerColor())
     Card(Modifier.fillMaxWidth(), shape = AppShapes.container, colors = cardColors) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(appText(R.string.token_usage_total), style = MaterialTheme.typography.titleSmall, color = secondary)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically) {
+                SettingsLabel(appText(R.string.token_usage_total))
                 Text(appText(R.string.token_usage_requests, total.requests), style = MaterialTheme.typography.labelMedium, color = secondary)
             }
-            Text(format(total.total), style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.SemiBold)
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHighest,
-                AppShapes.control).padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(format(total.total), style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.primary)
+            if (total.input != null || total.output != null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TokenUsageMetric(appText(R.string.token_usage_input_label), format(total.input), Modifier.weight(1f))
-                    TokenUsageMetric(appText(R.string.token_usage_output_label), format(total.output), Modifier.weight(1f))
+                    if (total.input != null) TokenUsageMetric(appText(R.string.token_usage_input_label), format(total.input), Modifier.weight(1f))
+                    if (total.output != null) TokenUsageMetric(appText(R.string.token_usage_output_label), format(total.output), Modifier.weight(1f))
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
+            }
+            if (total.cachedInput != null) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically) {
                     Text(appText(R.string.token_usage_cached_label), style = MaterialTheme.typography.bodySmall, color = secondary)
                     Text(format(total.cachedInput), style = MaterialTheme.typography.labelLarge)
                 }
@@ -162,7 +174,7 @@ internal fun TokenUsageBreakdown(
     if (report.buckets.isNotEmpty()) {
         Card(Modifier.fillMaxWidth(), shape = AppShapes.container, colors = cardColors) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(appText(R.string.token_usage_trend), style = MaterialTheme.typography.titleSmall)
+                Text(appText(R.string.token_usage_trend), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
                 TokenUsageTrend(report.buckets, period, today, locale, date, month, dark, format)
             }
         }
@@ -194,11 +206,12 @@ private fun TokenUsageTrend(
 ) {
     val colors = MaterialTheme.colorScheme
     val barColor = if (dark) Color(0xFF338CED) else Color(0xFF2370CD)
-    val selectedColor = if (dark) Color(0xFF84B9F3) else Color(0xFF0F4A96)
+    val selectedColor = colors.primary
     val labels = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val elapsed = buckets.indices.filter { buckets[it].range.start <= today }
     var selection by rememberSaveable { mutableStateOf<Int?>(null) }
-    val activeIndex = selection ?: elapsed.maxBy { buckets[it].total ?: Long.MIN_VALUE }
+    val activeIndex = selection?.takeIf { it in elapsed }
+        ?: elapsed.maxByOrNull { buckets[it].total ?: Long.MIN_VALUE } ?: return
     val active = buckets[activeIndex]
     val maximum = (elapsed.mapNotNull { buckets[it].total }.maxOrNull() ?: 0L).toDouble()
     val interval = maxOf(maximum / 3, 1.0)
@@ -206,7 +219,13 @@ private fun TokenUsageTrend(
     val step = listOf(1, 2, 5, 10).first { it * magnitude >= interval } * magnitude
     val chartTop = step * 3
     val edge = 6.dp
-    val chartHeight = 112.dp
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val chartHeight = 112.dp * fontScale
+    val columnWidth = when (period) {
+        TokenUsagePeriod.YEAR -> 22.dp
+        TokenUsagePeriod.MONTH -> 44.dp
+        else -> 34.dp
+    } * fontScale
     val styles = MaterialTheme.typography
 
     fun label(bucket: TokenUsageBucket) = if (period == TokenUsagePeriod.YEAR) month.format(bucket.range.start)
@@ -229,52 +248,64 @@ private fun TokenUsageTrend(
                     Text(format((step * tick).roundToLong()), style = styles.labelSmall, color = colors.onSurfaceVariant)
                 }
             }
-            Box(Modifier.weight(1f)) {
-                Canvas(Modifier.fillMaxWidth().height(chartHeight)) {
-                    val inset = edge.toPx()
-                    for (line in 0..3) {
-                        val y = inset + (size.height - inset * 2) * line / 3
-                        drawLine(if (line == 3) colors.outline else colors.outlineVariant,
-                            Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val plotWidth = maxOf(maxWidth, columnWidth * buckets.size)
+                val plotScroll = rememberScrollState()
+                val density = LocalDensity.current
+                val viewport = with(density) { maxWidth.roundToPx() }
+                val column = with(density) { plotWidth.toPx() / buckets.size }
+                LaunchedEffect(activeIndex, viewport, column) {
+                    val start = (activeIndex * column).toInt()
+                    val end = ((activeIndex + 1) * column).toInt()
+                    if (start < plotScroll.value || end > plotScroll.value + viewport) {
+                        plotScroll.scrollTo(((start + end - viewport) / 2).coerceAtLeast(0))
                     }
                 }
-                Row(Modifier.fillMaxWidth().selectableGroup()) {
-                    buckets.forEachIndexed { index, bucket ->
-                        val enabled = index in elapsed
-                        val selected = index == activeIndex
-                        val count = bucket.total
-                        val description = "${label(bucket)}, ${value(bucket)}"
-                        val day = bucket.range.start
-                        val axisLabel = when (period) {
-                            TokenUsagePeriod.WEEK -> day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
-                            TokenUsagePeriod.MONTH -> {
-                                val first = labels.format(day.dayOfMonth)
-                                val last = labels.format(bucket.range.endExclusive.minusDays(1).dayOfMonth)
-                                if (first == last) first else "$first–$last"
-                            }
-                            else -> labels.format(day.monthValue)
+                Box(Modifier.horizontalScroll(plotScroll).width(plotWidth)) {
+                    Canvas(Modifier.fillMaxWidth().height(chartHeight)) {
+                        val inset = edge.toPx()
+                        for (line in 0..3) {
+                            val y = inset + (size.height - inset * 2) * line / 3
+                            drawLine(if (line == 3) colors.outline else colors.outlineVariant,
+                                Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
                         }
-                        Column(Modifier.weight(1f).clip(RoundedCornerShape(4.dp))
-                            .selectable(selected, enabled = enabled, role = Role.RadioButton) { selection = index }
-                            .semantics { contentDescription = description },
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.fillMaxWidth().height(chartHeight).padding(bottom = edge),
-                                contentAlignment = Alignment.BottomCenter) {
-                                if (enabled) when (count) {
-                                    null -> Text("—", style = styles.labelSmall, color = colors.onSurfaceVariant,
-                                        modifier = Modifier.clearAndSetSemantics {})
-                                    0L -> Box(Modifier.width(8.dp).height(1.dp)
-                                        .background(if (selected) selectedColor else colors.outline))
-                                    else -> Box(Modifier.padding(horizontal = 3.dp).width(24.dp)
-                                        .height((chartHeight - edge * 2) * (count / chartTop).toFloat())
-                                        .background(if (selected) selectedColor else barColor,
-                                            RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)))
+                    }
+                    Row(Modifier.fillMaxWidth().selectableGroup()) {
+                        buckets.forEachIndexed { index, bucket ->
+                            val enabled = index in elapsed
+                            val selected = index == activeIndex
+                            val count = bucket.total
+                            val description = "${label(bucket)}, ${value(bucket)}"
+                            val day = bucket.range.start
+                            val axisLabel = when (period) {
+                                TokenUsagePeriod.WEEK -> day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+                                TokenUsagePeriod.MONTH -> {
+                                    val first = labels.format(day.dayOfMonth)
+                                    val last = labels.format(bucket.range.endExclusive.minusDays(1).dayOfMonth)
+                                    if (first == last) first else "$first–$last"
                                 }
+                                else -> labels.format(day.monthValue)
                             }
-                            Text(axisLabel, Modifier.padding(top = 2.dp).clearAndSetSemantics {},
-                                style = styles.labelSmall, textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) colors.onSurface else if (enabled) colors.onSurfaceVariant else colors.outline)
+                            Column(Modifier.weight(1f).choiceFeedback(selected, enabled) { selection = index }
+                                .semantics { contentDescription = description },
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.fillMaxWidth().height(chartHeight).padding(bottom = edge),
+                                    contentAlignment = Alignment.BottomCenter) {
+                                    if (enabled) when (count) {
+                                        null -> Box(Modifier.size(6.dp).background(colors.outline, RoundedCornerShape(3.dp)))
+                                        0L -> Box(Modifier.width(8.dp).height(1.dp)
+                                            .background(if (selected) selectedColor else colors.outline))
+                                        else -> Box(Modifier.padding(horizontal = 3.dp).width(24.dp)
+                                            .height((chartHeight - edge * 2) * (count / chartTop).toFloat())
+                                            .background(if (selected) selectedColor else barColor,
+                                                RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)))
+                                    }
+                                }
+                                Text(axisLabel, Modifier.padding(top = 2.dp).clearAndSetSemantics {},
+                                    style = styles.labelSmall, textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) colors.onSurface else if (enabled) colors.onSurfaceVariant else colors.outline)
+                            }
                         }
                     }
                 }
@@ -300,7 +331,7 @@ private fun TokenUsageShare(
     val palette = if (dark) DarkUsageColors else LightUsageColors
     val entries = TokenUsageCategory.entries.mapNotNull { category -> categories[category]?.let { category to it } }
     Column(Modifier.padding(16.dp)) {
-        Text(appText(R.string.token_usage_share), style = MaterialTheme.typography.titleSmall)
+        Text(appText(R.string.token_usage_share), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
         if (total != null && total > 0L) {
             val segments = entries.filter { (_, usage) -> (usage.total ?: 0L) > 0L }
             Spacer(Modifier.height(10.dp))
@@ -316,20 +347,29 @@ private fun TokenUsageShare(
             }
         }
         Spacer(Modifier.height(8.dp))
-        entries.forEachIndexed { index, (category, usage) ->
-            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        entries.forEach { (category, usage) ->
             Row(Modifier.fillMaxWidth().padding(vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).background(palette[category.ordinal], RoundedCornerShape(3.dp)))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(appText(category.label()), style = MaterialTheme.typography.bodyMedium)
-                    Text(appText(R.string.token_usage_io, format(usage.input), format(usage.output)),
-                        style = MaterialTheme.typography.bodySmall, color = secondary)
-                }
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(format(usage.total), style = MaterialTheme.typography.titleSmall)
-                    Text(appText(R.string.token_usage_requests, usage.requests),
-                        style = MaterialTheme.typography.bodySmall, color = secondary)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(appText(category.label()), Modifier.weight(1f).alignByBaseline(),
+                            style = MaterialTheme.typography.bodyMedium)
+                        Text(format(usage.total), Modifier.alignByBaseline(), style = MaterialTheme.typography.titleSmall)
+                    }
+                    val details = when {
+                        usage.input != null && usage.output != null -> appText(R.string.token_usage_io, format(usage.input), format(usage.output))
+                        usage.input != null -> "${appText(R.string.token_usage_input_label)} ${format(usage.input)}"
+                        usage.output != null -> "${appText(R.string.token_usage_output_label)} ${format(usage.output)}"
+                        else -> null
+                    }
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (details != null) Text(details, Modifier.padding(end = 12.dp),
+                            style = MaterialTheme.typography.bodySmall, color = secondary)
+                        Text(appText(R.string.token_usage_requests, usage.requests),
+                            style = MaterialTheme.typography.bodySmall, color = secondary)
+                    }
                 }
             }
         }
@@ -359,9 +399,7 @@ private fun TokenUsagePeriod.label(): Int = when (this) {
 
 private fun TokenUsageCategory.label(): Int = when (this) {
     TokenUsageCategory.CONVERSATION -> R.string.token_usage_conversation
-    TokenUsageCategory.TOPICS -> R.string.token_usage_topics
     TokenUsageCategory.MEMORIES -> R.string.token_usage_memories
     TokenUsageCategory.DAILY_SUMMARY -> R.string.token_usage_daily_summary
-    TokenUsageCategory.COMPACTION -> R.string.token_usage_compaction
     TokenUsageCategory.OTHER -> R.string.token_usage_other
 }

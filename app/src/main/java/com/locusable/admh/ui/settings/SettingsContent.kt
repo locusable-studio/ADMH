@@ -7,64 +7,72 @@ import androidx.compose.ui.platform.LocalContext
 import com.locusable.admh.R
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.appText
-import com.locusable.admh.data.settings.SpeakerRecognitionPreferences
 import com.locusable.admh.speech.SpeechModelStore
 import com.locusable.admh.ui.settings.SettingsDestination.*
 import com.locusable.admh.ui.theme.ThemePreference
 
 @Composable
 internal fun SettingsContent(
-    displayProfile: AiProfile?, displayPage: String?, displaySettings: Boolean,
+    displayProfile: AiProfile?, displayPage: String?,
     padding: PaddingValues,
-    settingsAttention: SettingsAttention, settingsScroll: ScrollState,
+    settingsScroll: ScrollState,
     onPage: (String) -> Unit, onProfile: (AiProfile) -> Unit, onCheckUpdate: (() -> Unit)? = null,
     clearConversationInProgress: Boolean,
     onClearConversation: suspend () -> Boolean,
 ) {
     val context = LocalContext.current
-    val models = remember { SpeechModelStore.get(context) }
     val destination = SettingsDestination.forRoute(displayPage)
     when {
         displayProfile != null -> SettingsPage(settingLabel(displayProfile.title), padding) {
             AiSettingsCard(displayProfile)
         }
-        destination == SPEAKERS -> SpeakersScreen(padding)
-        destination == CUSTOM_VOCABULARY -> CustomVocabularyPage(padding)
-        destination == HIGHLIGHT_VOCABULARY -> CustomVocabularyPage(padding, highlight = true)
+        destination == PREFERENCES -> ConversationMemoryPage(padding)
+        destination == VOICEPRINTS -> SpeakersScreen(padding) { onPage(SPEAKER_MODEL.route) }
+        destination == VOCABULARY -> CustomVocabularyPage(padding)
         destination == ABOUT -> AboutSettingsPage(padding, onCheckUpdate = onCheckUpdate)
         destination == TOKEN_USAGE -> TokenUsagePage(padding)
         displayPage != null -> SettingsPage(settingLabel(displayPage), padding) {
             when (destination) {
+                RECORDING -> {
+                    SettingsGroup(appText(R.string.j_recording_settings)) { CaptureOptions() }
+                    SettingsGroup(appText(R.string.j_raw)) {
+                        LowInformationFilterSetting()
+                        AudioTagSetting()
+                    }
+                }
+                CHAT -> {
+                    SettingsGroup { ChatHapticsSetting() }
+                    DangerZone(clearConversationInProgress, onClearConversation)
+                }
                 PERMISSIONS -> SetupPermissionsPage()
-                VOCABULARY -> SettingsGroup {
-                    SettingsDestinationRow(CUSTOM_VOCABULARY) { onPage(CUSTOM_VOCABULARY.route) }
-                    SettingsDestinationRow(HIGHLIGHT_VOCABULARY) { onPage(HIGHLIGHT_VOCABULARY.route) }
+                APPEARANCE -> {
+                    SettingsGroup(appText(R.string.theme_mode)) {
+                        ThemeModeSetting()
+                        if (android.os.Build.VERSION.SDK_INT >= 31) {
+                            val dynamic by ThemePreference.state(context).collectAsState()
+                            OptionSwitch(appText(R.string.dynamic_colors), appText(R.string.dynamic_colors_hint), dynamic) {
+                                ThemePreference.setDynamic(context, it)
+                            }
+                        }
+                    }
+                    SettingsGroup { LanguageSetting() }
                 }
-                VOICEPRINTS -> SettingsGroup {
-                    OptionSwitch(appText(R.string.speaker_recognition), appText(R.string.speaker_recognition_hint),
-                        rememberSpeakerRecognitionEnabled()) { SpeakerRecognitionPreferences.setEnabled(context, it) }
-                    SettingsDestinationRow(SPEAKERS) { onPage(SPEAKERS.route) }
-                }
-                APPEARANCE -> SettingsGroup {
-                    ThemeModeSetting()
-                    if (android.os.Build.VERSION.SDK_INT >= 31) {
-                        val dynamic by ThemePreference.state(context).collectAsState()
-                        OptionSwitch(appText(R.string.dynamic_colors), "", dynamic) {
-                            ThemePreference.setDynamic(context, it)
+                MODELS -> {
+                    SettingsGroup(appText(R.string.j_service)) {
+                        AiProfile.entries.forEach { profile ->
+                            AiConfigurationRow(profile) { onProfile(profile) }
+                        }
+                    }
+                    SettingsGroup(appText(R.string.j_devices)) {
+                        for (model in listOf(SPEECH_MODEL, SPEAKER_MODEL, EMBEDDING_MODEL)) {
+                            SettingsDestinationRow(model) { onPage(model.route) }
                         }
                     }
                 }
-                MODELS -> SettingsGroup {
-                    AiProfile.entries.forEach { profile ->
-                        AiConfigurationRow(profile) { onProfile(profile) }
-                    }
-                    for (model in listOf(SPEECH_MODEL, SPEAKER_MODEL, EMBEDDING_MODEL)) {
-                        SettingsDestinationRow(model) { onPage(model.route) }
-                    }
-                }
                 SPEECH_MODEL -> {
-                    LocalModelSurface { ModelDownloadCard(models, standalone = true) }
-                    SettingsGroup { VoiceOptions(showAutoRecord = false) }
+                    val models = remember(context) { SpeechModelStore.get(context) }
+                    LocalModelSurface { ModelDownloadCard(models) }
+                    SettingsGroup { VoiceOptions() }
                 }
                 SPEAKER_MODEL -> {
                     SpeakerModelCard()
@@ -72,20 +80,28 @@ internal fun SettingsContent(
                 }
                 EMBEDDING_MODEL -> {
                     EmbeddingModelCard()
-                    SettingsGroup { EmbeddingOptions() }
+                    SettingsGroup { EmbeddingOptions(); SemanticSearchOptions() }
                 }
-                else -> EmbeddingModelCard()
+                else -> Unit
             }
         }
-        displaySettings -> SettingsPage(appText(R.string.settings), padding, settingsScroll) {
-            IndexingBanner { onPage(EMBEDDING_MODEL.route) }
-            SettingsGroup {
-                for (destination in SettingsDestination.entries.filter { it.parent == null }) {
-                    SettingsDestinationRow(destination) { onPage(destination.route) }
-                }
+        else -> SettingsPage(appText(R.string.settings), padding, settingsScroll) {
+            SettingsGroup(appText(R.string.settings_records)) {
+                SettingsDestinationRow(RECORDING) { onPage(RECORDING.route) }
+                SettingsDestinationRow(VOICEPRINTS) { onPage(VOICEPRINTS.route) }
+                SettingsDestinationRow(VOCABULARY) { onPage(VOCABULARY.route) }
             }
-            UsagePreferences()
-            DangerZone(clearConversationInProgress, onClearConversation)
+            SettingsGroup(appText(R.string.j_assistant)) {
+                SettingsDestinationRow(PREFERENCES) { onPage(PREFERENCES.route) }
+                SettingsDestinationRow(CHAT) { onPage(CHAT.route) }
+                SettingsDestinationRow(MODELS) { onPage(MODELS.route) }
+                SettingsDestinationRow(TOKEN_USAGE) { onPage(TOKEN_USAGE.route) }
+            }
+            SettingsGroup(appText(R.string.j_common)) {
+                SettingsDestinationRow(APPEARANCE) { onPage(APPEARANCE.route) }
+                SettingsDestinationRow(PERMISSIONS) { onPage(PERMISSIONS.route) }
+                SettingsDestinationRow(ABOUT) { onPage(ABOUT.route) }
+            }
         }
     }
 }

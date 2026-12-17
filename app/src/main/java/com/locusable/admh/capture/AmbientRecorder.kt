@@ -83,7 +83,7 @@ internal object AmbientRecorder {
     fun resumeIfEnabled(context: Context, tileRequest: String?) {
         // MainActivity is exported. Only a matching, unconsumed tile tap can request a new recording.
         val retry = consumeTileRetry(tileRequest)
-        if (!state.value.engaged && (retry || requested(context)) && canToggleMemoryCapture(context)) start(context)
+        if (!state.value.engaged && (retry || (requested(context) && com.locusable.admh.data.settings.AssistantPreferences.load(context).resumeRecording)) && canToggleMemoryCapture(context)) start(context)
     }
     internal fun consumeTileRetry(id: String?): Boolean {
         val current = state.value
@@ -177,7 +177,7 @@ class AmbientCaptureService : Service() {
     private val audioManager by lazy { getSystemService(AudioManager::class.java) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
     private val notificationActions by lazy {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_MEMORY)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_JOURNAL)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction(STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         open to Notification.Action.Builder(null, appText(R.string.capture_stop), stop).build()
@@ -349,10 +349,10 @@ class AmbientCaptureService : Service() {
         check(minimum > 0)
         val bufferBytes = maxOf(minimum * 2, 16_000 * 2)
         val recorder = try {
-            microphoneOperation {
-                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16_000,
-                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferBytes)
-            }
+            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16_000,
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferBytes)
+        } catch (error: SecurityException) {
+            throw AmbientMicDenied(error)
         } catch (error: IllegalStateException) {
             throw AmbientMicUnavailable("Recorder initialization failed", error)
         }

@@ -11,8 +11,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 internal object StoragePreferences {
     private val files = ConcurrentHashMap<String, SharedPreferences>()
-    private val allowed = setOf("language", "conversation_visibility", "ambient-capture", "appearance",
-        "harness_sessions", "onboarding", "assistant-options", "custom-vocabulary", "memory-display", "speaker-recognition", "model-updates")
+    private val allowed = setOf("language", "ambient-capture", "appearance",
+        "onboarding", "assistant-options", "custom-vocabulary", "memory-display", "speaker-recognition")
     fun get(context: Context, name: String): SharedPreferences {
         require(name in allowed)
         val path = File(AppStorage.directory(context, "settings"), "$name.json")
@@ -22,7 +22,9 @@ internal object StoragePreferences {
 
 private class JsonPreferences(path: File) : SharedPreferences {
     private val file = AtomicFile(path)
-    private var data = if (path.exists()) JSONObject(String(file.readFully(), Charsets.UTF_8)) else JSONObject()
+    private var data = if (path.exists()) {
+        JSONObject(file.readFully().toString(Charsets.UTF_8).ifBlank { "{}" })
+    } else JSONObject()
     private val listeners = java.util.Collections.newSetFromMap(java.util.WeakHashMap<SharedPreferences.OnSharedPreferenceChangeListener, Boolean>())
     @Synchronized override fun getAll(): MutableMap<String, *> = data.keys().asSequence().associateWith { data.get(it) }.toMutableMap()
     @Synchronized override fun contains(key: String?) = data.has(key)

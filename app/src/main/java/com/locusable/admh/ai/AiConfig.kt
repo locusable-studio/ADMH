@@ -20,6 +20,9 @@ internal enum class AiProvider(val label: String?, val baseUrl: String) {
     }
 }
 
+internal fun bearerToken(raw: String): String =
+    raw.trim().replaceFirst(Regex("^Bearer[ \t]+", RegexOption.IGNORE_CASE), "").trim()
+
 class AiConfig internal constructor(
     val baseUrl: String,
     val apiKey: String,
@@ -35,7 +38,7 @@ class AiConfig internal constructor(
 
     fun validate(profile: AiProfile = AiProfile.GENERAL) {
         endpoint(profile)
-        require(apiKey.isNotBlank() && apiKey.none { it == '\r' || it == '\n' }) { "请填写有效的 API 密钥" }
+        require(bearerToken(apiKey).let { it.isNotEmpty() && it.all { ch -> ch in '!'..'~' } }) { "请填写有效的 API 密钥" }
         require(model.isNotBlank()) { "请填写模型名称" }
     }
 }

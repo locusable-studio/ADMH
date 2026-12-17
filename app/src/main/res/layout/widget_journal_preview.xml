@@ -1,0 +1,16 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:orientation="vertical"
+    style="@style/WidgetPanel">
+
+    <include layout="@layout/memory_widget_header" />
+
+    <LinearLayout style="@style/WidgetJournalEntry">
+        <TextView style="@style/WidgetJournalTime" android:text="@string/widget_journal_sample_time_one" />
+        <TextView style="@style/WidgetJournalTitle" android:text="@string/widget_journal_sample_one" />
+    </LinearLayout>
+    <LinearLayout style="@style/WidgetJournalEntry">
+        <TextView style="@style/WidgetJournalTime" android:text="@string/widget_journal_sample_time_two" />
+        <TextView style="@style/WidgetJournalTitle" android:text="@string/widget_journal_sample_two" />
+    </LinearLayout>
+</LinearLayout>

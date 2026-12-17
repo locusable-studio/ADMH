@@ -6,14 +6,19 @@
         android:id="@+id/widget_list"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:divider="@android:color/transparent"
-        android:dividerHeight="6dp" />
+        android:divider="@null"
+        android:listSelector="@drawable/widget_press"
+        android:overScrollMode="never"
+        android:scrollbars="none" />
 
     <TextView
         android:id="@+id/widget_empty"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:background="@drawable/widget_press"
+        android:ellipsize="end"
         android:gravity="center"
+        android:maxLines="2"
         android:textColor="@color/widget_secondary"
         android:textSize="13sp"
         android:visibility="gone" />
