@@ -542,6 +542,30 @@ class JournalScreenTest {
         ui.onNodeWithText("**原型已完成**").assertDoesNotExist()
     }
 
+    @Test fun enteringChatAndReturningFromHistoryShowTheEndOfMarkdown() {
+        captureScreens = false
+        runBlocking {
+            repeat(40) { JournalStore.message(context, true, "Earlier $it") }
+            JournalStore.message(context, false, "## 进展\n\n" + "长段落。".repeat(600) + "\n\n**最新结论**")
+        }
+        start()
+        tap(R.string.j_chat)
+        waitFor("最新结论").assertIsDisplayed()
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
+        waitFor("Earlier 20").assertIsDisplayed()
+        ui.onNode(isSelected() and hasText(appText(R.string.j_chat))).performClick()
+        waitFor("最新结论").assertIsDisplayed()
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
+        tap(R.string.j_pages)
+        tap(R.string.j_chat)
+        waitFor("最新结论").assertIsDisplayed()
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
+        icon(R.string.j_search)
+        waitFor(appText(R.string.j_search))
+        back()
+        waitFor("最新结论").assertIsDisplayed()
+    }
+
     @Test fun sendAndLongReplyFollowTheEndEvenFromHistory() {
         captureScreens = false
         runBlocking { repeat(32) { JournalStore.message(context,true,"History $it") } }
@@ -549,34 +573,38 @@ class JournalScreenTest {
         tap(R.string.j_chat)
         waitFor("History 31")
         val list = ui.onNode(hasScrollToIndexAction())
-        list.performScrollToIndex(0)
+        list.performScrollToIndex(31)
         waitFor("History 0").assertIsDisplayed()
         runBlocking { JournalStore.message(context,true,"最新提问") }
         waitFor("最新提问").assertIsDisplayed()
-        list.performScrollToIndex(0)
+        list.performScrollToIndex(32)
+        waitFor("History 0").assertIsDisplayed()
         runBlocking {
             JournalStore.message(context,false,"长回复正文。".repeat(500) + "\n\n回答结束",steps=listOf("核对原文"))
         }
         waitFor("回答结束").assertIsDisplayed()
         ui.waitUntil(5000) {
             val axis = list.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange]
-            axis.value() == axis.maxValue()
+            axis.reverseScrolling && axis.value() == 0f
         }
     }
 
     @Test fun olderMessagesLoadAtTopWithoutJumpingToLatest() {
         captureScreens = false
         runBlocking { repeat(56) { JournalStore.message(context,true,"Message $it") } }
+        val oldest = JournalStore.messages(RecordingDatabase.get(context).readableDatabase, limit = 56).last().id
         start()
         tap(R.string.j_chat)
         waitFor("Message 55").assertIsDisplayed()
         val list = ui.onNode(hasScrollToIndexAction())
-        list.performScrollToIndex(0)
+        list.performScrollToIndex(49)
         waitFor("Message 6").assertIsDisplayed()
         ui.waitUntil(5000) {
-            list.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value() > 0f
+            list.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.IndexForKey](oldest) == 55
         }
-        list.performScrollToIndex(0)
+        waitFor("Message 6").assertIsDisplayed()
+        ui.onNodeWithText("Message 55").assertIsNotDisplayed()
+        list.performScrollToIndex(55)
         waitFor("Message 0").assertIsDisplayed()
     }
 
@@ -593,12 +621,13 @@ class JournalScreenTest {
         waitFor("第二问")
         val all = ui.onAllNodesWithText(appText(R.string.j_process), substring = true)
         all.assertCountEquals(2)
-        all[0].performClick()
+        val first = if (all[0].getUnclippedBoundsInRoot().top < all[1].getUnclippedBoundsInRoot().top) 0 else 1
+        all[first].performClick()
         waitFor("查看第一条").assertIsDisplayed()
         ui.onNodeWithText("查看第二条").assertDoesNotExist()
-        all[1].performClick()
+        all[1-first].performClick()
         waitFor("查看第二条")
-        all[0].performClick()
+        all[first].performClick()
         ui.onNodeWithText("查看第一条").assertDoesNotExist()
         ui.onNode(hasSetTextAction()).performTextInput("还没发的草稿")
         icon(R.string.j_search)

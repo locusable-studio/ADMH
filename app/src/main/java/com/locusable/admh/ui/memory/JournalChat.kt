@@ -7,7 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import com.locusable.admh.ui.components.*
@@ -44,6 +44,8 @@ internal class JournalChatModel : ViewModel() {
         private set
     var error by mutableStateOf<Int?>(null)
     var unsent by mutableStateOf("")
+    var failedQuestion by mutableStateOf<String?>(null)
+        private set
     var edits by mutableStateOf(emptyList<JournalChange>())
     var proposal by mutableStateOf("")
     var target by mutableStateOf<JournalBlock?>(null)
@@ -70,27 +72,33 @@ internal class JournalChatModel : ViewModel() {
         unsent=""
         steps=emptyList()
         choices=emptyList()
-        if (!AiSettings.ready(context)) {
-            unsent=question
-            error=R.string.j_ai_missing
-            return@task
-        }
-        JournalStore.message(context,true,question)
         val queries=mutableListOf<String>()
         val answer = try {
+            if (!AiSettings.ready(context)) {
+                unsent=question
+                error=R.string.j_ai_missing
+                return@task
+            }
+            if (failedQuestion != question) JournalStore.message(context,true,question)
+            failedQuestion = question
             JournalAgent.ask(context, question, AiSettings.load(context), preview = { text ->
                 viewModelScope.launch { if (asking) preview = text }
             }) { q ->
                 queries.add(q)
                 val snapshot = queries.toList()
-                viewModelScope.launch { steps = snapshot }
+                viewModelScope.launch { if (asking) steps = snapshot }
+            }.also {
+                JournalStore.message(context,false,it.text,it.links,queries)
+                failedQuestion = null
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
-            unsent = question
+            if (failedQuestion != question) {
+                failedQuestion = null
+                unsent = question
+            }
             throw e
         }
-        JournalStore.message(context,false,answer.text,answer.links,queries)
         asking=false
         handleAnswer(context, answer)
     }
@@ -119,19 +127,21 @@ internal class JournalChatModel : ViewModel() {
     }
     suspend fun clear(context: Context): Boolean {
         if (busy) return false
+        if (!JournalStore.clear(context)) return false
         edits=emptyList()
         proposal=""
         choices=emptyList()
         target=null
         unsent=""
+        failedQuestion=null
         steps=emptyList()
         error=null
-        return JournalStore.clear(context)
+        return true
     }
 }
 
 @Composable
-internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (String) -> Unit) {
+internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (String) -> Unit, reselected: Int) {
     val context=LocalContext.current
     val view=androidx.compose.ui.platform.LocalView.current
     var answering by remember { mutableStateOf(false) }
@@ -140,24 +150,38 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
         answering=model.busy
     }
     val revision by JournalStore.changes.collectAsState()
-    var limit by rememberSaveable { mutableIntStateOf(50) }
+    var limit by remember { mutableIntStateOf(50) }
     var input by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(model.unsent) {
-        if (input.isBlank() && model.unsent.isNotBlank()) { input=model.unsent; model.unsent="" }
+        if (model.unsent.isNotBlank()) {
+            if (input.isBlank()) input = model.unsent
+            model.unsent = ""
+        }
     }
     var liveExpanded by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(arrayListOf<Long>()) }
-    var latest by rememberSaveable { mutableStateOf<Long?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var messages by remember { mutableStateOf(emptyList<JournalMessage>()) }
-    val scroll=rememberLazyListState()
-    var follow by rememberSaveable { mutableStateOf(true) }
+    // Index zero is the bottom. Re-enter there even when the tab restores its draft.
+    val scroll = remember { LazyListState() }
+    var readingHistory by remember { mutableStateOf(false) }
+    LaunchedEffect(scroll) {
+        scroll.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start && model.asking) readingHistory = true
+        }
+    }
+    LaunchedEffect(reselected) {
+        readingHistory = false
+        scroll.requestScrollToItem(0)
+    }
     var more by remember { mutableStateOf(false) }
     if (more && messages.size == limit) {
         LaunchedEffect(scroll, limit) {
-            snapshotFlow { scroll.layoutInfo.visibleItemsInfo.firstOrNull()?.index }
-                .first { it != null && it <= 2 }
-            if (scroll.canScrollForward) follow = false
+            snapshotFlow {
+                val info = scroll.layoutInfo
+                val oldest = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                info.totalItemsCount >= limit && oldest >= info.totalItemsCount - 3 && scroll.canScrollBackward
+            }.first { it }
             limit += 50
         }
     }
@@ -169,42 +193,22 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
             more = batch.size > limit
             val rows = batch.take(limit)
             val newest = rows.firstOrNull()
-            if (newest != null && newest.id != latest) {
-                follow = true
-                scroll.requestScrollToItem(rows.size)
+            if (newest != null && newest.id != messages.firstOrNull()?.id) {
+                if (newest.user || !readingHistory || !scroll.canScrollBackward) scroll.requestScrollToItem(0)
+                if (!newest.user) readingHistory = false
                 val keepOpen = liveExpanded && !newest.user && newest.steps.isNotEmpty()
                 if (keepOpen) expanded = ArrayList(expanded + newest.id)
                 if (!newest.user) liveExpanded = false
             }
-            latest = newest?.id
             loaded = true
             messages=rows
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { model.error=R.string.j_failed }
     }
-    LaunchedEffect(scroll) {
-        scroll.interactionSource.interactions.collect {
-            if (it is DragInteraction.Start) follow = false
-        }
-    }
-    LaunchedEffect(scroll) {
-        snapshotFlow { scroll.canScrollForward to scroll.isScrollInProgress }.collect { (moreBelow, moving) ->
-            if (!moreBelow && !moving && scroll.layoutInfo.totalItemsCount > 0) follow = true
-        }
-    }
-    LaunchedEffect(model.asking) { if (model.asking) follow = true }
-    if (loaded && (messages.isNotEmpty() || model.asking)) {
-        LaunchedEffect(scroll, latest, model.asking, model.choices, model.edits, follow) {
-            if (!follow) return@LaunchedEffect
-            snapshotFlow {
-                val info = scroll.layoutInfo
-                val visibleHeight = info.visibleItemsInfo.sumOf { it.size }
-                Triple(info.totalItemsCount, info.viewportEndOffset, visibleHeight)
-            }.collect { (count, _, _) ->
-                if (count > 0 && follow && !scroll.isScrollInProgress && scroll.canScrollForward) {
-                    scroll.requestScrollToItem(count - 1)
-                }
-            }
+    LaunchedEffect(model.asking, model.choices, model.edits) {
+        if (model.asking) readingHistory = false
+        if (model.asking || (!readingHistory && (model.choices.isNotEmpty() || model.edits.isNotEmpty()))) {
+            scroll.requestScrollToItem(0)
         }
     }
     if (model.proposal.isNotBlank() && (model.target != null || !model.busy)) {
@@ -229,45 +233,11 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
             IconButton({ go("settings") }) { AppIcon(R.drawable.ic_settings,appText(R.string.settings)) }
         })
         val showGuide = loaded && messages.isEmpty() && !model.busy
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll,
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll, reverseLayout = true,
             contentPadding = PaddingValues(vertical = 12.dp),
-            verticalArrangement = if (showGuide) Arrangement.Center else Arrangement.spacedBy(14.dp)) {
+            verticalArrangement = if (showGuide) Arrangement.Center else Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
             if (showGuide) item("guide") {
                 AppEmptyState(appText(R.string.j_guide), R.drawable.ic_chat)
-            }
-            items(messages.asReversed(), key = { it.id }) { message ->
-                if (message.user) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        Surface(Modifier.widthIn(max = 320.dp), shape = AppShapes.container,
-                            color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
-                            Text(message.text, Modifier.padding(horizontal = 15.dp, vertical = 11.dp))
-                        }
-                    }
-                } else Column(Modifier.fillMaxWidth()) {
-                    if (message.steps.isNotEmpty()) {
-                        ExecutionDetails(message.steps, expanded = message.id in expanded) {
-                            expanded = ArrayList(if (message.id in expanded) expanded - message.id else expanded + message.id)
-                        }
-                    }
-                    AnswerBody(message.text)
-                }
-            }
-            if (model.asking) item("working") {
-                Column(Modifier.fillMaxWidth()) {
-                    if (model.steps.isNotEmpty() || model.preview.isEmpty()) {
-                        ExecutionDetails(model.steps, expanded = liveExpanded, running = model.preview.isEmpty()) {
-                            liveExpanded = !liveExpanded
-                        }
-                    }
-                    if (model.preview.isNotEmpty()) AnswerBody(model.preview, streaming = true)
-                }
-            }
-            if (model.choices.isNotEmpty()) item("choices") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    model.choices.forEach { choice ->
-                        AppPill(choice, enabled = !model.busy) { liveExpanded = false; model.ask(context, choice) }
-                    }
-                }
             }
             if (model.edits.isNotEmpty()) item("changes") {
                 AppPanel {
@@ -282,7 +252,40 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                         save = { model.save(context.applicationContext) })
                 }
             }
-            if (messages.isNotEmpty() || model.asking) item("tail") { Spacer(Modifier.height(1.dp)) }
+            if (model.choices.isNotEmpty()) item("choices") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    model.choices.forEach { choice ->
+                        AppPill(choice, enabled = !model.busy) { liveExpanded = false; model.ask(context, choice) }
+                    }
+                }
+            }
+            if (model.asking) item("working") {
+                Column(Modifier.fillMaxWidth()) {
+                    if (model.steps.isNotEmpty() || model.preview.isEmpty()) {
+                        ExecutionDetails(model.steps, expanded = liveExpanded, running = model.preview.isEmpty()) {
+                            liveExpanded = !liveExpanded
+                        }
+                    }
+                    if (model.preview.isNotEmpty()) AnswerBody(model.preview, streaming = true)
+                }
+            }
+            items(messages, key = { it.id }) { message ->
+                if (message.user) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Surface(Modifier.widthIn(max = 320.dp), shape = AppShapes.container,
+                            color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
+                            Text(message.text, Modifier.padding(horizontal = 15.dp, vertical = 11.dp))
+                        }
+                    }
+                } else Column(Modifier.fillMaxWidth().heightIn(min = 24.dp)) {
+                    if (message.steps.isNotEmpty()) {
+                        ExecutionDetails(message.steps, expanded = message.id in expanded) {
+                            expanded = ArrayList(if (message.id in expanded) expanded - message.id else expanded + message.id)
+                        }
+                    }
+                    AnswerBody(message.text)
+                }
+            }
         }
         if (model.proposal.isEmpty()) model.error?.let { error ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -290,6 +293,12 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                     color = MaterialTheme.colorScheme.error)
                 if (error == R.string.j_ai_missing) {
                     TextButton({ model.error = null; go("settings/profile:GENERAL") }) { Text(appText(R.string.j_ai_settings)) }
+                } else if (error == R.string.j_request_failed) {
+                    model.failedQuestion?.let { question ->
+                        TextButton({ model.ask(context, question) }, enabled = !model.busy) {
+                            Text(appText(R.string.retry_action))
+                        }
+                    }
                 }
             }
         }

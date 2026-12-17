@@ -74,6 +74,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
     }
     val day = MemoryDay(LocalDate.parse(date),zone)
     val holder = rememberSaveableStateHolder()
+    var chatReselected by remember { mutableIntStateOf(0) }
     val route = stack.lastOrNull() ?: listOf("journal","raw","pages","chat")[root]
     val stateKey = if (stack.isEmpty()) route else "level:${stack.size}:$route"
     val back: () -> Unit = {
@@ -104,7 +105,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                             rememberScrollState(),
                             { go("settings/$it") },{ go("settings/profile:"+it.name) },checkUpdate,chat.busy,
                             { chat.clear(context) })
-                    } else if (route == "chat") JournalChat(chat,padding,go)
+                    } else if (route == "chat") JournalChat(chat,padding,go,chatReselected)
                     else JournalScreen(route,day,today,padding,capture,go)
                 }
             }
@@ -114,7 +115,11 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                     tabs.forEachIndexed { index, (title, icon) ->
                         NavigationBarItem(
                             selected = root == index,
-                            onClick = { focus.clearFocus(); root = index },
+                            onClick = {
+                                focus.clearFocus()
+                                if (index == root && route == "chat") chatReselected++
+                                root = index
+                            },
                             icon = { Icon(painterResource(icon), null, Modifier.size(22.dp)) },
                             label = { Text(appText(title), fontSize = 12.sp, lineHeight = 18.sp) },
                             colors = NavigationBarItemDefaults.colors(
