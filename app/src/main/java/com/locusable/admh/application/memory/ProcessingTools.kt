@@ -14,18 +14,18 @@ internal fun processingTools(context: Context, time: ConversationTime, progress:
     val cutoff = time.now.toInstant().toEpochMilli()
     val offsetSchema = JSONObject().put("type", "integer").put("minimum", 0)
     return mapOf(
-        "search_sources" to ToolDefinition(time.schema(JsonSchema.obj("query" to JsonSchema.string().put("maxLength", 300),
+        "search_sources" to ToolDefinition(SearchWindow.schema(time.schema(JsonSchema.obj("query" to JsonSchema.string().put("maxLength", 300),
             "self_only" to JSONObject().put("type", "boolean").put("description", "仅返回本人声纹明确匹配的发言，不包含仅被提及的片段"),
-            "offset" to JSONObject(offsetSchema.toString()).put("maximum", 100_000), required = emptyList())),
+            "offset" to JSONObject(offsetSchema.toString()).put("maximum", 100_000), required = emptyList()))),
             "按关键词查转写原文，每次最多 10 条。has_more 为真时用 next_offset 继续，截断片段用 read_source 核对。") { args ->
             SessionStore.locked(context) { db ->
                 progress(appText(R.string.j_find_source, args.optString("query").ifBlank { appText(R.string.j_raw) }))
-                val offset = args.optInt("offset", 0)
+                val window = SearchWindow.from(args)
                 val range = time.bounds(args)
-                val rows = MemoryStore.search(db, args.optString("query"), range.first, range.second, offset, 11,
+                val rows = MemoryStore.search(db, args.optString("query"), range.first, range.second, window.offset, window.size + 1, ascending = window.ascending,
                     speaker = if (args.optBoolean("self_only")) "self" else "", endedBy = cutoff)
-                JSONObject().put("query_range",time.describe(range)).put("sources", JSONArray(rows.take(10).map { it.json(false).put("time",time.local(it.startedAt)) }))
-                    .put("has_more", rows.size > 10).put("next_offset", offset + minOf(rows.size, 10))
+                JSONObject().put("query_range",time.describe(range)).put("sources", JSONArray(rows.take(window.size).map { it.json(false).put("time",time.local(it.startedAt)) }))
+                    .put("has_more", rows.size > window.size).put("next_offset", window.offset + minOf(rows.size, window.size))
             }
         },
         "read_source_context" to ToolDefinition(JsonSchema.obj("id" to JsonSchema.string().put("minLength", 1)),

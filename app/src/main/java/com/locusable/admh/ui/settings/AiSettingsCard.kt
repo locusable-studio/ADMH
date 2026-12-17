@@ -55,9 +55,12 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
             val custom = editor.provider == AiProvider.CUSTOM
             val label = appText(R.string.ai_base_url)
             if (custom) {
+                val endpointSuffix = "/${profile.endpointPath}"
+                val hasEndpointSuffix = editor.baseUrl.trim().trimEnd('/').endsWith(endpointSuffix)
                 AppTextField(value = editor.baseUrl, onValueChange = { editor.edit(url = it) },
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
                     enabled = enabled, singleLine = true,
+                    suffix = if (hasEndpointSuffix) null else ({ Text(endpointSuffix, maxLines = 1) }),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                     trailingIcon = {
                         IconButton(::chooseProvider, enabled = enabled) { AppIcon(R.drawable.ic_expand, label) }

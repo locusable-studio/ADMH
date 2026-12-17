@@ -22,11 +22,15 @@ internal object EventReview {
         .put("minimum",0).put("maximum",size - 1)).put("minItems",1)
 
     private fun fields() = arrayOf(
+        "people" to personNamesSchema(),
         "title" to JsonSchema.string().put("minLength",1).put("maxLength",300),
         "body" to JsonSchema.string().put("maxLength",4000)
     )
 
     private fun JSONArray.numbers() = List(length()) { getInt(it) }
+    private fun JSONObject.people() = getJSONArray("people").let { names ->
+        List(names.length(),names::getString).toSet()
+    }
     private fun JSONObject.title() = getString("title").trim().also { require(it.isNotEmpty()) }
 
     internal fun tool(snapshot: ReviewSnapshot, through: Int = snapshot.rows.size): StructuredResultTool<List<ReviewedEvent>> {
@@ -62,8 +66,8 @@ internal object EventReview {
                         }
                     }.toSet()
                     require(sources.isNotEmpty())
-                    ReviewedTopic(t.title(),t.getString("body").trim(),sources)
-                })
+                    ReviewedTopic(t.title(),t.getString("body").trim(),sources,t.people())
+                },e.people())
             }
             require(used.size == roots.size) { "每条初稿都必须归入一个事件" }
             output
@@ -94,8 +98,8 @@ internal object EventReview {
         }
         val prior = previous.map { event ->
             JSONObject().put("roots",JSONArray(event.roots.map(roots::getValue))).put("title",event.title)
-                .put("body",event.body).put("topics",JSONArray(event.topics.map { topic ->
-                    JSONObject().put("title",topic.title).put("body",topic.body)
+                .put("body",event.body).put("people",JSONArray(event.people)).put("topics",JSONArray(event.topics.map { topic ->
+                    JSONObject().put("title",topic.title).put("body",topic.body).put("people",JSONArray(topic.people))
                         .put("sources",JSONArray(topic.sources.map(indices::getValue)))
                 }))
         }

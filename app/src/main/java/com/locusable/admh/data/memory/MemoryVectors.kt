@@ -26,11 +26,18 @@ internal object MemoryVectors {
     suspend fun progress(context: Context) = SessionStore.readSnapshot(context) { db ->
         db.rawQuery("""SELECT (SELECT count(*) FROM memory_vector v JOIN ambient_memory m ON m.id=v.memory_id
             WHERE v.version=? AND m.low_info=0), (SELECT count(*) FROM ambient_memory WHERE low_info=0)""",
-            arrayOf(VERSION)).use { it.moveToFirst(); it.getInt(0) to it.getInt(1) }
+            arrayOf(VERSION)).use {
+                it.moveToFirst()
+                val (indexed, total) = JournalVectors.progress(db)
+                it.getInt(0) + indexed to it.getInt(1) + total
+            }
     }
 
     suspend fun rebuild(context: Context) {
-        SessionStore.locked(context) { it.delete("memory_vector",null,null) }
+        SessionStore.locked(context) {
+            it.delete("memory_vector",null,null)
+            it.delete("journal_vector",null,null)
+        }
         changes.value++
         com.locusable.admh.capture.MemoryVectorWorker.enqueue(context,ExistingWorkPolicy.REPLACE)
     }

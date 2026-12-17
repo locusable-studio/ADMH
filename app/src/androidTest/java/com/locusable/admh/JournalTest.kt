@@ -377,9 +377,9 @@ class JournalTest {
         JournalStore.commit(context, rows, listOf(EntryDraft("会议",sources=setOf("meeting")),
             EntryDraft("午饭",sources=setOf("lunch"))))
         val snapshot = EventReviewStore.snapshot(db,EventReviewStore.next(db))
-        val bad = JSONObject("""{"events":[{"roots":[0],"title":"会议","body":"",
-            "topics":[{"title":"无关","body":"","sources":[1]}]},
-            {"roots":[1],"title":"午饭","body":"","topics":[]}]}""")
+        val bad = JSONObject("""{"events":[{"roots":[0],"title":"会议","body":"","people":[],
+            "topics":[{"title":"无关","body":"","sources":[1],"people":[]}]},
+            {"roots":[1],"title":"午饭","body":"","people":[],"topics":[]}]}""")
         assertTrue(runCatching { EventReview.tool(snapshot).prepare(bad) }.isFailure)
     }
 
@@ -415,8 +415,8 @@ class JournalTest {
         assertTrue(EventReview.run(context,due-1,config,{}, { scheduled=it }) { _,_,_ -> error("early review") })
         assertEquals(due,scheduled)
         val before = EventReviewStore.snapshot(db,EventReviewStore.next(db))
-        val event = JSONObject("""{"roots":[0,1],"title":"交付讨论","body":"已定交付时间",
-            "topics":[{"title":"时间安排","body":"周五交付","sources":[1]}]}""")
+        val event = JSONObject("""{"roots":[0,1],"title":"交付讨论","body":"已定交付时间","people":[],
+            "topics":[{"title":"时间安排","body":"周五交付","sources":[1],"people":[]}]}""")
         val response = JSONObject().put("events",JSONArray().put(event))
         val plan = EventReview.tool(before).prepare(response)
         db.execSQL("UPDATE block SET revision=revision+1 WHERE kind='note'")
@@ -445,7 +445,7 @@ class JournalTest {
         val next = MemorySegment("meeting-next","session",2000,2100,"周五上线。问卷月底截止")
         MemoryStore.save(context,next)
         fun entry(title: String, body: String) = JSONObject().put("title",title).put("body",body)
-            .put("kind","note").put("parent",-1).put("pages",JSONArray()).put("sources",JSONArray().put(next.id))
+            .put("kind","note").put("parent",-1).put("pages",JSONArray()).put("people",JSONArray()).put("sources",JSONArray().put(next.id))
         val update = entry(root.title,"周五上线").put("merge_into",root.id)
         val topic = entry("问卷","月底截止").put("continue_root",root.id)
         JournalAgent.organize(context,3000,config,{}) { _,_,request ->
@@ -505,7 +505,7 @@ class JournalTest {
             JournalAgent.organize(context, 2000, config, {}) { _,_,request ->
                 requests.add(request)
                 val entry = JSONObject().put("title", text).put("kind", "note").put("body", "").put("parent", -1)
-                    .put("sources", JSONArray().put(id)).put("pages", JSONArray())
+                    .put("sources", JSONArray().put(id)).put("pages", JSONArray()).put("people", JSONArray())
                     .put("new_pages", JSONArray(listOf("ADMH", "admh", "林澈", "无来源", " ")))
                 val descriptions = JSONArray()
                     .put(JSONObject().put("id", "").put("name", "ADMH").put("description", "ADMH 项目"))
@@ -594,7 +594,7 @@ class JournalTest {
         MemoryStore.save(context,row)
         val payload = JSONObject().put("blocks",JSONArray().put(JSONObject().put("title","Prototype")
             .put("kind","todo").put("self_commitment",row.text).put("body","Send the prototype").put("parent",-1)
-            .put("sources",JSONArray().put("m1")).put("pages",JSONArray().put(p))))
+            .put("sources",JSONArray().put("m1")).put("people",JSONArray()).put("pages",JSONArray().put(p))))
             .put("page_descriptions",JSONArray().put(JSONObject().put("id",p).put("name","Work")
                 .put("description","原型设计与交付进度")))
         val result = JournalAgent.organize(context,200000,com.locusable.admh.ai.AiConfig(model="replay-only"),{}) { _,_,request ->

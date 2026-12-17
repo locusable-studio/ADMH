@@ -3,6 +3,7 @@ package com.locusable.admh.capture
 import android.content.Context
 import androidx.work.*
 import com.locusable.admh.data.memory.MemoryVectors
+import com.locusable.admh.data.memory.JournalVectors
 import com.locusable.admh.symbols.*
 import kotlinx.coroutines.*
 import com.locusable.admh.work.WorkQueue
@@ -18,7 +19,14 @@ class MemoryVectorWorker(context: Context, parameters: WorkerParameters) : Corou
                 val vector = SymbolMatcher.embedContent(applicationContext, memory.text) ?: return@withContext Result.retry()
                 MemoryVectors.save(applicationContext, memory, vector)
             }
-            if (MemoryVectors.pending(applicationContext).isNotEmpty()) enqueue(applicationContext)
+            for (doc in JournalVectors.pending(applicationContext)) {
+                ensureActive()
+                if (!MemoryVectors.enabled(applicationContext)) return@withContext Result.success()
+                val vector = SymbolMatcher.embedContent(applicationContext, doc.text) ?: return@withContext Result.retry()
+                JournalVectors.save(applicationContext, doc, vector)
+            }
+            if (MemoryVectors.pending(applicationContext).isNotEmpty() || JournalVectors.pending(applicationContext).isNotEmpty())
+                enqueue(applicationContext)
             Result.success()
         } catch (error: CancellationException) { throw error }
         catch (_: Exception) { Result.retry() }

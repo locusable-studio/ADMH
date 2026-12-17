@@ -67,6 +67,7 @@ internal fun SemanticSearchOptions() {
     val model by remember(context) { com.locusable.admh.symbols.EmbeddingModelStore.get(context) }.state.collectAsState()
     val revision by MemoryVectors.changes.collectAsState()
     val transcripts by com.locusable.admh.data.memory.MemoryStore.changes.collectAsState()
+    val journal by com.locusable.admh.data.memory.JournalVectors.changes.collectAsState()
     var enabled by remember { mutableStateOf(MemoryVectors.enabled(context)) }
     var progress by remember { mutableStateOf<Pair<Int,Int>?>(null) }
     var loadFailed by remember { mutableStateOf(false) }
@@ -77,7 +78,7 @@ internal fun SemanticSearchOptions() {
             jobs.any { it.state == WorkInfo.State.RUNNING || (it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount == 0) }
         }
     }.collectAsState(initial = false)
-    LaunchedEffect(revision,transcripts) {
+    LaunchedEffect(revision,transcripts,journal) {
         try {
             progress = MemoryVectors.progress(context)
             loadFailed = false

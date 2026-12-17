@@ -64,10 +64,10 @@ internal fun JournalMeta(text: String, modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-internal fun Modifier.bubbleWidth(self: Boolean, markdown: Boolean = false): Modifier =
-    fillMaxWidth(if (markdown) .96f else .88f)
+internal fun Modifier.bubbleWidth(self: Boolean): Modifier =
+    fillMaxWidth(.88f)
         .wrapContentWidth(if (self) Alignment.End else Alignment.Start)
-        .widthIn(max = if (markdown) 560.dp else 480.dp)
+        .widthIn(max = 480.dp)
 
 @Composable
 internal fun MessageBubble(

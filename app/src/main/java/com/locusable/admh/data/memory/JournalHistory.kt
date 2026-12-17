@@ -1,0 +1,215 @@
+package com.locusable.admh.data.memory
+
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import com.locusable.admh.data.inTransaction
+import com.locusable.admh.data.memory.JournalStore.invalidateSummary
+import com.locusable.admh.data.session.SessionStore
+import com.locusable.admh.data.settings.CustomVocabulary
+import com.locusable.admh.data.settings.HighlightVocabulary
+import com.locusable.admh.data.settings.JournalPermissions
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal class JournalProposal(val title: String, val detail: String, val apply: suspend (Context) -> Unit)
+internal data class ChangeRecord(val id: Long, val at: Long, val label: String, val undone: Boolean,
+    val dangerous: Boolean, val scope: ChangeScope)
+
+internal data class ChangeScope(
+    val blocks: Set<String> = emptySet(), val pages: Set<String> = emptySet(), val preference: Boolean = false,
+    val vocabulary: String = "", val words: Set<String> = emptySet(), val linkBlocks: Set<String> = emptySet(),
+) {
+    fun encode() = JSONObject().put("blocks",JSONArray(blocks)).put("pages",JSONArray(pages))
+        .put("preference",preference).put("vocabulary",vocabulary).put("words",JSONArray(words))
+        .put("link_blocks",JSONArray(linkBlocks)).toString()
+
+    companion object {
+        fun decode(value: String): ChangeScope {
+            val json = JSONObject(value)
+            fun ids(key: String) = json.getJSONArray(key).let { a -> List(a.length(),a::getString).toSet() }
+            return ChangeScope(ids("blocks"),ids("pages"),json.getBoolean("preference"),json.getString("vocabulary"),
+                ids("words"),ids("link_blocks"))
+        }
+    }
+}
+
+internal object JournalHistory {
+    private data class Rows(val name: String, val columns: String, val filter: String, val args: List<String>) {
+        fun read(db: SQLiteDatabase) = db.rawQuery("SELECT $columns FROM $name WHERE $filter ORDER BY 1,2",args.toTypedArray()).use { c ->
+            JSONArray().apply {
+                while (c.moveToNext()) {
+                    val row = JSONArray()
+                    for (i in 0 until c.columnCount) row.put(when (c.getType(i)) {
+                        Cursor.FIELD_TYPE_NULL -> JSONObject.NULL
+                        Cursor.FIELD_TYPE_INTEGER -> c.getLong(i)
+                        else -> c.getString(i)
+                    })
+                    put(row)
+                }
+            }
+        }
+    }
+
+    private fun tables(scope: ChangeScope) = buildList {
+        val blocks = scope.blocks.sorted()
+        val pages = scope.pages.sorted()
+        val b = blocks.joinToString(",") { "?" }
+        val p = pages.joinToString(",") { "?" }
+        if (pages.isNotEmpty()) {
+            add(Rows("page","id,name,description,updated_at","id IN ($p)",pages))
+            add(Rows("page_alias","page_id,name,created_at","page_id IN ($p)",pages))
+        }
+        if (blocks.isNotEmpty()) {
+            add(Rows("block","id,occurred_at,kind,title,body,parent_id,value,unit,done,revision","id IN ($b)",blocks))
+            add(Rows("block_source","block_id,memory_id","block_id IN ($b)",blocks))
+            add(Rows("block_reference","source,target","source IN ($b) OR target IN ($b)",blocks + blocks))
+            add(Rows("event_review","root_id,first_at,last_at,from_at,through_at","root_id IN ($b)",blocks))
+        }
+        val linked = (scope.blocks + scope.linkBlocks).sorted()
+        if (pages.isNotEmpty() || linked.isNotEmpty()) {
+            val filter = listOfNotNull(if (linked.isNotEmpty()) "block_id IN (${linked.joinToString(",") { "?" }})" else null,
+                if (pages.isNotEmpty()) "page_id IN ($p)" else null).joinToString(" OR ")
+            add(Rows("block_page","block_id,page_id,origin",filter,linked + pages))
+        }
+        if (scope.preference) add(Rows("conversation_memory","id,text,revision","id=1",emptyList()))
+    }
+
+    private fun snapshot(context: Context, db: SQLiteDatabase, scope: ChangeScope): String {
+        val data = JSONObject()
+        for (table in tables(scope)) data.put(table.name, table.read(db))
+        if (scope.blocks.isNotEmpty()) {
+            val ids = scope.blocks.sorted()
+            data.put("children", Rows("block","id,parent_id","parent_id IN (${ids.joinToString(",") { "?" }})",ids).read(db))
+        }
+        if (scope.vocabulary.isNotBlank()) {
+            val entries = vocabulary(context,scope.vocabulary)
+            val terms = JSONObject()
+            for (word in scope.words.sorted()) terms.put(word, entries[word] ?: JSONObject.NULL)
+            data.put("terms",terms)
+        }
+        return data.toString()
+    }
+
+    fun vocabulary(context: Context, name: String): Map<String,String> = when (name) {
+        "custom" -> CustomVocabulary.load(context).associateWith { "" }
+        "highlight" -> HighlightVocabulary.load(context)
+        else -> error("Unknown vocabulary")
+    }
+
+    fun saveWords(context: Context, name: String, entries: Map<String,String>) {
+        require(CustomVocabulary.fits(entries.keys) && entries.keys.all(CustomVocabulary::validTerm))
+        check(if (name == "custom") CustomVocabulary.save(context, entries.keys) else HighlightVocabulary.save(context, entries))
+    }
+
+    fun <T> record(context: Context, db: SQLiteDatabase, scope: ChangeScope, label: String, dangerous: Boolean,
+        change: () -> T): T {
+        check(db.inTransaction())
+        val before = snapshot(context,db,scope)
+        val result = change()
+        val after = snapshot(context,db,scope)
+        if (before != after) db.execSQL("""INSERT INTO journal_change(created_at,label,scope,previous,applied,dangerous)
+            VALUES(?,?,?,?,?,?)""",arrayOf<Any>(System.currentTimeMillis(),label,scope.encode(),before,after,if (dangerous) 1 else 0))
+        return result
+    }
+
+    suspend fun propose(context: Context, title: String, detail: String, scope: ChangeScope, dangerous: Boolean,
+        verify: (SQLiteDatabase) -> Unit, change: SQLiteDatabase.(Context) -> Unit): JournalProposal {
+        val expected = SessionStore.readSnapshot(context) {
+            verify(it)
+            snapshot(context,it,scope)
+        }
+        return JournalProposal(title,detail) { app ->
+            write(app,scope) {
+                require(!dangerous || JournalPermissions.destructive(app))
+                check(snapshot(app,this,scope) == expected) { "内容已变化，请重新核对" }
+                verify(this)
+                record(app,this,scope,title,dangerous) { change(app) }
+            }
+        }
+    }
+
+    private suspend fun write(context: Context, scope: ChangeScope, change: SQLiteDatabase.() -> Unit) {
+        val name = scope.vocabulary
+        if (name.isEmpty()) return JournalStore.write(context, index = !scope.preference, action = change)
+        // Vocabulary uses a separate atomic preferences file. Compensate if the SQLite commit fails.
+        SessionStore.locked(context) { db ->
+            val lock: Any = if (name == "highlight") HighlightVocabulary else CustomVocabulary
+            synchronized(lock) {
+                val before = vocabulary(context,name)
+                try { db.inTransaction(change) }
+                catch (error: Exception) {
+                    if (vocabulary(context,name) != before) saveWords(context,name,before)
+                    throw error
+                }
+            }
+        }
+    }
+
+    fun list(db: SQLiteDatabase, offset: Int): List<ChangeRecord> = db.rawQuery(
+        "SELECT id,created_at,label,undone_at,dangerous,scope FROM journal_change ORDER BY id DESC LIMIT 11 OFFSET ?",
+        arrayOf(offset.toString())).use { c ->
+        buildList { while (c.moveToNext()) add(ChangeRecord(c.getLong(0),c.getLong(1),c.getString(2),!c.isNull(3),
+            c.getInt(4)!=0,ChangeScope.decode(c.getString(5)))) }
+    }
+
+    fun undo(record: ChangeRecord, title: String) = JournalProposal(title,record.label) { context ->
+        write(context,record.scope) {
+            rawQuery("SELECT scope,previous,applied,dangerous FROM journal_change WHERE id=? AND undone_at IS NULL",
+                arrayOf(record.id.toString())).use { c ->
+                check(c.moveToFirst())
+                val scope = ChangeScope.decode(c.getString(0))
+                require(c.getInt(3)==0 || JournalPermissions.destructive(context))
+                check(scope == record.scope && snapshot(context,this,scope) == c.getString(2)) { "已有后续更改，无法直接撤销" }
+                restore(context,this,scope,JSONObject(c.getString(1)))
+                execSQL("UPDATE journal_change SET undone_at=? WHERE id=?",arrayOf(System.currentTimeMillis(),record.id))
+            }
+        }
+    }
+
+    private fun restore(context: Context, db: SQLiteDatabase, scope: ChangeScope, previous: JSONObject) = with(db) {
+        if (scope.vocabulary.isNotEmpty()) {
+            val next = vocabulary(context,scope.vocabulary).toMutableMap()
+            val terms = previous.getJSONObject("terms")
+            for (word in scope.words) if (terms.isNull(word)) next.remove(word) else next[word] = terms.getString(word)
+            saveWords(context,scope.vocabulary,next)
+            return@with
+        }
+        val tables = tables(scope)
+        val days = scope.blocks.mapNotNull { JournalStore.blocks(db,id=it).singleOrNull()?.at }.toMutableSet()
+        for (table in tables.asReversed()) {
+            if (table.name !in listOf("block","page","conversation_memory")) delete(table.name,table.filter,table.args.toTypedArray())
+        }
+        val parents = mutableMapOf<String,String?>()
+        for (table in tables) {
+            val rows = previous.getJSONArray(table.name)
+            if (table.name == "conversation_memory") {
+                val old = if (rows.length()==0) "" else rows.getJSONArray(0).getString(1)
+                execSQL("UPDATE conversation_memory SET text=?,revision=revision+1 WHERE id=1",arrayOf(old))
+                continue
+            }
+            val fields = table.columns.split(',')
+            val updates = fields.drop(1).joinToString(",") { "$it=excluded.$it" }
+            val conflict = if (table.name == "block" || table.name == "page") " ON CONFLICT(id) DO UPDATE SET $updates" else ""
+            val sql = "INSERT INTO ${table.name}(${table.columns}) VALUES(${fields.joinToString(",") { "?" }})$conflict"
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONArray(i)
+                val args = Array<Any?>(fields.size) { if (row.isNull(it)) null else row.get(it) }
+                if (table.name == "block") {
+                    parents[row.getString(0)] = args[5] as String?
+                    days.add(row.getLong(1))
+                    args[5] = null
+                }
+                execSQL(sql,args)
+            }
+        }
+        for ((id,parent) in parents) if (parent != null) execSQL("UPDATE block SET parent_id=? WHERE id=?",arrayOf(parent,id))
+        for (id in scope.blocks - parents.keys) delete("block","id=?",arrayOf(id))
+        if (scope.pages.isNotEmpty()) {
+            val pages = previous.getJSONArray("page")
+            val keep = List(pages.length()) { pages.getJSONArray(it).getString(0) }.toSet()
+            for (id in scope.pages - keep) delete("page","id=?",arrayOf(id))
+        }
+        for (day in days) invalidateSummary(day)
+    }
+}

@@ -54,13 +54,13 @@
     <string name="j_semantic">Semantic search</string>
     <string name="j_rebuild">Rebuild index</string>
     <string name="j_rebuild_failed">Could not rebuild the index. Try again.</string>
-    <string name="j_indexed">Indexed %1$d of %2$d transcripts</string>
+    <string name="j_indexed">Indexed %1$d of %2$d items</string>
     <string name="j_completed">Completed</string>
     <string name="j_process_done">Answer generated</string>
     <string name="j_open_entry">View linked entries</string>
-    <string name="j_unsafe">Allow deletions and bulk renaming</string>
+    <string name="j_unsafe">Allow deletions, merges and bulk changes</string>
     <string name="j_unsafe_confirm">Allow destructive actions?</string>
-    <string name="j_unsafe_warning">The assistant can propose deleting entries or renaming several at once. Each operation still needs your confirmation. Deleted entries cannot be recovered.</string>
+    <string name="j_unsafe_warning">The assistant can propose deleting entries, splitting or merging events, merging pages and making bulk changes. Each operation requires your confirmation.</string>
     <string name="j_unsafe_enable">Allow actions</string>
     <string name="j_unsafe_info">The assistant must ask for confirmation before applying each proposal.</string>
     <string name="j_confirm_changes">Apply these changes?</string>
@@ -119,4 +119,27 @@
         <item quantity="one">%1$d topic</item>
         <item quantity="other">%1$d topics</item>
     </plurals>
+    <string name="j_merge_pages">Merge “%1$s” into “%2$s”</string>
+    <string name="j_merge_page_detail">Linked entries to move · %1$d. Keep %2$s as aliases. Original transcripts stay unchanged.</string>
+    <string name="j_correct_links">Change links · %1$s → %2$s</string>
+    <string name="j_regroup_events">Reorganize events · %1$d → %2$d</string>
+    <string name="j_history">Review changes</string>
+    <string name="j_undo">Undo this change</string>
+    <string name="j_plan">Prepare a preview</string>
+    <string name="j_change_preferences">Update organization preferences</string>
+    <string name="j_change_terms">Change transcription vocabulary</string>
+    <string name="j_change_highlight">Change highlighted words</string>
+    <string name="j_change_one">Change title · %1$s</string>
+    <string name="j_add_one">Add entry · %1$s</string>
+    <string name="j_batch_edit">Change entries · %1$s</string>
+    <string name="j_conflict">Content or permissions changed. Check again before retrying.</string>
+    <string name="j_clear_text">Clear content</string>
+    <string name="j_confirm_action">Confirm changes</string>
+    <string name="j_action_saved">Completed · %1$s</string>
+    <string name="j_extract_entities">Check entities in the entry and its sources</string>
+    <string name="j_link_entities">Link entities · %1$s</string>
+    <string name="j_entity_create">Create and link “%1$s”</string>
+    <string name="j_entity_link">Link “%1$s”</string>
+    <string name="j_entity_match_count">Journal entries (%1$d)</string>
+    <string name="j_find_mentions">Finding mentions of “%1$s”</string>
 </resources>

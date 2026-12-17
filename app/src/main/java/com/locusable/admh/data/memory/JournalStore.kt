@@ -27,6 +27,7 @@ internal data class EntryDraft(
     val value: String = "", val unit: String = "",
     val newPages: Set<String> = emptySet(),
     val existingRoot: JournalBlock? = null, val mergeInto: JournalBlock? = null,
+    val people: Set<String> = emptySet(),
 ) {
     fun forCommit(): EntryDraft {
         val old = mergeInto ?: return this
@@ -211,9 +212,13 @@ internal object JournalStore {
     fun blocks(db: SQLiteDatabase, start: Long = 0, end: Long = Long.MAX_VALUE, page: String? = null,
         query: String = "", id: String? = null, parent: String? = null,
         limit: Int = 101, offset: Int = 0, ascending: Boolean = false, recordedOnly: Boolean = false,
-        descendantOf: String? = null): List<JournalBlock> {
+        descendantOf: String? = null, kind: String? = null, rootsOnly: Boolean = false,
+        selfOnly: Boolean = false): List<JournalBlock> {
         val args = mutableListOf(start.toString(),end.toString())
         val filter = buildString {
+            if (kind != null) { require(kind in journalKinds); append(" AND b.kind=?"); args.add(kind) }
+            if (rootsOnly) append(" AND b.parent_id IS NULL")
+            if (selfOnly) append(" AND " + selfSourceFilter)
             if (recordedOnly) append(" AND EXISTS (SELECT 1 FROM block_source s WHERE s.block_id=b.id)")
             if (parent != null) { append(" AND b.parent_id=?"); args.add(parent) }
             if (descendantOf != null) {
@@ -278,17 +283,20 @@ internal object JournalStore {
         }
     }
 
-    private suspend fun <T> write(context: Context, action: SQLiteDatabase.() -> T) =
-        SessionStore.locked(context) { db -> db.inTransaction(action) }.also { changes.update { it + 1 } }
+    internal suspend fun <T> write(context: Context, index: Boolean = true, action: SQLiteDatabase.() -> T) =
+        SessionStore.locked(context) { db -> db.inTransaction(action) }.also {
+            changes.update { it + 1 }
+            if (index) JournalVectors.changes.update { it + 1 }
+        }
 
     internal fun put(db: SQLiteDatabase, old: JournalBlock?, at: Long, draft: EntryDraft, parent: String?,
-        automatic: Boolean = false): String = with(db) {
+        automatic: Boolean = false, newId: String? = null): String = with(db) {
         require(draft.title.isNotBlank() && draft.kind in journalKinds && draft.validDetails())
         val title = canonicalPageText(draft.title)
         val body = canonicalPageText(draft.body)
         val value = canonicalPageText(draft.value)
         val unit = canonicalPageText(draft.unit)
-        val id = old?.id ?: UUID.randomUUID().toString()
+        val id = old?.id ?: newId ?: UUID.randomUUID().toString()
         if (old == null) execSQL("INSERT INTO block(id,occurred_at,kind,title,body,parent_id,value,unit) VALUES(?,?,?,?,?,?,?,?)",
             arrayOf<Any?>(id,at,draft.kind,title,body,parent,value,unit))
         else {
@@ -307,42 +315,54 @@ internal object JournalStore {
             val name = match.groupValues[1].trim()
             if (name.isBlank()) continue
             val pageId = ensurePage(name)
-            execSQL("""INSERT INTO block_page(block_id,page_id,origin) VALUES(?,?,'inline')
-                ON CONFLICT(block_id,page_id) DO UPDATE SET origin='inline' WHERE origin='excluded'""",arrayOf(id,pageId))
+            execSQL("INSERT OR IGNORE INTO block_page(block_id,page_id,origin) VALUES(?,?,'inline')",arrayOf(id,pageId))
         }
-        for (page in draft.pages) execSQL("INSERT OR REPLACE INTO block_page VALUES(?,?,?)",
-            arrayOf(id,page,"agent"))
+        for (page in draft.pages) execSQL("""INSERT INTO block_page VALUES(?,?,'agent')
+            ON CONFLICT(block_id,page_id) DO UPDATE SET origin='agent' WHERE block_page.origin IN ('name','inline')""",
+            arrayOf(id,page))
         if (!automatic) execSQL("INSERT OR IGNORE INTO block_page SELECT ?,id,'name' FROM page WHERE instr(lower(?),lower(name))>0",arrayOf(id,text))
         for (source in draft.sources) execSQL("INSERT OR IGNORE INTO block_source VALUES(?,?)",arrayOf(id,source))
         execSQL("UPDATE ambient_memory SET low_info=0 WHERE id IN (SELECT memory_id FROM block_source WHERE block_id=?)",arrayOf(id))
         id
     }
 
-    suspend fun saveBlock(context: Context, old: JournalBlock?, at: Long, draft: EntryDraft, parent: String?) =
-        write(context) { put(this,old,at,draft,parent) }
+    suspend fun saveBlock(context: Context, old: JournalBlock?, at: Long, draft: EntryDraft, parent: String?,
+        historyLabel: String? = null) = write(context) {
+        if (historyLabel == null) return@write put(this,old,at,draft,parent)
+        val id = old?.id ?: UUID.randomUUID().toString()
+        JournalHistory.record(context,this,ChangeScope(setOf(id)),historyLabel,old == null) {
+            put(this,old,at,draft,parent,newId=id)
+        }
+    }
 
     private fun SQLiteDatabase.deleteEntry(old: JournalBlock) {
         check(delete("block","id=? AND revision=?",arrayOf(old.id,old.revision.toString()))==1)
         invalidateSummary(old.at)
     }
 
-    private fun SQLiteDatabase.invalidateSummary(at: Long) {
+    internal fun SQLiteDatabase.invalidateSummary(at: Long) {
         execSQL("DELETE FROM journal_summary WHERE day_start<=? AND day_end>?",arrayOf(at,at))
         execSQL("INSERT OR IGNORE INTO journal_dirty VALUES(?)", arrayOf(at))
     }
 
-    suspend fun applyChanges(context: Context, changes: List<JournalChange>) = write(context) {
+    suspend fun applyChanges(context: Context, changes: List<JournalChange>, label: String = changes.joinToString { it.original.title }) = write(context) {
         require(com.locusable.admh.data.settings.JournalPermissions.destructive(context))
         require(changes.isNotEmpty() && changes.map { it.original.id }.distinct().size==changes.size)
-        changes.forEach { (old, title) ->
-            if (title==null) {
-                deleteEntry(old)
-            } else {
-                require(title.length in 1..4000)
-                put(this,old,old.at,EntryDraft(title,old.body,old.kind,value=old.value,unit=old.unit),old.parent)
-            }
+        val affected = changes.mapTo(mutableSetOf()) { it.original.id }
+        for ((old,title) in changes) if (title == null) {
+            blocks(this,parent=old.id,limit=Int.MAX_VALUE).mapTo(affected) { it.id }
         }
-        changes.filter { it.newTitle!=null }.map { it.original.id }
+        JournalHistory.record(context,this,ChangeScope(affected),label,true) {
+            changes.forEach { (old, title) ->
+                if (title==null) {
+                    deleteEntry(old)
+                } else {
+                    require(title.length in 1..4000)
+                    put(this,old,old.at,EntryDraft(title,old.body,old.kind,value=old.value,unit=old.unit),old.parent)
+                }
+            }
+            changes.filter { it.newTitle!=null }.map { it.original.id }
+        }
     }
 
     suspend fun complete(context: Context, block: JournalBlock) = write(context) {
@@ -371,6 +391,13 @@ internal object JournalStore {
         execSQL("INSERT INTO page(id,name,description,updated_at) VALUES(?,?,?,?)",
             arrayOf<Any>(id, name, "", System.currentTimeMillis()))
         return id
+    }
+
+    internal fun SQLiteDatabase.linkMentions(block: String, names: Collection<String>, evidence: List<String>) {
+        for (name in groundedEntities(names,evidence)) {
+            val pageId = ensurePage(name)
+            execSQL("INSERT OR IGNORE INTO block_page(block_id,page_id,origin) VALUES(?,?,'agent')",arrayOf(block,pageId))
+        }
     }
 
     private fun SQLiteDatabase.insertAlias(pageId: String, name: String, now: Long) {
@@ -538,14 +565,7 @@ internal object JournalStore {
             val blockId = put(this, draft.mergeInto, at, draft.forCommit(), parent, true)
             ids.add(blockId)
             queueReview(blockId, evidence, rows)
-            for (candidate in draft.newPages) {
-                val name = candidate.trim()
-                if (name.length !in 1..80 || name.any { it == '[' || it == ']' || it.isISOControl() }) continue
-                if (evidence.none { it.text.contains(name, ignoreCase = true) }) continue
-                val pageId = ensurePage(name)
-                execSQL("INSERT OR IGNORE INTO block_page(block_id,page_id,origin) VALUES(?,?,'agent')",
-                    arrayOf(blockId, pageId))
-            }
+            linkMentions(blockId,draft.newPages + draft.people,evidence.map { it.text })
         }
         for ((name, description) in pageDescriptions) {
             val text = canonicalPageText(description.trim())
@@ -567,7 +587,7 @@ internal object JournalStore {
         }
 
     suspend fun message(context: Context, user: Boolean, text: String, links: List<String> = emptyList(),
-        steps: List<String> = emptyList()) = write(context) {
+        steps: List<String> = emptyList()) = write(context, index = false) {
         execSQL("INSERT INTO journal_chat(user,content,links,steps,created_at) VALUES(?,?,?,?,?)",
             arrayOf<Any>(if (user) 1 else 0,canonicalPageText(text),links.joinToString(","),
                 steps.joinToString("\n") { canonicalPageText(it).replace('\n',' ') },System.currentTimeMillis()))
@@ -585,5 +605,5 @@ internal object JournalStore {
         true
     }
 
-    suspend fun clear(context: Context) = write(context) { delete("journal_chat",null,null); true }
+    suspend fun clear(context: Context) = write(context, index = false) { delete("journal_chat",null,null); true }
 }

@@ -3,6 +3,7 @@ package com.locusable.admh.data.memory
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.data.inTransaction
+import com.locusable.admh.data.memory.JournalStore.linkMentions
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemorySegment
@@ -37,9 +38,10 @@ internal data class ReviewSnapshot(
     val ranges: List<ReviewRange>, val blocks: List<JournalBlock>,
     val sources: Map<String,Set<String>>, val rows: List<MemorySegment>
 )
-internal data class ReviewedTopic(val title: String, val body: String, val sources: Set<String>)
+internal data class ReviewedTopic(val title: String, val body: String, val sources: Set<String>,
+    val people: Set<String> = emptySet())
 internal data class ReviewedEvent(val roots: List<String>, val title: String, val body: String,
-    val topics: List<ReviewedTopic>)
+    val topics: List<ReviewedTopic>, val people: Set<String> = emptySet())
 
 internal object EventReviewStore {
     fun next(db: SQLiteDatabase, cutoff: Long = Long.MAX_VALUE): List<ReviewRange> = db.rawQuery(
@@ -99,6 +101,7 @@ internal object EventReviewStore {
             for (id in roots) delete("event_review","root_id=?",arrayOf(id))
         } }
         JournalStore.changes.update { it + 1 }
+        JournalVectors.changes.update { it + 1 }
     }
 
     private fun SQLiteDatabase.rewrite(snapshot: ReviewSnapshot, event: ReviewedEvent) {
@@ -110,7 +113,7 @@ internal object EventReviewStore {
         val notes = blocks.filter { it.kind == "note" && it.id != root.id && sources.getValue(it.id).isNotEmpty() }.toMutableList()
         val allSources = blocks.flatMap { sources.getValue(it.id) }.toSet() + event.topics.flatMap { it.sources }
         check(allSources.isNotEmpty())
-        fun save(old: JournalBlock?, title: String, body: String, ids: Set<String>, parent: String?): String {
+        fun save(old: JournalBlock?, title: String, body: String, ids: Set<String>, parent: String?, people: Set<String>): String {
             val at = snapshot.rows.first { it.id in ids }.startedAt
             if (old != null) delete("block_source","block_id=?",arrayOf(old.id))
             val pages = blocks.filter { b ->
@@ -121,21 +124,26 @@ internal object EventReviewStore {
                 delete("block_page","block_id=? AND origin='agent'",arrayOf(old.id))
             }
             val id = JournalStore.put(this,old,at,EntryDraft(title,body,pages=pages,sources=ids),parent,true)
+            linkMentions(id,people,snapshot.rows.filter { it.id in ids }.map { it.text })
             execSQL("UPDATE block SET parent_id=?,occurred_at=? WHERE id=?",arrayOf<Any?>(parent,at,id))
             return id
         }
-        save(root,event.title,event.body,allSources,null)
+        val mentioned = event.people + event.topics.flatMap { it.people }
+        save(root,event.title,event.body,allSources,null,mentioned)
         val topics = event.topics.map { topic ->
             val old = notes.maxByOrNull { sources.getValue(it.id).intersect(topic.sources).size }
                 ?.takeIf { sources.getValue(it.id).any(topic.sources::contains) }
             if (old != null) notes.remove(old)
-            val id = save(old,topic.title,topic.body,topic.sources,root.id)
+            val people = topic.people + groundedEntities(mentioned,listOf(topic.title,topic.body))
+            val id = save(old,topic.title,topic.body,topic.sources,root.id,people)
             topic to id
         }
         for (old in notes) {
             val target = topics.maxByOrNull { it.first.sources.intersect(sources.getValue(old.id)).size }
                 ?.takeIf { it.first.sources.any(sources.getValue(old.id)::contains) }?.second ?: root.id
-            execSQL("INSERT OR IGNORE INTO block_page SELECT ?,page_id,origin FROM block_page WHERE block_id=? AND origin!='agent'",arrayOf(target,old.id))
+            execSQL("""INSERT INTO block_page SELECT ?,page_id,origin FROM block_page WHERE block_id=? AND origin!='agent'
+                ON CONFLICT(block_id,page_id) DO UPDATE SET origin=excluded.origin
+                WHERE block_page.origin='agent' AND excluded.origin IN ('confirmed','excluded')""",arrayOf(target,old.id))
             execSQL("UPDATE block SET parent_id=? WHERE parent_id=?",arrayOf(target,old.id))
             execSQL("INSERT OR IGNORE INTO block_reference SELECT ?,target FROM block_reference WHERE source=? AND target!=?",arrayOf(target,old.id,target))
             execSQL("INSERT OR IGNORE INTO block_reference SELECT source,? FROM block_reference WHERE target=? AND source!=?",arrayOf(target,old.id,target))

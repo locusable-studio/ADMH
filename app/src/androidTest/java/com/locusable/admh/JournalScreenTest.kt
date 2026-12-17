@@ -766,7 +766,7 @@ class JournalScreenTest {
         ui.onNodeWithText("**原型已完成**").assertDoesNotExist()
     }
 
-    @Test fun chatAndTranscriptUseMatchingInsetsForShortAndWrappedMessages() {
+    @Test fun outgoingBubblesKeepTheirInsetsWhileAssistantTextAndTimeAlignToThePage() {
         val outgoing = JournalMessage(1L, true, "收到", emptyList(), emptyList(), 0)
         val longer = outgoing.copy(id = 2L, text = "确认后把完整的方案和讨论结果一起发到项目组，周五再同步进度。")
         val segment = MemorySegment("a", "s", 0, 1000, "原文",
@@ -787,22 +787,33 @@ class JournalScreenTest {
         Assert.assertEquals(original.right, short.right)
         Assert.assertEquals(short.right, long.right)
         Assert.assertTrue(short.left > long.left && long.left > incoming.left)
-        Assert.assertTrue(incoming.left > list.left && incoming.right < short.left)
+        Assert.assertEquals(list.left, incoming.left)
+        Assert.assertEquals(list.left, ui.onNodeWithText("12:00").getUnclippedBoundsInRoot().left)
     }
 
     @Test fun streamingAnswerKeepsStepsOpenAndDoesNotClaimCompletionEarly() {
         val running = androidx.compose.runtime.mutableStateOf(true)
+        val paragraph = "周五上午十点前把两版原型发到项目组，确认后一起安排下周的讨论。".repeat(2)
         ui.setContent { AdmhTheme {
-            AssistantReply("**本周安排**", listOf("查询日记"), expanded = true, running = running.value,
-                time = if (running.value) null else "12:30") {}
+            Column(Modifier.width(280.dp).testTag("answer")) {
+                AssistantReply("**本周安排**\n\n$paragraph", listOf("查询日记"), expanded = true, running = running.value,
+                    time = if (running.value) null else "12:30") {}
+            }
         } }
-        val preview = waitFor("本周安排").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val page = ui.onNodeWithTag("answer").getUnclippedBoundsInRoot()
+        fun checkAnswerWidth() {
+            val body = waitFor(paragraph).getUnclippedBoundsInRoot()
+            Assert.assertEquals(page.left, body.left)
+            Assert.assertEquals(page.right, body.right)
+        }
+        waitFor("本周安排").assertIsDisplayed()
+        checkAnswerWidth()
         ui.onNodeWithText("查询日记").assertIsDisplayed()
         ui.onNodeWithText(appText(R.string.j_process_done)).assertDoesNotExist()
         ui.runOnIdle { running.value = false }
         waitFor(appText(R.string.j_process_done)).assertIsDisplayed()
         ui.onNodeWithText("查询日记").assertIsDisplayed()
-        Assert.assertEquals(preview.left, waitFor("本周安排").getUnclippedBoundsInRoot().left)
+        checkAnswerWidth()
     }
 
     @Test fun enteringChatAndReturningFromHistoryShowTheEndOfMarkdown() {

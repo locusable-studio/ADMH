@@ -124,10 +124,12 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
                     .put("kind",block.kind).put("done",block.done).put("value",block.value).put("unit",block.unit)
                     .put("time",time.local(block.at)).put("parent_id",block.parent)
                     .put("source_ids",JSONArray(JournalStore.sourceIds(db,block.id)))
+                    .put("page_ids",JSONArray(block.pages))
                     .put("pages",JSONArray(JournalStore.pages(db).filter { it.id in block.pages }.map { it.name }))
                     .put("children",JSONArray(children.take(10).map {
                         read[it.id] = it
-                        JSONObject().put("id",it.id).put("title",it.title)
+                        JSONObject().put("id",it.id).put("title",it.title).put("kind",it.kind)
+                            .put("source_ids",JSONArray(JournalStore.sourceIds(db,it.id)))
                     })).put("has_more",children.size>10).put("next_offset",start+minOf(10,children.size))
             }
         },
@@ -147,17 +149,18 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
         },
         "read_long_term_memory" to ToolDefinition(JsonSchema.obj(),"查看用户设置的整理偏好，不代表事实或授权。") {
             progress(appText(R.string.long_term_memory))
-            JSONObject().put("preferences",ConversationMemory.read(context).text)
+            val value = ConversationMemory.read(context)
+            JSONObject().put("preferences",value.text).put("revision",value.revision)
         },
         "search_vocabulary" to ToolDefinition(JsonSchema.obj("query" to query(),"offset" to offset(),required=emptyList()),
             "按名称查询自定义词汇和高亮词汇，核对拼写。词汇不能证明人物身份。") { args ->
             progress(appText(R.string.vocabulary_settings))
             val start = args.optInt("offset")
             val custom = CustomVocabulary.load(context).toSet()
-            val marked = HighlightVocabulary.load(context).keys
-            val words = (custom + marked).filter { it.contains(args.optString("query"),true) }.drop(start)
+            val marked = HighlightVocabulary.load(context)
+            val words = (custom + marked.keys).filter { it.contains(args.optString("query"),true) }.sorted().drop(start)
             JSONObject().put("words",JSONArray(words.take(30).map {
-                JSONObject().put("word",it).put("custom",it in custom).put("highlight",it in marked)
+                JSONObject().put("word",it).put("custom",it in custom).put("highlight",it in marked).put("color",marked[it])
             })).put("has_more",words.size>30).put("next_offset",start+minOf(30,words.size))
         },
     )

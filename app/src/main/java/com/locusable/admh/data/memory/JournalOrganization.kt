@@ -1,0 +1,157 @@
+package com.locusable.admh.data.memory
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import com.locusable.admh.R
+import com.locusable.admh.appText
+import com.locusable.admh.data.memory.JournalStore.invalidateSummary
+import com.locusable.admh.data.session.SessionStore
+import java.time.Instant
+import java.time.ZoneId
+import java.util.UUID
+
+internal data class EventGroup(val title: String, val body: String, val children: List<String>, val sources: List<String>,
+    val pages: Set<String> = emptySet())
+
+internal fun validateGroups(groups: List<EventGroup>, children: Set<String>, sources: Set<String>) {
+    require(groups.size in 1..12)
+    fun partition(input: List<String>, expected: Set<String>) = input.size == expected.size && input.toSet() == expected
+    require(partition(groups.flatMap { it.children },children)) { "所有直接子记录必须各保留一次" }
+    require(partition(groups.flatMap { it.sources },sources)) { "原事件直接关联的每段原文须分配一次" }
+    require(groups.all { it.title.isNotBlank() && it.title.length <= 300 && it.body.length <= 4000 })
+    require(groups.size == 1 || groups.all { it.children.isNotEmpty() || it.sources.isNotEmpty() }) {
+        "拆分的每个事件都须有子记录或原文依据"
+    }
+}
+
+internal object JournalOrganization {
+    private fun SQLiteDatabase.ensureCurrent(pages: List<JournalPage>) {
+        val current = JournalStore.pages(this,true).associateBy { it.id }
+        require(pages.all { current[it.id] == it }) { "页面已变化，请重新查询" }
+    }
+
+    suspend fun mergePages(context: Context, from: JournalPage, to: JournalPage): JournalProposal {
+        require(from.id != to.id)
+        val title = appText(R.string.j_merge_pages,from.name,to.name)
+        val detail = appText(R.string.j_merge_page_detail,from.count, (from.aliases + from.name).joinToString("、"))
+        return JournalHistory.propose(context,title,detail,ChangeScope(pages=setOf(from.id,to.id)),true,
+            { it.ensureCurrent(listOf(from,to)) }) {
+            val now = System.currentTimeMillis()
+            execSQL("""INSERT INTO block_page(block_id,page_id,origin)
+                SELECT block_id,?,origin FROM block_page WHERE page_id=?
+                ON CONFLICT(block_id,page_id) DO UPDATE SET origin=excluded.origin
+                WHERE excluded.origin!='excluded' AND block_page.origin='excluded'""",arrayOf(to.id,from.id))
+            execSQL("UPDATE page_alias SET page_id=? WHERE page_id=?",arrayOf(to.id,from.id))
+            delete("page","id=?",arrayOf(from.id))
+            execSQL("INSERT INTO page_alias(page_id,name,created_at) VALUES(?,?,?)",arrayOf<Any>(to.id,from.name,now))
+            val description = listOf(to.description,from.description).filter(String::isNotBlank).distinct().joinToString("\n")
+            execSQL("UPDATE page SET description=?,updated_at=? WHERE id=?",arrayOf<Any>(description,now,to.id))
+        }
+    }
+
+    suspend fun correctLinks(context: Context, blocks: List<JournalBlock>, remove: JournalPage?, add: JournalPage?,
+        newName: String, description: String): JournalProposal {
+        val create = newName.isNotBlank()
+        require(blocks.size in 1..50 && blocks.distinctBy { it.id }.size == blocks.size)
+        require(remove != null || add != null)
+        require(remove?.id != add?.id && (!create || (add == null && remove != null)))
+        require(!create || (newName.length <= 80 && newName.none { it == '[' || it == ']' || it.isISOControl() } &&
+            description.isNotBlank())) { "同名消歧须提供独立名称与识别依据" }
+        val pages = listOfNotNull(remove,add)
+        val id = if (create) UUID.randomUUID().toString() else add?.id
+        val scope = ChangeScope(blocks.mapTo(mutableSetOf()) { it.id },if (create) setOf(requireNotNull(id)) else emptySet())
+        val title = appText(R.string.j_correct_links,remove?.name ?: "—",add?.name ?: newName.ifBlank { "—" })
+        val detail = listOf(if (create) description else "",blocks.joinToString("\n") { it.title })
+            .filter(String::isNotBlank).joinToString("\n")
+        return JournalHistory.propose(context,title,detail,scope,blocks.size > 1,{ db ->
+            db.ensureCurrent(pages)
+            if (create) require(JournalStore.pages(db,true).none { p ->
+                p.name.equals(newName,true) || p.aliases.any { it.equals(newName,true) }
+            }) { "名称已被使用，请明确区分同名人物" }
+            for (b in blocks) {
+                require(JournalStore.blocks(db,id=b.id).singleOrNull() == b)
+                require(remove == null || remove.id in b.pages)
+                require(remove != null || id !in b.pages)
+            }
+        }) {
+            if (create) execSQL("INSERT INTO page VALUES(?,?,?,?)",
+                arrayOf<Any>(requireNotNull(id),newName,description,System.currentTimeMillis()))
+            for (b in blocks) {
+                if (remove != null) execSQL("UPDATE block_page SET origin='excluded' WHERE block_id=? AND page_id=?",
+                    arrayOf(b.id,remove.id))
+                if (id != null) execSQL("INSERT OR REPLACE INTO block_page VALUES(?,?,'confirmed')",arrayOf(b.id,id))
+                execSQL("UPDATE block SET revision=revision+1 WHERE id=?",arrayOf(b.id))
+                invalidateSummary(b.at)
+            }
+        }
+    }
+
+    suspend fun organize(context: Context, roots: List<JournalBlock>, groups: List<EventGroup>): JournalProposal {
+        require(roots.size in 1..12 && roots.distinctBy { it.id }.size == roots.size &&
+            roots.all { it.kind == "note" && it.parent == null }) { "只能整理已读取的顶层笔记事件" }
+        val zone = ZoneId.systemDefault()
+        require(roots.map { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() }.distinct().size == 1) {
+            "请分日整理，以保留每天的日记归属"
+        }
+        val rootIds = roots.map { it.id }
+        val (children, sources) = SessionStore.readSnapshot(context) { db ->
+            val children = roots.flatMap { JournalStore.blocks(db,parent=it.id,limit=Int.MAX_VALUE) }
+            children to roots.associate { it.id to JournalStore.sourceIds(db,it.id).toSet() }
+        }
+        val childMap = children.associateBy { it.id }
+        val evidence = sources.values.flatten().toSet()
+        val plan = if (groups.size == 1 && groups.single().children.isEmpty() && groups.single().sources.isEmpty())
+            listOf(groups.single().copy(children=childMap.keys.toList(),sources=evidence.toList())) else groups
+        validateGroups(plan,childMap.keys,evidence)
+        val ids = plan.indices.map { rootIds.getOrNull(it) ?: UUID.randomUUID().toString() }
+        val linkedPages = roots.flatMap { it.pages }.toSet()
+        val assignments = plan.flatMap { it.pages }.toSet()
+        require(assignments.isEmpty() || assignments == linkedPages) { "请完整分配原根记录的 page_ids，不添加无关页面" }
+        if (plan.size > 1 && linkedPages.isNotEmpty() && assignments.isEmpty()) {
+            require(children.flatMap { it.pages }.containsAll(linkedPages)) { "请在拆分后的事件中明确分配原有 page_ids" }
+        }
+        val scope = ChangeScope((rootIds + ids + childMap.keys).toSet())
+        val title = appText(R.string.j_regroup_events,roots.size,plan.size) + " · " +
+            plan.joinToString("、") { it.title }.take(120)
+        val detail = roots.joinToString("、") { it.title } + "\n\n" + plan.joinToString("\n\n") { group ->
+            listOf(group.title,group.body,group.children.joinToString("、") { childMap.getValue(it).title })
+                .filter(String::isNotBlank).joinToString("\n")
+        }
+        return JournalHistory.propose(context,title,detail,scope,roots.size > 1 || plan.size > 1,{ db ->
+            for (root in roots) {
+                require(JournalStore.blocks(db,id=root.id).singleOrNull()==root)
+                require(JournalStore.sourceIds(db,root.id).toSet()==sources.getValue(root.id))
+                require(JournalStore.blocks(db,parent=root.id,limit=Int.MAX_VALUE)==children.filter { it.parent == root.id })
+            }
+        }) {
+            val times = evidence.associateWith { requireNotNull(MemoryStore.read(this,it)).startedAt }
+            for (old in roots) {
+                delete("event_review","root_id=?",arrayOf(old.id))
+                delete("block_source","block_id=?",arrayOf(old.id))
+                invalidateSummary(old.at)
+            }
+            for ((index,group) in plan.withIndex()) {
+                val id = ids[index]
+                val old = roots.getOrNull(index)
+                val topics = group.children.map(childMap::getValue)
+                val at = (topics.map { it.at } + group.sources.map(times::getValue)).minOrNull() ?: roots.minOf { it.at }
+                val linked = if (plan.size == 1) linkedPages else if (assignments.isNotEmpty()) group.pages
+                    else topics.flatMap { it.pages }.filter { it in linkedPages }.toSet()
+                if (old != null && plan.size > 1) delete("block_page","block_id=? AND origin!='excluded'",arrayOf(id))
+                JournalStore.put(this,old,at,EntryDraft(group.title,group.body,sources=group.sources.toSet()),null,true,id)
+                for (page in linked) execSQL("INSERT OR IGNORE INTO block_page VALUES(?,?,'agent')",arrayOf(id,page))
+                execSQL("UPDATE block SET occurred_at=? WHERE id=?",arrayOf<Any>(at,id))
+                for (child in topics) if (child.parent != id)
+                    execSQL("UPDATE block SET parent_id=?,revision=revision+1 WHERE id=?",arrayOf(id,child.id))
+                invalidateSummary(at)
+            }
+            for (id in rootIds.drop(ids.size)) {
+                execSQL("INSERT OR IGNORE INTO block_reference SELECT ?,target FROM block_reference WHERE source=? AND target!=?",
+                    arrayOf(ids.first(),id,ids.first()))
+                execSQL("INSERT OR IGNORE INTO block_reference SELECT source,? FROM block_reference WHERE target=? AND source!=?",
+                    arrayOf(ids.first(),id,ids.first()))
+                delete("block","id=?",arrayOf(id))
+            }
+        }
+    }
+}

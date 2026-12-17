@@ -88,7 +88,8 @@ class AdmhApplication : Application() {
         }
         scope.launch {
             var recovering = true
-            combine(com.locusable.admh.data.memory.MemoryStore.changes, EmbeddingModelStore.get(this@AdmhApplication).state) { _, model -> model }
+            combine(MemoryStore.changes, com.locusable.admh.data.memory.JournalVectors.changes,
+                EmbeddingModelStore.get(this@AdmhApplication).state) { _, _, model -> model }
                 .debounce(1500)
                 .collect { model ->
                     val policy = if (recovering) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.APPEND_OR_REPLACE

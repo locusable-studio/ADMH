@@ -54,13 +54,13 @@
     <string name="j_semantic">语义检索</string>
     <string name="j_rebuild">重建索引</string>
     <string name="j_rebuild_failed">无法重建索引，请重试。</string>
-    <string name="j_indexed">已索引 %1$d / %2$d 条转写</string>
+    <string name="j_indexed">已索引 %1$d / %2$d 条内容</string>
     <string name="j_completed">已完成</string>
     <string name="j_process_done">已生成回答</string>
     <string name="j_open_entry">查看关联记录</string>
-    <string name="j_unsafe">允许删除记录和批量改标题</string>
+    <string name="j_unsafe">允许删除、合并及批量修改</string>
     <string name="j_unsafe_confirm">开启危险操作？</string>
-    <string name="j_unsafe_warning">开启后，助手可以提议删除记录或批量修改标题。每次执行前仍需你确认。删除的记录无法恢复。</string>
+    <string name="j_unsafe_warning">助手可以提议删除记录、拆分或合并事件、合并页面及批量修改。每次执行前仍需你确认。</string>
     <string name="j_unsafe_enable">确认开启</string>
     <string name="j_unsafe_info">助手只能提出建议，每次执行前都要你确认。</string>
     <string name="j_confirm_changes">确认以下修改？</string>
@@ -118,4 +118,27 @@
     <plurals name="j_topics">
         <item quantity="other">%1$d 个议题</item>
     </plurals>
+    <string name="j_merge_pages">合并页面「%1$s」到「%2$s」</string>
+    <string name="j_merge_page_detail">迁移 %1$d 条关联，保留别名 %2$s。原文不变。</string>
+    <string name="j_correct_links">调整关联 · %1$s → %2$s</string>
+    <string name="j_regroup_events">重新整理事件 · %1$d 条 → %2$d 条</string>
+    <string name="j_history">查看修改历史</string>
+    <string name="j_undo">撤销这次修改</string>
+    <string name="j_plan">准备修改预览</string>
+    <string name="j_change_preferences">更新整理偏好</string>
+    <string name="j_change_terms">修改自定义词汇</string>
+    <string name="j_change_highlight">修改高亮词汇</string>
+    <string name="j_change_one">修改标题 · %1$s</string>
+    <string name="j_add_one">新增日记 · %1$s</string>
+    <string name="j_batch_edit">修改日记 · %1$s</string>
+    <string name="j_conflict">内容或权限已变化，请重新查询后再试。</string>
+    <string name="j_clear_text">清空内容</string>
+    <string name="j_confirm_action">确认修改</string>
+    <string name="j_action_saved">已完成 · %1$s</string>
+    <string name="j_extract_entities">核对日记和原文中的实体</string>
+    <string name="j_link_entities">补充关联 · %1$s</string>
+    <string name="j_entity_create">新建并关联「%1$s」</string>
+    <string name="j_entity_link">关联「%1$s」</string>
+    <string name="j_entity_match_count">关联记录（%1$d）</string>
+    <string name="j_find_mentions">查找「%1$s」的相关记录</string>
 </resources>

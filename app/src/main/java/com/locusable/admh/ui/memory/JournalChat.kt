@@ -80,6 +80,8 @@ internal class JournalChatModel : ViewModel() {
     var failedQuestion by mutableStateOf<String?>(null)
         private set
     var edits by mutableStateOf(emptyList<JournalChange>())
+    var confirmation by mutableStateOf<JournalProposal?>(null)
+        private set
     var proposal by mutableStateOf("")
     var target by mutableStateOf<JournalBlock?>(null)
     var choices by mutableStateOf(emptyList<String>())
@@ -171,6 +173,7 @@ internal class JournalChatModel : ViewModel() {
     }
 
     internal suspend fun handleAnswer(context: Context, answer: JournalAgent.Answer) {
+        confirmation=answer.confirmation
         target=answer.target
         choices=answer.choices
         edits=answer.changes
@@ -178,8 +181,22 @@ internal class JournalChatModel : ViewModel() {
         if (target == null && proposal.isNotBlank()) saveNote(context)
     }
     fun save(context: Context) = task {
-        if(edits.isNotEmpty()) {
-            val ids=JournalStore.applyChanges(context,edits)
+        val plan = confirmation
+        if (plan != null) {
+            try {
+                plan.apply(context)
+            } catch (_: IllegalArgumentException) {
+                error = R.string.j_conflict
+                return@task
+            } catch (_: IllegalStateException) {
+                error = R.string.j_conflict
+                return@task
+            }
+            confirmation = null
+            JournalStore.message(context,false,appText(R.string.j_action_saved,plan.title))
+        } else if(edits.isNotEmpty()) {
+            val ids=JournalStore.applyChanges(context,edits,appText(R.string.j_batch_edit,
+                edits.joinToString { it.original.title.take(60) + " → " + (it.newTitle?.take(60) ?: appText(R.string.j_remove_entry)) }))
             edits=emptyList()
             JournalStore.message(context,false,appText(R.string.j_saved),ids)
         } else saveNote(context)
@@ -187,15 +204,23 @@ internal class JournalChatModel : ViewModel() {
     private suspend fun saveNote(context: Context) {
         val old=target
         val draft=if(old==null) EntryDraft(proposal) else EntryDraft(proposal,old.body,old.kind,value=old.value,unit=old.unit)
-        val id=JournalStore.saveBlock(context,old,old?.at ?: System.currentTimeMillis(),draft,null)
+        val label = if (old == null) appText(R.string.j_add_one,proposal.take(100))
+            else appText(R.string.j_change_one,old.title.take(60) + " → " + proposal.take(60))
+        val id=JournalStore.saveBlock(context,old,old?.at ?: System.currentTimeMillis(),draft,null,historyLabel=label)
         target=null
         proposal=""
         JournalStore.message(context,false,appText(if (old == null) R.string.j_note_saved else R.string.j_saved),listOf(id))
+    }
+    fun cancelConfirmation() {
+        if (busy) return
+        confirmation = null
+        error = null
     }
     suspend fun clear(context: Context): Boolean {
         if (busy) return false
         if (!JournalStore.clear(context)) return false
         recentHistory = null
+        confirmation = null
         savedReplyRevision = null
         preview = ""
         edits=emptyList()
@@ -293,9 +318,9 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { model.error=R.string.j_failed }
     }
-    LaunchedEffect(model.asking, model.choices, model.edits) {
+    LaunchedEffect(model.asking, model.choices, model.edits, model.confirmation) {
         if (model.asking) readingHistory = false
-        if (model.asking || (!readingHistory && (model.choices.isNotEmpty() || model.edits.isNotEmpty()))) {
+        if (model.asking || (!readingHistory && (model.choices.isNotEmpty() || model.edits.isNotEmpty() || model.confirmation != null))) {
             scroll.requestScrollToItem(0)
         }
     }
@@ -318,7 +343,7 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
     Column(Modifier.fillMaxSize().padding(padding)) {
         JournalHeader(R.string.j_chat, capture, go)
         val showGuide = history != null && messages.isEmpty() && !model.busy &&
-            model.edits.isEmpty() && model.choices.isEmpty()
+            model.edits.isEmpty() && model.choices.isEmpty() && model.confirmation == null
         JournalProgress(history == null && model.error == null && !model.busy)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize(), state = scroll, reverseLayout = true,
@@ -326,6 +351,19 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                 verticalArrangement = if (showGuide) Arrangement.Center else Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
                 if (showGuide) item("guide") {
                     AppEmptyState(appText(R.string.j_guide), R.drawable.ic_chat)
+                }
+                model.confirmation?.let { plan ->
+                    item("confirmation") {
+                        AppPanel {
+                            Text(appText(R.string.j_confirm_action), style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary)
+                            Text(plan.title, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium)
+                            if (plan.detail.isNotBlank()) Text(plan.detail, Modifier.padding(top = 6.dp),
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            EditorActions(enabled = !model.busy, busy = model.busy, cancel = model::cancelConfirmation,
+                                save = { model.save(context.applicationContext) })
+                        }
+                    }
                 }
                 if (model.edits.isNotEmpty()) item("changes") {
                     AppPanel {
@@ -422,7 +460,8 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.primary, disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant),
-                    enabled = input.isNotBlank() && !model.busy && model.proposal.isBlank() && model.edits.isEmpty()) {
+                    enabled = input.isNotBlank() && !model.busy && model.proposal.isBlank() && model.edits.isEmpty() &&
+                        model.confirmation == null) {
                     AppIcon(R.drawable.ic_send, appText(R.string.j_send))
                 }
             }
@@ -445,7 +484,7 @@ internal fun ChatMessage(
                 ConversationMessageText(message.text, fromUser = true,
                     style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Paragraph))
             }
-            MessageTime(time)
+            MessageTime(time, Modifier.padding(end = 5.dp))
         }
     } else {
         AssistantReply(message.text, message.steps, expanded, running = false,
@@ -463,18 +502,16 @@ internal fun AssistantReply(
             ExecutionDetails(steps, expanded, running, toggle)
         }
         if (text.isNotBlank()) {
-            MessageBubble(self = false, modifier = Modifier.bubbleWidth(self = false, markdown = true)) {
-                ConversationMessageText(text, fromUser = false, highlightVocabulary = true,
-                    streaming = time == null, prepared = prepared)
-            }
+            ConversationMessageText(text, fromUser = false, highlightVocabulary = true,
+                streaming = time == null, prepared = prepared)
             MessageTime(time.orEmpty())
         }
     }
 }
 
 @Composable
-private fun MessageTime(time: String) {
-    Text(time, Modifier.padding(top = 4.dp, start = 5.dp, end = 5.dp),
+private fun MessageTime(time: String, modifier: Modifier = Modifier) {
+    Text(time, modifier.padding(top = 4.dp),
         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
