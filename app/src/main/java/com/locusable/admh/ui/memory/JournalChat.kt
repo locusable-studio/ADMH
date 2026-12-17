@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import com.locusable.admh.ui.components.rowClick
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -35,6 +36,7 @@ import com.locusable.admh.application.memory.JournalAgent
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.ui.common.AppIcon
+import com.locusable.admh.ui.assistant.ConversationMessageText
 import com.locusable.admh.ui.assistant.PreparedMarkdown
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -70,6 +72,7 @@ internal data class ChatHistory(
 
 internal class JournalChatModel : ViewModel() {
     var recentHistory: ChatHistory? = null
+        private set
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<Int?>(null)
@@ -84,6 +87,7 @@ internal class JournalChatModel : ViewModel() {
         private set
     var preview by mutableStateOf("")
         private set
+    private var savedReplyRevision: Long? = null
     var asking by mutableStateOf(false)
         private set
     var stopped by mutableStateOf(false)
@@ -98,7 +102,27 @@ internal class JournalChatModel : ViewModel() {
             try { block() }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { error = if (asking) R.string.j_request_failed else R.string.save_failed }
-            finally { busy=false; asking=false; preview=""; job=null }
+            finally {
+                busy = false
+                asking = false
+                if (savedReplyRevision == null) preview = ""
+                job = null
+            }
+        }
+    }
+
+    fun replySaved(revision: Long, text: String, queries: List<String>) {
+        savedReplyRevision = revision
+        preview = text
+        steps = queries.toList()
+    }
+
+    fun historyLoaded(history: ChatHistory) {
+        recentHistory = history.firstPage()
+        val saved = savedReplyRevision ?: return
+        if (history.revision >= saved) {
+            savedReplyRevision = null
+            preview = ""
         }
     }
     fun stop() {
@@ -109,6 +133,8 @@ internal class JournalChatModel : ViewModel() {
     }
     fun ask(context: Context, question: String) = task {
         asking=true
+        savedReplyRevision = null
+        preview = ""
         unsent=""
         steps=emptyList()
         choices=emptyList()
@@ -129,6 +155,7 @@ internal class JournalChatModel : ViewModel() {
                 viewModelScope.launch { if (asking) steps = snapshot }
             }.also {
                 JournalStore.message(context,false,it.text,it.links,queries)
+                replySaved(JournalStore.changes.value, it.text, queries)
                 failedQuestion = null
             }
         } catch (e: CancellationException) { throw e }
@@ -169,6 +196,8 @@ internal class JournalChatModel : ViewModel() {
         if (busy) return false
         if (!JournalStore.clear(context)) return false
         recentHistory = null
+        savedReplyRevision = null
+        preview = ""
         edits=emptyList()
         proposal=""
         choices=emptyList()
@@ -204,7 +233,7 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
         }
     }
     var liveExpanded by rememberSaveable { mutableStateOf(false) }
-    var expanded by rememberSaveable { mutableStateOf(arrayListOf<Long>()) }
+    var expanded by rememberSaveable { mutableStateOf<List<Long>>(emptyList()) }
     var history by remember { mutableStateOf(model.recentHistory?.takeIf { it.revision == revision }) }
     val messages = history?.messages.orEmpty()
     val answers = history?.answers.orEmpty()
@@ -223,7 +252,7 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
     }
     LaunchedEffect(scroll) {
         scroll.interactionSource.interactions.collect {
-            if (it is DragInteraction.Start && model.asking) readingHistory = true
+            if (it is DragInteraction.Start && (model.asking || model.preview.isNotBlank())) readingHistory = true
         }
     }
     val initialSelection = remember { reselected }
@@ -255,11 +284,11 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                 if (awayFromLatest) unread = true
                 if (newest.user || !readingHistory || !scroll.canScrollBackward) scroll.requestScrollToItem(0)
                 val keepOpen = liveExpanded && !newest.user && newest.steps.isNotEmpty()
-                if (keepOpen) expanded = ArrayList(expanded + newest.id)
+                if (keepOpen) expanded = expanded + newest.id
                 if (!newest.user) liveExpanded = false
             }
             if (model.error == R.string.j_failed) model.error = null
-            model.recentHistory = next.firstPage()
+            model.historyLoaded(next)
             history = next
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { model.error=R.string.j_failed }
@@ -291,59 +320,67 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
         val showGuide = history != null && messages.isEmpty() && !model.busy &&
             model.edits.isEmpty() && model.choices.isEmpty()
         JournalProgress(history == null && model.error == null && !model.busy)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll, reverseLayout = true,
-            contentPadding = PaddingValues(vertical = 12.dp),
-            verticalArrangement = if (showGuide) Arrangement.Center else Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
-            if (showGuide) item("guide") {
-                AppEmptyState(appText(R.string.j_guide), R.drawable.ic_chat)
-            }
-            if (model.edits.isNotEmpty()) item("changes") {
-                AppPanel {
-                    Text(appText(R.string.j_confirm_changes), style = MaterialTheme.typography.titleMedium)
-                    for ((original, title) in model.edits) {
-                        TextButton({ go("block/" + original.id) }, shape = AppShapes.control) { Text(original.title.displayJournalText()) }
-                        Text(title?.displayJournalText() ?: appText(R.string.j_remove_entry),
-                            color = if (title == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                    }
-                    EditorActions(enabled = !model.busy, busy = model.busy,
-                        cancel = { model.edits = emptyList(); model.error = null },
-                        save = { model.save(context.applicationContext) })
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxSize(), state = scroll, reverseLayout = true,
+                contentPadding = PaddingValues(vertical = 12.dp),
+                verticalArrangement = if (showGuide) Arrangement.Center else Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
+                if (showGuide) item("guide") {
+                    AppEmptyState(appText(R.string.j_guide), R.drawable.ic_chat)
                 }
-            }
-            if (model.choices.isNotEmpty()) item("choices") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    model.choices.forEach { choice ->
-                        AppPill(choice, enabled = !model.busy) { liveExpanded = false; model.ask(context, choice) }
+                if (model.edits.isNotEmpty()) item("changes") {
+                    AppPanel {
+                        Text(appText(R.string.j_confirm_changes), style = MaterialTheme.typography.titleMedium)
+                        for ((original, title) in model.edits) {
+                            TextButton({ go("block/" + original.id) }, shape = AppShapes.control) { Text(original.title.displayJournalText()) }
+                            Text(title?.displayJournalText() ?: appText(R.string.j_remove_entry),
+                                color = if (title == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                        }
+                        EditorActions(enabled = !model.busy, busy = model.busy,
+                            cancel = { model.edits = emptyList(); model.error = null },
+                            save = { model.save(context.applicationContext) })
                     }
                 }
-            }
-            if (model.asking) item("working") {
-                Column(Modifier.fillMaxWidth()) {
-                    if (model.steps.isNotEmpty() || model.preview.isEmpty()) {
-                        ExecutionDetails(model.steps, expanded = liveExpanded, running = model.preview.isEmpty()) {
-                            liveExpanded = !liveExpanded
+                if (model.choices.isNotEmpty()) item("choices") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        model.choices.forEach { choice ->
+                            AppPill(choice, enabled = !model.busy) { liveExpanded = false; model.ask(context, choice) }
                         }
                     }
-                    if (model.preview.isNotEmpty()) AnswerBody(model.preview, streaming = true)
                 }
-            }
-            itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
-                val older = messages.getOrNull(index + 1)
-                Column(Modifier.fillMaxWidth()) {
-                    if (older == null || !sameLocalDay(message.at, older.at)) {
-                        ChatDaySeparator(message.at)
-                    }
-                    ChatMessage(message, answers[message.id], message.id in expanded) {
-                        expanded = ArrayList(if (message.id in expanded) expanded - message.id else expanded + message.id)
+                if (model.asking || model.preview.isNotBlank()) item("working") {
+                    AssistantReply(model.preview, model.steps, liveExpanded, running = model.asking) {
+                        liveExpanded = !liveExpanded
                     }
                 }
+                itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
+                    val older = messages.getOrNull(index + 1)
+                    Column(Modifier.fillMaxWidth()) {
+                        if (older == null || !sameLocalDay(message.at, older.at)) {
+                            ChatDaySeparator(message.at)
+                        }
+                        ChatMessage(message, answers[message.id], message.id in expanded) {
+                            expanded = if (message.id in expanded) expanded - message.id else expanded + message.id
+                        }
+                    }
+                }
             }
-        }
-        if (awayFromLatest) {
-            FilledTonalButton(
-                onClick = { unread = false; readingHistory = false; scroll.requestScrollToItem(0) },
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            ) { Text(appText(if (unread) R.string.j_new_answer else R.string.j_back_to_latest)) }
+            if (awayFromLatest) {
+                val latest = {
+                    unread = false
+                    readingHistory = false
+                    scroll.requestScrollToItem(0)
+                }
+                val position = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
+                if (unread) {
+                    FilledTonalButton(onClick = latest, modifier = position) {
+                        Text(appText(R.string.j_new_answer))
+                    }
+                } else {
+                    FilledTonalIconButton(onClick = latest, modifier = position) {
+                        AppIcon(R.drawable.ic_expand, appText(R.string.j_back_to_latest))
+                    }
+                }
+            }
         }
         if (model.proposal.isEmpty()) model.error?.let { error ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -370,7 +407,7 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
             AppTextField(input, { input = it.take(4000); if (!model.busy) model.error = null },
                 Modifier.weight(1f), maxLines = 5, placeholder = { Text(appText(R.string.j_ask)) })
             if (model.asking) {
-                FilledIconButton({ model.stop() }, modifier = Modifier.size(56.dp), shape = AppShapes.floating,
+                FilledIconButton({ model.stop() }, modifier = Modifier.size(56.dp), shape = AppShapes.control,
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer)) {
@@ -381,7 +418,7 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                     liveExpanded = false
                     model.ask(context, input.trim())
                     input = ""
-                }, modifier = Modifier.size(56.dp), shape = AppShapes.floating,
+                }, modifier = Modifier.size(56.dp), shape = AppShapes.control,
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.primary, disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant),
@@ -394,12 +431,6 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
 }
 
 @Composable
-private fun AnswerBody(text: String, streaming: Boolean = false, prepared: PreparedMarkdown? = null) {
-    com.locusable.admh.ui.assistant.ConversationMessageText(text, false,
-        style = MaterialTheme.typography.bodyLarge, highlightVocabulary = true, streaming = streaming, prepared = prepared)
-}
-
-@Composable
 internal fun ChatMessage(
     message: JournalMessage,
     prepared: PreparedMarkdown?,
@@ -409,27 +440,43 @@ internal fun ChatMessage(
 ) {
     val time = if (detail) formatDayTime(message.at, dot = true) else formatClock(message.at)
     if (message.user) {
-        Column(Modifier.fillMaxWidth().padding(start = 28.dp), horizontalAlignment = Alignment.End) {
-            Surface(Modifier.widthIn(max = 320.dp),
-                shape = AppShapes.outgoingBubble,
-                color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-                Text(message.text, Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
-                    style = MaterialTheme.typography.bodyLarge)
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            MessageBubble(self = true, modifier = Modifier.bubbleWidth(self = true)) {
+                ConversationMessageText(message.text, fromUser = true,
+                    style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Paragraph))
             }
-            MessageTime(time, Modifier.padding(top = 3.dp, end = 4.dp))
+            MessageTime(time)
         }
     } else {
-        Column(Modifier.fillMaxWidth()) {
-            if (message.steps.isNotEmpty()) ExecutionDetails(message.steps, expanded, toggle = toggle)
-            AnswerBody(message.text, prepared = prepared)
-            MessageTime(time, Modifier.padding(top = 4.dp))
+        AssistantReply(message.text, message.steps, expanded, running = false,
+            prepared = prepared, time = time, toggle = toggle)
+    }
+}
+
+@Composable
+internal fun AssistantReply(
+    text: String, steps: List<String>, expanded: Boolean, running: Boolean,
+    prepared: PreparedMarkdown? = null, time: String? = null, toggle: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        if (steps.isNotEmpty() || (running && text.isBlank())) {
+            ExecutionDetails(steps, expanded, running, toggle)
+        }
+        if (text.isNotBlank()) {
+            MessageBubble(self = false, modifier = Modifier.bubbleWidth(self = false, markdown = true)) {
+                ConversationMessageText(text, fromUser = false, highlightVocabulary = true,
+                    streaming = time == null, prepared = prepared)
+            }
+            MessageTime(time.orEmpty())
         }
     }
 }
 
 @Composable
-private fun MessageTime(time: String, modifier: Modifier) {
-    Text(time, modifier, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun MessageTime(time: String) {
+    Text(time, Modifier.padding(top = 4.dp, start = 5.dp, end = 5.dp),
+        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -453,7 +500,8 @@ internal fun ExecutionDetails(steps: List<String>, expanded: Boolean, running: B
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             if (running) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
             else Icon(painterResource(R.drawable.ic_check), null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
-            AppSupportingText(if (steps.isEmpty()) appText(R.string.j_working) else appText(R.string.j_process) + " · " + steps.size)
+            AppSupportingText(if (steps.isEmpty()) appText(R.string.j_working) else appText(R.string.j_process) + " · " + steps.size,
+                Modifier.weight(1f, fill = false))
             if (steps.isNotEmpty()) Icon(painterResource(R.drawable.ic_expand),
                 null, Modifier.size(17.dp).rotate(angle), tint = colors.onSurfaceVariant)
         }

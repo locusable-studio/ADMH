@@ -94,7 +94,7 @@ internal fun TokenUsagePage(padding: PaddingValues) {
                     Icon(painterResource(R.drawable.ic_chevron), appText(R.string.token_usage_previous), Modifier.rotate(180f))
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(label, style = MaterialTheme.typography.bodyMedium,
+                    Text(label, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = { offset-- }, enabled = offset > 0) {
@@ -352,20 +352,24 @@ private fun TokenUsageShare(
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).background(palette[category.ordinal], RoundedCornerShape(3.dp)))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(appText(category.label()), style = MaterialTheme.typography.bodyMedium)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(appText(category.label()), Modifier.weight(1f).alignByBaseline(),
+                            style = MaterialTheme.typography.bodyMedium)
+                        Text(format(usage.total), Modifier.alignByBaseline(), style = MaterialTheme.typography.titleSmall)
+                    }
                     val details = when {
                         usage.input != null && usage.output != null -> appText(R.string.token_usage_io, format(usage.input), format(usage.output))
                         usage.input != null -> "${appText(R.string.token_usage_input_label)} ${format(usage.input)}"
                         usage.output != null -> "${appText(R.string.token_usage_output_label)} ${format(usage.output)}"
                         else -> null
                     }
-                    if (details != null) Text(details, style = MaterialTheme.typography.bodySmall, color = secondary)
-                }
-                Column(Modifier.widthIn(max = 136.dp), horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(format(usage.total), style = MaterialTheme.typography.titleSmall)
-                    Text(appText(R.string.token_usage_requests, usage.requests),
-                        style = MaterialTheme.typography.bodySmall, color = secondary)
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (details != null) Text(details, Modifier.padding(end = 12.dp),
+                            style = MaterialTheme.typography.bodySmall, color = secondary)
+                        Text(appText(R.string.token_usage_requests, usage.requests),
+                            style = MaterialTheme.typography.bodySmall, color = secondary)
+                    }
                 }
             }
         }

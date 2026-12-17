@@ -33,6 +33,8 @@ import com.locusable.admh.data.settings.StoragePreferences
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.domain.memory.DailySummary
 import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.ui.memory.AssistantReply
+import com.locusable.admh.ui.memory.ChatMessage
 import com.locusable.admh.ui.memory.JournalSummaryRow
 import com.locusable.admh.ui.memory.JournalApp
 import com.locusable.admh.ui.memory.JournalChatModel
@@ -764,6 +766,45 @@ class JournalScreenTest {
         ui.onNodeWithText("**原型已完成**").assertDoesNotExist()
     }
 
+    @Test fun chatAndTranscriptUseMatchingInsetsForShortAndWrappedMessages() {
+        val outgoing = JournalMessage(1L, true, "收到", emptyList(), emptyList(), 0)
+        val longer = outgoing.copy(id = 2L, text = "确认后把完整的方案和讨论结果一起发到项目组，周五再同步进度。")
+        val segment = MemorySegment("a", "s", 0, 1000, "原文",
+            speaker = com.locusable.admh.speaker.SpeakerMatch(status = "matched"), speakerIsSelf = true)
+        ui.setContent { AdmhTheme {
+            Column(Modifier.width(280.dp).testTag("messages")) {
+                TranscriptRow(segment, emptyList(), false, false, false, null) {}
+                ChatMessage(outgoing, null, false) {}
+                ChatMessage(longer, null, false) {}
+                AssistantReply("**已保存**", emptyList(), false, running = false, time = "12:00") {}
+            }
+        } }
+        val incoming = waitFor("已保存").getUnclippedBoundsInRoot()
+        val list = ui.onNodeWithTag("messages").getUnclippedBoundsInRoot()
+        val original = ui.onNodeWithText(segment.text).getUnclippedBoundsInRoot()
+        val short = ui.onNodeWithText(outgoing.text).getUnclippedBoundsInRoot()
+        val long = ui.onNodeWithText(longer.text).getUnclippedBoundsInRoot()
+        Assert.assertEquals(original.right, short.right)
+        Assert.assertEquals(short.right, long.right)
+        Assert.assertTrue(short.left > long.left && long.left > incoming.left)
+        Assert.assertTrue(incoming.left > list.left && incoming.right < short.left)
+    }
+
+    @Test fun streamingAnswerKeepsStepsOpenAndDoesNotClaimCompletionEarly() {
+        val running = androidx.compose.runtime.mutableStateOf(true)
+        ui.setContent { AdmhTheme {
+            AssistantReply("**本周安排**", listOf("查询日记"), expanded = true, running = running.value,
+                time = if (running.value) null else "12:30") {}
+        } }
+        val preview = waitFor("本周安排").assertIsDisplayed().getUnclippedBoundsInRoot()
+        ui.onNodeWithText("查询日记").assertIsDisplayed()
+        ui.onNodeWithText(appText(R.string.j_process_done)).assertDoesNotExist()
+        ui.runOnIdle { running.value = false }
+        waitFor(appText(R.string.j_process_done)).assertIsDisplayed()
+        ui.onNodeWithText("查询日记").assertIsDisplayed()
+        Assert.assertEquals(preview.left, waitFor("本周安排").getUnclippedBoundsInRoot().left)
+    }
+
     @Test fun enteringChatAndReturningFromHistoryShowTheEndOfMarkdown() {
         captureScreens = false
         runBlocking {
@@ -773,8 +814,14 @@ class JournalScreenTest {
         start()
         tap(R.string.j_chat)
         waitFor("最新结论").assertIsDisplayed()
+        val viewport = ui.onNode(hasScrollToIndexAction()).getUnclippedBoundsInRoot()
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
         waitFor("Earlier 20").assertIsDisplayed()
+        Assert.assertEquals(viewport, ui.onNode(hasScrollToIndexAction()).getUnclippedBoundsInRoot())
+        icon(R.string.j_back_to_latest)
+        waitFor("最新结论").assertIsDisplayed()
+        ui.onNodeWithContentDescription(appText(R.string.j_back_to_latest)).assertDoesNotExist()
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
         ui.onNode(isSelected() and hasText(appText(R.string.j_chat))).performClick()
         waitFor("最新结论").assertIsDisplayed()
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(20)

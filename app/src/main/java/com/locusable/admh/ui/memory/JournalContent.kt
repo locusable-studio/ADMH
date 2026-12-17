@@ -64,6 +64,29 @@ internal fun JournalMeta(text: String, modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+internal fun Modifier.bubbleWidth(self: Boolean, markdown: Boolean = false): Modifier =
+    fillMaxWidth(if (markdown) .96f else .88f)
+        .wrapContentWidth(if (self) Alignment.End else Alignment.Start)
+        .widthIn(max = if (markdown) 560.dp else 480.dp)
+
+@Composable
+internal fun MessageBubble(
+    self: Boolean,
+    modifier: Modifier = Modifier,
+    interaction: MutableInteractionSource? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = if (self) AppShapes.outgoingBubble else AppShapes.incomingBubble
+    val background = if (self) colors.primaryContainer else colors.surfaceContainerLow
+    CompositionLocalProvider(LocalContentColor provides if (self) colors.onPrimaryContainer else colors.onSurface) {
+        Column(modifier.background(background, shape)
+            .then(if (interaction != null) Modifier.rowFeedback(interaction, shape) else Modifier)
+            .padding(horizontal = 15.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp), content = content)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TranscriptRow(
@@ -73,7 +96,6 @@ internal fun TranscriptRow(
     val colors = MaterialTheme.colorScheme
     val self = segment.speakerIsSelf && segment.speaker.status == "matched"
     val side = if (self) Alignment.End else Alignment.Start
-    val shape = if (self) AppShapes.outgoingBubble else AppShapes.incomingBubble
     val singleLink = links.singleOrNull()?.takeIf { sourceBlock == null }
     val interaction = remember { MutableInteractionSource() }
     val action = if (singleLink == null) Modifier else Modifier.clickable(
@@ -82,7 +104,7 @@ internal fun TranscriptRow(
     ) { go("block/" + singleLink.first) }
 
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = side) {
-        Column(Modifier.fillMaxWidth(.88f).wrapContentWidth(side).widthIn(max = 480.dp).then(action),
+        Column(Modifier.bubbleWidth(self).then(action),
             horizontalAlignment = side, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             TranscriptHeader(formatTranscriptTime(segment.startedAt, includeDate), self, singleLink != null) {
                 if (markLowInfo && isLowInformationTranscript(segment.text)) {
@@ -91,13 +113,8 @@ internal fun TranscriptRow(
                 }
                 if (showTags) segment.audioTags?.let { AudioTagLabels(it) }
             }
-            val background = if (self) colors.primaryContainer else colors.surfaceContainerLow
-            Column(Modifier.background(background, shape)
-                .then(if (singleLink != null) Modifier.rowFeedback(interaction, shape) else Modifier)
-                .padding(horizontal = 15.dp, vertical = 11.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(searchHighlight(segment.text), style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading),
-                    color = if (self) colors.onPrimaryContainer else colors.onSurface)
+            MessageBubble(self, interaction = if (singleLink != null) interaction else null) {
+                Text(searchHighlight(segment.text), style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Paragraph))
                 if (links.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, side)) {
                     links.forEach { (key, name) ->
                         if (key != sourceBlock) AppPill(name.displayJournalText(), containerColor = colors.surface) {
@@ -180,16 +197,15 @@ internal fun ContentRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PageRow(name: String, count: Int, description: String, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().rowClick(onClick = onClick).heightIn(min = 48.dp).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(searchHighlight(name), Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleMedium,
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top) {
+            Text(searchHighlight(name), Modifier.weight(1f).alignByBaseline(), style = MaterialTheme.typography.titleMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            JournalMeta(appText(R.string.j_count, count))
+            JournalMeta(appText(R.string.j_count, count), Modifier.alignByBaseline())
         }
         EntryExcerpt(description)
     }
@@ -207,9 +223,14 @@ private fun EntryExcerpt(summary: String) {
 
 @Composable
 internal fun MessageResult(preview: String, user: Boolean, time: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().rowClick(onClick = onClick).padding(vertical = 10.dp),
+    Column(Modifier.fillMaxWidth().rowClick(onClick = onClick).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        JournalMeta(appText(if (user) R.string.speaker_me else R.string.j_assistant) + "  ·  " + time)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(appText(if (user) R.string.speaker_me else R.string.j_assistant),
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                color = if (user) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            JournalMeta(time)
+        }
         Text(searchHighlight(preview), style = MaterialTheme.typography.bodyMedium,
             maxLines = 3, overflow = TextOverflow.Ellipsis)
     }

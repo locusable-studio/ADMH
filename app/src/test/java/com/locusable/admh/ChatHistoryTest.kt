@@ -2,6 +2,7 @@ package com.locusable.admh
 
 import com.locusable.admh.data.memory.JournalMessage
 import com.locusable.admh.ui.memory.ChatHistory
+import com.locusable.admh.ui.memory.JournalChatModel
 import com.mikepenz.markdown.model.State
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -21,6 +22,21 @@ class ChatHistoryTest {
         val state = page.answers.getValue(3).state as State.Success
         assertEquals(answer, state.content)
         assertEquals(answer.length, state.node.endOffset)
+    }
+
+    @Test fun savedReplyStaysVisibleUntilPreparedHistoryCatchesUp() = runBlocking {
+        val model = JournalChatModel()
+        val question = message(1, "原型什么时候交付？", true)
+        val answer = message(2, "**周五上午**").copy(steps = listOf("查询日记"))
+        val previous = ChatHistory.prepare(1, listOf(question), 50, null)
+        model.replySaved(2, answer.text, answer.steps)
+        model.historyLoaded(previous)
+        assertEquals(answer.text, model.preview)
+        assertEquals(answer.steps, model.steps)
+        val refreshed = ChatHistory.prepare(3, listOf(answer, question), 50, previous)
+        model.historyLoaded(refreshed)
+        assertEquals("", model.preview)
+        assertEquals(answer.text, model.recentHistory?.answers?.get(answer.id)?.content)
     }
 
     @Test fun refreshingReusesOnlyUnchangedAnswers() = runBlocking {

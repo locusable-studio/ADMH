@@ -95,7 +95,7 @@ internal fun ConversationMessageText(
             state = prepared?.takeIf { it.content == content }?.state
                 ?: rememberMarkdownState(content = content, retainState = streaming).state.collectAsState().value,
             annotator = annotator,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = if (journalSummary) Modifier.fillMaxWidth() else Modifier,
             colors = markdownColor(
                 text = MaterialTheme.colorScheme.onSurface,
                 dividerColor = Color.Transparent,

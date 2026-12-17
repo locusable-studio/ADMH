@@ -27,7 +27,8 @@ internal fun AppPill(
     text: String, enabled: Boolean = true,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow, onClick: () -> Unit,
 ) {
-    TextButton(onClick = onClick, enabled = enabled, shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+    TextButton(onClick = onClick, enabled = enabled, shape = AppShapes.container,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         colors = ButtonDefaults.textButtonColors(containerColor = containerColor,
             contentColor = MaterialTheme.colorScheme.onSurface)) {
         Text(text, style = MaterialTheme.typography.labelLarge)
@@ -36,9 +37,9 @@ internal fun AppPill(
 
 @Composable
 internal fun EditorActions(enabled: Boolean, busy: Boolean, cancel: () -> Unit, save: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
+    FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), itemVerticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-        AppPill(appText(R.string.cancel), enabled = !busy, onClick = cancel)
+        TextButton(onClick = cancel, enabled = !busy) { Text(appText(R.string.cancel)) }
         Button(onClick = save, enabled = enabled && !busy) {
             Text(appText(if (busy) R.string.saving else R.string.save))
         }
