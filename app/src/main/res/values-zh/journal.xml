@@ -112,7 +112,8 @@
     <string name="j_time_resolve">核对发言时间</string>
     <string name="j_overview">统计日记和原文</string>
     <string name="j_recall">查找历史对话</string>
-    <string name="j_skill">加载查询规则</string>
+    <string name="j_skill">加载专项规则</string>
+    <string name="j_load_tools">加载相关工具</string>
     <string name="j_source_context">核对原文前后文</string>
     <string name="j_daily_summaries">读取全天总结</string>
     <plurals name="j_topics">

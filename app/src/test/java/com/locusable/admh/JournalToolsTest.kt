@@ -96,7 +96,7 @@ class JournalToolsTest {
     }
 
     @Test fun correctionsAreDiscoverableViaSkillCatalog() {
-        val catalog = JournalSkills.tool {}.description
+        val catalog = JournalSkills.tool({ it }) {}.description
         assertTrue(catalog.contains("organize_events"))
         assertTrue(catalog.contains("entity_correction"))
         assertTrue(catalog.contains("link_by_name"))

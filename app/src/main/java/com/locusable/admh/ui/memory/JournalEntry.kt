@@ -36,37 +36,54 @@ import kotlinx.coroutines.launch
 
 internal fun String.displayJournalText() = replace(Regex("""\[\[([^\[\]\n]+)]]"""),"$1")
 
-internal fun AnnotatedString.withPageLinks(
-    pages: List<JournalPage>, styles: TextLinkStyles, go: (String) -> Unit,
-): AnnotatedString {
-    if (pages.isEmpty() || isEmpty()) return this
+internal data class JournalDisplay(val text: String, val links: List<AnnotatedString.Range<String>> = emptyList()) {
+    fun linked(styled: AnnotatedString, styles: TextLinkStyles, go: (String) -> Unit): AnnotatedString {
+        if (links.isEmpty()) return styled
+        return buildAnnotatedString {
+            append(styled)
+            for (link in links) {
+                addLink(LinkAnnotation.Clickable(link.item, styles) { go("page/" + link.item) }, link.start, link.end)
+            }
+        }
+    }
+}
+
+internal fun String.journalDisplay(pages: List<JournalPage>): JournalDisplay {
+    val source = displayJournalText()
+    if (pages.isEmpty() || source.isEmpty()) return JournalDisplay(source)
     val hits = buildList {
         for (page in pages) for (name in listOf(page.name) + page.aliases) {
-            var start = entityPosition(text, name)
+            var start = entityPosition(source, name)
             while (start >= 0) {
-                add(AnnotatedString.Range(page.id, start, start + name.length))
-                start = entityPosition(text, name, start + name.length)
+                add(AnnotatedString.Range(page, start, start + name.length))
+                start = entityPosition(source, name, start + name.length)
             }
         }
     }.sortedWith(compareBy({ it.start }, { -it.end }))
-    if (hits.isEmpty()) return this
-    return buildAnnotatedString {
-        append(this@withPageLinks)
+    if (hits.isEmpty()) return JournalDisplay(source)
+    val links = mutableListOf<AnnotatedString.Range<String>>()
+    val text = buildString {
         var end = 0
         for (hit in hits) {
             if (hit.start < end) continue
-            addLink(LinkAnnotation.Clickable(hit.item, styles) { go("page/" + hit.item) }, hit.start, hit.end)
+            append(source, end, hit.start)
+            val start = length
+            append(hit.item.name)
+            links.add(AnnotatedString.Range(hit.item.id, start, length))
             end = hit.end
         }
+        append(source, end, source.length)
     }
+    return JournalDisplay(text, links)
 }
 
 @Composable
 private fun linkedText(text: String, links: List<JournalPage>, go: (String) -> Unit): AnnotatedString {
     val color = MaterialTheme.colorScheme.primary
-    val styled = searchHighlight(text.displayJournalText())
-    return remember(styled, links, color, go) {
-        styled.withPageLinks(links, TextLinkStyles(SpanStyle(color = color, fontWeight = FontWeight.SemiBold,
+    val display = remember(text, links) { text.journalDisplay(links) }
+    val styled = searchHighlight(display.text)
+    return remember(styled, display, color, go) {
+        display.linked(styled, TextLinkStyles(SpanStyle(color = color, fontWeight = FontWeight.SemiBold,
             textDecoration = TextDecoration.Underline)), go)
     }
 }

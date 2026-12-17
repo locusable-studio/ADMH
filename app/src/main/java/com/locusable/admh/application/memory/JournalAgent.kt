@@ -414,8 +414,10 @@ internal object JournalAgent {
             val matches = MemoryVectors.search(context,q,range.first,range.second,limit=8)
             JSONObject().put("query_range", time.describe(range)).put("matches",JSONArray(matches.map { it.json(false).put("time",time.local(it.startedAt)) }))
         }
+        val catalog = JournalToolCatalog(processingTools(context,time,progress) +
+            conversationTools(context,time,read,progress) + journalSearchTools(context,time,read,knownPages,progress) +
+            actions.tools(time) + ("semantic_sources" to semantic)) { progress(appText(it)) }
         runTaskAgent(config,input(*conversation.toTypedArray()),tool,request=request,maxRequests=16,scope=time::scopeKey,
-            tools=processingTools(context,time,progress) + conversationTools(context,time,read,progress) +
-                journalSearchTools(context,time,read,knownPages,progress) + actions.tools(time) + ("semantic_sources" to semantic))
+            tools=catalog.tools, availableTools=catalog::available)
     }
 }

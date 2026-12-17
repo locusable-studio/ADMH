@@ -54,7 +54,6 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
     fun offset() = number().put("minimum",0).put("maximum",100000)
     fun requiredId() = JsonSchema.string().put("minLength",1)
     return mapOf(
-        "skill" to JournalSkills.tool(progress),
         "read_daily_summaries" to ToolDefinition(time.schema(JsonSchema.obj("offset" to offset(), required = emptyList())),
             "按本地日期倒序读取已有全天总结，每次最多 3 天。没有总结时可另查日记。") { args ->
             val range = time.bounds(args)

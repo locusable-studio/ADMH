@@ -161,8 +161,8 @@ class JournalScreenTest {
             val target = results.single().getBoundingBox(offset).center
             node.performTouchInput { click(target) }
         }
-        tapText(meeting.title, 0)
-        tapText(meeting.title, 5)
+        tapText("康明讨论计划", 0)
+        tapText("康明讨论计划", 5)
         ui.onNodeWithText("杭州").performTouchInput { click() }
         ui.onNodeWithText("ADMH").performTouchInput { click() }
         tapText(topic.body, 0)

@@ -633,7 +633,8 @@ class JournalTest {
             com.locusable.admh.application.memory.processingTools(context, time) {}
         suspend fun call(name: String, args: JSONObject = JSONObject()) = tools.getValue(name).execute(args)
         for (skill in listOf("timeline", "evidence", "review")) {
-            assertTrue(call("skill", JSONObject().put("name", skill)).getString("content").isNotBlank())
+            val loader = com.locusable.admh.application.memory.JournalSkills.tool({ it }) {}
+            assertTrue(loader.execute(JSONObject().put("name", skill)).getString("content").isNotBlank())
         }
         val at = now.minusDays(1).toInstant().toEpochMilli()
         fun segment(id: String, offset: Long, session: String = "s") =
@@ -721,7 +722,7 @@ class JournalTest {
                 val tools = request.getJSONArray("tools")
                 val names = (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }
                 assertEquals(names.size, names.distinct().size)
-                assertTrue(names.containsAll(listOf("skill", "resolve_datetime", "read_source_context", "read_daily_summaries",
+                assertTrue(names.containsAll(listOf("skill", "resolve_datetime", "load_tools", "resolve_search_date_range",
                     "search_journal", "search_pages", "search_sources", "answer_journal")))
                 for (i in 0 until tools.length()) assertTrue(tools.getJSONObject(i).getString("description").isNotBlank())
                 val first = calls++==0

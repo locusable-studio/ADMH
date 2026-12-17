@@ -299,7 +299,7 @@ class JournalAssistantTest {
         assertTrue(page(project).aliases.isEmpty())
     }
 
-    @Test fun bothModesExposeAllActionsAndOnlyStageToolsUntilTheFinalAnswer() = runBlocking {
+    @Test fun bothModesStartWithTheSameToolsAndLoadOnlyTheRequestedSkill() = runBlocking {
         for (enabled in listOf(false,true)) {
             JournalPermissions.setAutoApplyDangerous(context,enabled)
             var turn = 0
@@ -308,24 +308,17 @@ class JournalAssistantTest {
                     val tools = body.getJSONArray("tools")
                     val names = List(tools.length()) { tools.getJSONObject(it).getString("name") }
                     assertEquals(names.size,names.toSet().size)
-                    assertTrue("merge_pages" in names)
-                    assertTrue("delete_page" in names)
-                    assertTrue("remove_page_alias" in names)
-                    assertTrue("add_page_alias" in names)
-                    assertTrue("rename_page" in names)
-                    fun fields(name: String) = tools.getJSONObject(names.indexOf(name)).getJSONObject("parameters")
-                        .getJSONObject("properties")
-                    assertTrue(fields("answer_journal").has("changes"))
-                    assertEquals(50,fields("correct_page_links").getJSONObject("block_ids").getInt("maxItems"))
-                    assertEquals(50,fields("link_journal_entities").getJSONObject("block_ids").getInt("maxItems"))
-                    assertEquals(12,fields("reorganize_events").getJSONObject("root_ids").getInt("maxItems"))
-                    assertTrue(names.containsAll(listOf("find_entity_mentions","link_entity_mentions",
-                        "extract_journal_entities","link_journal_entities",
-                        "semantic_journal","semantic_pages","change_vocabulary",
-                        "list_changes","undo_changes","correct_page_links","reorganize_events","remember_preference")))
+                    assertTrue("load_tools" in names && "skill" in names)
+                    assertTrue("rename_page" !in names && "delete_page" !in names && "merge_pages" !in names)
+                    assertEquals(if (turn == 0) 10 else 12,names.size)
+                    assertEquals(turn != 0,"search_vocabulary" in names)
+                    assertEquals(turn != 0,"change_vocabulary" in names)
+                    assertTrue(tools.getJSONObject(names.indexOf("answer_journal")).getJSONObject("parameters")
+                        .getJSONObject("properties").has("changes"))
                     val (name,args) = when (turn++) {
-                        0 -> "search_vocabulary" to JSONObject().put("query","林澈")
-                        1 -> "change_vocabulary" to JSONObject().put("operation","create")
+                        0 -> "skill" to JSONObject().put("name","vocabulary")
+                        1 -> "search_vocabulary" to JSONObject().put("query","林澈")
+                        2 -> "change_vocabulary" to JSONObject().put("operation","create")
                             .put("vocabulary","custom").put("term","林澈")
                         else -> {
                             val input = body.getJSONArray("input")
@@ -339,7 +332,7 @@ class JournalAssistantTest {
                         .put("type","function_call").put("name",name).put("call_id","call-$turn")
                         .put("arguments",args.toString()))).toString()
                 },progress={})
-            assertEquals(3,turn)
+            assertEquals(4,turn)
             val model = JournalChatModel()
             model.handleAnswer(context,answer)
             assertNotNull(model.confirmation)

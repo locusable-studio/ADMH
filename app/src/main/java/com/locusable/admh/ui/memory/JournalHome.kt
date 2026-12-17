@@ -198,7 +198,9 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 val selected = if (type == "block")
                     JournalStore.blocks(db,id=id).firstOrNull() else null
                 val parentTitle = selected?.parent?.let { parent ->
-                    JournalStore.blocks(db, id = parent).firstOrNull()?.title?.displayJournalText()
+                    JournalStore.blocks(db, id = parent).firstOrNull()?.let { entry ->
+                        entry.title.journalDisplay(pages.filter { it.id in entry.pages }).text
+                    }
                 }
                 val sourceCount = selected?.let { JournalStore.sourceIds(db, it.id).size } ?: 0
                 val blocks = when (type) {
@@ -218,7 +220,10 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 val messages = if (type=="message") JournalStore.messages(db,id=id.toLong()) else if (type=="search" && q.isNotBlank()) JournalStore.messages(db,q,chatLimit+1) else emptyList()
                 val summary = if (type=="journal" || type=="summary") db.rawQuery(
                     "SELECT content FROM journal_summary WHERE day_start=? AND NOT EXISTS (SELECT 1 FROM journal_dirty WHERE occurred_at=day_start)",arrayOf(day.start.toString())).use {
-                    if (it.moveToFirst()) DailySummary.parse(it.getString(0).displayJournalText()) else null
+                    if (it.moveToFirst()) {
+                        val linked = blocks.flatMapTo(hashSetOf()) { block -> block.pages }
+                        DailySummary.parse(it.getString(0).journalDisplay(pages.filter { page -> page.id in linked }).text)
+                    } else null
                 } else null
                 val outgoing = if (type == "block") JournalStore.related(db,id,false) else emptyMap()
                 val incoming = if (type=="block") JournalStore.related(db,id,true) else emptyMap()
@@ -316,9 +321,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
         val showTags = com.locusable.admh.data.settings.rememberShowAudioTags()
         val blocks = data.blocks
         val current = data.selected
-        val pagesById = remember(type, data.pages) {
-            if (type == "journal" || type == "block") data.pages.associateBy { it.id } else emptyMap()
-        }
+        val pagesById = remember(data.pages) { data.pages.associateBy { it.id } }
         val term = query.trim()
         val matches = remember(type, data.pages, term) {
             when {
@@ -471,15 +474,17 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 if (type != "block") items(visible, key = { it.block.id }) { entry ->
                     val block = entry.block
                     if(type=="summary" || type=="page" || type=="search") {
-                        val detail = remember(block, query, data.pages) {
-                            val fields = listOf(block.body.displayJournalText(), (block.value + " " + block.unit).trim())
+                        val linked = remember(block.pages, pagesById) { block.pages.mapNotNull(pagesById::get) }
+                        val detail = remember(block, term, linked) {
+                            val fields = listOf(block.body.journalDisplay(linked).text, (block.value + " " + block.unit).trim())
                             if (term.isEmpty()) fields.firstOrNull { it.isNotEmpty() }.orEmpty()
                             else fields.firstOrNull { it.contains(term, true) }
-                                ?: data.pages.asSequence().filter { it.id in block.pages }
-                                    .flatMap { listOf(it.name) + it.aliases }.firstOrNull { it.contains(term, true) }
+                                ?: linked.firstOrNull { page ->
+                                    page.name.contains(term, true) || page.aliases.any { it.contains(term, true) }
+                                }?.name
                                 ?: fields.first()
                         }
-                        ContentRow(block.title.displayJournalText(),
+                        ContentRow(remember(block.title, linked) { block.title.journalDisplay(linked).text },
                             time = if (type == "summary") formatClock(block.at) else formatDayTime(block.at, dot = true),
                             summary = detail, subtopic = block.parent != null) { go("block/" + block.id) }
                     } else {

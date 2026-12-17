@@ -112,7 +112,8 @@
     <string name="j_time_resolve">Check time reference</string>
     <string name="j_overview">Count entries and transcripts</string>
     <string name="j_recall">Find past messages</string>
-    <string name="j_skill">Load search guidance</string>
+    <string name="j_skill">Load guidance</string>
+    <string name="j_load_tools">Load tools</string>
     <string name="j_source_context">Check surrounding transcript</string>
     <string name="j_daily_summaries">Read daily summaries</string>
     <plurals name="j_topics">
