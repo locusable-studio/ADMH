@@ -73,8 +73,7 @@ internal fun JournalSummaryRow(summary: DailySummary, onClick: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Icon(painterResource(R.drawable.ic_ai), null, Modifier.size(16.dp), tint = colors.primary)
             Text(appText(R.string.memory_daily_summary), Modifier.weight(1f), color = colors.primary,
-                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp, lineHeight = 17.sp)
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
             Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp), tint = colors.primary)
         }
         if (title.isNotBlank()) {
@@ -92,23 +91,52 @@ internal fun JournalSummaryRow(summary: DailySummary, onClick: () -> Unit) {
 @Composable
 internal fun ContentRow(
     title: String,
-    time: String? = null,
-    summary: String = "",
-    footer: String? = null,
+    time: String,
+    summary: String,
+    subtopic: Boolean,
     onClick: () -> Unit,
 ) {
-    val query = LocalSearchQuery.current
     Column(Modifier.fillMaxWidth().rowClick(onClick = onClick).heightIn(min = 48.dp).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (time != null) JournalMeta(time)
-        Text(searchHighlight(title), style = MaterialTheme.typography.titleMedium,
+        JournalMeta(if (subtopic) time + "  ·  " + appText(R.string.j_subtopic) else time)
+        Text(searchHighlight(title),
+            style = if (subtopic) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
             maxLines = 3, overflow = TextOverflow.Ellipsis)
-        if (summary.isNotBlank()) {
-            val preview = remember(summary, query) { previewText(summary, query) }
-            Text(searchHighlight(preview), style = MaterialTheme.typography.bodyMedium,
-                fontSize = 14.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        EntryExcerpt(summary)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PageRow(name: String, count: Int, description: String, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().rowClick(onClick = onClick).heightIn(min = 48.dp).padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(searchHighlight(name), Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
+            JournalMeta(appText(R.string.j_count, count))
         }
-        if (footer != null) JournalMeta(footer)
+        EntryExcerpt(description)
+    }
+}
+
+@Composable
+private fun EntryExcerpt(summary: String) {
+    if (summary.isBlank()) return
+    val query = LocalSearchQuery.current
+    val preview = remember(summary, query) { previewText(summary, query) }
+    Text(searchHighlight(preview), style = MaterialTheme.typography.bodyMedium,
+        fontSize = 14.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 2, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+internal fun MessageResult(preview: String, user: Boolean, time: String, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().rowClick(onClick = onClick).padding(vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        JournalMeta(appText(if (user) R.string.speaker_me else R.string.j_assistant) + "  ·  " + time)
+        Text(searchHighlight(preview), style = MaterialTheme.typography.bodyMedium,
+            maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }

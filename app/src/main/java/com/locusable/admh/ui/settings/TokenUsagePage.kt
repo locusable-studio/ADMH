@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -150,27 +151,22 @@ internal fun TokenUsageBreakdown(
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 itemVerticalAlignment = Alignment.CenterVertically) {
-                Text(appText(R.string.token_usage_total), style = MaterialTheme.typography.titleSmall, color = secondary)
+                SettingsLabel(appText(R.string.token_usage_total))
                 Text(appText(R.string.token_usage_requests, total.requests), style = MaterialTheme.typography.labelMedium, color = secondary)
             }
-            Text(format(total.total), style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.SemiBold)
-            if (total.input != null || total.output != null || total.cachedInput != null)
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHighest,
-                AppShapes.control).padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (total.input != null || total.output != null) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (total.input != null) TokenUsageMetric(appText(R.string.token_usage_input_label), format(total.input), Modifier.weight(1f))
-                        if (total.output != null) TokenUsageMetric(appText(R.string.token_usage_output_label), format(total.output), Modifier.weight(1f))
-                    }
+            Text(format(total.total), style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.primary)
+            if (total.input != null || total.output != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (total.input != null) TokenUsageMetric(appText(R.string.token_usage_input_label), format(total.input), Modifier.weight(1f))
+                    if (total.output != null) TokenUsageMetric(appText(R.string.token_usage_output_label), format(total.output), Modifier.weight(1f))
                 }
-                if (total.cachedInput != null) {
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                        itemVerticalAlignment = Alignment.CenterVertically) {
-                        Text(appText(R.string.token_usage_cached_label), style = MaterialTheme.typography.bodySmall, color = secondary)
-                        Text(format(total.cachedInput), style = MaterialTheme.typography.labelLarge)
-                    }
+            }
+            if (total.cachedInput != null) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(appText(R.string.token_usage_cached_label), style = MaterialTheme.typography.bodySmall, color = secondary)
+                    Text(format(total.cachedInput), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -178,7 +174,7 @@ internal fun TokenUsageBreakdown(
     if (report.buckets.isNotEmpty()) {
         Card(Modifier.fillMaxWidth(), shape = AppShapes.container, colors = cardColors) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(appText(R.string.token_usage_trend), style = MaterialTheme.typography.titleSmall)
+                Text(appText(R.string.token_usage_trend), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
                 TokenUsageTrend(report.buckets, period, today, locale, date, month, dark, format)
             }
         }
@@ -335,7 +331,7 @@ private fun TokenUsageShare(
     val palette = if (dark) DarkUsageColors else LightUsageColors
     val entries = TokenUsageCategory.entries.mapNotNull { category -> categories[category]?.let { category to it } }
     Column(Modifier.padding(16.dp)) {
-        Text(appText(R.string.token_usage_share), style = MaterialTheme.typography.titleSmall)
+        Text(appText(R.string.token_usage_share), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
         if (total != null && total > 0L) {
             val segments = entries.filter { (_, usage) -> (usage.total ?: 0L) > 0L }
             Spacer(Modifier.height(10.dp))

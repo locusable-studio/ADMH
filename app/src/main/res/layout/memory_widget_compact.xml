@@ -3,27 +3,26 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_panel"
-    android:clipToOutline="true"
+    android:baselineAligned="false"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingHorizontal="6dp"
-    android:paddingVertical="11dp">
+    android:paddingStart="3dp"
+    android:paddingEnd="7dp">
 
     <FrameLayout
         android:id="@id/widget_heading"
         android:layout_width="48dp"
-        android:layout_height="match_parent">
-
+        android:layout_height="48dp"
+        android:background="@drawable/widget_press">
         <ImageView
-            style="@style/WidgetHeadingIcon"
-            android:id="@id/widget_icon"
-            android:layout_gravity="center"
-            android:importantForAccessibility="no" />
+            style="@style/WidgetJournalIcon"
+            android:importantForAccessibility="no"
+            android:layout_gravity="center" />
     </FrameLayout>
 
     <include
         layout="@layout/memory_widget_list"
         android:layout_width="0dp"
-        android:layout_height="match_parent"
+        android:layout_height="48dp"
         android:layout_weight="1" />
 </LinearLayout>

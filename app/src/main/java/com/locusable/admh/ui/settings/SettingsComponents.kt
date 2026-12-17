@@ -91,7 +91,10 @@ internal fun SettingsDialogText(message: String) {
 }
 
 @Composable
-internal fun SettingsPageTitle(title: String, onBack: (() -> Unit)? = LocalPageBack.current, highlightVocabulary: Boolean = false, actions: (@Composable () -> Unit)? = null) {
+internal fun SettingsPageTitle(
+    title: String, onBack: (() -> Unit)? = LocalPageBack.current,
+    secondary: Boolean = false, actions: (@Composable () -> Unit)? = null,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 58.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -100,14 +103,14 @@ internal fun SettingsPageTitle(title: String, onBack: (() -> Unit)? = LocalPageB
         if (onBack != null) {
             IconButton(onClick = onBack) { AppIcon(R.drawable.ic_back, appText(R.string.back)) }
         }
-        Text(
-                if (highlightVocabulary) com.locusable.admh.ui.components.searchHighlight(title)
-                else androidx.compose.ui.text.AnnotatedString(title),
-                Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall, fontWeight=androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
-        if (actions != null) Row(verticalAlignment = Alignment.CenterVertically) { actions() }
+        Text(title, Modifier.weight(1f).then(if (secondary) Modifier else Modifier.semantics { heading() }),
+            style = if (secondary) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.headlineSmall,
+            color = if (secondary) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        if (actions != null) {
+            Row(if (secondary) Modifier.weight(1f).wrapContentWidth(Alignment.End) else Modifier,
+                verticalAlignment = Alignment.CenterVertically) { actions() }
+        }
     }
 }
 

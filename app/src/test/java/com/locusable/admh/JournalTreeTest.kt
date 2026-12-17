@@ -36,6 +36,15 @@ class JournalTreeTest {
         assertTrue(journalTree(records, setOf("meeting"), "meeting").isEmpty())
     }
 
+    @Test fun openingATopicRestartsItsTreeWithoutSiblingConnectors() {
+        val child = journalTree(records, setOf("meeting"), "first").single()
+        assertEquals("nested", child.block.id)
+        assertEquals(1, child.depth)
+        assertTrue(child.first && child.last)
+        assertTrue(child.continuing.isEmpty())
+        assertTrue(journalTree(records, emptySet(), "nested").isEmpty())
+    }
+
     @Test fun foldingKeepsSummaryAndIndependentTopicState() {
         val folded = journalTree(records, setOf("meeting", "first"))
         assertEquals(listOf("meeting", "earlier"), folded.map { it.block.id })

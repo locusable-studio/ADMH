@@ -1,43 +1,70 @@
 <resources>
     <color name="widget_surface">#F9FBFE</color>
-    <color name="widget_row_surface">#EEF3F9</color>
     <color name="widget_foreground">#19212B</color>
     <color name="widget_secondary">#536173</color>
-    <string name="widget_journal">ADMH Journal</string>
-    <string name="widget_pages">ADMH Pages</string>
-    <string name="widget_journal_description">Open entries from today’s journal.</string>
-    <string name="widget_pages_description">Browse recently linked pages.</string>
-    <string name="widget_journal_sample_one">Weekend plans</string>
-    <string name="widget_journal_sample_two">Project discussion</string>
-    <string name="widget_pages_sample_one">Books to return</string>
-    <string name="widget_pages_sample_two">Ideas for the next trip</string>
-    <dimen name="widget_vertical_inset">5dp</dimen>
-    <dimen name="widget_outer_radius">24dp</dimen>
-    <dimen name="widget_inner_radius">12dp</dimen>
     <color name="widget_accent">#0961C3</color>
-    <style name="WidgetHeadingIcon">
-        <item name="android:layout_width">20dp</item>
-        <item name="android:layout_height">20dp</item>
+    <color name="widget_icon_surface">#D6E8FF</color>
+    <color name="widget_feedback">#200961C3</color>
+    <string name="widget_journal">ADMH Journal</string>
+    <string name="widget_journal_description">Today’s journal, newest first. Tap an entry to open it.</string>
+    <string name="widget_journal_sample_one">Passport in the study</string>
+    <string name="widget_journal_sample_two">Weekend plans</string>
+    <string name="widget_journal_sample_time_one" translatable="false">17:42</string>
+    <string name="widget_journal_sample_time_two" translatable="false">10:31</string>
+    <string name="widget_journal_empty">No entries today</string>
+    <string name="widget_journal_empty_short">Empty</string>
+    <string name="widget_journal_date">EEE, MMM d</string>
+    <dimen name="widget_outer_radius">24dp</dimen>
+    <dimen name="widget_column_inset">8dp</dimen>
+    <dimen name="widget_row_height">44dp</dimen>
+    <style name="WidgetPanel">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:background">@drawable/widget_panel</item>
+        <item name="android:paddingHorizontal">8dp</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">8dp</item>
+    </style>
+    <style name="WidgetJournalIcon">
+        <item name="android:layout_width">34dp</item>
+        <item name="android:layout_height">34dp</item>
+        <item name="android:padding">7dp</item>
+        <item name="android:src">@drawable/ic_notebook_text</item>
+        <item name="android:background">@drawable/widget_icon_panel</item>
         <item name="android:tint">@color/widget_accent</item>
     </style>
-    <style name="WidgetRowChevron">
-        <item name="android:layout_width">16dp</item>
-        <item name="android:layout_height">16dp</item>
-        <item name="android:layout_marginStart">8dp</item>
-        <item name="android:src">@drawable/ic_chevron</item>
-        <item name="android:tint">@color/widget_secondary</item>
-    </style>
-    <style name="WidgetPreviewRow">
+    <style name="WidgetJournalEntry">
         <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">40dp</item>
-        <item name="android:layout_marginBottom">4dp</item>
-        <item name="android:background">@drawable/widget_row_panel</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">@dimen/widget_row_height</item>
         <item name="android:gravity">center_vertical</item>
-        <item name="android:paddingHorizontal">10dp</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:paddingHorizontal">@dimen/widget_column_inset</item>
+        <item name="android:paddingVertical">4dp</item>
+        <item name="android:baselineAligned">false</item>
+    </style>
+    <style name="WidgetJournalTime">
+        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/widget_accent</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:fontFeatureSettings">\'tnum\'</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">9sp</item>
+        <item name="android:autoSizeMaxTextSize">12sp</item>
+        <item name="android:autoSizeStepGranularity">1sp</item>
+    </style>
+    <style name="WidgetJournalTitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textSize">15sp</item>
         <item name="android:textColor">@color/widget_foreground</item>
-        <item name="android:textSize">14sp</item>
         <item name="android:fontFamily">sans-serif-medium</item>
     </style>
-    <string name="widget_journal_empty">No entries today</string>
-    <string name="widget_pages_empty">No pages yet</string>
 </resources>

@@ -10,7 +10,7 @@ import java.time.ZonedDateTime
 
 class WidgetDayRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        WidgetList.entries.forEach { refreshMemoryWidgets(applicationContext, it) }
+        refreshJournalWidgets(applicationContext)
         schedule(applicationContext)
         return Result.success()
     }
@@ -18,7 +18,7 @@ class WidgetDayRefreshWorker(context: Context, params: WorkerParameters) : Corou
     companion object {
         internal fun schedule(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
-            if (WidgetList.entries.none { manager.getAppWidgetIds(ComponentName(context, it.provider)).isNotEmpty() }) return
+            if (manager.getAppWidgetIds(ComponentName(context, JournalWidget::class.java)).isEmpty()) return
             val now = ZonedDateTime.now()
             val next = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
             val at = next.toInstant().toEpochMilli()

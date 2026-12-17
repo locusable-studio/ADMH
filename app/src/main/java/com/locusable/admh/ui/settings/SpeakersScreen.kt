@@ -150,7 +150,7 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
                 VoiceprintWaveform(session.takeIf { recording })
                 val (source, passage) = passages[recordings.size]
                 AppDescription(appText(source))
-                Text(appText(passage))
+                Text(appText(passage), style = MaterialTheme.typography.bodyMedium)
             }
         }
         if (!permission) SettingsGroup { MicrophonePermissionRow(permission) { permission = it } }
@@ -220,7 +220,7 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
         title = appText(R.string.speaker_checked),
         description = appText(R.string.speaker_ready),
     )
-    error?.let { AppDescription(it) }
+    error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     if (vector != null || recordedAudio != null) OutlinedButton(onClick = {
         if (vector != null) recordings = emptyList()
         vector = null

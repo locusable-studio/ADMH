@@ -15,7 +15,8 @@ import com.locusable.admh.ui.settings.LocalModelSurface
 import com.locusable.admh.ui.settings.SettingsDestination
 import com.locusable.admh.ui.settings.SettingsScaffold
 import com.locusable.admh.ui.settings.SettingsPageTitle
-import com.locusable.admh.ui.components.Caption
+import com.locusable.admh.ui.settings.SettingsLabel
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
@@ -113,7 +114,7 @@ class JournalScreenTest {
             AdmhTheme {
                 Column {
                     for (item in listOf(JournalItem(meeting, children = 1), JournalItem(topic, depth = 1))) {
-                        JournalRow(item, listOf(page), { routes.add(it) }, collapsed = false, onToggle = { toggles++ })
+                        JournalRow(item, { routes.add(it) }, collapsed = false, onToggle = { toggles++ })
                     }
                 }
             }
@@ -138,8 +139,8 @@ class JournalScreenTest {
         captureScreens = false
         val now = System.currentTimeMillis()
         runBlocking {
-            val root = JournalStore.saveBlock(context, null, now, EntryDraft("产品周会"), null)
-            val topic = JournalStore.saveBlock(context, null, now, EntryDraft("日历调整"), root)
+            val root = JournalStore.saveBlock(context, null, now, EntryDraft("产品周会", "确认本周计划"), null)
+            val topic = JournalStore.saveBlock(context, null, now, EntryDraft("日历调整", "统一周历和月历"), root)
             JournalStore.saveBlock(context, null, now, EntryDraft("翻月标题"), topic)
             JournalStore.saveBlock(context, null, now, EntryDraft("搜索预览"), root)
         }
@@ -153,6 +154,19 @@ class JournalScreenTest {
         waitFor("搜索预览").assertIsDisplayed()
         arrows[1].performClick()
         waitFor("翻月标题").assertIsDisplayed()
+        arrows[0].performClick()
+        waitFor("确认本周计划").assertIsDisplayed()
+        ui.onNodeWithText("日历调整").assertDoesNotExist()
+        ui.onNodeWithText("搜索预览").assertDoesNotExist()
+        arrows[0].performClick()
+        waitFor("日历调整").performClick()
+        waitFor("统一周历和月历").assertIsDisplayed()
+        ui.onNodeWithText("确认本周计划").assertDoesNotExist()
+        ui.onNodeWithText("搜索预览").assertDoesNotExist()
+        ui.onNodeWithText(appText(R.string.j_raw)).assertDoesNotExist()
+        waitFor("产品周会").assertHasClickAction().performClick()
+        waitFor("搜索预览").assertIsDisplayed()
+        waitFor("确认本周计划").assertIsDisplayed()
     }
 
     @Test fun recordingControlStaysOnTopLevelWhenOpeningDetails() {
@@ -236,7 +250,7 @@ class JournalScreenTest {
                 Column(Modifier.fillMaxSize().padding(padding)) {
                     SettingsPageTitle(appText(R.string.j_download))
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        Caption(appText(R.string.j_devices))
+                        SettingsLabel(appText(R.string.j_devices), Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             models.forEach { (type, name, size) ->
                                 Box(Modifier.testTag(type.name)) {
@@ -548,6 +562,9 @@ class JournalScreenTest {
         snap("summary")
         waitFor("Meeting").performClick()
         waitFor(appText(R.string.j_detail))
+        waitFor(appText(R.string.j_raw)).assertHasClickAction()
+            .assert(hasStateDescription(appText(R.string.j_transcript_count, 1)))
+        ui.onNodeWithText("Prototype discussion").assertDoesNotExist()
         snap("block")
         tap(R.string.j_raw)
         waitFor("Prototype discussion")
@@ -570,10 +587,12 @@ class JournalScreenTest {
         waitFor("讨论产品设计")
         ui.onNodeWithContentDescription("添加记录").assertDoesNotExist()
         tap(R.string.j_pages)
-        waitFor("ADMH")
+        waitFor("ADMH").assertHasClickAction().assertTextContains(appText(R.string.j_count, 1))
         ui.onNodeWithContentDescription("新建页面").assertDoesNotExist()
         waitFor("ADMH").performClick()
         waitFor("讨论产品设计")
+        waitFor("ADMH").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        waitFor(appText(R.string.j_pages)).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
         ui.onNodeWithText("添加到今天").assertDoesNotExist()
         ui.onNodeWithContentDescription("编辑").assertDoesNotExist()
         ui.onNode(hasSetTextAction()).assertDoesNotExist()
@@ -584,6 +603,45 @@ class JournalScreenTest {
         ui.onNode(hasSetTextAction()).assertDoesNotExist()
         ui.onNodeWithText("关联").assertDoesNotExist()
         ui.onNodeWithText("手动添加").assertDoesNotExist()
+    }
+
+    @Test fun transcriptTagsStayWithTimeAndOutOfTheOriginalText() {
+        captureScreens = false
+        val now = System.currentTimeMillis()
+        val speech = "周五上午约好一起看产品原型"
+        runBlocking {
+            MemoryStore.save(context, MemorySegment("audio", "s", now, now, speech,
+                audioTags = com.locusable.admh.domain.memory.AudioTags("happy", "laughter")))
+        }
+        start()
+        tap(R.string.j_raw)
+        val body = waitFor(speech).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val label = appText(R.string.audio_emotion_tag, appText(R.string.audio_emotion_happy))
+        val tag = ui.onNodeWithContentDescription(label).assertIsDisplayed().getUnclippedBoundsInRoot()
+        Assert.assertTrue(tag.bottom <= body.top)
+        ui.onNodeWithContentDescription(appText(R.string.audio_event_tag,
+            appText(R.string.audio_event_laughter))).assertIsDisplayed()
+    }
+
+    @Test fun searchDistinguishesSubtopicsAndConversationAuthorsWithoutAddingParentResults() {
+        captureScreens = false
+        val now = System.currentTimeMillis()
+        runBlocking {
+            val root = JournalStore.saveBlock(context, null, now, EntryDraft("产品周会"), null)
+            JournalStore.saveBlock(context, null, now, EntryDraft("原型定稿"), root)
+            JournalStore.message(context, true, "原型什么时候发")
+            JournalStore.message(context, false, "周五发原型")
+        }
+        start()
+        icon(R.string.j_search)
+        ui.onNode(hasSetTextAction()).performTextInput("原型")
+        ui.onNode(hasSetTextAction()).performImeAction()
+        waitFor("原型定稿").assertHasClickAction().assertTextContains(appText(R.string.j_subtopic), substring = true)
+        ui.onNodeWithText("产品周会").assertDoesNotExist()
+        waitFor("周五发原型").assertTextContains(appText(R.string.j_assistant), substring = true)
+        waitFor("原型什么时候发").assertTextContains(appText(R.string.speaker_me), substring = true)
+        waitFor("原型定稿").performClick()
+        waitFor("产品周会").assertHasClickAction()
     }
 
     @Test fun structuredEntriesAreSearchableWithoutCategories() {

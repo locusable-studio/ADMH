@@ -40,10 +40,12 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
     Column {
         AppSupportingText(appText(R.string.j_usage_hint))
         if (editor.unreadable) {
-            Text(appText(R.string.j_recover_config))
+            Text(appText(R.string.j_recover_config), Modifier.padding(top = 8.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             OutlinedButton(editor::reconfigure, enabled = !editor.loading) { Text(appText(R.string.j_configure_again)) }
         }
-        Caption(appText(R.string.ai_base_url))
+        val fieldLabel = Modifier.padding(top = 16.dp, bottom = 6.dp)
+        SettingsLabel(appText(R.string.ai_base_url), fieldLabel)
         Box {
             var expanded by remember { mutableStateOf(false) }
             fun chooseProvider() {
@@ -76,12 +78,12 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
                 editor.provider.ordinal, { expanded = false },
             ) { editor.selectProvider(AiProvider.entries[it]) }
         }
-        Caption(appText(R.string.model_name))
+        SettingsLabel(appText(R.string.model_name), fieldLabel)
         AppTextField(value = editor.model, onValueChange = { editor.edit(name = it) },
             singleLine = true, enabled = enabled,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = appText(R.string.model_name) })
-        Caption(appText(R.string.api_key))
+        SettingsLabel(appText(R.string.api_key), fieldLabel)
         AppTextField(value = editor.apiKey, onValueChange = { editor.edit(key = it) },
             singleLine = true, enabled = enabled, visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),

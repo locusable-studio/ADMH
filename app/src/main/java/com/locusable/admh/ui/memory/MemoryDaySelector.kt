@@ -107,8 +107,9 @@ internal fun MemoryDaySelector(
                 }.heightIn(min = 48.dp).padding(6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(formatDateHeading(if (expanded) month.atDay(1) else day, expanded),
-                        Modifier.weight(1f, fill = false), style = MaterialTheme.typography.headlineMedium)
-                    Icon(painterResource(R.drawable.ic_expand), null, Modifier.size(20.dp).rotate(rotation))
+                        Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge)
+                    Icon(painterResource(R.drawable.ic_expand), null, Modifier.size(18.dp).rotate(rotation),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (expanded) {

@@ -2,7 +2,7 @@ package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.focus.FocusRequester
@@ -129,7 +129,7 @@ private fun VocabularyTerms(highlight: Boolean) {
         }
     }
     if (editing == null) persistenceError?.let { Text(appText(it), color = MaterialTheme.colorScheme.error) }
-    LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppSupportingText(appText(hint), Modifier.weight(1f))
@@ -139,8 +139,8 @@ private fun VocabularyTerms(highlight: Boolean) {
         if (words.isNotEmpty() && visible.isEmpty()) item {
             AppEmptyState(appText(R.string.custom_vocabulary_no_results))
         }
-        items(visible, key = { it }) { word ->
-            SettingsGroup {
+        itemsIndexed(visible, key = { _, word -> word }) { index, word ->
+            SettingsGroup(shape = AppShapes.groupedItem(index, visible.size)) {
                 SettingsRow(word, navigates = false, titleColor = HighlightColor.entries.firstOrNull { it.name == terms[word] }
                     ?.color(darkTheme) ?: Color.Unspecified, enabled = !saving) { edit(word) }
             }

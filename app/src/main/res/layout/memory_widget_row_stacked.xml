@@ -1,0 +1,16 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@id/widget_item"
+    style="@style/WidgetJournalEntry"
+    android:minHeight="48dp"
+    android:orientation="vertical"
+    android:paddingHorizontal="4dp">
+
+    <TextView
+        android:id="@id/widget_item_date"
+        style="@style/WidgetJournalTime"
+        android:layout_marginBottom="2dp" />
+    <TextView
+        android:id="@id/widget_item_title"
+        style="@style/WidgetJournalTitle"
+        android:textSize="14sp" />
+</LinearLayout>

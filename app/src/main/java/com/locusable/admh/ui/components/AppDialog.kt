@@ -38,7 +38,9 @@ internal fun AppDialog(
         Column(modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-            Box(Modifier.weight(1f, fill = false)) { text() }
+            Box(Modifier.weight(1f, fill = false)) {
+                ProvideTextStyle(MaterialTheme.typography.bodyMedium, content = text)
+            }
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 itemVerticalAlignment = Alignment.CenterVertically) {
                 dismissButton?.invoke()

@@ -30,6 +30,7 @@
     <string name="j_refs">引用记录</string>
     <string name="j_backlinks">引用此记录</string>
     <string name="j_parent">上级记录</string>
+    <string name="j_subtopic">子议题</string>
     <string name="j_edit_confirm">确认修改这条记录？</string>
     <string name="j_welcome">把日常对话整理成可以找回的记忆。</string>
     <string name="j_privacy">请征得对话参与者同意后再录音。语音识别在本机完成，助手会将相关文字发送至你选择的模型服务。</string>

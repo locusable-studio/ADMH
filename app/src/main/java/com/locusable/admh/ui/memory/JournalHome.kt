@@ -3,7 +3,6 @@ package com.locusable.admh.ui.memory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
@@ -25,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import com.locusable.admh.domain.memory.DailySummary
 import com.locusable.admh.ui.assistant.ConversationMessageText
@@ -162,6 +162,8 @@ private data class Snapshot(
     val raw: List<MemorySegment>, val messages: List<JournalMessage>, val summary: DailySummary?,
     val outgoing: Map<String,String>, val incoming: Map<String,String>,
     val origins: Map<String,List<Pair<String,String>>>,
+    val parentTitle: String? = null,
+    val sourceCount: Int = 0,
     val markdown: PreparedMarkdown? = null,
 )
 
@@ -198,6 +200,10 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 val pages = JournalStore.pages(db)
                 val selected = if (type == "block")
                     JournalStore.blocks(db,id=id).firstOrNull() else null
+                val parentTitle = selected?.parent?.let { parent ->
+                    JournalStore.blocks(db, id = parent).firstOrNull()?.title?.displayJournalText()
+                }
+                val sourceCount = selected?.let { JournalStore.sourceIds(db, it.id).size } ?: 0
                 val blocks = when (type) {
                     "journal","summary" -> JournalStore.blocks(db,day.start,day.end,ascending=true,limit=Int.MAX_VALUE)
                     "block" -> JournalStore.blocks(db,descendantOf=id,ascending=true,limit=Int.MAX_VALUE)
@@ -206,7 +212,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     else -> emptyList()
                 }
                 val raw = when (type) {
-                    "block","sources" -> JournalStore.sources(db,id).asReversed()
+                    "sources" -> JournalStore.sources(db,id).asReversed()
                     "raw" -> {
                         val noiseFilter = if (showLowInfo) "" else " AND low_info=0"
                         val args = arrayOf(day.start.toString(), day.end.toString(), q, (rawLimit+1).toString())
@@ -232,13 +238,13 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 } else null
                 val outgoing = if (type == "block") JournalStore.related(db,id,false) else emptyMap()
                 val incoming = if (type=="block") JournalStore.related(db,id,true) else emptyMap()
-                val origins = if (type=="block") emptyMap() else raw.associate { segment ->
+                val origins = raw.associate { segment ->
                     segment.id to db.rawQuery("""SELECT b.id,b.title FROM block_source s JOIN block b ON b.id=s.block_id
                         WHERE s.memory_id=? ORDER BY b.occurred_at""",arrayOf(segment.id)).use { c ->
                         buildList { while (c.moveToNext()) add(c.getString(0) to c.getString(1)) }
                     }
                 }
-                Snapshot(pages,blocks,selected,raw,messages,summary,outgoing,incoming,origins)
+                Snapshot(pages,blocks,selected,raw,messages,summary,outgoing,incoming,origins,parentTitle,sourceCount)
             }
             val content = when (type) {
                 "summary" -> rows.summary?.markdown()
@@ -262,15 +268,23 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
     val title = when(type) {
         "message" -> R.string.j_message
         "journal" -> R.string.j_journal
-        "pages","page" -> R.string.j_pages
         "block" -> R.string.j_detail
+        "pages","page" -> R.string.j_pages
         "raw","sources" -> R.string.j_raw
         "summary" -> R.string.memory_daily_summary
         else -> R.string.j_search
     }
     Column(Modifier.fillMaxSize().padding(padding)) {
-        if (type == "journal" || type == "pages" || type == "raw") JournalHeader(title, capture, go)
-        else SettingsPageTitle(appText(title))
+        when (type) {
+            "journal", "pages", "raw" -> JournalHeader(title, capture, go)
+            "block", "page", "summary" -> {
+                val count = data?.sourceCount ?: 0
+                SettingsPageTitle(appText(title), secondary = true, actions = if (count > 0) ({
+                    JournalSourcesAction(count) { go("sources/$id") }
+                }) else null)
+            }
+            else -> SettingsPageTitle(appText(title))
+        }
         if (type == "search" || type == "raw") {
             val hint = appText(if (type == "raw") R.string.j_raw_filter else R.string.j_search_hint)
             val focus = LocalFocusManager.current
@@ -416,8 +430,9 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                             if (matches.isNotEmpty() && type=="search") item { Caption(appText(R.string.j_pages)) }
                             items(matches,key={ it.id }) { p ->
                                 val alias = p.aliases.firstOrNull { term.isNotEmpty() && it.contains(term, true) }
-                                ContentRow(p.name, summary = alias?.let { appText(R.string.j_page_aliases, it) } ?: p.description,
-                                    footer = appText(R.string.j_count, p.count)) { go("page/" + p.id) }
+                                PageRow(p.name, p.count, alias?.let { appText(R.string.j_page_aliases, it) } ?: p.description) {
+                                    go("page/" + p.id)
+                                }
                             }
                             if (blocks.isNotEmpty()) item { Caption(appText(R.string.j_journal)) }
                             if (type == "search" && emptySearch)
@@ -425,40 +440,39 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                         }
                     }
                     "page" -> if (page!=null) item {
-                        Text(page.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.headlineLarge)
+                        Text(page.name, Modifier.padding(top = 8.dp).semantics { heading() },
+                            style = MaterialTheme.typography.headlineSmall)
                         if (page.aliases.isNotEmpty()) {
                             val separator = if (AppLanguage.locale().language == "zh") "、" else ", "
                             Text(appText(R.string.j_page_aliases, page.aliases.joinToString(separator)),
                                 Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (page.description.isNotBlank()) Text(page.description,Modifier.padding(vertical=8.dp),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (page.description.isNotBlank()) Text(page.description, Modifier.padding(top = 12.dp),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         Caption(appText(R.string.j_count, page.count))
                     } else item { AppEmptyState(appText(R.string.j_empty_page), R.drawable.ic_files) }
-                    "block" -> if (current!=null) item {
-                        current.parent?.let { parent ->
-                            AppPill(appText(R.string.j_parent)) { go("block/$parent") }
-                        }
-                        JournalRow(JournalItem(current, children = blocks.count { it.parent == id }), data.pages, go,
-                            detail = true, collapsed = current.id in collapsed, onToggle = { toggle(current.id) })
-                    }
                 }
                 if(type=="block" && current!=null) {
+                    val linkedPages = data.pages.filter { it.id in current.pages }
+                    item(key = "entry/$id") {
+                        JournalDetail(current, data.parentTitle, linkedPages, go)
+                    }
+                    val topics = blocks.count { it.parent == id }
+                    if (topics > 0) item(key = "topics/$id") {
+                        JournalTopicsHeading(topics, current.id in collapsed) { toggle(current.id) }
+                    }
                     items(visible, key = { it.block.id }) { child ->
-                        JournalRow(child, data.pages, go, collapsed = child.block.id in collapsed,
+                        JournalRow(child, go, collapsed = child.block.id in collapsed,
                             onToggle = { toggle(child.block.id) })
                     }
-                    item {
-                        PagePills(current,data.pages,go)
-                        for ((label,links) in listOf(R.string.j_refs to data.outgoing,R.string.j_backlinks to data.incoming)) {
-                            if (links.isNotEmpty()) Caption(appText(label))
-                            links.forEach { (key,name) ->
-                                ContentRow(name.displayJournalText()) { go("block/$key") }
-                            }
-                        }
-                        if (data.raw.isNotEmpty()) ContentRow(appText(R.string.j_raw),
-                            summary = data.raw.first().text, footer = appText(R.string.j_transcript_count, data.raw.size)) {
-                            go("sources/" + current.id)
+                    if (linkedPages.isNotEmpty()) item(key = "links/$id") {
+                        PagePills(linkedPages, go)
+                    }
+                    for ((label, links) in listOf(R.string.j_refs to data.outgoing, R.string.j_backlinks to data.incoming)) {
+                        if (links.isNotEmpty()) item { Caption(appText(label)) }
+                        items(links.entries.toList(), key = { "ref/$label/${it.key}" }) { (key, name) ->
+                            JournalReference(name.displayJournalText()) { go("block/$key") }
                         }
                     }
                 }
@@ -479,9 +493,9 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                         }
                         ContentRow(block.title.displayJournalText(),
                             time = if (type == "summary") formatClock(block.at) else formatDayTime(block.at, dot = true),
-                            summary = detail) { go("block/" + block.id) }
+                            summary = detail, subtopic = block.parent != null) { go("block/" + block.id) }
                     } else {
-                        JournalRow(entry, data.pages, go, collapsed = block.id in collapsed,
+                        JournalRow(entry, go, collapsed = block.id in collapsed,
                             onToggle = { toggle(block.id) })
                     }
                 }
@@ -489,7 +503,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     item { Caption(appText(R.string.j_chat)) }
                     items(data.messages.take(chatLimit), key = { "message/" + it.id }) { message ->
                         val preview = remember(message, query) { previewText(message.text, query, markdown = !message.user) }
-                        ContentRow(preview, time = formatDayTime(message.at, dot = true)) { go("message/" + message.id) }
+                        MessageResult(preview, message.user, formatDayTime(message.at, dot = true)) { go("message/" + message.id) }
                     }
                 }
                 if(type=="search" && data.raw.isNotEmpty()) item { Caption(appText(R.string.j_raw)) }
@@ -502,18 +516,26 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     Column(Modifier.fillMaxWidth().then(link).padding(vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         val isSelf = segment.speakerIsSelf && segment.speaker.status == "matched"
-                        val time = if (type == "raw" || type == "sources") formatClock(segment.startedAt) else formatDayTime(segment.startedAt)
+                        val time = if (type == "search") formatDayTime(segment.startedAt, dot = true) else formatClock(segment.startedAt)
                         val caption = if (isSelf) time + "  " + appText(R.string.speaker_me) else time
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            JournalMeta(if (type == "raw" && isLowInformationTranscript(segment.text))
-                                caption + "  ·  " + appText(R.string.j_low_info_tag) else caption, Modifier.weight(1f))
+                            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically) {
+                                JournalMeta(caption)
+                                if (type == "raw" && isLowInformationTranscript(segment.text)) {
+                                    JournalMeta(appText(R.string.j_low_info_tag))
+                                }
+                                if (showTags) segment.audioTags?.let { AudioTagLabels(it) }
+                            }
                             if (singleLink) Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        AudioTaggedTranscript(com.locusable.admh.ui.components.searchHighlight(segment.text),segment.audioTags.takeIf { showTags })
+                        Text(searchHighlight(segment.text), style = MaterialTheme.typography.bodyMedium)
                         if (links.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             links.forEach { (key, name) ->
-                                AppPill(name.displayJournalText()) { go("block/$key") }
+                                if (type != "sources" || key != id) {
+                                    AppPill(name.displayJournalText()) { go("block/$key") }
+                                }
                             }
                         }
                     }

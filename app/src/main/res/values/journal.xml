@@ -30,6 +30,7 @@
     <string name="j_refs">Reference entries</string>
     <string name="j_backlinks">Referenced by</string>
     <string name="j_parent">Parent entry</string>
+    <string name="j_subtopic">Subtopic</string>
     <string name="j_edit_confirm">Apply this edit?</string>
     <string name="j_welcome">Turn daily conversations into searchable memories.</string>
     <string name="j_privacy">Get consent before recording. Transcription runs locally. The assistant sends relevant text to your chosen model service.</string>

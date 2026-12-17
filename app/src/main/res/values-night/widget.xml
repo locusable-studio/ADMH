@@ -1,7 +1,8 @@
 <resources>
     <color name="widget_surface">#1D242D</color>
-    <color name="widget_row_surface">#222A34</color>
     <color name="widget_foreground">#E7EDF5</color>
     <color name="widget_secondary">#B5C1D1</color>
     <color name="widget_accent">#9CCAFF</color>
+    <color name="widget_icon_surface">#183F6D</color>
+    <color name="widget_feedback">#299CCAFF</color>
 </resources>

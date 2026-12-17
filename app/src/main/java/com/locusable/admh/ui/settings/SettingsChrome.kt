@@ -39,17 +39,22 @@ private val groupInset = 16.dp
 internal fun settingsItemShape(): Shape = if (LocalInSettingsGroup.current) AppShapes.control else AppShapes.container
 
 @Composable
-internal fun SettingsGroup(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier.semantics { heading() }, style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+internal fun SettingsGroup(
+    title: String? = null, shape: Shape = AppShapes.floating, content: @Composable ColumnScope.() -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
         if (title != null) {
-            Text(title, Modifier.padding(start = groupInset, end = groupInset, top = 6.dp, bottom = 6.dp)
-                .semantics { heading() },
-                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                color = colors.onSurfaceVariant)
+            SettingsLabel(title, Modifier.padding(horizontal = groupInset, vertical = 6.dp))
         }
         CompositionLocalProvider(LocalInSettingsGroup provides true, LocalContentColor provides colors.onSurface) {
-            Column(Modifier.fillMaxWidth().clip(AppShapes.floating).background(settingsContainerColor()), content = content)
+            Column(Modifier.fillMaxWidth().clip(shape).background(settingsContainerColor()), content = content)
         }
     }
 }
@@ -101,7 +106,8 @@ private fun SettingsRowContent(
             Icon(painterResource(icon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = titleColor)
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = titleColor,
+                fontWeight = if (hasSubtitle) FontWeight.Medium else FontWeight.Normal)
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

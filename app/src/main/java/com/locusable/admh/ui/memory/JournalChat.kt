@@ -416,21 +416,27 @@ internal fun ChatMessage(
                 Text(message.text, Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
                     style = MaterialTheme.typography.bodyLarge)
             }
-            JournalMeta(time, Modifier.padding(top = 3.dp, end = 4.dp))
+            MessageTime(time, Modifier.padding(top = 3.dp, end = 4.dp))
         }
     } else {
         Column(Modifier.fillMaxWidth()) {
             if (message.steps.isNotEmpty()) ExecutionDetails(message.steps, expanded, toggle = toggle)
             AnswerBody(message.text, prepared = prepared)
-            JournalMeta(time, Modifier.padding(top = 4.dp))
+            MessageTime(time, Modifier.padding(top = 4.dp))
         }
     }
 }
 
 @Composable
+private fun MessageTime(time: String, modifier: Modifier) {
+    Text(time, modifier, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
 private fun ChatDaySeparator(at: Long) {
     Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-        JournalMeta(formatChatDay(at))
+        Text(formatChatDay(at), Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -446,7 +452,7 @@ internal fun ExecutionDetails(steps: List<String>, expanded: Boolean, running: B
             .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             if (running) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
-            else Icon(painterResource(R.drawable.ic_check), null, Modifier.size(17.dp), tint = colors.primary)
+            else Icon(painterResource(R.drawable.ic_check), null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
             AppSupportingText(if (steps.isEmpty()) appText(R.string.j_working) else appText(R.string.j_process) + " · " + steps.size)
             if (steps.isNotEmpty()) Icon(painterResource(R.drawable.ic_expand),
                 null, Modifier.size(17.dp).rotate(angle), tint = colors.onSurfaceVariant)
@@ -463,7 +469,7 @@ internal fun ExecutionDetails(steps: List<String>, expanded: Boolean, running: B
                                 .background(colors.primary.copy(alpha = .22f)))
                         }
                         Text(label, Modifier.padding(bottom = if (last) 0.dp else 12.dp),
-                            style = MaterialTheme.typography.bodySmall)
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                 }
                 if (!running) Row(verticalAlignment = Alignment.CenterVertically,

@@ -9,6 +9,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.locusable.admh.R
@@ -17,7 +19,6 @@ import com.locusable.admh.speech.ModelState
 import com.locusable.admh.speech.SpeechModelStore
 import com.locusable.admh.ui.components.AppPrimaryButton
 import com.locusable.admh.ui.components.AppShapes
-import com.locusable.admh.ui.components.Caption
 import com.locusable.admh.ui.components.AppSupportingText
 
 @Composable
@@ -49,7 +50,7 @@ internal fun SetupPage(step: Int, permissionsReady: Boolean, navigate: (Int) -> 
     val narrow = compactSettingsWindow()
     SettingsScaffold(onBack = back.takeIf { step > 0 }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            SettingsPageTitle(appText(titles[step]))
+            SettingsPageTitle(appText(titles[step]), secondary = step == 0)
             key(step) {
                 val body = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
                 when (step) {
@@ -66,7 +67,7 @@ internal fun SetupPage(step: Int, permissionsReady: Boolean, navigate: (Int) -> 
                         val speech = remember(context) { SpeechModelStore.get(context) }
                         val state by speech.state.collectAsState()
                         Column(body.padding(vertical = 4.dp)) {
-                            Caption(appText(R.string.j_devices))
+                            SettingsLabel(appText(R.string.j_devices), Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 LocalModelSurface { ModelDownloadCard(speech) }
                                 SpeakerModelCard()
@@ -95,12 +96,12 @@ internal fun SetupPage(step: Int, permissionsReady: Boolean, navigate: (Int) -> 
 @Composable
 private fun WelcomeContent(narrow: Boolean) {
     val colors = MaterialTheme.colorScheme
-    Text(appText(R.string.app_name), Modifier.padding(vertical = 8.dp),
+    Text(appText(R.string.app_name), Modifier.padding(vertical = 8.dp).semantics { heading() },
         style = MaterialTheme.typography.headlineMedium, fontSize = if (narrow) 24.sp else 28.sp)
     Text(appText(R.string.j_welcome), Modifier.padding(bottom = 6.dp),
-        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-    Caption(appText(R.string.j_before))
-    Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp), shape = AppShapes.container,
+        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+    SettingsLabel(appText(R.string.j_before), Modifier.padding(top = 16.dp, bottom = 6.dp))
+    Surface(Modifier.fillMaxWidth(), shape = AppShapes.container,
         color = settingsContainerColor(), contentColor = colors.onSurface) {
         Text(appText(R.string.j_privacy), Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
             style = MaterialTheme.typography.bodyMedium)

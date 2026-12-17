@@ -54,9 +54,7 @@ class AdmhApplication : Application() {
         }
         scope.launch {
             com.locusable.admh.data.memory.JournalStore.changes.debounce(500).collect {
-                com.locusable.admh.widget.WidgetList.entries.forEach { list ->
-                    com.locusable.admh.widget.refreshMemoryWidgets(this@AdmhApplication, list)
-                }
+                com.locusable.admh.widget.refreshJournalWidgets(this@AdmhApplication)
             }
         }
         val connectivity = getSystemService(android.net.ConnectivityManager::class.java)

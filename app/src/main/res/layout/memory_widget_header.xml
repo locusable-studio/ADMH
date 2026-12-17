@@ -1,0 +1,41 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_heading"
+    android:layout_width="match_parent"
+    android:layout_height="48dp"
+    android:background="@drawable/widget_press"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="8dp"
+    android:paddingEnd="10dp">
+
+    <ImageView
+        android:id="@+id/widget_icon"
+        style="@style/WidgetJournalIcon"
+        android:layout_marginEnd="10dp"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:id="@+id/widget_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/j_journal"
+        android:textColor="@color/widget_foreground"
+        android:textSize="17sp"
+        android:textStyle="bold" />
+
+    <TextClock
+        android:id="@+id/widget_date"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:format12Hour="@string/widget_journal_date"
+        android:format24Hour="@string/widget_journal_date"
+        android:gravity="end"
+        android:maxLines="1"
+        android:textColor="@color/widget_secondary"
+        android:textSize="13sp" />
+</LinearLayout>

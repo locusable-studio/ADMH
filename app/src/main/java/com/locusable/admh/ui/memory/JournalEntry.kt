@@ -60,8 +60,9 @@ private fun Modifier.topicBranch(entry: JournalItem, collapsed: Boolean): Modifi
     val color = MaterialTheme.colorScheme.primary
     val line = color.copy(alpha = .22f)
     val dot = color.copy(alpha = .76f)
-    val maxDepth = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 370 ||
-        androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) 3 else 6
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+    val maxDepth = if (windowWidth <= with(density) { 370.dp.roundToPx() } || density.fontScale > 1.2f) 3 else 6
     val level = entry.depth.coerceAtMost(maxDepth)
     return drawBehind {
         fun x(depth: Int): Float {
@@ -81,43 +82,82 @@ private fun Modifier.topicBranch(entry: JournalItem, collapsed: Boolean): Modifi
     }.padding(start = (23 + (level - 1) * 18).dp)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private fun JournalBlock.costLabel(): String {
+    if (kind != "ledger") return ""
+    val amount = value.toBigDecimalOrNull()
+    val sign = if (amount?.signum() == -1) R.string.j_spent else R.string.j_received
+    return "    " + appText(sign) + (if (unit == "CNY") "¥" else unit + " ") +
+        (amount?.abs()?.toPlainString() ?: value)
+}
+
 @Composable
-internal fun JournalRow(
-    entry: JournalItem, pages: List<JournalPage>, go: (String) -> Unit,
-    collapsed: Boolean, onToggle: () -> Unit, detail: Boolean = false,
-) {
-    val block = entry.block
-    val root = entry.depth == 0
+private fun EntryTitle(block: JournalBlock, title: AnnotatedString, style: TextStyle, root: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val links = if (detail) pages.filter { it.id in block.pages } else emptyList()
-    val title = linkedText(block.title, links, go)
     var failed by remember(block.id) { mutableStateOf(false) }
     val palette = MaterialTheme.colorScheme
     val task = block.kind == "todo"
+    Row(Modifier.fillMaxWidth().heightIn(min = if (root) 36.dp else 48.dp),
+        verticalAlignment = if (root) Alignment.CenterVertically else Alignment.Top) {
+        if (task) Checkbox(
+            checked = block.done,
+            onCheckedChange = {
+                scope.launch {
+                    failed = false
+                    try { JournalStore.complete(context, block) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { failed = true }
+                }
+            },
+            modifier = Modifier.size(48.dp).semantics {
+                contentDescription = appText(if (block.done) R.string.j_completed else R.string.j_todo)
+            },
+        )
+        Text(title, style = style,
+            modifier = Modifier.weight(1f).padding(vertical = if (root) 5.dp else 12.dp)
+                .then(if (root) Modifier.semantics { heading() } else Modifier),
+            color = when {
+                task && block.done -> palette.onSurfaceVariant
+                task -> palette.primary
+                else -> palette.onSurface
+            },
+            textDecoration = if (task && block.done) TextDecoration.LineThrough else null)
+    }
+    if (failed) Text(appText(R.string.save_failed), color = palette.error)
+}
+
+@Composable
+private fun TopicToggle(folded: Boolean, root: Boolean, onToggle: () -> Unit) {
+    val palette = MaterialTheme.colorScheme
+    val angle by animateFloatAsState(if (folded) 0f else 180f, tween(180), label = "journalChevron")
+    val state = appText(if (folded) R.string.j_collapsed else R.string.j_expanded)
+    IconButton(onToggle, Modifier.size(48.dp).semantics { stateDescription = state }) {
+        val icon = if (root) Modifier.size(32.dp).background(palette.surfaceContainerLow, CircleShape).padding(6.dp)
+            else Modifier.size(17.dp)
+        Icon(painterResource(R.drawable.ic_expand), appText(R.string.j_open), icon.rotate(angle),
+            tint = if (root) palette.primary else palette.onSurfaceVariant)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun JournalRow(
+    entry: JournalItem, go: (String) -> Unit, collapsed: Boolean, onToggle: () -> Unit,
+) {
+    val block = entry.block
+    val root = entry.depth == 0
+    val palette = MaterialTheme.colorScheme
     val folded = entry.expandable && collapsed
-    val open = { go("block/" + block.id) }
-    val openDetail = if (detail) Modifier else Modifier.rowClick(onClick = open)
-    val titleStyle = MaterialTheme.typography.titleMedium.copy(
-        fontSize = if (root) 17.sp else 15.sp,
-        lineHeight = if (root) 25.sp else 24.sp,
-        fontWeight = if (root) FontWeight.SemiBold else FontWeight.Medium,
-    )
-    val spacing = if (root) Modifier.padding(top = if (detail) 8.dp else 26.dp)
+    val titleStyle = if (root) MaterialTheme.typography.titleLarge
+        else MaterialTheme.typography.titleSmall.copy(lineHeight = 24.sp, fontWeight = FontWeight.Medium)
+    val spacing = if (root) Modifier.padding(top = 26.dp)
         else Modifier.topicBranch(entry, folded).animateContentSize(tween(180))
-    Column(Modifier.fillMaxWidth().then(spacing).then(openDetail)) {
+    Column(Modifier.fillMaxWidth().then(spacing).rowClick { go("block/" + block.id) }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = if (root) Alignment.CenterVertically else Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 if (root) {
-                    val cost = if (block.kind == "ledger") {
-                        val amount = block.value.toBigDecimalOrNull()
-                        val sign = if (amount?.signum() == -1) R.string.j_spent else R.string.j_received
-                        "    " + appText(sign) + (if (block.unit == "CNY") "¥" else block.unit + " ") +
-                            (amount?.abs()?.toPlainString() ?: block.value)
-                    } else ""
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text((if (detail) formatDayTime(block.at, dot = true) else formatClock(block.at)) + cost,
+                        Text(formatClock(block.at) + block.costLabel(),
                             style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 20.sp,
                             color = palette.onSurfaceVariant)
                         if (entry.children > 0) {
@@ -127,67 +167,102 @@ internal fun JournalRow(
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().heightIn(min = if (root) 36.dp else 48.dp),
-                    verticalAlignment = if (root) Alignment.CenterVertically else Alignment.Top) {
-                    if (task) Checkbox(
-                        checked = block.done,
-                        onCheckedChange = {
-                            scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                                try { JournalStore.complete(context, block) }
-                                catch (e: CancellationException) { throw e }
-                                catch (_: Exception) { failed = true }
-                            }
-                        },
-                        modifier = Modifier.size(48.dp).semantics {
-                            contentDescription = appText(if (block.done) R.string.j_completed else R.string.j_todo)
-                        },
-                    )
-                    Text(title, style = titleStyle,
-                        modifier = Modifier.weight(1f).padding(vertical = if (root) 5.dp else 12.dp)
-                            .then(if (root) Modifier.semantics { heading() } else Modifier),
-                        color = when {
-                            task && block.done -> palette.onSurfaceVariant
-                            task -> palette.primary
-                            else -> palette.onSurface
-                        },
-                        textDecoration = if (task && block.done) TextDecoration.LineThrough else null)
-                }
+                EntryTitle(block, searchHighlight(block.title.displayJournalText()), titleStyle, root)
             }
-            if (entry.expandable) {
-                val angle by animateFloatAsState(if (folded) 0f else 180f, tween(180), label = "journalChevron")
-                val state = appText(if (folded) R.string.j_collapsed else R.string.j_expanded)
-                IconButton(onToggle, Modifier.size(48.dp).semantics { stateDescription = state }) {
-                    val icon = if (root) Modifier.size(32.dp).background(palette.surfaceContainerLow, CircleShape).padding(6.dp)
-                        else Modifier.size(17.dp)
-                    Icon(painterResource(R.drawable.ic_expand), appText(R.string.j_open), icon.rotate(angle),
-                        tint = if (root) palette.primary else palette.onSurfaceVariant)
-                }
-            }
+            if (entry.expandable) TopicToggle(folded, root, onToggle)
         }
-        if (failed) Text(appText(R.string.save_failed), color = palette.error)
         if (root || !folded) {
-            val inset = if (task) 48.dp else 0.dp
-            if (block.value.isNotEmpty() && (detail || !root) && block.kind != "ledger")
+            val inset = if (block.kind == "todo") 48.dp else 0.dp
+            if (block.value.isNotEmpty() && !root && block.kind != "ledger")
                 Text((block.value + " " + block.unit).trim(), Modifier.padding(start = inset),
                     style = MaterialTheme.typography.bodyMedium, color = palette.primary)
             if (block.body.isNotBlank()) {
-                Text(linkedText(block.body, links, go),
+                Text(searchHighlight(block.body.displayJournalText()),
                     Modifier.fillMaxWidth().padding(start = inset, bottom = if (root) 0.dp else 7.dp),
                     style = MaterialTheme.typography.bodyMedium, fontSize = 14.sp, lineHeight = 23.sp,
                     color = palette.onSurfaceVariant,
-                    maxLines = if (root && !detail) 3 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+                    maxLines = if (root) 3 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
             }
             if (root && entry.expandable && !folded) Spacer(Modifier.height(8.dp))
         }
     }
 }
 
+@Composable
+internal fun JournalSourcesAction(sourceCount: Int, openSources: () -> Unit) {
+    TextButton(openSources, Modifier.semantics {
+        stateDescription = appText(R.string.j_transcript_count, sourceCount)
+    }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+        Icon(painterResource(R.drawable.ic_text_quote), null, Modifier.size(17.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(appText(R.string.j_raw), Modifier.weight(1f, fill = false),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.width(5.dp))
+        Text(sourceCount.toString(), style = MaterialTheme.typography.labelMedium)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PagePills(block: JournalBlock, pages:List<JournalPage>,go:(String)->Unit) {
-    if (block.pages.isEmpty()) return
+internal fun JournalDetail(
+    block: JournalBlock, parentTitle: String?, links: List<JournalPage>, go: (String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val inset = if (block.kind == "todo") 48.dp else 0.dp
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        EntryTitle(block, linkedText(block.title, links, go), MaterialTheme.typography.headlineSmall, root = true)
+        FlowRow(Modifier.fillMaxWidth().padding(start = inset).heightIn(min = 48.dp).wrapContentHeight(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            JournalMeta(formatDayTime(block.at, dot = true) + block.costLabel(), Modifier.align(Alignment.CenterVertically))
+            if (block.parent != null && parentTitle != null) {
+                Row(Modifier.align(Alignment.CenterVertically)
+                    .rowClick(label = appText(R.string.j_parent)) { go("block/" + block.parent) }
+                    .heightIn(min = 48.dp).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(painterResource(R.drawable.ic_corner_down_right), null, Modifier.size(15.dp).rotate(180f),
+                        tint = colors.primary)
+                    Text(parentTitle, color = colors.primary, style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        if (block.value.isNotEmpty() && block.kind != "ledger") {
+            Text((block.value + " " + block.unit).trim(), Modifier.padding(start = inset, top = 8.dp),
+                style = MaterialTheme.typography.titleMedium, color = colors.primary)
+        }
+        if (block.body.isNotBlank()) {
+            Text(linkedText(block.body, links, go),
+                Modifier.fillMaxWidth().padding(start = inset, top = 2.dp),
+                style = MaterialTheme.typography.bodyMedium, lineHeight = 25.sp, color = colors.onSurface)
+        }
+    }
+}
+
+@Composable
+internal fun JournalTopicsHeading(count: Int, folded: Boolean, onToggle: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(androidx.compose.ui.res.pluralStringResource(R.plurals.j_topics, count, count),
+            Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        TopicToggle(folded, root = true, onToggle)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PagePills(pages: List<JournalPage>, go: (String) -> Unit) {
     Caption(appText(R.string.j_links))
-    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        for (page in pages.filter { it.id in block.pages }) AppPill(page.name) { go("page/" + page.id) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (page in pages) AppPill(page.name) { go("page/" + page.id) }
+    }
+}
+
+@Composable
+internal fun JournalReference(title: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().rowClick(onClick = onClick).heightIn(min = 48.dp).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(searchHighlight(title), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -1,23 +1,16 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@drawable/widget_panel"
-    android:paddingHorizontal="12dp"
-    android:paddingVertical="17dp">
+    style="@style/WidgetPanel">
 
-    <LinearLayout android:layout_width="match_parent" android:layout_height="48dp"
-        android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="8dp">
-        <ImageView
-            style="@style/WidgetHeadingIcon"
-            android:src="@drawable/ic_mic"
-            android:importantForAccessibility="no" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginStart="8dp" android:text="@string/widget_journal"
-            android:textColor="@color/widget_foreground" android:textSize="16sp" android:textStyle="bold" />
+    <include layout="@layout/memory_widget_header" />
+
+    <LinearLayout style="@style/WidgetJournalEntry">
+        <TextView style="@style/WidgetJournalTime" android:text="@string/widget_journal_sample_time_one" />
+        <TextView style="@style/WidgetJournalTitle" android:text="@string/widget_journal_sample_one" />
     </LinearLayout>
-
-    <TextView style="@style/WidgetPreviewRow" android:text="@string/widget_journal_sample_one" />
-    <TextView style="@style/WidgetPreviewRow" android:text="@string/widget_journal_sample_two" />
+    <LinearLayout style="@style/WidgetJournalEntry">
+        <TextView style="@style/WidgetJournalTime" android:text="@string/widget_journal_sample_time_two" />
+        <TextView style="@style/WidgetJournalTitle" android:text="@string/widget_journal_sample_two" />
+    </LinearLayout>
 </LinearLayout>

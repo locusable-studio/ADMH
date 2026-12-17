@@ -1,12 +1,19 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="240dp" android:height="148dp" android:viewportWidth="240" android:viewportHeight="148">
+    android:width="192dp" android:height="118dp" android:viewportWidth="240" android:viewportHeight="148">
     <path android:fillColor="@color/widget_surface"
         android:pathData="M24,0H216Q240,0 240,24V124Q240,148 216,148H24Q0,148 0,124V24Q0,0 24,0Z" />
-    <group android:translateX="18" android:translateY="18">
-        <path android:fillColor="@color/widget_accent" android:pathData="M12,14a3,3 0,0 0,3 -3V5a3,3 0,0 0,-6 0v6a3,3 0,0 0,3 3z M17,11a5,5 0,0 1,-10 0H5a7,7 0,0 0,6 6.92V21h2v-3.08A7,7 0,0 0,19 11z" />
+    <path android:fillColor="@color/widget_icon_surface"
+        android:pathData="M16 28a17 17 0 1 1 34 0a17 17 0 1 1 -34 0" />
+    <group android:translateX="23" android:translateY="18" android:scaleX=".83" android:scaleY=".83">
+        <!-- Lucide, ISC and MIT licenses in third_party/lucide/LICENSE -->
+        <path android:strokeColor="@color/widget_accent" android:strokeWidth="1.8"
+            android:strokeLineJoin="round" android:strokeLineCap="round"
+            android:pathData="M2 6h4 M2 10h4 M2 14h4 M2 18h4 M6,2h12q2,0 2,2v16q0,2 -2,2h-12q-2,0 -2,-2v-16q0,-2 2,-2z M9.5 8h5 M9.5 12H16 M9.5 16H14"/>
     </group>
-    <path android:fillColor="@color/widget_foreground" android:pathData="M52,26H108V34H52Z" />
-    <path android:fillColor="@color/widget_row_surface"
-        android:pathData="M24,56H216Q228,56 228,68V78Q228,90 216,90H24Q12,90 12,78V68Q12,56 24,56Z M24,98H216Q228,98 228,110V120Q228,132 216,132H24Q12,132 12,120V110Q12,98 24,98Z" />
-    <path android:fillColor="@color/widget_secondary" android:pathData="M24,70H160V76H24Z M24,112H138V118H24Z" />
+    <path android:strokeColor="@color/widget_foreground" android:strokeWidth="9" android:strokeLineCap="round"
+        android:pathData="M65 28h36 M68 74h94 M68 118h130" />
+    <path android:strokeColor="@color/widget_secondary" android:strokeWidth="6" android:strokeLineCap="round"
+        android:pathData="M165 28h54" />
+    <path android:strokeColor="@color/widget_accent" android:strokeWidth="6" android:strokeLineCap="round"
+        android:pathData="M21 74h24 M21 118h24" />
 </vector>
