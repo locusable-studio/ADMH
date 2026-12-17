@@ -38,6 +38,7 @@ import com.locusable.admh.ui.memory.JournalApp
 import com.locusable.admh.ui.memory.JournalChatModel
 import com.locusable.admh.ui.memory.JournalItem
 import com.locusable.admh.ui.memory.JournalRow
+import com.locusable.admh.ui.memory.TranscriptRow
 import com.locusable.admh.ui.theme.AdmhTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.*
@@ -466,8 +467,8 @@ class JournalScreenTest {
         waitFor(appText(R.string.j_detail))
         snap("block")
         tap(R.string.j_raw)
-        waitFor("09:30  " + appText(R.string.speaker_me)).assertIsDisplayed()
-        waitFor("09:31").assertIsDisplayed()
+        waitFor("09:30:00  " + appText(R.string.speaker_me)).assertIsDisplayed()
+        waitFor("09:31:00").assertIsDisplayed()
         ui.onNodeWithText("今天午饭我付了，六十八。").assertDoesNotExist()
         snap("related-raw")
         back()
@@ -603,6 +604,57 @@ class JournalScreenTest {
         ui.onNode(hasSetTextAction()).assertDoesNotExist()
         ui.onNodeWithText("关联").assertDoesNotExist()
         ui.onNodeWithText("手动添加").assertDoesNotExist()
+    }
+
+    @Test fun transcriptMarksOnlyConfirmedSelfAndKeepsEachLinkTargetIndependent() {
+        val at = java.time.LocalDate.now().atTime(10, 35, 7).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val self = MemorySegment("a", "s", at, at + 1000, "确认排期",
+            speaker = com.locusable.admh.speaker.SpeakerMatch(status = "matched"), speakerIsSelf = true)
+        val unknown = self.copy(id = "b", startedAt = at - 5000, text = "再看一版",
+            speaker = self.speaker.copy(status = "overlap"))
+        val opened = mutableListOf<String>()
+        ui.setContent { AdmhTheme {
+            Column {
+                TranscriptRow(self, listOf("meeting" to "项目周会"), showTags = false,
+                    includeDate = false, markLowInfo = false, sourceBlock = null) { opened.add(it) }
+                TranscriptRow(unknown, listOf("meeting" to "项目周会", "plan" to "排期"),
+                    showTags = false, includeDate = false, markLowInfo = false, sourceBlock = "meeting") { opened.add(it) }
+            }
+        } }
+        val me = appText(R.string.speaker_me)
+        val right = ui.onNodeWithText("确认排期", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val left = ui.onNodeWithText("再看一版", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        Assert.assertTrue(right.left > left.right)
+        ui.onNodeWithText("确认排期").assertTextContains("10:35:07  $me").performClick()
+        ui.onNodeWithText("10:35:02").assertIsDisplayed()
+        ui.onNodeWithText("10:35:02  $me").assertDoesNotExist()
+        ui.onNodeWithText("再看一版").assertHasNoClickAction()
+        ui.onNodeWithText("项目周会").assertDoesNotExist()
+        ui.onNodeWithText("排期").performClick()
+        ui.runOnIdle { Assert.assertEquals(listOf("block/meeting", "block/plan"), opened) }
+    }
+
+    @Test fun transcriptBubblesKeepShortTextCompactAndLongTextOnItsOwnSide() {
+        val short = MemorySegment("a", "s", 0, 1000, "收到",
+            speaker = com.locusable.admh.speaker.SpeakerMatch(status = "matched"), speakerIsSelf = true)
+        val long = short.copy(id = "b", text = "确定方案以后再把完整的原型发给项目组，一起确认下周的上线计划。")
+        val unconfirmed = short.copy(id = "c", text = "明白", speakerIsSelf = false)
+        ui.setContent { AdmhTheme {
+            Column(Modifier.width(280.dp).testTag("transcriptList")) {
+                for (segment in listOf(short, long, unconfirmed)) {
+                    TranscriptRow(segment, emptyList(), showTags = true,
+                        includeDate = true, markLowInfo = false, sourceBlock = null) {}
+                }
+            }
+        } }
+        val list = ui.onNodeWithTag("transcriptList").getUnclippedBoundsInRoot()
+        val first = ui.onNodeWithText(short.text).getUnclippedBoundsInRoot()
+        val second = ui.onNodeWithText(long.text).getUnclippedBoundsInRoot()
+        val third = ui.onNodeWithText(unconfirmed.text).getUnclippedBoundsInRoot()
+        Assert.assertEquals(first.right, second.right)
+        Assert.assertTrue(first.left > second.left && second.left > third.left)
+        Assert.assertTrue(second.right < list.right && third.left > list.left)
+        Assert.assertTrue(first.bottom < second.top && second.bottom < third.top)
     }
 
     @Test fun transcriptTagsStayWithTimeAndOutOfTheOriginalText() {

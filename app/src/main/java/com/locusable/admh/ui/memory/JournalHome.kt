@@ -42,7 +42,6 @@ import com.locusable.admh.data.settings.rememberFilterLowInformation
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemorySegment
-import com.locusable.admh.domain.text.isLowInformationTranscript
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.components.*
 import com.locusable.admh.ui.settings.*
@@ -167,7 +166,6 @@ private data class Snapshot(
     val markdown: PreparedMarkdown? = null,
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, padding: PaddingValues, capture: (Boolean) -> Unit,
     go: (String) -> Unit, listReselected: Flow<Unit>, tabSnapshots: MutableMap<String, TabSnapshot>) {
@@ -507,38 +505,11 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     }
                 }
                 if(type=="search" && data.raw.isNotEmpty()) item { Caption(appText(R.string.j_raw)) }
-                if(type!="block") items(if (type=="sources") data.raw else data.raw.take(rawLimit), key = { "raw/" + it.id }) { segment ->
-                    val links = data.origins[segment.id].orEmpty()
-                    val singleLink = links.size == 1 && type != "sources"
-                    val link = if (!singleLink) Modifier else Modifier.rowClick(label = appText(R.string.j_open_entry)) {
-                        go("block/" + links.single().first)
-                    }
-                    Column(Modifier.fillMaxWidth().then(link).padding(vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        val isSelf = segment.speakerIsSelf && segment.speaker.status == "matched"
-                        val time = if (type == "search") formatDayTime(segment.startedAt, dot = true) else formatClock(segment.startedAt)
-                        val caption = if (isSelf) time + "  " + appText(R.string.speaker_me) else time
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                itemVerticalAlignment = Alignment.CenterVertically) {
-                                JournalMeta(caption)
-                                if (type == "raw" && isLowInformationTranscript(segment.text)) {
-                                    JournalMeta(appText(R.string.j_low_info_tag))
-                                }
-                                if (showTags) segment.audioTags?.let { AudioTagLabels(it) }
-                            }
-                            if (singleLink) Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text(searchHighlight(segment.text), style = MaterialTheme.typography.bodyMedium)
-                        if (links.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            links.forEach { (key, name) ->
-                                if (type != "sources" || key != id) {
-                                    AppPill(name.displayJournalText()) { go("block/$key") }
-                                }
-                            }
-                        }
-                    }
+                if (type != "block") items(if (type == "sources") data.raw else data.raw.take(rawLimit),
+                    key = { "raw/" + it.id }) { segment ->
+                    TranscriptRow(segment, data.origins[segment.id].orEmpty(), showTags = showTags,
+                        includeDate = type == "search", markLowInfo = type == "raw",
+                        sourceBlock = id.takeIf { type == "sources" }, go = go)
                 }
                 if (type == "message") items(data.messages) { message ->
                     var open by rememberSaveable(message.id) { mutableStateOf(false) }

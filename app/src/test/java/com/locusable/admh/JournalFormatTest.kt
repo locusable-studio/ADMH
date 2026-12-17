@@ -4,6 +4,7 @@ import com.locusable.admh.ui.memory.formatChatDay
 import com.locusable.admh.ui.memory.formatClock
 import com.locusable.admh.ui.memory.formatDateHeading
 import com.locusable.admh.ui.memory.formatDayTime
+import com.locusable.admh.ui.memory.formatTranscriptTime
 import com.locusable.admh.ui.memory.weekdayLabels
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -26,6 +27,13 @@ class JournalFormatTest {
         val today = LocalDate.now(zone)
         val todayAt = today.atTime(10, 2).atZone(zone).toInstant().toEpochMilli()
         assertTrue(formatChatDay(todayAt, zone).startsWith("${today.monthValue}月${today.dayOfMonth}日 周"))
+    }
+
+    @Test fun distinguishTranscriptSegmentsWithinAMinuteWithoutChangingJournalTimes() {
+        assertEquals("10:02:07", formatTranscriptTime(at + 7_500, false, zone))
+        assertEquals("10:02:59", formatTranscriptTime(at + 59_999, false, zone))
+        assertEquals("12月17日 · 10:03:00", formatTranscriptTime(at + 60_000, true, zone))
+        assertEquals("10:02", formatClock(at + 7_500, zone))
     }
 
     @Test fun englishWeekdayLabelsAreNotAmbiguousNarrowLetters() {

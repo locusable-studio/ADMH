@@ -1,6 +1,8 @@
 package com.locusable.admh.ui.memory
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -11,15 +13,20 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.domain.memory.DailySummary
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.text.isLowInformationTranscript
+import com.locusable.admh.ui.components.AppPill
 import com.locusable.admh.ui.components.AppShapes
 import com.locusable.admh.ui.components.LocalSearchQuery
 import com.locusable.admh.ui.components.rowClick
+import com.locusable.admh.ui.components.rowFeedback
 import com.locusable.admh.ui.components.searchHighlight
 
 private val markdownPrefix = Regex("""(?m)^\s{0,3}(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+|\x60{3}\w*)""")
@@ -55,6 +62,73 @@ internal fun JournalProgress(waiting: Boolean) {
 internal fun JournalMeta(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TranscriptRow(
+    segment: MemorySegment, links: List<Pair<String, String>>, showTags: Boolean,
+    includeDate: Boolean, markLowInfo: Boolean, sourceBlock: String?, go: (String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val self = segment.speakerIsSelf && segment.speaker.status == "matched"
+    val side = if (self) Alignment.End else Alignment.Start
+    val shape = if (self) AppShapes.outgoingBubble else AppShapes.incomingBubble
+    val singleLink = links.singleOrNull()?.takeIf { sourceBlock == null }
+    val interaction = remember { MutableInteractionSource() }
+    val action = if (singleLink == null) Modifier else Modifier.clickable(
+        interactionSource = interaction, indication = null,
+        onClickLabel = appText(R.string.j_open_entry), role = Role.Button,
+    ) { go("block/" + singleLink.first) }
+
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = side) {
+        Column(Modifier.fillMaxWidth(.88f).wrapContentWidth(side).widthIn(max = 480.dp).then(action),
+            horizontalAlignment = side, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            TranscriptHeader(formatTranscriptTime(segment.startedAt, includeDate), self, singleLink != null) {
+                if (markLowInfo && isLowInformationTranscript(segment.text)) {
+                    Text(appText(R.string.j_low_info_tag), style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant)
+                }
+                if (showTags) segment.audioTags?.let { AudioTagLabels(it) }
+            }
+            val background = if (self) colors.primaryContainer else colors.surfaceContainerLow
+            Column(Modifier.background(background, shape)
+                .then(if (singleLink != null) Modifier.rowFeedback(interaction, shape) else Modifier)
+                .padding(horizontal = 15.dp, vertical = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(searchHighlight(segment.text), style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading),
+                    color = if (self) colors.onPrimaryContainer else colors.onSurface)
+                if (links.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, side)) {
+                    links.forEach { (key, name) ->
+                        if (key != sourceBlock) AppPill(name.displayJournalText(), containerColor = colors.surface) {
+                            go("block/$key")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TranscriptHeader(time: String, self: Boolean, linked: Boolean, labels: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val side = if (self) Alignment.End else Alignment.Start
+    Row(Modifier.padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(8.dp, side),
+            verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            if (self) labels()
+            Text(if (self) time + "  " + appText(R.string.speaker_me) else time,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                fontWeight = if (self) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (self) colors.primary else colors.onSurfaceVariant)
+            if (!self) labels()
+        }
+        if (linked) Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp),
+            tint = colors.onSurfaceVariant)
+    }
 }
 
 @Composable

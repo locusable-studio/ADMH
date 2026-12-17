@@ -411,7 +411,7 @@ internal fun ChatMessage(
     if (message.user) {
         Column(Modifier.fillMaxWidth().padding(start = 28.dp), horizontalAlignment = Alignment.End) {
             Surface(Modifier.widthIn(max = 320.dp),
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 5.dp, bottomStart = 20.dp),
+                shape = AppShapes.outgoingBubble,
                 color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
                 Text(message.text, Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
                     style = MaterialTheme.typography.bodyLarge)

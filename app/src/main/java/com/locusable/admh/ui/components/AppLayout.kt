@@ -5,6 +5,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -22,9 +23,12 @@ internal fun AppPanel(modifier: Modifier = Modifier, content: @Composable Column
 }
 
 @Composable
-internal fun AppPill(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun AppPill(
+    text: String, enabled: Boolean = true,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow, onClick: () -> Unit,
+) {
     TextButton(onClick = onClick, enabled = enabled, shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        colors = ButtonDefaults.textButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        colors = ButtonDefaults.textButtonColors(containerColor = containerColor,
             contentColor = MaterialTheme.colorScheme.onSurface)) {
         Text(text, style = MaterialTheme.typography.labelLarge)
     }

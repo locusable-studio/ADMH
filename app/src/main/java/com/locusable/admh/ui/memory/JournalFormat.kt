@@ -18,6 +18,12 @@ private fun formatter(pattern: String, locale: Locale = AppLanguage.locale()) =
 internal fun formatClock(at: Long, zone: ZoneId = ZoneId.systemDefault()): String =
     Instant.ofEpochMilli(at).atZone(zone).format(formatter("HH:mm"))
 
+internal fun formatTranscriptTime(at: Long, includeDate: Boolean, zone: ZoneId = ZoneId.systemDefault()): String {
+    val locale = AppLanguage.locale()
+    val pattern = if (includeDate) datePattern(locale, "M月d日 · HH:mm:ss", "MMM d · HH:mm:ss") else "HH:mm:ss"
+    return Instant.ofEpochMilli(at).atZone(zone).format(formatter(pattern, locale))
+}
+
 internal fun formatDayTime(at: Long, dot: Boolean = false, zone: ZoneId = ZoneId.systemDefault()): String {
     val locale = AppLanguage.locale()
     val pattern = datePattern(locale, if (dot) "M月d日 · HH:mm" else "M月d日 HH:mm",
