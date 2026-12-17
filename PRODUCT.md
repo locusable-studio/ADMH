@@ -1,26 +1,46 @@
-# ADMH 产品原则
+# ADMH product principles
 
-ADMH 帮人记住日常生活中发生的事。用户决定什么时候录音，AI 负责从原文中提取事实、整理记录、识别关联，并根据用户想了解的事情呈现结果。用户只看结果，就能获得完整的日常使用体验。
+People should be able to find a decision a week later even if they never took notes. They choose when to record. ADMH turns conversations into journal entries, connects related events, and keeps the original words within reach.
 
-## 同一件事，按需要呈现
+## One decision across four tabs
 
-假设周一和林檎讨论了 ADMH 首页，周三团队决定把日记设为首页。
+On Monday, Nina suggests starting Sunday’s film at 6 PM. On Thursday, the club settles on 7 PM. Thursday’s transcript gives no reason for the change and says nothing about Nina’s involvement.
 
-- **日记**按时间讲清楚当天发生了什么。周三优先展示最终决定，可以回看周一的讨论。
-- **页面**按关联汇集跨天的进展。ADMH 项目页能串起讨论和决定。林檎的页面只收录有依据的参与记录，不能因为她参加过讨论就把周三的决定归给她。
-- **对话**直接回答“首页最后怎么定的”，给出决定和对应原文。问“为什么”时，原文没说就明确说明。
+| Tab | What someone wants to know | What ADMH should show |
+| --- | --- | --- |
+| **Journal** | What happened on Thursday? | The club agreed to start at 7 PM. Keep Monday’s suggestion available as context. |
+| **Transcripts** | What did people actually say? | The timestamped passages from each conversation, so the reader can compare the proposal with the decision. |
+| **Pages** | How did the plan change? | The film club’s page connects both entries. Nina’s page links to her Monday suggestion. Only link her to Thursday’s decision if there is evidence she took part. |
+| **Chat** | What time is the film, and why did it move? | “The club settled on 7 PM on Thursday. The conversation doesn’t say why.” Let the reader check the source. |
 
-三个入口共用同一份记录和来源。借鉴 Logseq 的双向引用，让用户能顺着关系找回上下文。建页、命名、分类和维护链接都交给 AI。
+All four tabs draw on the same records. A correction to the screening time should carry through wherever that entry appears. The transcript should still show what people said.
 
-## 发生冲突时怎么选
+## How to make product decisions
 
-- **少打扰。** 日常整理、摘要和关联自动完成。用户无需逐条确认、补标签或清空待整理列表。AI 暂时不可用时保留原文，恢复后继续处理。
-- **准确优先。** 区分被提到的人、说话人和实际行动者。听到“林檎”和“我来发”不足以认定林檎承诺了发送。能确定的事实照常展示，身份存疑就留空，不强迫用户认领。
-- **关联要帮助回忆。** 优先串起同一件事的变化、决定和后续。孤立提及可以留在原文里，无需为每个名词建页。默认先展示结论，原文和处理过程按需展开。
-- **保留用户决定权。** 录音与隐私由本人控制。记录类型和页面关联由 AI 判断，浏览时不提供编辑表单或分类入口。用户发现错误时可在对话中指出。对话中改写或删除已有记录需本人确认。
+### Put evidence first
 
-## 评审标准
+Distinguish the person mentioned, the person speaking, and the person who agreed to act. Someone might say, “Nina, I’ll send the invite.” The speaker made the promise. Nina was the person they addressed. If the speaker is unclear, keep the commitment and leave the owner unspecified. The user should be able to keep reading without identifying the speaker.
 
-完成必要设置后，用户连续一周只录音和查看，从不写记录、建页面、维护关系或触发整理，能否看懂今天发生了什么，找回上周的决定，并核对原文？
+### Make organization automatic
 
-如果必须靠用户补写或整理才能做到，优先修正 AI 处理和结果展示，再考虑是否需要用户介入。
+The assistant should group conversations, name pages, classify entries, and prepare summaries in the background. If the model service is unavailable, keep the transcripts and resume when it returns. Users should never have to clear a queue, approve routine filing decisions, or add tags to make their journal useful.
+
+### Link what helps people remember
+
+Prioritize links between a proposal, a decision, and its follow-up. A passing mention can stay in the transcript. Show the outcome first, then let readers follow references and backlinks, check the source, or expand the assistant’s activity when they need more context.
+
+### Keep people in control
+
+Users decide when to record, whether to keep audio, and which model service to connect. Make it clear what stays on the device and what text goes to the provider.
+
+Keep browsing focused on recall. People can check off a task or ask for a correction in Chat without managing categories or links. Keep classification forms out of the reading flow. Save explicitly requested new notes directly. Ask before changing existing entries by default, and respect the user’s [confirmation settings](README.md#changes-made-through-chat) for high-risk actions.
+
+## The one-week test
+
+After setup, imagine someone spends a week recording and reviewing conversations. They never write a note, create a page, maintain a link, or start a processing job. Can they still answer these questions?
+
+- What happened today?
+- What did we decide last week, and how did that differ from the original proposal?
+- Which words support the answer, and what remains unknown?
+
+If any step requires manual cleanup, first improve how ADMH interprets, connects, or presents the evidence. Ask the user to step in only when their judgment is needed.

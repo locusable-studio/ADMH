@@ -6,7 +6,7 @@
 
 ADMH (All-Day-Memory Harness) turns conversations into a searchable journal on Android. It transcribes speech on your device. When you connect an AI provider, the assistant organizes conversations into entries, links related entries across days, and answers questions about what you discussed.
 
-[**Download the latest APK**](https://github.com/locusable-studio/ADMH/releases/latest) · [Product principles (in Chinese)](PRODUCT.md)
+[**Download the latest APK**](https://github.com/locusable-studio/ADMH/releases/latest)
 
 ## Features
 
@@ -125,6 +125,8 @@ With semantic search enabled and the embedding model installed, a background wor
 For requests that change the journal, ADMH validates the proposed changes and applies the [chat confirmation rules](#changes-made-through-chat) before saving them.
 
 ## Contributing
+
+For feature proposals, see the [product principles](PRODUCT.md) and the [one-week test](PRODUCT.md#the-one-week-test).
 
 Open an [issue](https://github.com/locusable-studio/ADMH/issues) for bug reports or feature requests. For bugs, include the app version, Android version, and steps to reproduce. Remove recordings, transcripts, credentials, and other private data before attaching logs or screenshots. For code changes, include a short description and how you tested them in your pull request.
 
