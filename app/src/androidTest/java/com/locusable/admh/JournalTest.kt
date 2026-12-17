@@ -130,65 +130,60 @@ class JournalTest {
         assertEquals(1, restored.count)
     }
 
-    @Test fun renamingPageUpdatesAllStoredTextAndRemembersOriginalName() = runBlocking {
+    @Test fun entityAliasKeepsOriginalTextAndResolvesExistingAndNewMentions() = runBlocking {
         val db = RecordingDatabase.get(context).writableDatabase
-        val page = fixturePage(context, "旧项目", "旧项目的说明")
-        val source = MemorySegment("rename-source", "session", 5000, 5100, "旧项目今天有新进展")
-        MemoryStore.save(context, source)
-        JournalStore.commit(context, listOf(source), listOf(
-            EntryDraft("讨论旧项目", "旧项目的结论", pages = setOf(page), sources = setOf(source.id))))
-        val first = JournalStore.blocks(db).single().id
-        val day = com.locusable.admh.domain.memory.MemoryDay(java.time.LocalDate.ofEpochDay(0), java.time.ZoneOffset.UTC)
-        assertTrue(JournalStore.summary(context, day, JournalStore.blocks(db), "旧项目摘要"))
-        JournalStore.message(context, true, "旧项目呢")
-
-        assertEquals(page, JournalStore.renamePage(context, page, "新项目"))
-        val stored = JournalStore.pages(db).single()
-        assertEquals("新项目", stored.name)
-        assertEquals(listOf("旧项目"), stored.aliases)
-        assertEquals("新项目的说明", stored.description)
-        val block = JournalStore.blocks(db, id = first).single()
-        assertEquals("讨论新项目", block.title)
-        assertEquals("新项目的结论", block.body)
-        assertEquals("新项目今天有新进展", MemoryStore.read(db, source.id)?.text)
-        assertEquals("新项目呢", JournalStore.messages(db).single().text)
-        assertEquals("新项目摘要", db.rawQuery("SELECT content FROM journal_summary", null).use {
+        val id = fixturePage(context,"星河项目","项目原始描述")
+        val first = MemorySegment("first","session",5000,5100,"星河项目确认了时间")
+        MemoryStore.save(context,first)
+        JournalStore.commit(context,listOf(first),listOf(
+            EntryDraft("星河项目","星河项目的结论",pages=setOf(id),sources=setOf(first.id))))
+        val day = com.locusable.admh.domain.memory.MemoryDay(java.time.LocalDate.ofEpochDay(0),java.time.ZoneOffset.UTC)
+        assertTrue(JournalStore.summary(context,day,JournalStore.blocks(db),"星河项目摘要"))
+        val page = JournalStore.pages(db).single()
+        val plan = JournalOrganization.alias(context,page,"银河计划",remove=false)
+        assertTrue(JournalStore.pages(db).single().aliases.isEmpty())
+        plan.apply(context)
+        JournalStore.message(context,true,"银河计划的进展？")
+        val later = MemorySegment("later","session",5200,5300,"银河计划继续推进")
+        MemoryStore.save(context,later)
+        JournalStore.commit(context,listOf(later),listOf(
+            EntryDraft("继续讨论","银河计划继续推进",newPages=setOf("银河计划"),sources=setOf(later.id))))
+        val current = JournalStore.pages(db).single()
+        assertEquals(page.copy(count=2,aliases=listOf("银河计划")),current)
+        assertEquals("银河计划的进展？",JournalStore.messages(db).single().text)
+        assertEquals(first.text,MemoryStore.read(db,first.id)?.text)
+        assertEquals(later.text,MemoryStore.read(db,later.id)?.text)
+        assertEquals("星河项目摘要",db.rawQuery("SELECT content FROM journal_summary",null).use {
             it.moveToFirst(); it.getString(0)
         })
-        assertEquals(first, JournalStore.blocks(db, query = "旧项目").single().id)
-
-        val later = MemorySegment("rename-follow", "session", 5200, 5300, "旧项目继续推进")
-        MemoryStore.save(context, later)
-        assertEquals("新项目继续推进", MemoryStore.read(db, later.id)?.text)
-        val second = JournalStore.saveBlock(context, null, 5200, EntryDraft("继续讨论[[旧项目]]"), null)
-        assertEquals(setOf(first, second), JournalStore.blocks(db, page = page).map { it.id }.toSet())
-        assertEquals("继续讨论[[新项目]]", JournalStore.blocks(db, id = second).single().title)
-        assertEquals(1, JournalStore.pages(db).size)
+        for (query in listOf(page.name,"银河计划")) {
+            assertEquals(2,JournalStore.blocks(db,query=query).size)
+            assertEquals(listOf(later.id,first.id),MemoryStore.search(db,query,0,6000,0,10).map { it.id })
+            assertEquals(listOf(later.id,first.id),MemoryStore.transcripts(db,query,0,6000,10,true).map { it.id })
+        }
+        val note = JournalStore.saveBlock(context,null,5400,EntryDraft("继续讨论[[银河计划]]"),null)
+        assertEquals(setOf(id),JournalStore.blocks(db,id=note).single().pages)
+        assertEquals(1,JournalStore.pages(db,true).size)
     }
 
-    @Test fun renamingPagesToSameNameMergesLinksDescriptionsAndAliases() = runBlocking {
+    @Test fun aliasConflictsNeverMergeEntitiesOrStealOtherAliases() = runBlocking {
         val db = RecordingDatabase.get(context).writableDatabase
-        val first = fixturePage(context, "甲", "甲的说明")
-        val second = fixturePage(context, "乙", "乙的说明")
-        val third = fixturePage(context, "丙", "丙的说明")
-        val source = MemorySegment("merge-source", "session", 7000, 7100, "甲和乙和丙")
-        MemoryStore.save(context, source)
-        val blocks = listOf(first to "甲记录", second to "乙记录", third to "丙记录").map { (page, title) ->
-            JournalStore.saveBlock(context, null, 7000,
-                EntryDraft("$title：$title", pages = setOf(page), sources = setOf(source.id)), null)
+        val first = fixturePage(context,"星河项目","")
+        val second = fixturePage(context,"晨星项目","")
+        fun page(id: String) = JournalStore.pages(db,true).single { it.id==id }
+        val stale = JournalOrganization.alias(context,page(second),"Atlas",false)
+        JournalOrganization.alias(context,page(first),"Atlas",false).apply(context)
+        assertTrue(runCatching { stale.apply(context) }.isFailure)
+        for (name in listOf("星河项目","ATLAS","晨星项目")) {
+            assertTrue(runCatching { JournalOrganization.alias(context,page(second),name,false) }.isFailure)
         }
-
-        assertEquals(first, JournalStore.renamePage(context, first, "合并"))
-        assertEquals(first, JournalStore.renamePage(context, second, "合并"))
-        assertEquals(first, JournalStore.renamePage(context, third, "合并"))
-        val page = JournalStore.pages(db).single()
-        assertEquals("合并", page.name)
-        assertEquals(setOf("甲", "乙", "丙"), page.aliases.toSet())
-        assertEquals(3, page.count)
-        assertEquals("合并的说明", page.description)
-        assertEquals(blocks.toSet(), JournalStore.blocks(db, page = first).map { it.id }.toSet())
-        assertEquals(listOf("合并记录：合并记录"), JournalStore.blocks(db, id = blocks.first()).map { it.title })
-        assertEquals("合并和合并和合并", MemoryStore.read(db, source.id)?.text)
+        assertEquals(listOf("Atlas"),page(first).aliases)
+        assertTrue(page(second).aliases.isEmpty())
+        assertEquals(2,JournalStore.pages(db,true).size)
+        val other = JournalStore.saveBlock(context,null,5000,EntryDraft("AtlasPro 完成了"),null)
+        val exact = JournalStore.saveBlock(context,null,5100,EntryDraft("跟进 ATLAS 的进展"),null)
+        assertTrue(JournalStore.blocks(db,id=other).single().pages.isEmpty())
+        assertEquals(setOf(first),JournalStore.blocks(db,id=exact).single().pages)
     }
 
     @Test fun lowInformationTranscriptsStayInRawButLeavePendingAndSearch() = runBlocking {
@@ -225,7 +220,7 @@ class JournalTest {
         assertEquals(0,db.rawQuery("PRAGMA foreign_key_check",null).use { it.count })
     }
 
-    @Test fun onlyNewChatNotesSaveImmediately() = runBlocking {
+    @Test fun newChatNotesSaveImmediatelyAndSingleTitleEditsWait() = runBlocking {
         val model = JournalChatModel()
         val db = RecordingDatabase.get(context).readableDatabase
         val answer = JournalAgent.Answer("答复", emptyList(), "", null, emptyList(), emptyList())
@@ -240,7 +235,7 @@ class JournalTest {
         assertEquals("护照放在抽屉", model.proposal)
     }
 
-    @Test fun destructiveChangesNeedPermissionAndCurrentRevisions() = runBlocking {
+    @Test fun legacyPermissionStillRequiresConfirmationAndAutoApplyChecksRevisions() = runBlocking {
         val isolated=object:ContextWrapper(context) {
             override fun getSharedPreferences(name:String,mode:Int)=super.getSharedPreferences("test-"+root.name,mode)
         }
@@ -250,14 +245,27 @@ class JournalTest {
         val old=JournalStore.blocks(db,id=id).single()
         val delete=listOf(JournalChange(old,null))
         try {
-            assertFalse(permissions.destructive(isolated))
-            assertTrue(runCatching { JournalStore.applyChanges(isolated,delete) }.isFailure)
-            permissions.allowDestructive(isolated,true)
+            val model = JournalChatModel()
+            val answer = JournalAgent.Answer("删除日记",emptyList(),"",null,emptyList(),delete)
+            assertFalse(permissions.autoApplyDangerous(isolated))
+            isolated.getSharedPreferences("journal-actions",Context.MODE_PRIVATE).edit().putBoolean("destructive",true).apply()
+            assertFalse(permissions.autoApplyDangerous(isolated))
+            model.handleAnswer(isolated,answer)
+            assertEquals(delete,model.edits)
+            assertEquals(old,JournalStore.blocks(db,id=id).single())
+            model.edits = emptyList()
+            permissions.setAutoApplyDangerous(isolated,true)
+            model.handleAnswer(isolated,answer,autoApplyAtSend=false)
+            assertEquals(delete,model.edits)
+            model.edits = emptyList()
             JournalStore.applyChanges(isolated,listOf(JournalChange(old,"After")))
-            assertTrue(runCatching { JournalStore.applyChanges(isolated,delete) }.isFailure)
+            model.handleAnswer(isolated,answer)
+            assertEquals(R.string.j_conflict,model.error)
             val current=JournalStore.blocks(db,id=id).single()
             assertEquals("After",current.title)
-            JournalStore.applyChanges(isolated,listOf(JournalChange(current,null)))
+            val retry = JournalChatModel()
+            retry.handleAnswer(isolated,answer.copy(changes=listOf(JournalChange(current,null))))
+            assertTrue(retry.edits.isEmpty())
             assertTrue(JournalStore.blocks(db,id=id).isEmpty())
         } finally { app.deleteSharedPreferences("test-"+root.name) }
     }

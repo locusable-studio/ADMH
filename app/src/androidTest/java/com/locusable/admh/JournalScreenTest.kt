@@ -112,12 +112,12 @@ class JournalScreenTest {
         var toggles = 0
         val page = JournalPage("page", "ADMH", "")
         val meeting = JournalBlock("meeting", 1000L, "note", "项目讨论", "会议摘要", null, emptySet(), false, 0)
-        val topic = meeting.copy(id = "topic", parent = meeting.id, title = "ADMH", body = "ADMH 进展", pages = setOf(page.id))
+        val topic = meeting.copy(id = "topic", parent = meeting.id, title = "ADMH", body = "ADMH 进展")
         ui.setContent {
             AdmhTheme {
                 Column {
                     for (item in listOf(JournalItem(meeting, children = 1), JournalItem(topic, depth = 1))) {
-                        JournalRow(item, { routes.add(it) }, collapsed = false, onToggle = { toggles++ })
+                        JournalRow(item, mapOf(page.id to page), { routes.add(it) }, collapsed = false, onToggle = { toggles++ })
                     }
                 }
             }
@@ -135,6 +135,42 @@ class JournalScreenTest {
         ui.runOnIdle {
             Assert.assertEquals(2, toggles)
             Assert.assertEquals(4, routes.size)
+        }
+    }
+
+    @Test fun journalEntityLinksHandleAliasesMissingNamesAndClippedBodyWithoutOpeningTheRow() {
+        val routes = mutableListOf<String>()
+        val pages = listOf(JournalPage("person", "康明", "", aliases = listOf("小康")),
+            JournalPage("project", "ADMH", ""), JournalPage("place", "杭州", "")).associateBy { it.id }
+        val meeting = JournalBlock("meeting", 1000L, "note", "小康讨论计划", "第一行\n第二行\n第三行\nADMH",
+            null, pages.keys, false, 0)
+        val topic = meeting.copy(id = "topic", parent = meeting.id, title = "细节", body = "康明确认进度", pages = setOf("person"))
+        ui.setContent {
+            AdmhTheme {
+                Column {
+                    for (item in listOf(JournalItem(meeting, children = 1), JournalItem(topic, depth = 1))) {
+                        JournalRow(item, pages, { routes.add(it) }, collapsed = false, onToggle = { routes.add("toggle") })
+                    }
+                }
+            }
+        }
+        fun tapText(text: String, offset: Int) {
+            val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            val node = ui.onNodeWithText(text, useUnmergedTree = true)
+            node.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(results) }
+            val target = results.single().getBoundingBox(offset).center
+            node.performTouchInput { click(target) }
+        }
+        tapText(meeting.title, 0)
+        tapText(meeting.title, 5)
+        ui.onNodeWithText("杭州").performTouchInput { click() }
+        ui.onNodeWithText("ADMH").performTouchInput { click() }
+        tapText(topic.body, 0)
+        tapText(topic.body, 5)
+        ui.onNodeWithText("康明").assertDoesNotExist()
+        ui.runOnIdle {
+            Assert.assertEquals(listOf("page/person", "block/meeting", "page/place", "page/project",
+                "page/person", "block/topic"), routes)
         }
     }
 
@@ -1064,18 +1100,18 @@ class JournalScreenTest {
                 ui.onNode(hasText(appText(R.string.chat_haptics)) and isToggleable()).assertExists()
                 ui.onNodeWithText(appText(R.string.j_danger)).assertExists()
                 ui.onAllNodes(isToggleable()).assertCountEquals(2)
-                val option = ui.onNodeWithText(appText(R.string.j_unsafe))
+                val option = ui.onNodeWithText(appText(R.string.j_auto_apply))
                 option.assertIsOff().performClick()
-                waitFor(appText(R.string.j_unsafe_confirm))
-                Assert.assertFalse(JournalPermissions.destructive(context))
+                waitFor(appText(R.string.j_auto_apply_confirm))
+                Assert.assertFalse(JournalPermissions.autoApplyDangerous(context))
                 snap("danger-confirm", true)
                 tap(R.string.cancel)
                 option.assertIsOff().performClick()
-                waitFor(appText(R.string.j_unsafe_enable)).performClick()
+                waitFor(appText(R.string.j_auto_apply_enable)).performClick()
                 option.assertIsOn()
-                Assert.assertTrue(JournalPermissions.destructive(context))
+                Assert.assertTrue(JournalPermissions.autoApplyDangerous(context))
                 option.performClick().assertIsOff()
-                Assert.assertFalse(JournalPermissions.destructive(context))
+                Assert.assertFalse(JournalPermissions.autoApplyDangerous(context))
                 setting(R.string.clear_chat_history)
                 waitFor(appText(R.string.clear_chat_history_confirm))
                 snap("clear-confirm",true)

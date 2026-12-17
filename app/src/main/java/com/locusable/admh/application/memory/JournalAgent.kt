@@ -364,13 +364,13 @@ internal object JournalAgent {
         val read = mutableMapOf<String,JournalBlock>()
         val knownPages = mutableMapOf<String,JournalPage>()
         val schema = JsonSchema.obj("answer" to JsonSchema.string(),"links" to strings(),"proposal" to JsonSchema.string(),
-            "confirmation_id" to JsonSchema.string().put("description","仅提交本轮一个待确认方案时使用"),
-            "edit_id" to JsonSchema.string(),"choices" to strings(),required=listOf("answer","links","proposal"))
-        val destructive = com.locusable.admh.data.settings.JournalPermissions.destructive(context)
-        val actions = JournalChangeTools(context,question,destructive,read,knownPages,progress)
-        if (destructive) schema.getJSONObject("properties").put("changes",JsonSchema.array(JsonSchema.obj(
-            "id" to JsonSchema.string(),"action" to JsonSchema.string("delete","rename"),"title" to JsonSchema.string())))
-        val tool = StructuredResultTool("answer_journal","提交回答和相关记录。用户明确要求新增的笔记直接保存，修改或删除已有记录须确认。",AppPrompts.Journal.answer(destructive),schema) {
+            "confirmation_id" to JsonSchema.string().put("description","仅提交本轮选定的一个修改方案时使用"),
+            "edit_id" to JsonSchema.string(),"choices" to strings(),
+            "changes" to JsonSchema.array(JsonSchema.obj("id" to JsonSchema.string(),
+                "action" to JsonSchema.string("delete","rename"),"title" to JsonSchema.string())),
+            required=listOf("answer","links","proposal"))
+        val actions = JournalChangeTools(context,question,read,knownPages,progress)
+        val tool = StructuredResultTool("answer_journal","提交回答和相关记录。仅提交用户本轮明确要求的操作，应用按设置处理确认和执行。",AppPrompts.Journal.answer,schema) {
             val links = it.getJSONArray("links").ids()
             require(read.keys.containsAll(links) && it.getString("answer").isNotBlank())
             val target = it.optString("edit_id").takeIf(String::isNotBlank)?.let { id -> requireNotNull(read[id]) }
@@ -382,7 +382,7 @@ internal object JournalAgent {
             }
             require(choices.isEmpty() || proposal.isEmpty())
             val edits=it.optJSONArray("changes") ?: JSONArray()
-            require(edits.length()==0 || (destructive && proposal.isEmpty() && choices.isEmpty()))
+            require(edits.length()==0 || (proposal.isEmpty() && choices.isEmpty()))
             val changes=List(edits.length()) { i ->
                 val edit=edits.getJSONObject(i)
                 val original=requireNotNull(read[edit.getString("id")])

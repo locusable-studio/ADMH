@@ -24,13 +24,13 @@ internal fun DangerZone(clearInProgress: Boolean, onClearConversation: suspend (
     var confirmingClear by remember { mutableStateOf(false) }
     val clearTitle = appText(R.string.clear_chat_history)
     val colors = MaterialTheme.colorScheme
-    var destructive by remember { mutableStateOf(JournalPermissions.destructive(context)) }
+    var autoApply by remember { mutableStateOf(JournalPermissions.autoApplyDangerous(context)) }
     SettingsGroup(appText(R.string.j_danger)) {
-        OptionSwitch(appText(R.string.j_unsafe),appText(R.string.j_unsafe_info),destructive) {
+        OptionSwitch(appText(R.string.j_auto_apply),appText(R.string.j_auto_apply_info),autoApply) {
             if (it) confirmingEnable = true
             else {
-                JournalPermissions.allowDestructive(context, false)
-                destructive = false
+                JournalPermissions.setAutoApplyDangerous(context, false)
+                autoApply = false
             }
         }
         SettingsRow(clearTitle, enabled = !clearInProgress, titleColor = colors.error, navigates = false) { confirmingClear = true }
@@ -38,17 +38,17 @@ internal fun DangerZone(clearInProgress: Boolean, onClearConversation: suspend (
     if (confirmingEnable) {
         val cancel = { confirmingEnable = false }
         AppDialog(
-            title = appText(R.string.j_unsafe_confirm),
+            title = appText(R.string.j_auto_apply_confirm),
             onDismissRequest = cancel,
-            text = { SettingsDialogText(appText(R.string.j_unsafe_warning)) },
+            text = { SettingsDialogText(appText(R.string.j_auto_apply_warning)) },
             dismissButton = { TextButton(onClick = cancel) { Text(appText(R.string.cancel)) } },
             confirmButton = {
                 Button(onClick = {
-                    JournalPermissions.allowDestructive(context, true)
-                    destructive = true
+                    JournalPermissions.setAutoApplyDangerous(context, true)
+                    autoApply = true
                     confirmingEnable = false
                 }, colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)) {
-                    Text(appText(R.string.j_unsafe_enable))
+                    Text(appText(R.string.j_auto_apply_enable))
                 }
             },
         )

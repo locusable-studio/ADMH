@@ -58,11 +58,11 @@
     <string name="j_completed">Completed</string>
     <string name="j_process_done">Answer generated</string>
     <string name="j_open_entry">View linked entries</string>
-    <string name="j_unsafe">Allow deletions, merges and bulk changes</string>
-    <string name="j_unsafe_confirm">Allow destructive actions?</string>
-    <string name="j_unsafe_warning">The assistant can propose deleting entries, splitting or merging events, merging pages and making bulk changes. Each operation requires your confirmation.</string>
-    <string name="j_unsafe_enable">Allow actions</string>
-    <string name="j_unsafe_info">The assistant must ask for confirmation before applying each proposal.</string>
+    <string name="j_auto_apply">Skip confirmation</string>
+    <string name="j_auto_apply_confirm">Skip confirmation for high-risk actions?</string>
+    <string name="j_auto_apply_warning">The assistant will delete entries, entities or aliases, merge pages, split or merge events, and change entries or links in bulk at your request. Undoing these actions will also skip confirmation.</string>
+    <string name="j_auto_apply_enable">Enable</string>
+    <string name="j_auto_apply_info">When on, the assistant directly applies deletions, merges, splits and bulk changes you request in chat. When off, you confirm each action first.</string>
     <string name="j_confirm_changes">Apply these changes?</string>
     <string name="j_remove_entry">Delete entry</string>
     <string name="j_usage_hint">Chat and journal organization send relevant text to your provider. Audio stays on your device.</string>
@@ -102,7 +102,7 @@
     <string name="j_setup_later">Assistant unverified. You can connect later in Settings.</string>
     <string name="j_model_error">View download error</string>
     <string name="j_low_info_tag">Low information</string>
-    <string name="j_page_aliases">Former names: %1$s</string>
+    <string name="j_page_aliases">Aliases · %1$s</string>
     <string name="j_close_search">Clear search</string>
     <string name="j_ai_settings">Set up assistant</string>
     <string name="j_request_failed">Could not get a response. Check your connection and try again.</string>
@@ -125,14 +125,14 @@
     <string name="j_regroup_events">Reorganize events · %1$d → %2$d</string>
     <string name="j_history">Review changes</string>
     <string name="j_undo">Undo this change</string>
-    <string name="j_plan">Prepare a preview</string>
+    <string name="j_plan">Prepare changes</string>
     <string name="j_change_preferences">Update organization preferences</string>
     <string name="j_change_terms">Change transcription vocabulary</string>
     <string name="j_change_highlight">Change highlighted words</string>
     <string name="j_change_one">Change title · %1$s</string>
     <string name="j_add_one">Add entry · %1$s</string>
     <string name="j_batch_edit">Change entries · %1$s</string>
-    <string name="j_conflict">Content or permissions changed. Check again before retrying.</string>
+    <string name="j_conflict">Content has changed. Check again before retrying.</string>
     <string name="j_clear_text">Clear content</string>
     <string name="j_confirm_action">Confirm changes</string>
     <string name="j_action_saved">Completed · %1$s</string>
@@ -142,4 +142,13 @@
     <string name="j_entity_link">Link “%1$s”</string>
     <string name="j_entity_match_count">Journal entries (%1$d)</string>
     <string name="j_find_mentions">Finding mentions of “%1$s”</string>
+    <string name="j_add_alias">Add “%2$s” as an alias for “%1$s”</string>
+    <string name="j_add_alias_detail">Both names will find this entity. Its main name stays the same.</string>
+    <string name="j_remove_alias">Remove the alias “%2$s” from “%1$s”</string>
+    <string name="j_remove_alias_detail">The entity and its linked entries will remain.</string>
+    <string name="j_delete_page">Delete the entity “%1$s”</string>
+    <string name="j_delete_page_detail">The entity and its aliases will be deleted. Entries and transcripts will remain. Links to remove · %1$d</string>
+    <string name="j_entity_rename">Rename “%1$s” to “%2$s”</string>
+    <string name="j_entity_rename_detail">“%1$s” will remain an alias. Linked entries will stay connected.</string>
+    <string name="j_entity_rename_case">Only the capitalization will change. Linked entries will stay connected.</string>
 </resources>

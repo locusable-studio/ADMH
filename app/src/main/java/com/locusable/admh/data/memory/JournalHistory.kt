@@ -8,28 +8,31 @@ import com.locusable.admh.data.memory.JournalStore.invalidateSummary
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.settings.CustomVocabulary
 import com.locusable.admh.data.settings.HighlightVocabulary
-import com.locusable.admh.data.settings.JournalPermissions
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class JournalProposal(val title: String, val detail: String, val apply: suspend (Context) -> Unit)
+internal class JournalProposal(val title: String, val detail: String, val dangerous: Boolean,
+    val apply: suspend (Context) -> Unit)
 internal data class ChangeRecord(val id: Long, val at: Long, val label: String, val undone: Boolean,
     val dangerous: Boolean, val scope: ChangeScope)
 
 internal data class ChangeScope(
     val blocks: Set<String> = emptySet(), val pages: Set<String> = emptySet(), val preference: Boolean = false,
     val vocabulary: String = "", val words: Set<String> = emptySet(), val linkBlocks: Set<String> = emptySet(),
+    val aliasOwner: String = "", val aliasName: String = "", val renameNames: Set<String> = emptySet(),
 ) {
     fun encode() = JSONObject().put("blocks",JSONArray(blocks)).put("pages",JSONArray(pages))
         .put("preference",preference).put("vocabulary",vocabulary).put("words",JSONArray(words))
-        .put("link_blocks",JSONArray(linkBlocks)).toString()
+        .put("link_blocks",JSONArray(linkBlocks)).put("alias_owner",aliasOwner).put("alias_name",aliasName)
+        .put("rename_names",JSONArray(renameNames)).toString()
 
     companion object {
         fun decode(value: String): ChangeScope {
             val json = JSONObject(value)
             fun ids(key: String) = json.getJSONArray(key).let { a -> List(a.length(),a::getString).toSet() }
             return ChangeScope(ids("blocks"),ids("pages"),json.getBoolean("preference"),json.getString("vocabulary"),
-                ids("words"),ids("link_blocks"))
+                ids("words"),ids("link_blocks"),json.optString("alias_owner"),json.optString("alias_name"),
+                if (json.has("rename_names")) ids("rename_names") else emptySet())
         }
     }
 }
@@ -52,6 +55,18 @@ internal object JournalHistory {
     }
 
     private fun tables(scope: ChangeScope) = buildList {
+        if (scope.renameNames.isNotEmpty()) {
+            val page = scope.pages.single()
+            val names = scope.renameNames.sorted()
+            add(Rows("page","id,name,updated_at","id=?",listOf(page)))
+            add(Rows("page_alias","page_id,name,created_at",
+                "page_id=? AND name IN (${names.joinToString(",") { "?" }})",listOf(page) + names))
+            return@buildList
+        }
+        if (scope.aliasOwner.isNotEmpty()) {
+            add(Rows("page_alias","page_id,name,created_at","page_id=? AND name=?",listOf(scope.aliasOwner,scope.aliasName)))
+            return@buildList
+        }
         val blocks = scope.blocks.sorted()
         val pages = scope.pages.sorted()
         val b = blocks.joinToString(",") { "?" }
@@ -119,9 +134,8 @@ internal object JournalHistory {
             verify(it)
             snapshot(context,it,scope)
         }
-        return JournalProposal(title,detail) { app ->
+        return JournalProposal(title,detail,dangerous) { app ->
             write(app,scope) {
-                require(!dangerous || JournalPermissions.destructive(app))
                 check(snapshot(app,this,scope) == expected) { "内容已变化，请重新核对" }
                 verify(this)
                 record(app,this,scope,title,dangerous) { change(app) }
@@ -153,13 +167,13 @@ internal object JournalHistory {
             c.getInt(4)!=0,ChangeScope.decode(c.getString(5)))) }
     }
 
-    fun undo(record: ChangeRecord, title: String) = JournalProposal(title,record.label) { context ->
+    fun undo(record: ChangeRecord, title: String) = JournalProposal(title,record.label,record.dangerous) { context ->
         write(context,record.scope) {
             rawQuery("SELECT scope,previous,applied,dangerous FROM journal_change WHERE id=? AND undone_at IS NULL",
                 arrayOf(record.id.toString())).use { c ->
                 check(c.moveToFirst())
                 val scope = ChangeScope.decode(c.getString(0))
-                require(c.getInt(3)==0 || JournalPermissions.destructive(context))
+                check((c.getInt(3) != 0) == record.dangerous)
                 check(scope == record.scope && snapshot(context,this,scope) == c.getString(2)) { "已有后续更改，无法直接撤销" }
                 restore(context,this,scope,JSONObject(c.getString(1)))
                 execSQL("UPDATE journal_change SET undone_at=? WHERE id=?",arrayOf(System.currentTimeMillis(),record.id))
@@ -176,6 +190,19 @@ internal object JournalHistory {
             return@with
         }
         val tables = tables(scope)
+        if (scope.pages.isNotEmpty() || scope.aliasOwner.isNotEmpty()) {
+            val names = buildSet {
+                for (table in listOf("page","page_alias")) {
+                    val rows = previous.optJSONArray(table) ?: continue
+                    for (i in 0 until rows.length()) add(rows.getJSONArray(i).getString(1))
+                }
+            }
+            val current = JournalStore.pages(db,true)
+            if (scope.aliasOwner.isNotEmpty()) require(current.any { it.id == scope.aliasOwner }) { "实体已删除" }
+            require(current.none { page ->
+                page.id !in scope.pages && (page.aliases + page.name).any { word -> names.any { it.equals(word,true) } }
+            }) { "原名称或别名已被其他实体占用" }
+        }
         val days = scope.blocks.mapNotNull { JournalStore.blocks(db,id=it).singleOrNull()?.at }.toMutableSet()
         for (table in tables.asReversed()) {
             if (table.name !in listOf("block","page","conversation_memory")) delete(table.name,table.filter,table.args.toTypedArray())
@@ -183,6 +210,12 @@ internal object JournalHistory {
         val parents = mutableMapOf<String,String?>()
         for (table in tables) {
             val rows = previous.getJSONArray(table.name)
+            if (scope.renameNames.isNotEmpty() && table.name == "page") {
+                val old = rows.getJSONArray(0)
+                execSQL("UPDATE page SET name=?,updated_at=? WHERE id=?",
+                    arrayOf<Any>(old.getString(1),old.getLong(2),old.getString(0)))
+                continue
+            }
             if (table.name == "conversation_memory") {
                 val old = if (rows.length()==0) "" else rows.getJSONArray(0).getString(1)
                 execSQL("UPDATE conversation_memory SET text=?,revision=revision+1 WHERE id=1",arrayOf(old))

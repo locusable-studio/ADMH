@@ -11,6 +11,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JournalToolsTest {
+    @Test fun skipConfirmationCoversDeletionsAndBulkEditsButNotSingleTitleChanges() {
+        val first = JournalBlock("first", 1L, "note", "初稿", "", null, emptySet(), false, 0)
+        val second = first.copy(id = "second")
+        val rename = JournalChange(first, "修改稿")
+        assertFalse(emptyList<JournalChange>().isDangerous)
+        assertFalse(listOf(rename).isDangerous)
+        assertTrue(listOf(JournalChange(first, null)).isDangerous)
+        assertTrue(listOf(rename, JournalChange(second, "发布稿")).isDangerous)
+        assertTrue(listOf(rename, JournalChange(second, null)).isDangerous)
+    }
+
     @Test fun namedRequestIsAMentionEvenWithoutAPageDescriptionOrSpeakerMatch() {
         val rows = listOf(MemorySegment("s","room",1000,1200,"小 林，帮忙看下原型"),
             MemorySegment("other","room",2100,2400,"明天找老王"))
@@ -75,6 +86,12 @@ class JournalToolsTest {
         assertEquals(scope,ChangeScope.decode(scope.encode()))
         val links = ChangeScope(linkBlocks=setOf("entry","child"),pages=setOf("new"))
         assertEquals(links,ChangeScope.decode(links.encode()))
+        val alias = ChangeScope(aliasOwner="person",aliasName="小林")
+        assertEquals(alias,ChangeScope.decode(alias.encode()))
+        val rename = ChangeScope(pages=setOf("person"),renameNames=setOf("小林","林澈"))
+        assertEquals(rename,ChangeScope.decode(rename.encode()))
+        val previous = JSONObject(links.encode()).apply { remove("alias_owner"); remove("alias_name"); remove("rename_names") }
+        assertEquals(links,ChangeScope.decode(previous.toString()))
         assertEquals(ChangeScope(preference=true),ChangeScope.decode(ChangeScope(preference=true).encode()))
     }
 

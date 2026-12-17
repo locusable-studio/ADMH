@@ -34,6 +34,7 @@ import com.locusable.admh.appText
 import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.application.memory.JournalAgent
 import com.locusable.admh.data.memory.*
+import com.locusable.admh.data.settings.JournalPermissions
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.assistant.ConversationMessageText
@@ -141,6 +142,7 @@ internal class JournalChatModel : ViewModel() {
         steps=emptyList()
         choices=emptyList()
         val queries=mutableListOf<String>()
+        val autoApplyAtSend = JournalPermissions.autoApplyDangerous(context)
         val answer = try {
             if (!AiSettings.ready(context)) {
                 unsent=question
@@ -155,10 +157,6 @@ internal class JournalChatModel : ViewModel() {
                 queries.add(q)
                 val snapshot = queries.toList()
                 viewModelScope.launch { if (asking) steps = snapshot }
-            }.also {
-                JournalStore.message(context,false,it.text,it.links,queries)
-                replySaved(JournalStore.changes.value, it.text, queries)
-                failedQuestion = null
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
@@ -168,11 +166,19 @@ internal class JournalChatModel : ViewModel() {
             }
             throw e
         }
+        failedQuestion = null
         asking=false
-        handleAnswer(context, answer)
+        handleAnswer(context, answer, queries, autoApplyAtSend)
     }
 
-    internal suspend fun handleAnswer(context: Context, answer: JournalAgent.Answer) {
+    internal suspend fun handleAnswer(context: Context, answer: JournalAgent.Answer, queries: List<String> = emptyList(),
+        autoApplyAtSend: Boolean = JournalPermissions.autoApplyDangerous(context)) {
+        val dangerous = answer.confirmation?.dangerous == true || answer.changes.isDangerous
+        if (dangerous && autoApplyAtSend && JournalPermissions.autoApplyDangerous(context)) {
+            applyChanges(context, answer.confirmation, answer.changes, queries)
+            return
+        }
+        postReply(context, answer.text, answer.links, queries)
         confirmation=answer.confirmation
         target=answer.target
         choices=answer.choices
@@ -180,26 +186,40 @@ internal class JournalChatModel : ViewModel() {
         proposal=answer.proposal
         if (target == null && proposal.isNotBlank()) saveNote(context)
     }
+    private suspend fun postReply(context: Context, text: String, links: List<String>, queries: List<String>) {
+        JournalStore.message(context,false,text,links,queries)
+        replySaved(JournalStore.changes.value,text,queries)
+    }
+
     fun save(context: Context) = task {
-        val plan = confirmation
-        if (plan != null) {
-            try {
+        if (confirmation != null || edits.isNotEmpty()) applyChanges(context,confirmation,edits)
+        else saveNote(context)
+    }
+
+    private suspend fun applyChanges(context: Context, plan: JournalProposal?, changes: List<JournalChange>,
+        queries: List<String> = emptyList()) {
+        val (text, ids) = try {
+            if (plan != null) {
                 plan.apply(context)
-            } catch (_: IllegalArgumentException) {
-                error = R.string.j_conflict
-                return@task
-            } catch (_: IllegalStateException) {
-                error = R.string.j_conflict
-                return@task
+                appText(R.string.j_action_saved,plan.title) to emptyList<String>()
+            } else {
+                val label = appText(R.string.j_batch_edit, changes.joinToString {
+                    it.original.title.take(60) + " → " + (it.newTitle?.take(60) ?: appText(R.string.j_remove_entry))
+                })
+                appText(R.string.j_saved) to JournalStore.applyChanges(context,changes,label)
             }
-            confirmation = null
-            JournalStore.message(context,false,appText(R.string.j_action_saved,plan.title))
-        } else if(edits.isNotEmpty()) {
-            val ids=JournalStore.applyChanges(context,edits,appText(R.string.j_batch_edit,
-                edits.joinToString { it.original.title.take(60) + " → " + (it.newTitle?.take(60) ?: appText(R.string.j_remove_entry)) }))
-            edits=emptyList()
-            JournalStore.message(context,false,appText(R.string.j_saved),ids)
-        } else saveNote(context)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IllegalArgumentException) {
+            error = R.string.j_conflict
+            return
+        } catch (_: IllegalStateException) {
+            error = R.string.j_conflict
+            return
+        }
+        confirmation = null
+        edits = emptyList()
+        postReply(context,text,ids,queries)
     }
     private suspend fun saveNote(context: Context) {
         val old=target

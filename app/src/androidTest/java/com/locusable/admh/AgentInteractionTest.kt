@@ -34,7 +34,7 @@ class AgentInteractionTest {
         compose.setContent {
             AdmhTheme { DangerZone(clearInProgress = false, onClearConversation = { false }) }
         }
-        compose.onNodeWithText(appText(R.string.j_unsafe_info)).assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.j_auto_apply_info)).assertIsDisplayed()
         compose.onNodeWithText(appText(R.string.clear_chat_history)).assertIsDisplayed()
     }
 

@@ -11,6 +11,7 @@ import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.data.settings.CustomVocabulary
 import com.locusable.admh.data.settings.JournalPermissions
 import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.ui.memory.JournalChatModel
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.json.JSONArray
@@ -67,7 +68,7 @@ class JournalAssistantTest {
         JournalStore.commit(context,listOf(source),listOf(EntryDraft("检查原型",pages=setOf(project),sources=setOf("x"))))
         val original = JournalStore.blocks(db).single()
         val id = original.id
-        fun actions() = JournalChangeTools(context,"提取并关联这条日记中的实体",false,mapOf(id to block(id)),emptyMap()) {}
+        fun actions() = JournalChangeTools(context,"提取并关联这条日记中的实体",mapOf(id to block(id)),emptyMap()) {}
         val time = ConversationTime(ZonedDateTime.now())
         val action = actions()
         val tools = action.tools(time)
@@ -106,7 +107,6 @@ class JournalAssistantTest {
     }
 
     @Test fun nameAloneFindsBothJournalAndSourceMentionsWithoutChangingOtherTopics() = runBlocking {
-        JournalPermissions.allowDestructive(context,false)
         val project = fixturePage(context,"设计","小林参与了设计")
         val row = MemorySegment("raw","session",1000,1500,"麻烦小 林帮忙检查一下")
         MemoryStore.save(context,row)
@@ -186,16 +186,139 @@ class JournalAssistantTest {
         assertTrue(JournalHistory.list(db,0).isEmpty())
     }
 
-    @Test fun agentAdvertisesOnlyPermittedActionsAndNeverCommitsOnToolReturn() = runBlocking {
+    @Test fun chatKeepsAliasesSeparateFromEntityDeletionAndSupportsUndo() = runBlocking {
+        val person = fixturePage(context,"林澈","设计师")
+        val project = fixturePage(context,"原型","林澈审阅")
+        val source = MemorySegment("a","room",1000,1200,"林澈讨论原型")
+        MemoryStore.save(context,source)
+        val id = JournalStore.saveBlock(context,null,1000,
+            EntryDraft("原型审阅","请林澈查看",pages=setOf(person,project),sources=setOf(source.id)),null)
+        val original = block(id)
+        suspend fun ask(question: String, operation: String): JournalProposal {
+            var step = 0
+            val answer = JournalAgent.ask(context,question,com.locusable.admh.ai.AiConfig(model="replay"),
+                request = { _,_,body ->
+                    val input = body.getJSONArray("input")
+                    fun last() = JSONObject(input.getJSONObject(input.length()-1).getString("output"))
+                    val (name,args) = when (step++) {
+                        0 -> "skill" to JSONObject().put("name","entity_correction")
+                        1 -> "search_pages" to JSONObject().put("query","林澈")
+                        2 -> {
+                            val entry = last().getJSONArray("pages").getJSONObject(0)
+                            assertTrue(entry.getBoolean("exact_name_or_alias"))
+                            operation to JSONObject().put("name",entry.getString("name")).apply {
+                                when (operation) {
+                                    "rename_page" -> put("new_name","林老师")
+                                    "add_page_alias","remove_page_alias" -> put("alias","小林")
+                                }
+                            }
+                        }
+                        else -> "answer_journal" to JSONObject().put("answer","请确认。")
+                            .put("links",JSONArray()).put("proposal","").put("confirmation_id",last().getString("confirmation_id"))
+                    }
+                    JSONObject().put("status","completed").put("output",JSONArray().put(JSONObject()
+                        .put("type","function_call").put("name",name).put("call_id","call-$step")
+                        .put("arguments",args.toString()))).toString()
+                },progress={})
+            assertTrue(answer.changes.isEmpty() && answer.proposal.isEmpty())
+            return requireNotNull(answer.confirmation)
+        }
+        val add = ask("给林澈增加别名小林","add_page_alias")
+        assertTrue(page(person).aliases.isEmpty())
+        add.apply(context)
+        assertEquals("林澈",page(person).name)
+        assertEquals(listOf("小林"),page(person).aliases)
+        val rename = ask("把林澈改名为林老师","rename_page")
+        assertEquals("林澈",page(person).name)
+        rename.apply(context)
+        assertEquals("林老师",page(person).name)
+        assertEquals(setOf("林澈","小林"),page(person).aliases.toSet())
+        assertEquals(original,block(id))
+        assertEquals(source.text,MemoryStore.read(db,source.id)?.text)
+        undo()
+        assertEquals("林澈",page(person).name)
+        assertEquals(listOf("小林"),page(person).aliases)
+        val model = JournalChatModel()
+        fun change(plan: JournalProposal) = JournalAgent.Answer("准备修改",emptyList(),"",null,emptyList(),emptyList(),plan)
+        val remove = ask("去掉林澈的别名小林","remove_page_alias")
+        model.handleAnswer(context,change(remove))
+        assertSame(remove,model.confirmation)
+        assertEquals(listOf("小林"),page(person).aliases)
+        model.cancelConfirmation()
+        assertNull(model.confirmation)
+        JournalPermissions.setAutoApplyDangerous(context,true)
+        model.handleAnswer(context,change(ask("去掉林澈的别名小林","remove_page_alias")))
+        assertNull(model.confirmation)
+        assertTrue(page(person).aliases.isEmpty())
+        assertEquals(original,block(id))
+        undo()
+        assertEquals(listOf("小林"),page(person).aliases)
+        val deletion = ask("删除林澈这个实体","delete_page")
+        JournalPermissions.setAutoApplyDangerous(context,false)
+        model.handleAnswer(context,change(deletion),autoApplyAtSend=true)
+        assertSame(deletion,model.confirmation)
+        assertEquals(original,block(id))
+        model.cancelConfirmation()
+        JournalPermissions.setAutoApplyDangerous(context,true)
+        model.handleAnswer(context,change(deletion))
+        assertNull(model.confirmation)
+        assertFalse(JournalStore.messages(db,limit=1).single().text.contains("准备修改"))
+        assertEquals(original.copy(pages=setOf(project)),block(id))
+        assertEquals(listOf(source.id),JournalStore.sourceIds(db,id))
+        assertEquals(source.text,MemoryStore.read(db,source.id)?.text)
+        assertFalse(JournalStore.pages(db,true).any { it.id==person })
+        undo()
+        assertEquals(original,block(id))
+        assertEquals(listOf("小林"),page(person).aliases)
+    }
+
+    @Test fun renameSwapsNamesAndUndoLeavesLaterMentionsIntact() = runBlocking {
+        val person = fixturePage(context,"小林","设计师")
+        val other = fixturePage(context,"老周","")
+        JournalOrganization.alias(context,page(person),"林澈",false).apply(context)
+        JournalOrganization.alias(context,page(other),"周老师",false).apply(context)
+        for (taken in listOf("老周","周老师","小林")) {
+            assertTrue(runCatching { JournalOrganization.renamePage(context,page(person),taken) }.isFailure)
+        }
+        val stale = JournalOrganization.renamePage(context,page(person),"林老师")
+        JournalOrganization.alias(context,page(other),"林老师",false).apply(context)
+        assertTrue(runCatching { stale.apply(context) }.isFailure)
+        JournalOrganization.renamePage(context,page(person),"林澈").apply(context)
+        assertEquals("林澈",page(person).name)
+        assertEquals(listOf("小林"),page(person).aliases)
+        val note = JournalStore.saveBlock(context,null,1200,EntryDraft("联系小林"),null)
+        assertEquals(setOf(person),block(note).pages)
+        assertEquals(note,JournalStore.blocks(db,query="林澈").single().id)
+        undo()
+        assertEquals("小林",page(person).name)
+        assertEquals(listOf("林澈"),page(person).aliases)
+        assertEquals(setOf(person),block(note).pages)
+        val project = fixturePage(context,"Atlas","")
+        JournalOrganization.renamePage(context,page(project),"ATLAS").apply(context)
+        assertEquals("ATLAS",page(project).name)
+        assertTrue(page(project).aliases.isEmpty())
+    }
+
+    @Test fun bothModesExposeAllActionsAndOnlyStageToolsUntilTheFinalAnswer() = runBlocking {
         for (enabled in listOf(false,true)) {
-            JournalPermissions.allowDestructive(context,enabled)
+            JournalPermissions.setAutoApplyDangerous(context,enabled)
             var turn = 0
             val answer = JournalAgent.ask(context,"将林澈加入自定义词汇",com.locusable.admh.ai.AiConfig(model="replay"),
                 request = { _,_,body ->
                     val tools = body.getJSONArray("tools")
                     val names = List(tools.length()) { tools.getJSONObject(it).getString("name") }
                     assertEquals(names.size,names.toSet().size)
-                    assertEquals(enabled,"merge_pages" in names)
+                    assertTrue("merge_pages" in names)
+                    assertTrue("delete_page" in names)
+                    assertTrue("remove_page_alias" in names)
+                    assertTrue("add_page_alias" in names)
+                    assertTrue("rename_page" in names)
+                    fun fields(name: String) = tools.getJSONObject(names.indexOf(name)).getJSONObject("parameters")
+                        .getJSONObject("properties")
+                    assertTrue(fields("answer_journal").has("changes"))
+                    assertEquals(50,fields("correct_page_links").getJSONObject("block_ids").getInt("maxItems"))
+                    assertEquals(50,fields("link_journal_entities").getJSONObject("block_ids").getInt("maxItems"))
+                    assertEquals(12,fields("reorganize_events").getJSONObject("root_ids").getInt("maxItems"))
                     assertTrue(names.containsAll(listOf("find_entity_mentions","link_entity_mentions",
                         "extract_journal_entities","link_journal_entities",
                         "semantic_journal","semantic_pages","change_vocabulary",
@@ -207,7 +330,7 @@ class JournalAssistantTest {
                         else -> {
                             val input = body.getJSONArray("input")
                             val staged = JSONObject(input.getJSONObject(input.length()-1).getString("output"))
-                            assertEquals("pending_confirmation",staged.getString("status"))
+                            assertEquals("prepared",staged.getString("status"))
                             "answer_journal" to JSONObject().put("answer","请确认词条。").put("links",JSONArray())
                                 .put("proposal","").put("confirmation_id",staged.getString("confirmation_id"))
                         }
@@ -217,16 +340,18 @@ class JournalAssistantTest {
                         .put("arguments",args.toString()))).toString()
                 },progress={})
             assertEquals(3,turn)
-            assertNotNull(answer.confirmation)
+            val model = JournalChatModel()
+            model.handleAnswer(context,answer)
+            assertNotNull(model.confirmation)
             assertTrue(CustomVocabulary.load(context).isEmpty())
             assertTrue(JournalHistory.list(db,0).isEmpty())
         }
     }
 
     @Test fun changeToolsOnlyStageProposalsAndUndoRefusesNewerEdits() = runBlocking {
-        val actions = JournalChangeTools(context,"记住偏好，优先整理会议",false,emptyMap(),emptyMap()) {}
+        val actions = JournalChangeTools(context,"记住偏好，优先整理会议",emptyMap(),emptyMap()) {}
         val tools = actions.tools(ConversationTime(ZonedDateTime.now()))
-        assertFalse("merge_pages" in tools)
+        assertTrue("merge_pages" in tools)
         val proposal = tools.getValue("remember_preference").execute(JSONObject().put("text","优先整理会议")
             .put("revision",0).put("evidence","优先整理会议"))
         assertEquals("",ConversationMemory.read(context).text)
@@ -251,9 +376,12 @@ class JournalAssistantTest {
         val id = JournalStore.saveBlock(context,null,1000,EntryDraft("交付",pages=setOf(b),sources=setOf("x")),null)
         JournalStore.saveBlock(context,null,2000,EntryDraft("排期",pages=setOf(a)),null)
         val plan = JournalOrganization.mergePages(context,page(b),page(a))
-        assertTrue(runCatching { plan.apply(context) }.isFailure)
-        JournalPermissions.allowDestructive(context,true)
-        plan.apply(context)
+        val model = JournalChatModel()
+        val answer = JournalAgent.Answer("合并页面",emptyList(),"",null,emptyList(),emptyList(),plan)
+        model.handleAnswer(context,answer)
+        assertSame(plan,model.confirmation)
+        assertEquals(setOf(b),block(id).pages)
+        requireNotNull(model.confirmation).apply(context)
         assertEquals(setOf(a),block(id).pages)
         assertEquals(listOf("小林"),page(a).aliases)
         assertEquals("小林今天会发方案",MemoryStore.read(db,"x")?.text)
@@ -267,19 +395,24 @@ class JournalAssistantTest {
     }
 
     @Test fun eventsKeepChildrenAndLinksThroughMergeSplitAndUndo() = runBlocking {
-        JournalPermissions.allowDestructive(context,true)
+        JournalPermissions.setAutoApplyDangerous(context,true)
+        val model = JournalChatModel()
+        suspend fun submit(plan: JournalProposal) {
+            model.handleAnswer(context,JournalAgent.Answer("准备整理",emptyList(),"",null,emptyList(),emptyList(),plan))
+            assertNull(model.error)
+            assertNull(model.confirmation)
+        }
         val a = JournalStore.saveBlock(context,null,1000,EntryDraft("会议上半场"),null)
         val b = JournalStore.saveBlock(context,null,2000,EntryDraft("会议下半场"),null)
         val first = JournalStore.saveBlock(context,null,1200,EntryDraft("报价"),a)
         val second = JournalStore.saveBlock(context,null,2100,EntryDraft("确认排期",kind="todo"),b)
-        JournalOrganization.organize(context,listOf(block(a),block(b)),
-            listOf(EventGroup("项目会","讨论报价和排期",emptyList(),emptyList()))).apply(context)
+        submit(JournalOrganization.organize(context,listOf(block(a),block(b)),
+            listOf(EventGroup("项目会","讨论报价和排期",emptyList(),emptyList()))))
         assertEquals(a,block(second).parent)
-        JournalOrganization.organize(context,listOf(block(a)),listOf(
-            EventGroup("报价会","",listOf(first),emptyList()),EventGroup("排期会","",listOf(second),emptyList()))).apply(context)
+        submit(JournalOrganization.organize(context,listOf(block(a)),listOf(
+            EventGroup("报价会","",listOf(first),emptyList()),EventGroup("排期会","",listOf(second),emptyList()))))
         assertNotEquals(a,block(second).parent)
-        undo()
-        undo()
+        repeat(2) { submit(JournalHistory.undo(JournalHistory.list(db,0).first { !it.undone },"undo")) }
         assertEquals(b,block(second).parent)
         assertEquals("todo",block(second).kind)
         assertEquals("会议上半场",block(a).title)

@@ -17,10 +17,10 @@ internal fun entityText(text: String) = text.replace(hanGap,"")
 
 internal fun mentionsEntity(source: String, name: String) = entityPosition(source,name) >= 0
 
-private fun entityPosition(source: String, name: String): Int {
+internal fun entityPosition(source: String, name: String, start: Int = 0): Int {
     if (name.isBlank()) return -1
     fun word(c: Char?) = c != null && (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_')
-    var at = source.indexOf(name,ignoreCase=true)
+    var at = source.indexOf(name,start,ignoreCase=true)
     while (at >= 0) {
         if (!(word(name.first()) && word(source.getOrNull(at-1))) &&
             !(word(name.last()) && word(source.getOrNull(at+name.length)))) return at

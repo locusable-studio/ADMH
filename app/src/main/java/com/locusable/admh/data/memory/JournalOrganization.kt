@@ -30,6 +30,67 @@ internal object JournalOrganization {
         require(pages.all { current[it.id] == it }) { "页面已变化，请重新查询" }
     }
 
+    suspend fun renamePage(context: Context, page: JournalPage, value: String): JournalProposal {
+        val name = requireNotNull(entityName(value)) { "请提供 1–80 字的具体新名称" }
+        require(name != page.name) { "已经是该名称，无需修改" }
+        val promoted = page.aliases.firstOrNull { it.equals(name,true) }
+        val keepOld = !page.name.equals(name,true)
+        val scope = ChangeScope(pages=setOf(page.id),renameNames=setOf(page.name,promoted ?: name))
+        val title = appText(R.string.j_entity_rename,page.name,name)
+        val detail = if (keepOld) appText(R.string.j_entity_rename_detail,page.name)
+            else appText(R.string.j_entity_rename_case)
+        return JournalHistory.propose(context,title,detail,scope,false,{ db ->
+            val pages = JournalStore.pages(db,true)
+            require(pages.singleOrNull { it.id == page.id } == page) { "实体已变化，请重新查询" }
+            require(pages.none { p -> p.id != page.id && (p.name.equals(name,true) || p.aliases.any { it.equals(name,true) }) }) {
+                "新名称已被其他实体或别名占用，请先澄清，不能自动合并页面"
+            }
+        }) {
+            val now = System.currentTimeMillis()
+            if (promoted != null) check(delete("page_alias","page_id=? AND name=?",arrayOf(page.id,promoted)) == 1)
+            execSQL("UPDATE page SET name=?,updated_at=? WHERE id=?",arrayOf<Any>(name,now,page.id))
+            if (keepOld) execSQL("INSERT INTO page_alias(page_id,name,created_at) VALUES(?,?,?)",
+                arrayOf<Any>(page.id,page.name,now))
+        }
+    }
+
+    suspend fun alias(context: Context, page: JournalPage, value: String, remove: Boolean): JournalProposal {
+        val alias = if (remove) requireNotNull(page.aliases.singleOrNull { it.equals(value.trim(),true) }) {
+            "只能移除该实体已有的别名，不能移除主名称"
+        } else requireNotNull(entityName(value)) { "请使用 1–80 字的具体名称或昵称" }
+        require(!page.name.equals(alias,true)) { "这个名称已经是实体的主名称" }
+        val title = appText(if (remove) R.string.j_remove_alias else R.string.j_add_alias,page.name,alias)
+        val detail = appText(if (remove) R.string.j_remove_alias_detail else R.string.j_add_alias_detail)
+        return JournalHistory.propose(context,title,detail,ChangeScope(aliasOwner=page.id,aliasName=alias),remove,{ db ->
+            db.ensureCurrent(listOf(page))
+            if (!remove) {
+                val owner = JournalStore.pages(db,true).firstOrNull { p ->
+                    p.name.equals(alias,true) || p.aliases.any { it.equals(alias,true) }
+                }
+                require(owner == null) {
+                    if (owner?.id == page.id) "该别名已存在，无需重复添加"
+                    else "名称已属于「${owner?.name}」，不能作为别名。请先澄清，不能自动合并页面"
+                }
+            }
+        }) {
+            if (remove) check(delete("page_alias","page_id=? AND name=?",arrayOf(page.id,alias)) == 1)
+            else execSQL("INSERT INTO page_alias(page_id,name,created_at) VALUES(?,?,?)",
+                arrayOf<Any>(page.id,alias,System.currentTimeMillis()))
+        }
+    }
+
+    suspend fun deletePage(context: Context, page: JournalPage): JournalProposal {
+        val title = appText(R.string.j_delete_page,page.name)
+        val detail = listOfNotNull(
+            page.aliases.takeIf { it.isNotEmpty() }?.let { appText(R.string.j_page_aliases,it.joinToString("、")) },
+            appText(R.string.j_delete_page_detail,page.count)
+        ).joinToString("\n")
+        return JournalHistory.propose(context,title,detail,ChangeScope(pages=setOf(page.id)),true,
+            { it.ensureCurrent(listOf(page)) }) {
+            check(delete("page","id=?",arrayOf(page.id)) == 1)
+        }
+    }
+
     suspend fun mergePages(context: Context, from: JournalPage, to: JournalPage): JournalProposal {
         require(from.id != to.id)
         val title = appText(R.string.j_merge_pages,from.name,to.name)

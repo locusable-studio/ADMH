@@ -27,8 +27,7 @@ internal object MemoryStore {
         if (content.isEmpty()) return false
         val changed = SessionStore.locked(context) { db -> db.inTransaction {
             val before = android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null)
-            content.forEach { original ->
-                val segment = original.copy(text = db.canonicalPageText(original.text))
+            content.forEach { segment ->
                 val lowInfo = if (isLowInformationTranscript(segment.text)) 1 else 0
                 require(segment.text.isNotBlank() && segment.endedAt >= segment.startedAt)
                 val speakerId = segment.speaker.id?.takeIf { id ->
@@ -80,13 +79,27 @@ internal object MemoryStore {
         return side(true).asReversed() + center + side(false)
     }
 
+    private fun transcriptFilter(names: List<String>) =
+        names.joinToString(" OR ","(",")") { "instr(lower(text),lower(?))>0" }
+
+    fun transcripts(db: SQLiteDatabase, query: String, after: Long, before: Long, limit: Int,
+        includeLowInfo: Boolean): List<MemorySegment> {
+        val names = JournalStore.searchNames(db,query)
+        val noiseFilter = if (includeLowInfo) "" else " AND low_info=0"
+        val args = arrayOf(after.toString(),before.toString(),*names.toTypedArray(),limit.toString())
+        return db.rawQuery("""SELECT id FROM ambient_memory WHERE started_at>=? AND started_at<?
+            AND ${transcriptFilter(names)}$noiseFilter ORDER BY started_at DESC,id DESC LIMIT ?""",args).use { rows ->
+            buildList { while (rows.moveToNext()) read(db,rows.getString(0))?.let(::add) }
+        }
+    }
+
     fun search(db: SQLiteDatabase, query: String, after: Long, before: Long, offset: Int, limit: Int,
         speaker: String = "", endedBy: Long = Long.MAX_VALUE, ascending: Boolean = false): List<MemorySegment> {
         require(query.length <= 300 && after >= 0 && before >= after && offset in 0..100_000 && limit in 1..101)
-        val q = db.canonicalPageText(query)
+        val names = JournalStore.searchNames(db,query)
         val order = if (ascending) "ASC" else "DESC"
-        return db.rawQuery("SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE started_at >= ? AND started_at < ? AND ended_at <= ? AND low_info=0 AND instr(lower(text), lower(?)) > 0 AND (? != 'self' OR speaker_status='matched') AND (?='' OR speaker_id IN (SELECT id FROM speaker_profile WHERE id='${SpeakerStore.SELF_ID}' AND model_version='${SpeakerModelStore.VERSION}' AND is_self=1 AND (?='self' OR id=? OR name=?))) ORDER BY started_at $order, id $order LIMIT ? OFFSET ?",
-            arrayOf(after.toString(), before.toString(), endedBy.toString(), q, speaker, speaker, speaker, speaker, speaker, limit.toString(), offset.toString())).use { cursor ->
+        return db.rawQuery("SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE started_at >= ? AND started_at < ? AND ended_at <= ? AND low_info=0 AND ${transcriptFilter(names)} AND (? != 'self' OR speaker_status='matched') AND (?='' OR speaker_id IN (SELECT id FROM speaker_profile WHERE id='${SpeakerStore.SELF_ID}' AND model_version='${SpeakerModelStore.VERSION}' AND is_self=1 AND (?='self' OR id=? OR name=?))) ORDER BY started_at $order, id $order LIMIT ? OFFSET ?",
+            arrayOf(after.toString(), before.toString(), endedBy.toString(), *names.toTypedArray(), speaker, speaker, speaker, speaker, speaker, limit.toString(), offset.toString())).use { cursor ->
             buildList { while (cursor.moveToNext()) add(withSpeaker(db, MemorySegment(cursor.getString(0), cursor.getString(1), cursor.getLong(2), cursor.getLong(3), cursor.getString(4)))) }
         }
     }

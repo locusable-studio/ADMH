@@ -192,9 +192,8 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
         loading = true
         if (query.isNotBlank() && snapshot == null) delay(160)
         try {
-            val queryText = query.trim()
+            val q = query.trim()
             val rows = SessionStore.readSnapshot(context) { db ->
-                val q = db.canonicalPageText(queryText)
                 val pages = JournalStore.pages(db)
                 val selected = if (type == "block")
                     JournalStore.blocks(db,id=id).firstOrNull() else null
@@ -211,22 +210,9 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 }
                 val raw = when (type) {
                     "sources" -> JournalStore.sources(db,id).asReversed()
-                    "raw" -> {
-                        val noiseFilter = if (showLowInfo) "" else " AND low_info=0"
-                        val args = arrayOf(day.start.toString(), day.end.toString(), q, (rawLimit+1).toString())
-                        db.rawQuery("""SELECT id FROM ambient_memory WHERE started_at>=? AND started_at<?
-                            AND instr(lower(text),lower(?))>0 $noiseFilter
-                            ORDER BY started_at DESC,id DESC LIMIT ?""",args).use {
-                            buildList { while (it.moveToNext()) MemoryStore.read(db,it.getString(0))?.let(::add) }
-                        }
-                    }
-                    "search" -> if (q.isBlank()) emptyList() else {
-                        val args = arrayOf("0", Long.MAX_VALUE.toString(), q, (rawLimit+1).toString())
-                        db.rawQuery("""SELECT id FROM ambient_memory WHERE started_at>=? AND started_at<?
-                            AND instr(lower(text),lower(?))>0 ORDER BY started_at DESC,id DESC LIMIT ?""",args).use {
-                            buildList { while (it.moveToNext()) MemoryStore.read(db,it.getString(0))?.let(::add) }
-                        }
-                    }
+                    "raw" -> MemoryStore.transcripts(db,q,day.start,day.end,rawLimit+1,showLowInfo)
+                    "search" -> if (q.isBlank()) emptyList() else
+                        MemoryStore.transcripts(db,q,0,Long.MAX_VALUE,rawLimit+1,includeLowInfo=true)
                     else -> emptyList()
                 }
                 val messages = if (type=="message") JournalStore.messages(db,id=id.toLong()) else if (type=="search" && q.isNotBlank()) JournalStore.messages(db,q,chatLimit+1) else emptyList()
@@ -330,6 +316,9 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
         val showTags = com.locusable.admh.data.settings.rememberShowAudioTags()
         val blocks = data.blocks
         val current = data.selected
+        val pagesById = remember(type, data.pages) {
+            if (type == "journal" || type == "block") data.pages.associateBy { it.id } else emptyMap()
+        }
         val term = query.trim()
         val matches = remember(type, data.pages, term) {
             when {
@@ -461,10 +450,11 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                         JournalTopicsHeading(topics, current.id in collapsed) { toggle(current.id) }
                     }
                     items(visible, key = { it.block.id }) { child ->
-                        JournalRow(child, go, collapsed = child.block.id in collapsed,
+                        JournalRow(child, pagesById, go, collapsed = child.block.id in collapsed,
                             onToggle = { toggle(child.block.id) })
                     }
                     if (linkedPages.isNotEmpty()) item(key = "links/$id") {
+                        Caption(appText(R.string.j_links))
                         PagePills(linkedPages, go)
                     }
                     for ((label, links) in listOf(R.string.j_refs to data.outgoing, R.string.j_backlinks to data.incoming)) {
@@ -493,7 +483,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                             time = if (type == "summary") formatClock(block.at) else formatDayTime(block.at, dot = true),
                             summary = detail, subtopic = block.parent != null) { go("block/" + block.id) }
                     } else {
-                        JournalRow(entry, go, collapsed = block.id in collapsed,
+                        JournalRow(entry, pagesById, go, collapsed = block.id in collapsed,
                             onToggle = { toggle(block.id) })
                     }
                 }

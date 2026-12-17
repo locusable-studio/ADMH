@@ -36,23 +36,49 @@ import kotlinx.coroutines.launch
 
 internal fun String.displayJournalText() = replace(Regex("""\[\[([^\[\]\n]+)]]"""),"$1")
 
+internal fun AnnotatedString.withPageLinks(
+    pages: List<JournalPage>, styles: TextLinkStyles, go: (String) -> Unit,
+): AnnotatedString {
+    if (pages.isEmpty() || isEmpty()) return this
+    val hits = buildList {
+        for (page in pages) for (name in listOf(page.name) + page.aliases) {
+            var start = entityPosition(text, name)
+            while (start >= 0) {
+                add(AnnotatedString.Range(page.id, start, start + name.length))
+                start = entityPosition(text, name, start + name.length)
+            }
+        }
+    }.sortedWith(compareBy({ it.start }, { -it.end }))
+    if (hits.isEmpty()) return this
+    return buildAnnotatedString {
+        append(this@withPageLinks)
+        var end = 0
+        for (hit in hits) {
+            if (hit.start < end) continue
+            addLink(LinkAnnotation.Clickable(hit.item, styles) { go("page/" + hit.item) }, hit.start, hit.end)
+            end = hit.end
+        }
+    }
+}
+
 @Composable
 private fun linkedText(text: String, links: List<JournalPage>, go: (String) -> Unit): AnnotatedString {
     val color = MaterialTheme.colorScheme.primary
-    val clean = text.displayJournalText()
-    val styled = com.locusable.admh.ui.components.searchHighlight(clean)
-    if (links.isEmpty()) return styled
-    val pattern = remember(links) { Regex(links.sortedByDescending { it.name.length }.joinToString("|") {
-        Regex.escape(it.name)
-    },RegexOption.IGNORE_CASE) }
-    return buildAnnotatedString {
-        append(styled)
-        for (hit in pattern.findAll(clean)) {
-            val page = links.first { it.name.equals(hit.value,true) }
-            addLink(LinkAnnotation.Clickable(page.id,TextLinkStyles(SpanStyle(color=color,fontWeight=FontWeight.SemiBold,textDecoration=TextDecoration.Underline))) { go("page/"+page.id) },
-                hit.range.first,hit.range.last+1)
-        }
+    val styled = searchHighlight(text.displayJournalText())
+    return remember(styled, links, color, go) {
+        styled.withPageLinks(links, TextLinkStyles(SpanStyle(color = color, fontWeight = FontWeight.SemiBold,
+            textDecoration = TextDecoration.Underline)), go)
     }
+}
+
+internal fun List<JournalPage>.outsidePreview(
+    title: AnnotatedString, body: AnnotatedString, bodyEnd: Int,
+): List<JournalPage> {
+    if (isEmpty()) return this
+    val visible = (title.getLinkAnnotations(0, title.length) +
+        body.getLinkAnnotations(0, body.length).filter { it.end <= bodyEnd })
+        .mapNotNull { (it.item as? LinkAnnotation.Clickable)?.tag }.toSet()
+    return filterNot { it.id in visible }
 }
 
 @Composable
@@ -142,9 +168,11 @@ private fun TopicToggle(folded: Boolean, root: Boolean, onToggle: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun JournalRow(
-    entry: JournalItem, go: (String) -> Unit, collapsed: Boolean, onToggle: () -> Unit,
+    entry: JournalItem, pages: Map<String, JournalPage>, go: (String) -> Unit, collapsed: Boolean, onToggle: () -> Unit,
 ) {
     val block = entry.block
+    val links = remember(block.pages, pages) { block.pages.mapNotNull(pages::get) }
+    val title = linkedText(block.title, links, go)
     val root = entry.depth == 0
     val palette = MaterialTheme.colorScheme
     val folded = entry.expandable && collapsed
@@ -167,7 +195,7 @@ internal fun JournalRow(
                         }
                     }
                 }
-                EntryTitle(block, searchHighlight(block.title.displayJournalText()), titleStyle, root)
+                EntryTitle(block, title, titleStyle, root)
             }
             if (entry.expandable) TopicToggle(folded, root, onToggle)
         }
@@ -176,13 +204,22 @@ internal fun JournalRow(
             if (block.value.isNotEmpty() && !root && block.kind != "ledger")
                 Text((block.value + " " + block.unit).trim(), Modifier.padding(start = inset),
                     style = MaterialTheme.typography.bodyMedium, color = palette.primary)
+            val body = linkedText(block.body, links, go)
+            var bodyEnd by remember(body.text) { mutableIntStateOf(body.length) }
             if (block.body.isNotBlank()) {
-                Text(searchHighlight(block.body.displayJournalText()),
+                Text(body,
                     Modifier.fillMaxWidth().padding(start = inset, bottom = if (root) 0.dp else 7.dp),
                     style = MaterialTheme.typography.bodyMedium, fontSize = 14.sp, lineHeight = 23.sp,
                     color = palette.onSurfaceVariant,
+                    onTextLayout = { layout ->
+                        if (root && links.isNotEmpty()) {
+                            bodyEnd = layout.getLineEnd(layout.lineCount - 1, visibleEnd = true)
+                        }
+                    },
                     maxLines = if (root) 3 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
             }
+            val remaining = links.outsidePreview(title, body, bodyEnd)
+            if (remaining.isNotEmpty()) PagePills(remaining, go, Modifier.padding(start = inset))
             if (root && entry.expandable && !folded) Spacer(Modifier.height(8.dp))
         }
     }
@@ -250,9 +287,8 @@ internal fun JournalTopicsHeading(count: Int, folded: Boolean, onToggle: () -> U
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PagePills(pages: List<JournalPage>, go: (String) -> Unit) {
-    Caption(appText(R.string.j_links))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+internal fun PagePills(pages: List<JournalPage>, go: (String) -> Unit, modifier: Modifier = Modifier) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (page in pages) AppPill(page.name) { go("page/" + page.id) }
     }
 }

@@ -14,7 +14,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal class JournalChangeTools(
-    private val context: Context, private val question: String, private val destructive: Boolean,
+    private val context: Context, private val question: String,
     private val blocks: Map<String,JournalBlock>, private val pages: Map<String,JournalPage>,
     private val progress: (String) -> Unit,
 ) {
@@ -27,16 +27,22 @@ internal class JournalChangeTools(
         requireNotNull(plans[id]) { "只可使用本轮工具返回的 confirmation_id" }
 
     private fun plan(schema: JSONObject, description: String, prepare: suspend (JSONObject) -> JournalProposal?) =
-        ToolDefinition(schema, "$description 只生成待确认方案，需在 answer_journal 原样提交 confirmation_id。") { args ->
+        ToolDefinition(schema, "$description 只准备方案，需在 answer_journal 原样提交 confirmation_id，由应用按设置执行。") { args ->
             progress(appText(R.string.j_plan))
             val proposal = prepare(args) ?: return@ToolDefinition JSONObject().put("status","already_linked")
             val id = "plan_${plans.size + 1}"
             plans[id] = proposal
-            JSONObject().put("confirmation_id",id).put("title",proposal.title).put("status","pending_confirmation")
+            JSONObject().put("confirmation_id",id).put("title",proposal.title).put("status","prepared")
         }
 
     private fun block(id: String) = requireNotNull(blocks[id]) { "先读取相关日记" }
     private fun page(id: String) = requireNotNull(pages[id]) { "先查找对应页面" }
+    private fun namedPage(args: JSONObject): JournalPage {
+        val name = args.getString("name").trim()
+        return requireNotNull(pages.values.singleOrNull { it.name.equals(name,true) }) {
+            "先用 search_pages 精确查找实体名称或别名，使用返回的主名称，不能用描述中的名字"
+        }
+    }
     private fun JSONObject.ids(key: String): List<String> = optJSONArray(key)?.let { List(it.length(),it::getString) }.orEmpty()
     private fun id() = JsonSchema.string().put("minLength",1)
     private fun ids(limit: Int) = JsonSchema.array(id()).put("maxItems",limit)
@@ -70,6 +76,23 @@ internal class JournalChangeTools(
     }
 
     fun tools(time: ConversationTime): Map<String,ToolDefinition<JSONObject>> = buildMap {
+        put("rename_page",plan(JsonSchema.obj("name" to id(),"new_name" to id().put("maxLength",80)),
+            "修改实体主名称。name 用 search_pages 返回的当前主名称，new_name 用用户指定的新名称。原名自动保留为别名，允许把自己的别名设为主名称。保留关联和原文，不合并页面。") { args ->
+            JournalOrganization.renamePage(context,namedPage(args),args.getString("new_name"))
+        })
+        val aliasArgs = JsonSchema.obj("name" to id(),"alias" to id().put("maxLength",80))
+        put("add_page_alias",plan(aliasArgs,
+            "给已查到的实体增加一个别名或昵称。name 用主名称，alias 用用户给出的称呼。保留主名称、已有记录和原文，不合并页面。") { args ->
+            JournalOrganization.alias(context,namedPage(args),args.getString("alias"),remove=false)
+        })
+        put("remove_page_alias",plan(aliasArgs,
+            "仅移除 name 对应实体的一个已有别名 alias。保留实体、其他别名和全部记录。") { args ->
+            JournalOrganization.alias(context,namedPage(args),args.getString("alias"),remove=true)
+        })
+        put("delete_page",plan(JsonSchema.obj("name" to id()),
+            "用户明确要求删除整个实体或页面时，按已核实的主名称删除该实体及别名、解除全部关联。保留日记和原文。仅删别名用 remove_page_alias。") { args ->
+            JournalOrganization.deletePage(context,namedPage(args))
+        })
         put("find_entity_mentions",findMentions(time))
         put("link_entity_mentions",plan(JsonSchema.obj("lookup_id" to id(),
             "match_ids" to JsonSchema.array(JSONObject().put("type","integer").put("minimum",1))
@@ -107,7 +130,7 @@ internal class JournalChangeTools(
         })
         val entity = JsonSchema.obj("name" to id().put("maxLength",80),
             "description" to JsonSchema.string().put("maxLength",200),required=listOf("name"))
-        put("link_journal_entities",plan(JsonSchema.obj("block_ids" to ids(if (destructive) 50 else 1).put("minItems",1),
+        put("link_journal_entities",plan(JsonSchema.obj("block_ids" to ids(50).put("minItems",1),
             "entities" to JsonSchema.array(entity).put("minItems",1).put("maxItems",20)),
             "仅用于给用户指定的日记补充实体。按名称或别名复用已有页面，没有时新建。只给实体名称时先用 find_entity_mentions 查找，改用 link_entity_mentions。") { args ->
             val entries = args.ids("block_ids").map(::block)
@@ -127,14 +150,13 @@ internal class JournalChangeTools(
             JSONObject().put("changes",JSONArray(entries.take(10).map { row ->
                 history[row.id] = row
                 JSONObject().put("change_id",row.id).put("time",time.local(row.at)).put("label",row.label)
-                    .put("undone",row.undone).put("requires_permission",row.dangerous && !destructive)
+                    .put("undone",row.undone)
             })).put("has_more",entries.size>10).put("next_offset",offset+minOf(10,entries.size))
         })
         put("undo_changes",plan(JsonSchema.obj("change_id" to JSONObject().put("type","integer").put("minimum",1)),
             "撤销本轮 list_changes 读过的一次修改。") { args ->
             val record = requireNotNull(history[args.getLong("change_id")]) { "请先查看修改历史" }
             require(!record.undone) { "该修改已经撤销" }
-            require(!record.dangerous || destructive) { "撤销涉及删除或批量操作，危险操作当前已关闭" }
             JournalHistory.undo(record,appText(R.string.j_undo))
         })
         put("remember_preference",plan(JsonSchema.obj(
@@ -157,7 +179,7 @@ internal class JournalChangeTools(
             "term" to id(),"new_term" to id(),"color" to JsonSchema.string(*HighlightColor.entries.map { it.name }.toTypedArray()),
             required=listOf("vocabulary","operation","term")),
             "按用户要求维护单个转写纠错词或高亮词。term 为正确写法，修改可传 new_term，高亮可传 color。原文不变。",::vocabulary))
-        put("correct_page_links",plan(JsonSchema.obj("block_ids" to ids(if (destructive) 50 else 1).put("minItems",1),
+        put("correct_page_links",plan(JsonSchema.obj("block_ids" to ids(50).put("minItems",1),
             "remove_page_id" to id(),"add_page_id" to id(),"distinct_name" to id().put("maxLength",80),
             "description" to id().put("maxLength",400),required=listOf("block_ids")),
             "调整指定日记与页面的关联。对同名不同人，从错误页面移出并关联已知正确页面，或用 distinct_name 和 description 明确区分。") { args ->
@@ -166,11 +188,11 @@ internal class JournalChangeTools(
             JournalOrganization.correctLinks(context,args.ids("block_ids").map(::block),remove,add,
                 args.optString("distinct_name").trim(),args.optString("description").trim())
         })
-        if (destructive) put("merge_pages",plan(JsonSchema.obj("from_page_id" to id(),"to_page_id" to id()),
-            "仅在用户确认两个页面指同一实体时，将前者合并到后者。保留别名，不改原文。") { args ->
+        put("merge_pages",plan(JsonSchema.obj("from_page_id" to id(),"to_page_id" to id()),
+            "仅在用户明确要求合并同一实体的两个页面时，将前者合并到后者。保留别名，不改原文。") { args ->
             JournalOrganization.mergePages(context,page(args.getString("from_page_id")),page(args.getString("to_page_id")))
         })
-        val max = if (destructive) 12 else 1
+        val max = 12
         val group = JsonSchema.obj("title" to id().put("maxLength",300),"body" to JsonSchema.string().put("maxLength",4000),
             "child_ids" to ids(200),"source_ids" to ids(500),"page_ids" to ids(200),required=listOf("title","body"))
         put("reorganize_events",plan(JsonSchema.obj("root_ids" to ids(max).put("minItems",1),

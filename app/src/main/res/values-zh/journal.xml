@@ -58,11 +58,11 @@
     <string name="j_completed">已完成</string>
     <string name="j_process_done">已生成回答</string>
     <string name="j_open_entry">查看关联记录</string>
-    <string name="j_unsafe">允许删除、合并及批量修改</string>
-    <string name="j_unsafe_confirm">开启危险操作？</string>
-    <string name="j_unsafe_warning">助手可以提议删除记录、拆分或合并事件、合并页面及批量修改。每次执行前仍需你确认。</string>
-    <string name="j_unsafe_enable">确认开启</string>
-    <string name="j_unsafe_info">助手只能提出建议，每次执行前都要你确认。</string>
+    <string name="j_auto_apply">跳过操作确认</string>
+    <string name="j_auto_apply_confirm">跳过危险操作的确认？</string>
+    <string name="j_auto_apply_warning">助手将直接删除你指定的日记、实体或别名，合并页面、拆分或合并事件，以及批量修改日记和关联。撤销这些操作时也不再询问。</string>
+    <string name="j_auto_apply_enable">确认开启</string>
+    <string name="j_auto_apply_info">开启后，助手会直接执行你在对话中要求的删除、合并、拆分和批量修改。关闭后，每次执行前都需要你确认。</string>
     <string name="j_confirm_changes">确认以下修改？</string>
     <string name="j_remove_entry">删除记录</string>
     <string name="j_usage_hint">问答和自动整理会向服务商发送相关文本，录音留在本机。</string>
@@ -102,7 +102,7 @@
     <string name="j_setup_later">暂未验证助手，进入日记后可在设置中连接。</string>
     <string name="j_model_error">查看下载错误</string>
     <string name="j_low_info_tag">低信息</string>
-    <string name="j_page_aliases">原名称：%1$s</string>
+    <string name="j_page_aliases">别名 · %1$s</string>
     <string name="j_close_search">清空搜索</string>
     <string name="j_ai_settings">配置助手</string>
     <string name="j_request_failed">暂时无法回答，请检查网络和模型配置。</string>
@@ -124,14 +124,14 @@
     <string name="j_regroup_events">重新整理事件 · %1$d 条 → %2$d 条</string>
     <string name="j_history">查看修改历史</string>
     <string name="j_undo">撤销这次修改</string>
-    <string name="j_plan">准备修改预览</string>
+    <string name="j_plan">准备修改</string>
     <string name="j_change_preferences">更新整理偏好</string>
     <string name="j_change_terms">修改自定义词汇</string>
     <string name="j_change_highlight">修改高亮词汇</string>
     <string name="j_change_one">修改标题 · %1$s</string>
     <string name="j_add_one">新增日记 · %1$s</string>
     <string name="j_batch_edit">修改日记 · %1$s</string>
-    <string name="j_conflict">内容或权限已变化，请重新查询后再试。</string>
+    <string name="j_conflict">内容已变化，请重新查询后再试。</string>
     <string name="j_clear_text">清空内容</string>
     <string name="j_confirm_action">确认修改</string>
     <string name="j_action_saved">已完成 · %1$s</string>
@@ -141,4 +141,13 @@
     <string name="j_entity_link">关联「%1$s」</string>
     <string name="j_entity_match_count">关联记录（%1$d）</string>
     <string name="j_find_mentions">查找「%1$s」的相关记录</string>
+    <string name="j_add_alias">为「%1$s」增加别名「%2$s」</string>
+    <string name="j_add_alias_detail">主名称保持不变。两个名称都能找到这个实体。</string>
+    <string name="j_remove_alias">移除「%1$s」的别名「%2$s」</string>
+    <string name="j_remove_alias_detail">保留实体和已关联的记录。</string>
+    <string name="j_delete_page">删除实体「%1$s」</string>
+    <string name="j_delete_page_detail">删除实体及其别名，解除 %1$d 条关联。日记和原文都会保留。</string>
+    <string name="j_entity_rename">将「%1$s」改名为「%2$s」</string>
+    <string name="j_entity_rename_detail">「%1$s」将保留为别名，原有关联不变。</string>
+    <string name="j_entity_rename_case">仅调整大小写，原有关联不变。</string>
 </resources>

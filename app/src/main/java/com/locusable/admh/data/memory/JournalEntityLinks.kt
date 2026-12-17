@@ -101,7 +101,7 @@ internal object JournalEntityLinks {
                 listOf(action(page),description(page)).filter(String::isNotBlank).joinToString(" · ")
             }
         }
-        return JournalHistory.propose(context,title,detail,scope,lookup == null && pending.size > 1,{ db ->
+        return JournalHistory.propose(context,title,detail,scope,pending.size > 1,{ db ->
             val current = catalog(db)
             require(names.all { current[key(it)] == known[key(it)] }) { "页面或别名已变化，请重新查询" }
             for ((block,links) in pending) {
