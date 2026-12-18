@@ -168,16 +168,12 @@ class BlockLinksTest {
         })
     }
 
-    @Test fun pendingReviewAndSameEventAreNotLinked() = runBlocking {
+    @Test fun sameEventIsNotLinked() = runBlocking {
         val source = MemorySegment("m","room",1000,1200,"交付讨论")
         MemoryStore.save(context,source)
         JournalStore.commit(context,listOf(source),listOf(
             EntryDraft("交付讨论",sources=setOf("m")),
             EntryDraft("交付排期",sources=setOf("m"),parentIndex=0)))
-        assertNull(BlockLinks.next(db))
-        val snapshot = EventReviewStore.snapshot(db,EventReviewStore.next(db))
-        EventReviewStore.commit(context,snapshot,listOf(ReviewedEvent(snapshot.ranges.map { it.id },"交付讨论","",
-            listOf(ReviewedTopic("交付排期","",setOf("m"))))))
         assertFalse(BlockLinker.run(context,config,{}) { _,_,_ -> error("same event") })
         assertNull(BlockLinks.next(db))
         note(90000000,"交付日期调整")
@@ -209,7 +205,7 @@ class BlockLinksTest {
         assertNull(BlockLinks.next(db))
     }
 
-    @Test fun versionNineBackfillsActiveCorrectionsAndQueuesOversizedLinkGroups() = runBlocking {
+    @Test fun versionNinePreservesHistoryAndQueuesOversizedLinkGroups() = runBlocking {
         val file = File(AppStorage.directory(context,"memory"),"journal.db")
         SQLiteDatabase.openOrCreateDatabase(file,null).use { old ->
             old.createMemoryTables()
@@ -228,7 +224,7 @@ class BlockLinksTest {
             old.version = 9
         }
         assertEquals(RecordingDatabase.VERSION,db.version)
-        assertEquals(EditedText(true,false),db.editedText(listOf("b4"))["b4"])
+        assertEquals(2,JournalHistory.list(db,0).size)
         val batch = BlockLinks.next(db)!!
         assertEquals(listOf("b4"),batch.pending)
         assertEquals(4,batch.previous.size)

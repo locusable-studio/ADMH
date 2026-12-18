@@ -44,7 +44,6 @@ internal fun SQLiteDatabase.moveBlockReferences(old: String, keep: String) {
             ON CONFLICT(source,target) DO UPDATE SET automatic=min(automatic,excluded.automatic)""",
             arrayOf(keep,old,keep))
     }
-    // The merged entry may temporarily inherit two full sets before its next background review.
     execSQL("""DELETE FROM block_reference WHERE source=? AND automatic=1 AND target IN (
         SELECT r.target FROM block_reference r JOIN block b ON b.id=r.target
         WHERE r.source=? AND r.target!=? AND r.automatic=1
@@ -59,20 +58,14 @@ internal const val MAX_AUTO_LINKS = 3
 internal data class BlockLinkBatch(
     val pending: List<String>, val blocks: Map<String,JournalBlock>,
     val candidates: Set<BlockLink>, val previous: Set<BlockLink>, val fixed: Set<BlockLink>,
-    val historical: Set<String>, val reserved: Set<BlockLink>,
+    val historical: Set<String>,
 ) {
     val sources: Set<String> = candidates.mapTo(mutableSetOf()) { it.source }
 }
 
 internal object BlockLinks {
-    private fun reviewing(db: SQLiteDatabase) = db.rawQuery("""WITH RECURSIVE drafts(id) AS (
-        SELECT root_id FROM event_review UNION SELECT b.id FROM block b JOIN drafts d ON b.parent_id=d.id
-        ) SELECT id FROM drafts""",null).use { c ->
-        buildSet { while (c.moveToNext()) add(c.getString(0)) }
-    }
-
     private fun existing(db: SQLiteDatabase, ids: List<String>, automatic: Boolean,
-        drafts: Set<String> = emptySet(), historical: Set<String> = emptySet()): Set<BlockLink> {
+        historical: Set<String> = emptySet()): Set<BlockLink> {
         val marks = ids.joinToString(",") { "?" }
         return db.rawQuery("""SELECT source,target FROM block_reference
             WHERE automatic=${if (automatic) 1 else 0} AND (source IN ($marks) OR target IN ($marks))
@@ -81,7 +74,7 @@ internal object BlockLinks {
                 while (c.moveToNext()) {
                     val source = c.getString(0)
                     val target = c.getString(1)
-                    if (source in drafts || target in drafts || (source !in ids && target in historical)) continue
+                    if (source !in ids && target in historical) continue
                     add(BlockLink(source,target))
                 }
             }
@@ -98,20 +91,18 @@ internal object BlockLinks {
     }
 
     fun next(db: SQLiteDatabase, limit: Int = 10): BlockLinkBatch? {
-        val drafts = reviewing(db)
         val historical = hashSetOf<String>()
         val pending = db.rawQuery("SELECT block_id,historical FROM block_link_pending ORDER BY rowid DESC",null).use { c ->
             buildList {
                 while (size < limit && c.moveToNext()) {
                     val id = c.getString(0)
-                    if (id in drafts) continue
                     add(id)
                     if (c.getInt(1) == 1) historical.add(id)
                 }
             }
         }
         if (pending.isEmpty()) return null
-        val touched = existing(db,pending,true,drafts,historical)
+        val touched = existing(db,pending,true,historical)
         val fixed = existing(db,pending,false)
         val cache = mutableMapOf<String,JournalBlock>()
         fun block(id: String) = cache.getOrPut(id) { JournalStore.blocks(db,id=id).single() }
@@ -125,7 +116,7 @@ internal object BlockLinks {
         }
         val links = linkedSetOf<BlockLink>()
         fun candidate(a: JournalBlock, b: JournalBlock): BlockLink? {
-            if (a.id == b.id || b.id in drafts || root(a) == root(b)) return null
+            if (a.id == b.id || root(a) == root(b)) return null
             val link = if (compareValuesBy(a,b,{ it.at },{ it.id }) > 0) BlockLink(a.id,b.id) else BlockLink(b.id,a.id)
             return link.takeUnless { it in fixed || BlockLink(it.target,it.source) in fixed }
         }
@@ -156,38 +147,29 @@ internal object BlockLinks {
         val sources = links.mapTo(mutableSetOf()) { it.source }
         val previous = touched + outgoing(db,sources)
         for (link in previous - touched) {
-            if (link.target !in drafts && root(block(link.source)) != root(block(link.target))) links.add(link)
+            if (root(block(link.source)) != root(block(link.target))) links.add(link)
         }
-        val reserved = previous.filterTo(mutableSetOf()) { it.target in drafts }
-        val ids = (pending + (links + previous - reserved).flatMap { listOf(it.source,it.target) }).distinct()
-        return BlockLinkBatch(pending,ids.associateWith(::block),links,previous,fixed,historical,reserved)
+        val ids = (pending + (links + previous).flatMap { listOf(it.source,it.target) }).distinct()
+        return BlockLinkBatch(pending,ids.associateWith(::block),links,previous,fixed,historical)
     }
 
     suspend fun commit(context: Context, batch: BlockLinkBatch, selected: Set<BlockLink>) {
         require(batch.candidates.containsAll(selected))
         require(selected.groupingBy { it.source }.eachCount().values.all { it <= MAX_AUTO_LINKS })
         val changed = SessionStore.locked(context) { db -> db.inTransaction {
-            val drafts = reviewing(this)
-            if (batch.blocks.any { (id,b) -> id in drafts || JournalStore.blocks(this,id=id).singleOrNull() != b })
+            if (batch.blocks.any { (id,b) -> JournalStore.blocks(this,id=id).singleOrNull() != b })
                 return@inTransaction false
-            val current = existing(this,batch.pending,true,drafts,batch.historical) + outgoing(this,batch.sources)
+            val current = existing(this,batch.pending,true,batch.historical) + outgoing(this,batch.sources)
             if (current != batch.previous || existing(this,batch.pending,false) != batch.fixed) return@inTransaction false
-            // Draft links stay in place until their review completes and still occupy a slot.
-            if (batch.reserved.any { it.target !in drafts }) return@inTransaction false
-            val kept = batch.reserved.toMutableSet()
-            val reserved = kept.groupingBy { it.source }.eachCount()
-            for ((source,links) in selected.groupBy { it.source }) {
-                kept.addAll(links.take((MAX_AUTO_LINKS - reserved.getOrDefault(source,0)).coerceAtLeast(0)))
-            }
-            for (link in current - kept) {
+            for (link in current - selected) {
                 delete("block_reference","source=? AND target=? AND automatic=1",arrayOf(link.source,link.target))
             }
-            for (link in kept - current) {
+            for (link in selected - current) {
                 execSQL("INSERT OR IGNORE INTO block_reference(source,target,automatic) VALUES(?,?,1)",
                     arrayOf(link.source,link.target))
             }
             for (id in batch.pending) delete("block_link_pending","block_id=?",arrayOf(id))
-            current != kept
+            current != selected
         } }
         if (changed) JournalStore.changes.update { it + 1 }
     }

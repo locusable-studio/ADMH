@@ -1006,8 +1006,7 @@ class JournalScreenTest {
             JournalStore.commit(context,listOf(source),listOf(EntryDraft("Meeting",sources=setOf(source.id))))
             Assert.assertTrue(JournalAgent.finishDay(context,{},due.minusNanos(1)) { _, _ -> error("Too early") })
             repeat(3) { JournalStore.saveBlock(context,null,now,EntryDraft("Detail $it", kind = "todo"),null) }
-            Assert.assertTrue(JournalAgent.finishDay(context,{},due) { _, _ -> error("Pending event review") })
-            Assert.assertFalse(JournalAgent.finishDay(context,{},due.plusMinutes(15)) { _, entries ->
+            Assert.assertFalse(JournalAgent.finishDay(context,{},due) { _, entries ->
                 Assert.assertEquals(4,entries.size)
                 "Updated summary"
             })

@@ -13,7 +13,7 @@ internal fun SQLiteDatabase.migrateJournalCategories() {
         revision=revision+1 WHERE kind='item'""")
 
     // Dropping the parent cascades to its dependants. Restore them before enabling indexing triggers.
-    val dependants = listOf("block_reference","block_page","block_source","event_review","block_link_pending")
+    val dependants = listOf("block_reference","block_page","block_source","block_link_pending")
     for (name in listOf("page_add","page_edit","page_remove")) execSQL("DROP TRIGGER block_link_$name")
     execSQL("CREATE TEMP TABLE saved_block AS SELECT rowid AS original_row,$blockColumns FROM block")
     for (table in dependants) execSQL("CREATE TEMP TABLE saved_$table AS SELECT * FROM $table")
@@ -95,7 +95,7 @@ private fun JSONObject.migrateBlockRows() {
             val row = rows.getJSONArray(i)
             if (row.optString(5) in removed) row.put(5,JSONObject.NULL)
         }
-        for (table in listOf("block_source","block_page","block_reference","event_review","children")) {
+        for (table in listOf("block_source","block_page","block_reference","children")) {
             val links = optJSONArray(table) ?: continue
             for (i in links.length()-1 downTo 0) {
                 val link = links.getJSONArray(i)

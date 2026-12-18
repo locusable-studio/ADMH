@@ -287,9 +287,7 @@ internal object JournalAgent {
         val blocks = SessionStore.readSnapshot(context) { db ->
             val pending = db.rawQuery("SELECT 1 FROM journal_pending WHERE started_at>=? AND started_at<? LIMIT 1",
                 arrayOf(day.start.toString(), boundary.toString())).use { it.moveToFirst() }
-            val reviewing = db.rawQuery("SELECT 1 FROM event_review WHERE first_at>=? AND first_at<? LIMIT 1",
-                arrayOf(day.start.toString(), boundary.toString())).use { it.moveToFirst() }
-            if (pending || (reviewing && now < day.summaryTime.plusMinutes(15))) return@readSnapshot null
+            if (pending) return@readSnapshot null
             JournalStore.blocks(db,day.start,boundary,ascending=true,limit=Int.MAX_VALUE)
         } ?: return true
         if (blocks.isEmpty()) {

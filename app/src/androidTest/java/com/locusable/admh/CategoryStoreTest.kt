@@ -46,6 +46,30 @@ class CategoryStoreTest {
         root.deleteRecursively()
     }
 
+    @Test fun upgradeFromElevenRetiresReviewWithoutLosingEditsOrUndo() = runBlocking {
+        val id = JournalStore.saveBlock(context,null,1000,EntryDraft("出发"),null)
+        JournalStore.saveBlock(context,block(id),1000,EntryDraft("返程"),null,"修改标题")
+        db.execSQL("CREATE TABLE event_review(root_id TEXT PRIMARY KEY REFERENCES block(id) ON DELETE CASCADE)")
+        db.execSQL("INSERT INTO event_review VALUES(?)",arrayOf(id))
+        db.execSQL("CREATE TABLE journal_text_edit(block_id TEXT,change_id INTEGER)")
+        db.execSQL("""INSERT INTO journal_checkpoint VALUES('review',1,'{"events":[]}'),('links',1,'{"links":[]}')""")
+        db.rawQuery("SELECT id,previous,applied FROM journal_change",null).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            fun legacy(column: Int) = JSONObject(cursor.getString(column)).put("event_review",JSONArray()).toString()
+            db.execSQL("UPDATE journal_change SET previous=?,applied=? WHERE id=?",
+                arrayOf<Any>(legacy(1),legacy(2),cursor.getLong(0)))
+        }
+        db.version = 11
+        RecordingDatabase.get(context).close()
+        assertEquals(12,db.version)
+        assertEquals(0,db.rawQuery("SELECT name FROM sqlite_master WHERE name IN ('event_review','journal_text_edit')",null).use { it.count })
+        assertEquals("links",db.compileStatement("SELECT group_concat(fingerprint) FROM journal_checkpoint").use { it.simpleQueryForString() })
+        assertEquals("返程",block(id).title)
+        undo()
+        assertEquals("出发",block(id).title)
+        assertEquals(0,db.rawQuery("PRAGMA foreign_key_check",null).use { it.count })
+    }
+
     @Test fun upgradeFromTenConvertsItemsAndRemovesRetiredEntries() {
         val file = File(AppStorage.directory(context,"memory"),"journal.db")
         SQLiteDatabase.openOrCreateDatabase(file,null).use { old ->
@@ -53,7 +77,6 @@ class CategoryStoreTest {
             old.createJournalBeforeCategories()
             old.createBlockLinking()
             old.createJournalAssistant()
-            old.createJournalTextEdits()
             old.execSQL("""INSERT INTO block(id,occurred_at,kind,title,body,parent_id,value,unit,done) VALUES
                 ('root',1,'note','整理书房','原文',NULL,'','',0),
                 ('card',2,'item','读卡器','出门带上','root','第二个抽屉','',0),
@@ -98,7 +121,7 @@ class CategoryStoreTest {
         assertEquals(old,block(id))
     }
 
-    @Test fun automaticReviewKeepsManualExclusionsAndDetectsCatalogChanges() = runBlocking {
+    @Test fun renamingCategoryKeepsManualExclusions() = runBlocking {
         val category=categories().single()
         val rows=listOf(MemorySegment("a","s",1000,1500,"读卡器在书房"))
         MemoryStore.saveSegments(context,rows)
@@ -106,12 +129,7 @@ class CategoryStoreTest {
             sources=setOf("a"),categories=setOf(category.id))))
         val note=JournalStore.blocks(db).single()
         JournalCategories.adjust(context,categories(),note,links(note.id),emptySet()).apply(context)
-        val ranges=EventReviewStore.next(db)
-        val initial=EventReviewStore.snapshot(db,ranges)
         JournalCategories.save(context,categories(),category,"位置","具体位置","pin").apply(context)
-        val event=ReviewedEvent(listOf(note.id),note.title,note.body,emptyList(),categories=setOf(category.id))
-        assertTrue(runCatching { EventReviewStore.commit(context,initial,listOf(event)) }.isFailure)
-        EventReviewStore.commit(context,EventReviewStore.snapshot(db,ranges),listOf(event))
         assertEquals("excluded",links(note.id)[category.id])
         assertTrue(JournalStore.blocks(db,category=category.id).isEmpty())
         assertEquals(listOf("a"),JournalStore.sourceIds(db,note.id))

@@ -281,7 +281,6 @@ internal object JournalOrganization {
         }) {
             val times = evidence.associateWith { requireNotNull(MemoryStore.read(this,it)).startedAt }
             for (old in roots) {
-                delete("event_review","root_id=?",arrayOf(old.id))
                 delete("block_source","block_id=?",arrayOf(old.id))
                 invalidateSummary(old.at)
             }

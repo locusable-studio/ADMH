@@ -41,16 +41,15 @@ class JournalAssistantTest {
         root.deleteRecursively()
     }
 
-    @Test fun chatCorrectsOnlyRequestedFragmentsAndUndoRestoresPendingReview() = runBlocking {
+    @Test fun chatCorrectsOnlyRequestedFragmentsAndUndoRestoresTheEntry() = runBlocking {
         val row = MemorySegment("speech","session",1000,1500,"周三用飞书文档核对预算")
         MemoryStore.save(context,row)
         JournalStore.commit(context,listOf(row),listOf(
             EntryDraft("周会","预算讨论",sources=setOf(row.id)),
             EntryDraft("检查飞书文档","周三用飞书文档核对预算。\n保留备注。",sources=setOf(row.id),parentIndex=0)))
-        val rootId = EventReviewStore.next(db).single().id
+        val rootId = JournalStore.blocks(db,rootsOnly=true).single().id
         val rootBlock = block(rootId)
         val child = JournalStore.blocks(db,parent=rootId).single()
-        val pending = EventReviewStore.snapshot(db,EventReviewStore.next(db))
         db.execSQL("INSERT INTO journal_summary VALUES(0,86400000,'summary')")
         var step = 0
         val question = "把周会议题标题和正文中的飞书文档改为飞书表格"
@@ -92,41 +91,10 @@ class JournalAssistantTest {
         assertEquals(row.text,MemoryStore.read(db,row.id)?.text)
         assertEquals(listOf(row.id),JournalStore.sourceIds(db,child.id))
         assertEquals(listOf(child.id),JournalStore.messages(db).first().links)
-        assertTrue(EventReviewStore.next(db).isEmpty())
         assertEquals(0,db.rawQuery("SELECT * FROM journal_summary",null).use { it.count })
         assertEquals(1,JournalHistory.list(db,0).size)
         undo()
         assertEquals(child,block(child.id))
-        assertEquals(pending,EventReviewStore.snapshot(db,EventReviewStore.next(db)))
-    }
-
-    @Test fun correctedFieldsSurviveLaterSpeechAndOmittedTopics() = runBlocking {
-        val first = MemorySegment("first","s",1000,1500,"发文档")
-        MemoryStore.save(context,first)
-        JournalStore.commit(context,listOf(first),listOf(
-            EntryDraft("安排","原始摘要",sources=setOf(first.id)),
-            EntryDraft("发送","发文档",sources=setOf(first.id),parentIndex=0)))
-        val root = EventReviewStore.next(db).single().id
-        val child = JournalStore.blocks(db,parent=root).single()
-        JournalStore.saveBlock(context,block(root),1000,EntryDraft("用户标题","原始摘要"),null,"改标题")
-        assertTrue(EventReviewStore.next(db).isEmpty())
-        JournalStore.applyChanges(context,listOf(JournalChange.replace(child,
-            listOf(JournalReplacement("body","文档","表格")))))
-        suspend fun continueEvent(at: Long, topics: List<ReviewedTopic>) {
-            val row = MemorySegment("m$at","s",at,at+500,"确认已发")
-            MemoryStore.save(context,row)
-            JournalStore.commit(context,listOf(row),listOf(EntryDraft("进展",sources=setOf(row.id),existingRoot=block(root))))
-            val snapshot = EventReviewStore.snapshot(db,EventReviewStore.next(db))
-            EventReviewStore.commit(context,snapshot,listOf(ReviewedEvent(listOf(root),"新标题","已发送",topics)))
-        }
-        continueEvent(3000,listOf(ReviewedTopic("发送安排","发文档",setOf(first.id))))
-        assertEquals("用户标题",block(root).title)
-        assertEquals("已发送",block(root).body)
-        assertEquals("发送安排",block(child.id).title)
-        assertEquals("发表格",block(child.id).body)
-        continueEvent(5000,emptyList())
-        assertEquals("发表格",block(child.id).body)
-        assertEquals(listOf(first.id),JournalStore.sourceIds(db,child.id))
     }
 
     @Test fun undoOnlyRemovesInlinePagesCreatedByTheEdit() = runBlocking {
@@ -136,11 +104,9 @@ class JournalAssistantTest {
         JournalStore.applyChanges(context,listOf(JournalChange.replace(original,
             listOf(JournalReplacement("body","文档","表格")))))
         assertNotNull(JournalStore.entityCatalog(db).exact("飞书表格"))
-        assertEquals(EditedText(false,true),db.editedText(listOf(id))[id])
         undo()
         assertEquals(original,block(id))
         assertEquals(before,JournalStore.pages(db,true))
-        assertTrue(db.editedText(listOf(id)).isEmpty())
     }
 
     @Test fun staleCorrectionRollsBackAllEditsAndPreservesTaskState() = runBlocking {
@@ -156,26 +122,6 @@ class JournalAssistantTest {
         val done = block(todo)
         JournalStore.applyChanges(context,listOf(JournalChange.replace(done,listOf(edit))))
         assertEquals(done.copy(body="样稿",revision=done.revision+1),block(todo))
-    }
-
-    @Test fun reviewRecoversNamedRecipientForRootAndOnlyTheirTopic() = runBlocking {
-        val project = fixturePage(context,"原型","请小林查看原型")
-        val rows = listOf(MemorySegment("a","s",1000,1200,"小林帮忙看一下原型"),
-            MemorySegment("b","s",2100,2300,"下周三一起讨论排期"))
-        MemoryStore.saveSegments(context,rows)
-        JournalStore.commit(context,rows,listOf(EntryDraft("原型安排","请小林检查",pages=setOf(project),sources=setOf("a","b"))))
-        val before = EventReviewStore.snapshot(db,EventReviewStore.next(db))
-        val output = JSONObject("""{"events":[{"roots":[0],"title":"原型安排","body":"请小林检查","people":["小林","老王"],
-            "topics":[{"title":"检查","body":"请小林检查","sources":[0],"people":[]},
-            {"title":"排期","body":"下周三讨论","sources":[1],"people":["小林"]}]}]}""")
-        EventReviewStore.commit(context,before,EventReview.tool(before).prepare(output))
-        val person = JournalStore.pages(db).single { it.name=="小林" }
-        val entries = JournalStore.blocks(db).associateBy { it.title }
-        assertEquals(setOf(project,person.id),entries.getValue("原型安排").pages)
-        assertTrue(person.id in entries.getValue("检查").pages)
-        assertFalse(person.id in entries.getValue("排期").pages)
-        assertEquals(2,person.count)
-        assertFalse(JournalStore.pages(db,true).any { it.name=="老王" })
     }
 
     @Test fun namedEntitiesAreProposedOnlyForReadEntriesAndUndoPreservesTheProject() = runBlocking {

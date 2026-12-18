@@ -26,7 +26,6 @@ internal class EntityBatch(
     init {
         check(db.inTransaction())
         if (expected != null) {
-            // Organization and review can run concurrently. An unrelated edit need not invalidate this batch.
             val changed = catalog.pages.filter { expected.byId[it.id]?.names != it.names }
             for (name in declared) {
                 val before = expected.owners(name).map { it.id }.toSet()
@@ -140,7 +139,7 @@ internal class EntityBatch(
                 }
             } else hits.size >= 2 || hits.any { it.length >= 3 }
         }) return false
-        // Respect a user's earlier removal or undo even when a later review proposes the spelling again.
+        // Respect a user's earlier removal or undo even when a later batch proposes the spelling again.
         return !db.rawQuery("SELECT scope FROM journal_change WHERE instr(lower(scope),lower(?))>0",
             arrayOf(raw)).use { c ->
             while (c.moveToNext()) {
