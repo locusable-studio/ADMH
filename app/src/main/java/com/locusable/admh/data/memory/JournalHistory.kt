@@ -12,10 +12,7 @@ import com.locusable.admh.data.settings.HighlightVocabulary
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class JournalProposal(val title: String, val detail: String, scope: ChangeScope,
-    val apply: suspend (Context) -> Unit) {
-    val changesSettings = scope.preference || scope.vocabulary.isNotEmpty() || scope.categories.isNotEmpty()
-}
+internal class JournalProposal(val title: String, val detail: String, val apply: suspend (Context) -> Unit)
 internal data class ChangeRecord(val id: Long, val at: Long, val label: String, val undone: Boolean,
     val dangerous: Boolean, val scope: ChangeScope)
 
@@ -228,7 +225,7 @@ internal object JournalHistory {
             verify(it)
             snapshot(context,it,scope).toString()
         }
-        return JournalProposal(title,detail,scope) { app ->
+        return JournalProposal(title,detail) { app ->
             write(app,scope) {
                 check(snapshot(app,this,scope).toString() == expected) { "内容已变化，请重新核对" }
                 verify(this)
@@ -261,7 +258,7 @@ internal object JournalHistory {
             c.getInt(4)!=0,ChangeScope.decode(c.getString(5)))) }
     }
 
-    fun undo(record: ChangeRecord, title: String) = JournalProposal(title,record.label,record.scope) { context ->
+    fun undo(record: ChangeRecord, title: String) = JournalProposal(title,record.label) { context ->
         write(context,record.scope) {
             rawQuery("SELECT scope,previous,applied,dangerous FROM journal_change WHERE id=? AND undone_at IS NULL",
                 arrayOf(record.id.toString())).use { c ->

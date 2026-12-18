@@ -82,13 +82,8 @@ internal data class ChatHistory(
     }
 }
 
-internal fun JournalAgent.Answer.shouldAutoApply(enabledAtSend: Boolean, enabledNow: Boolean): Boolean {
-    if (!enabledAtSend || !enabledNow) return false
-    return when {
-        confirmation != null -> !confirmation.changesSettings
-        else -> target != null || changes.isNotEmpty()
-    }
-}
+internal fun JournalAgent.Answer.shouldAutoApply(enabledAtSend: Boolean, enabledNow: Boolean): Boolean =
+    enabledAtSend && enabledNow && (confirmation != null || proposal.isNotBlank() || changes.isNotEmpty())
 
 internal class JournalChatModel : ViewModel() {
     var recentHistory: ChatHistory? = null
@@ -223,8 +218,12 @@ internal class JournalChatModel : ViewModel() {
     internal suspend fun handleAnswer(context: Context, answer: JournalAgent.Answer, queries: List<String> = emptyList(),
         autoApplyAtSend: Boolean = JournalPermissions.autoApplyDangerous(context)) {
         if (answer.shouldAutoApply(autoApplyAtSend, JournalPermissions.autoApplyDangerous(context))) {
+            if (answer.target == null && answer.proposal.isNotBlank()) {
+                saveNote(context, null, answer.proposal, answer.links, queries)
+                return
+            }
             val changes = answer.target?.let { listOf(JournalChange(it, answer.proposal)) } ?: answer.changes
-            applyChanges(context, answer.confirmation, changes, queries, answer)
+            applyChanges(context, answer.confirmation, changes, queries, answer.links)
             return
         }
         val moreTasks = turn?.hasNext == true
@@ -237,7 +236,7 @@ internal class JournalChatModel : ViewModel() {
         choices=if (moreTasks) emptyList() else answer.choices
         edits=answer.changes
         proposal=answer.proposal
-        if (target == null && proposal.isNotBlank()) saveNote(context)
+        if (target == null && proposal.isNotBlank()) saveNote(context, null, proposal)
     }
     private suspend fun postReply(context: Context, text: String, links: List<String>, queries: List<String>) {
         JournalStore.message(context,false,text,links,queries)
@@ -248,7 +247,7 @@ internal class JournalChatModel : ViewModel() {
     fun save(context: Context) = task {
         if (!hasConfirmation) return@task
         if (confirmation != null || edits.isNotEmpty()) applyChanges(context,confirmation,edits)
-        else saveNote(context)
+        else saveNote(context, target, proposal)
         if (error == null) {
             turn?.complete(JournalTurn.Outcome("applied", lastReply))
             runPending(context)
@@ -287,7 +286,7 @@ internal class JournalChatModel : ViewModel() {
     }
 
     private suspend fun applyChanges(context: Context, plan: JournalProposal?, changes: List<JournalChange>,
-        queries: List<String> = emptyList(), findings: JournalAgent.Answer? = null) {
+        queries: List<String> = emptyList(), automaticLinks: List<String>? = null) {
         val (text, ids) = try {
             if (plan != null) {
                 plan.apply(context)
@@ -302,7 +301,7 @@ internal class JournalChatModel : ViewModel() {
                 })
                 val ids = JournalStore.applyChanges(context,changes,label)
                 val saved = appText(R.string.j_saved)
-                (if (findings != null && findings.links.isEmpty()) "$saved\n\n$label" else saved) to ids
+                (if (automaticLinks != null) "$saved\n\n$label" else saved) to ids
             }
         } catch (e: CancellationException) {
             throw e
@@ -315,19 +314,18 @@ internal class JournalChatModel : ViewModel() {
         }
         confirmation = null
         edits = emptyList()
-        val explanation = findings?.text?.trim().orEmpty()
-        val reply = if (explanation.isEmpty() || explanation == text) text else explanation + "\n\n" + text
-        postReply(context,reply,(findings?.links.orEmpty() + ids).distinct(),queries)
+        postReply(context, text, (automaticLinks.orEmpty() + ids).distinct(), queries)
     }
-    private suspend fun saveNote(context: Context) {
-        val old=target
-        val draft=if(old==null) EntryDraft(proposal) else EntryDraft(proposal,old.body,old.kind)
-        val label = if (old == null) appText(R.string.j_add_one,proposal.take(100))
-            else appText(R.string.j_change_one,old.title.take(60) + " → " + proposal.take(60))
+    private suspend fun saveNote(context: Context, old: JournalBlock?, title: String,
+        links: List<String> = emptyList(), queries: List<String> = emptyList()) {
+        val draft=if(old==null) EntryDraft(title) else EntryDraft(title,old.body,old.kind)
+        val label = if (old == null) appText(R.string.j_add_one,title.take(100))
+            else appText(R.string.j_change_one,old.title.take(60) + " → " + title.take(60))
         val id=JournalStore.saveBlock(context,old,old?.at ?: System.currentTimeMillis(),draft,null,historyLabel=label)
         target=null
         proposal=""
-        postReply(context,appText(if (old == null) R.string.j_note_saved else R.string.j_saved),listOf(id),emptyList())
+        postReply(context, appText(if (old == null) R.string.j_note_saved else R.string.j_saved),
+            (links + id).distinct(), queries)
     }
     suspend fun clear(context: Context): Boolean {
         if (busy) return false

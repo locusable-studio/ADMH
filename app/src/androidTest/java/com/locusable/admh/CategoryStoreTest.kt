@@ -11,6 +11,7 @@ import com.locusable.admh.data.RecordingDatabase
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.tools.JsonSchema
+import com.locusable.admh.ui.memory.shouldAutoApply
 import java.io.File
 import java.nio.file.Files
 import java.time.ZonedDateTime
@@ -127,7 +128,11 @@ class CategoryStoreTest {
             return tool.execute(args)
         }
         suspend fun applyPlan(name: String, args: JSONObject) {
-            actions.select(call(name,args).getString("confirmation_id"))!!.apply(context)
+            val plan = requireNotNull(actions.select(call(name,args).getString("confirmation_id")))
+            val answer = JournalAgent.Answer(name,emptyList(),"",null,emptyList(),emptyList(),plan)
+            assertTrue(answer.shouldAutoApply(true,true))
+            assertFalse(answer.shouldAutoApply(false,false))
+            plan.apply(context)
         }
         call("skill",JSONObject().put("name","categories"))
         assertTrue(catalog.available().containsAll(categoryToolDirectory.keys))
@@ -137,6 +142,8 @@ class CategoryStoreTest {
         assertTrue(runCatching { call("delete_category",JSONObject().put("category_id","todo")) }.isFailure)
         assertEquals("work",call("list_category_icons",create).getString("suggested"))
         val pending=actions.select(call("create_category",create).getString("confirmation_id"))!!
+        assertTrue(JournalAgent.Answer("创建分类",emptyList(),"",null,emptyList(),emptyList(),pending)
+            .shouldAutoApply(true,true))
         assertEquals(1,categories().size)
         pending.apply(context)
         val category=categories().last()

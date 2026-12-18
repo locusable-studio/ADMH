@@ -122,7 +122,7 @@ In **Settings → Token usage**, view trends by day, week, month, year, or all t
 
 ### Changes made through chat
 
-When you explicitly ask the assistant to save a new note, it adds the note directly to your journal. By default, it asks for confirmation before changing existing entries, entities, aliases, or links. **Settings → Chat settings → Danger zone → Auto-apply journal and entity changes** lets the assistant apply those changes immediately, including deletions, merges, splits, bulk edits, and undo. Changes to preferences and vocabulary still require confirmation.
+When you explicitly ask the assistant to save a new note, it adds the note directly to your journal. By default, it asks for confirmation before applying other changes. Turn on **Settings → Chat settings → Danger zone → Auto-apply all changes from chat** to apply everything you request in chat without further confirmation. This includes changes to entries, entities, categories, preferences and vocabulary, as well as deletions, merges, splits, bulk edits and undo.
 
 ### Updates
 

@@ -414,7 +414,7 @@ class JournalAssistantTest {
         assertTrue(model.edits.isEmpty())
         assertEquals("终稿",block(id).title)
         assertEquals("保留正文",block(id).body)
-        assertFalse(JournalStore.messages(db).any { it.text == answer.text })
+        assertFalse(JournalStore.messages(db).any { it.text.contains(answer.text) })
         val receipt = JournalStore.messages(db).first().text
         assertTrue(receipt.contains("初稿 → 终稿"))
         assertTrue(receipt.contains(appText(R.string.j_saved)))
@@ -543,9 +543,19 @@ class JournalAssistantTest {
             assertEquals(4,turn)
             val model = JournalChatModel()
             model.handleAnswer(context,answer)
-            assertNotNull(model.confirmation)
-            assertTrue(CustomVocabulary.load(context).isEmpty())
-            assertTrue(JournalHistory.list(db,0).isEmpty())
+            if (enabled) {
+                assertNull(model.confirmation)
+                assertEquals(listOf("林澈"),CustomVocabulary.load(context))
+                assertFalse(JournalStore.messages(db).first().text.contains("请确认"))
+                val undo = JournalHistory.undo(JournalHistory.list(db,0).first(),"撤销")
+                model.handleAnswer(context,answer.copy(confirmation=undo))
+                assertNull(model.confirmation)
+                assertTrue(CustomVocabulary.load(context).isEmpty())
+            } else {
+                assertSame(answer.confirmation,model.confirmation)
+                assertTrue(CustomVocabulary.load(context).isEmpty())
+                assertTrue(JournalHistory.list(db,0).isEmpty())
+            }
         }
     }
 
@@ -556,7 +566,16 @@ class JournalAssistantTest {
         val proposal = tools.getValue("remember_preference").execute(JSONObject().put("text","优先整理会议")
             .put("revision",0).put("evidence","优先整理会议"))
         assertEquals("",ConversationMemory.read(context).text)
-        requireNotNull(actions.select(proposal.getString("confirmation_id"))).apply(context)
+        val model = JournalChatModel()
+        val plan = requireNotNull(actions.select(proposal.getString("confirmation_id")))
+        val answer = JournalAgent.Answer("更新偏好",emptyList(),"",null,emptyList(),emptyList(),plan)
+        model.handleAnswer(context,answer)
+        assertSame(plan,model.confirmation)
+        assertEquals("",ConversationMemory.read(context).text)
+        model.cancelConfirmation()
+        JournalPermissions.setAutoApplyDangerous(context,true)
+        model.handleAnswer(context,answer)
+        assertNull(model.confirmation)
         assertEquals("优先整理会议",ConversationMemory.read(context).text)
         assertTrue(ConversationMemory.replace(context,1,"只记录结论"))
         assertTrue(runCatching { undo() }.isFailure)
