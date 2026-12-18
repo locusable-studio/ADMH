@@ -133,7 +133,7 @@ internal fun TranscriptRow(
                     fontSize = MaterialTheme.typography.bodySmall.fontSize, fontWeight = FontWeight.Normal)
                 val styled = searchHighlight(display.text)
                 val annotated = remember(display, styled, name, hint, go) { display.linked(styled, name, hint, go) }
-                Text(annotated,
+                EntityText(annotated,
                     style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Paragraph))
                 if (links.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, side)) {
                     links.forEach { (key, name) ->

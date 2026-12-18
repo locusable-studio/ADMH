@@ -25,8 +25,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
@@ -130,6 +133,29 @@ private fun linkedText(display: JournalDisplay, go: (String) -> Unit): Annotated
     }
 }
 
+@Composable
+internal fun EntityText(
+    text: AnnotatedString, modifier: Modifier = Modifier, style: TextStyle,
+    maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
+) {
+    val content = @Composable {
+        Text(text, modifier, style = style, maxLines = maxLines, overflow = overflow, onTextLayout = onTextLayout)
+    }
+    if (!text.hasLinkAnnotations(0, text.length)) {
+        content()
+        return
+    }
+    // Keep inline links within their text ranges without shrinking the surrounding row's controls.
+    val current = LocalViewConfiguration.current
+    val linkConfiguration = remember(current) {
+        object : ViewConfiguration by current {
+            override val minimumTouchTargetSize = DpSize.Zero
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides linkConfiguration, content = content)
+}
+
 internal fun List<JournalPage>.outsidePreview(
     title: AnnotatedString, body: AnnotatedString, bodyEnd: Int,
 ): List<JournalPage> {
@@ -208,15 +234,16 @@ private fun EntryTitle(block: JournalBlock, title: AnnotatedString, style: TextS
                 modifier = Modifier.padding(top = topicControlInset(root)).size(48.dp).semantics { contentDescription = label },
             )
         }
-        Text(title, style = style,
+        EntityText(title,
             modifier = Modifier.weight(1f).padding(vertical = if (root) 5.dp else topicTitlePadding)
                 .then(if (root) Modifier.semantics { heading() } else Modifier),
-            color = when {
-                task && block.done -> palette.onSurfaceVariant
-                task -> palette.primary
-                else -> palette.onSurface
-            },
-            textDecoration = if (task && block.done) TextDecoration.LineThrough else null)
+            style = style.copy(
+                color = when {
+                    task && block.done -> palette.onSurfaceVariant
+                    task -> palette.primary
+                    else -> palette.onSurface
+                },
+                textDecoration = if (task && block.done) TextDecoration.LineThrough else style.textDecoration))
     }
     if (failed) Text(appText(R.string.save_failed), color = palette.error)
 }
@@ -285,7 +312,7 @@ internal fun JournalRow(
                 if (preview.body.links.isEmpty() && body.spanStyles.isEmpty()) {
                     Text(body.text, modifier, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
                 } else {
-                    Text(body, modifier, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+                    EntityText(body, modifier, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
                         onTextLayout = { layout ->
                             if (root && preview.body.links.isNotEmpty()) {
                                 val end = layout.getLineEnd(layout.lineCount - 1, visibleEnd = true)
@@ -371,9 +398,9 @@ internal fun JournalDetail(
                 style = MaterialTheme.typography.titleMedium, color = colors.primary)
         }
         if (block.body.isNotBlank()) {
-            Text(linkedText(block.body, links, go),
+            EntityText(linkedText(block.body, links, go),
                 Modifier.fillMaxWidth().padding(start = inset, top = 2.dp),
-                style = MaterialTheme.typography.bodyMedium, lineHeight = 25.sp, color = colors.onSurface)
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 25.sp, color = colors.onSurface))
         }
     }
 }

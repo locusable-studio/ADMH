@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.ui.settings.LocalModelContent
@@ -235,6 +236,30 @@ class JournalScreenTest {
         ui.runOnIdle {
             Assert.assertEquals(listOf("page/person", "block/meeting", "page/place", "page/project",
                 "page/person", "block/topic"), routes)
+        }
+    }
+
+    @Test fun journalEntityTouchesStayOnTheLinkedWords() {
+        val routes = mutableListOf<String>()
+        val pages = listOf(JournalPage("person", "康明", ""), JournalPage("place", "杭州", "")).associateBy { it.id }
+        val entry = JournalBlock("trip", 1000L, "note", "联系康明", "请康明去杭州\n今天出发",
+            null, pages.keys, false, 0)
+        ui.setContent { AdmhTheme {
+            JournalRow(JournalItem(entry), pages, { routes.add(it) }, collapsed = false, onToggle = {})
+        } }
+        val title = ui.onNodeWithText(entry.title, useUnmergedTree = true)
+        val last = textLayout(title).getBoundingBox(entry.title.lastIndex)
+        title.performTouchInput { click(last.centerRight + Offset(last.width / 4, 0f)) }
+        val body = ui.onNodeWithText(entry.body, useUnmergedTree = true)
+        val layout = textLayout(body)
+        for (offset in 0..5) {
+            body.performTouchInput { click(layout.getBoundingBox(offset).center) }
+        }
+        val below = layout.getBoundingBox(entry.body.indexOf('天'))
+        body.performTouchInput { click(below.topCenter + Offset(0f, below.height / 4)) }
+        ui.runOnIdle {
+            Assert.assertEquals(listOf("block/trip", "block/trip", "page/person", "page/person",
+                "block/trip", "page/place", "page/place", "block/trip"), routes)
         }
     }
 
@@ -1071,9 +1096,9 @@ class JournalScreenTest {
     }
 
     @Test fun transcriptAliasAndSmallerNameOpenTheSameEntityInsideALinkedBubble() {
-        val segment = MemorySegment("a", "s", 0, 1000, "小康说周五下午一起看新版本的页面设计。")
-        val display = TranscriptEntities(listOf(JournalPage("person", "康明", "", aliases = listOf("小康"))))
-            .display(segment.text)
+        val segment = MemorySegment("a", "s", 0, 1000, "小康说周五下午一起去杭州看新版本的页面设计。")
+        val display = TranscriptEntities(listOf(JournalPage("person", "康明", "", aliases = listOf("小康")),
+            JournalPage("place", "杭州", ""))).display(segment.text)
         val routes = mutableListOf<String>()
         ui.setContent { AdmhTheme {
             Column(Modifier.width(230.dp)) {
@@ -1081,7 +1106,7 @@ class JournalScreenTest {
                     includeDate = false, markLowInfo = false, sourceBlock = null, display = display) { routes.add(it) }
             }
         } }
-        val text = "小康（康明）说周五下午一起看新版本的页面设计。"
+        val text = "小康（康明）说周五下午一起去杭州看新版本的页面设计。"
         val node = ui.onNodeWithText(text, useUnmergedTree = true)
         val layout = textLayout(node)
         Assert.assertTrue(layout.lineCount > 1)
@@ -1089,11 +1114,14 @@ class JournalScreenTest {
         val hint = layout.layoutInput.text.spanStyles.first { it.start == 2 && it.end == 6 }.item
         Assert.assertTrue(hint.fontSize.value < layout.layoutInput.style.fontSize.value)
         Assert.assertTrue(hint.color.alpha in 0.6f..0.85f)
-        for (offset in listOf(0, 3, text.lastIndex - 1)) {
+        for (offset in listOf(0, 3, text.indexOf('去'), text.indexOf('杭'), text.indexOf('看'), text.lastIndex - 1)) {
             val target = layout.getBoundingBox(offset).center
             node.performTouchInput { click(target) }
         }
-        ui.runOnIdle { Assert.assertEquals(listOf("page/person", "page/person", "block/meeting"), routes) }
+        ui.runOnIdle {
+            Assert.assertEquals(listOf("page/person", "page/person", "block/meeting",
+                "page/place", "block/meeting", "block/meeting"), routes)
+        }
     }
 
     @Test fun transcriptBubblesKeepShortTextCompactAndLongTextOnItsOwnSide() {
