@@ -14,7 +14,7 @@ import org.json.JSONObject
 
 internal class JournalProposal(val title: String, val detail: String, scope: ChangeScope,
     val apply: suspend (Context) -> Unit) {
-    val changesSettings = scope.preference || scope.vocabulary.isNotEmpty()
+    val changesSettings = scope.preference || scope.vocabulary.isNotEmpty() || scope.categories.isNotEmpty()
 }
 internal data class ChangeRecord(val id: Long, val at: Long, val label: String, val undone: Boolean,
     val dangerous: Boolean, val scope: ChangeScope)
@@ -23,11 +23,14 @@ internal data class ChangeScope(
     val blocks: Set<String> = emptySet(), val pages: Set<String> = emptySet(), val preference: Boolean = false,
     val vocabulary: String = "", val words: Set<String> = emptySet(), val linkBlocks: Set<String> = emptySet(),
     val aliasOwner: String = "", val aliasName: String = "", val renameNames: Set<String> = emptySet(),
+    val categories: Set<String> = emptySet(), val categoryContents: Boolean = false,
+    val categoryBlocks: Set<String> = emptySet(),
 ) {
     fun encode() = JSONObject().put("blocks",JSONArray(blocks)).put("pages",JSONArray(pages))
         .put("preference",preference).put("vocabulary",vocabulary).put("words",JSONArray(words))
         .put("link_blocks",JSONArray(linkBlocks)).put("alias_owner",aliasOwner).put("alias_name",aliasName)
-        .put("rename_names",JSONArray(renameNames)).toString()
+        .put("rename_names",JSONArray(renameNames)).put("categories",JSONArray(categories))
+        .put("category_contents",categoryContents).put("category_blocks",JSONArray(categoryBlocks)).toString()
 
     companion object {
         fun decode(value: String): ChangeScope {
@@ -35,7 +38,8 @@ internal data class ChangeScope(
             fun ids(key: String) = json.getJSONArray(key).let { a -> List(a.length(),a::getString).toSet() }
             return ChangeScope(ids("blocks"),ids("pages"),json.getBoolean("preference"),json.getString("vocabulary"),
                 ids("words"),ids("link_blocks"),json.optString("alias_owner"),json.optString("alias_name"),
-                if (json.has("rename_names")) ids("rename_names") else emptySet())
+                if (json.has("rename_names")) ids("rename_names") else emptySet(),
+                ids("categories"),json.getBoolean("category_contents"),ids("category_blocks"))
         }
     }
 }
@@ -93,8 +97,16 @@ internal fun SQLiteDatabase.editedText(ids: List<String>): Map<String,EditedText
 
 internal object JournalHistory {
     private data class Rows(val name: String, val columns: String, val filter: String, val args: List<String>) {
-        fun read(db: SQLiteDatabase) = db.rawQuery("SELECT $columns FROM $name WHERE $filter ORDER BY 1,2",args.toTypedArray()).use { c ->
-            JSONArray().apply {
+        fun batches(): List<Rows> {
+            if (name != "block_category" || args.size <= 500) return listOf(this)
+            return args.chunked(500).map { batch ->
+                copy(filter = filter.substringBefore('(') + "(${batch.joinToString(",") { "?" }})", args = batch)
+            }
+        }
+
+        fun read(db: SQLiteDatabase) = JSONArray().apply {
+            for (batch in batches()) db.rawQuery("SELECT $columns FROM $name WHERE ${batch.filter} ORDER BY 1,2",
+                batch.args.toTypedArray()).use { c ->
                 while (c.moveToNext()) {
                     val row = JSONArray()
                     for (i in 0 until c.columnCount) row.put(when (c.getType(i)) {
@@ -130,7 +142,7 @@ internal object JournalHistory {
             add(Rows("page_alias","page_id,name,created_at","page_id IN ($p)",pages))
         }
         if (blocks.isNotEmpty()) {
-            add(Rows("block","id,occurred_at,kind,title,body,parent_id,value,unit,done,revision","id IN ($b)",blocks))
+            add(Rows("block",blockColumns,"id IN ($b)",blocks))
             add(Rows("block_source","block_id,memory_id","block_id IN ($b)",blocks))
             // Background links are derived. Recomputing them must not invalidate a pending edit or undo.
             add(Rows("block_reference","source,target","automatic=0 AND (source IN ($b) OR target IN ($b))",blocks + blocks))
@@ -142,6 +154,16 @@ internal object JournalHistory {
                 if (pages.isNotEmpty()) "page_id IN ($p)" else null).joinToString(" OR ")
             add(Rows("block_page","block_id,page_id,origin",filter,linked + pages))
         }
+        val categories = scope.categories.sorted()
+        val ids = (scope.categoryBlocks + scope.blocks).sorted()
+        val filter = "id IN (${categories.joinToString(",") { "?" }})"
+        if (categories.isNotEmpty())
+            add(Rows("journal_category","id,name,description,icon,position",filter,categories))
+        if (scope.categoryContents)
+            add(Rows("block_category","block_id,category_id,origin","category_$filter",categories))
+        else if (ids.isNotEmpty())
+            add(Rows("block_category","block_id,category_id,origin",
+                "block_id IN (${ids.joinToString(",") { "?" }})",ids))
         if (scope.preference) add(Rows("conversation_memory","id,text,revision","id=1",emptyList()))
     }
 
@@ -271,7 +293,8 @@ internal object JournalHistory {
         }
         val days = scope.blocks.mapNotNull { JournalStore.blocks(db,id=it).singleOrNull()?.at }.toMutableSet()
         for (table in tables.asReversed()) {
-            if (table.name !in listOf("block","page","conversation_memory")) delete(table.name,table.filter,table.args.toTypedArray())
+            if (table.name !in listOf("block","page","conversation_memory","journal_category"))
+                for (batch in table.batches()) delete(table.name,batch.filter,batch.args.toTypedArray())
         }
         val parents = mutableMapOf<String,String?>()
         for (table in tables) {
@@ -290,7 +313,7 @@ internal object JournalHistory {
             val fields = table.columns.split(',')
             val updates = fields.drop(1).joinToString(",") { "$it=excluded.$it" }
             val conflict = when (table.name) {
-                "block", "page" -> " ON CONFLICT(id) DO UPDATE SET $updates"
+                "block", "page", "journal_category" -> " ON CONFLICT(id) DO UPDATE SET $updates"
                 "block_reference" -> " ON CONFLICT(source,target) DO UPDATE SET automatic=0"
                 else -> ""
             }
@@ -299,6 +322,7 @@ internal object JournalHistory {
                 val row = rows.getJSONArray(i)
                 val args = Array<Any?>(fields.size) { if (row.isNull(it)) null else row.get(it) }
                 if (table.name == "block") {
+                    check(row.getString(2) in journalKinds) { "无法恢复已停用的记录类型" }
                     parents[row.getString(0)] = args[5] as String?
                     days.add(row.getLong(1))
                     args[5] = null
@@ -308,6 +332,11 @@ internal object JournalHistory {
         }
         for ((id,parent) in parents) if (parent != null) execSQL("UPDATE block SET parent_id=? WHERE id=?",arrayOf(parent,id))
         for (id in scope.blocks - parents.keys) delete("block","id=?",arrayOf(id))
+        if (scope.categories.isNotEmpty()) {
+            val rows = previous.getJSONArray("journal_category")
+            val keep = List(rows.length()) { rows.getJSONArray(it).getString(0) }.toSet()
+            for (id in scope.categories - keep) delete("journal_category","id=?",arrayOf(id))
+        }
         if (scope.pages.isNotEmpty()) {
             val pages = previous.getJSONArray("page")
             val keep = List(pages.length()) { pages.getJSONArray(it).getString(0) }.toSet()

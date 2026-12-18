@@ -100,7 +100,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
     }
     val go: (String) -> Unit = { next ->
         focus.clearFocus()
-        if (next.startsWith("block/") && next == stack.dropLast(1).lastOrNull()) {
+        if ((next.startsWith("block/") || next.startsWith("category/")) && next == stack.dropLast(1).lastOrNull()) {
             back()
         } else if (next.startsWith("date/")) {
             date = next.substringAfter('/')
@@ -132,7 +132,8 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                             { go("settings/$it") },{ go("settings/profile:"+it.name) },checkUpdate,chat.busy,
                             { chat.clear(context) })
                     } else if (route == "chat") JournalChat(chat,padding,go,chatReselected,capture)
-                    else if (route == "tasks") JournalTasksScreen(today,zone,padding,go)
+                    else if (route == "categories" || route.startsWith("category/"))
+                        JournalCategoriesScreen(today,zone,padding,route.substringAfter('/',"").ifEmpty { null },go)
                     else JournalScreen(route,day,today,padding,capture,go,listReselected,tabSnapshots,locateTask) {
                         locateTask = null
                     }
@@ -169,7 +170,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
 }
 
 private data class TabSnapshot(
-    val day: MemoryDay, val query: String, val showLowInfo: Boolean,
+    val day: MemoryDay, val showLowInfo: Boolean,
     val revision: Long, val rawRevision: Long?, val data: Snapshot,
 )
 
@@ -178,12 +179,20 @@ private data class Snapshot(
     val raw: List<MemorySegment>, val messages: List<JournalMessage>, val summary: DailySummary?,
     val related: List<LinkedEntry>,
     val origins: Map<String, TranscriptLinks>,
+    val linkCounts: Map<String, JournalLinkCounts>,
     val parentTitle: String? = null,
     val sourceCount: Int = 0,
     val openTaskCount: Int? = null,
+    val categories: List<JournalCategory> = emptyList(),
+    val categoryLinks: Map<String, Map<String,String>> = emptyMap(),
     val markdown: PreparedMarkdown? = null,
     val pagesById: Map<String, JournalPage> = emptyMap(),
-)
+) {
+    fun categoriesFor(id: String): List<JournalCategory> {
+        val links = categoryLinks[id] ?: return emptyList()
+        return categories.filter { it.id in links && links[it.id] != "excluded" }
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -193,7 +202,8 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
     val context = LocalContext.current
     val type = route.substringBefore('/')
     val id = route.substringAfter('/',"")
-    var query by rememberSaveable { mutableStateOf(if(type=="search") id else "") }
+    val search = if (type == "search") rememberSaveable { mutableStateOf(id) } else null
+    val query = search?.value.orEmpty()
     var limit by rememberSaveable(route,day.date.toString(),query) { mutableIntStateOf(80) }
     var rawLimit by rememberSaveable(route,day.date.toString(),query) { mutableIntStateOf(80) }
     var chatLimit by rememberSaveable(route,query) { mutableIntStateOf(80) }
@@ -211,7 +221,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
     val rawRevision = if (type == "journal") null else MemoryStore.changes.collectAsState().value
     var snapshot by remember(day,route,query,showLowInfo) {
         mutableStateOf(tabSnapshots[route]?.takeIf {
-            it.day == day && it.query == query && it.showLowInfo == showLowInfo &&
+            it.day == day && it.showLowInfo == showLowInfo &&
                 it.revision == revision && it.rawRevision == rawRevision
         }?.data)
     }
@@ -242,9 +252,9 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 }
                 val raw = when (type) {
                     "sources" -> JournalStore.sources(db,id).asReversed()
-                    "raw" -> MemoryStore.transcripts(db,q,day.start,day.end,rawLimit+1,showLowInfo)
+                    "raw" -> MemoryStore.transcripts(db,day.start,day.end,rawLimit+1,showLowInfo)
                     "search" -> if (q.isBlank()) emptyList() else
-                        MemoryStore.transcripts(db,q,0,Long.MAX_VALUE,rawLimit+1,includeLowInfo=true)
+                        MemoryStore.searchTranscripts(db,q,rawLimit+1)
                     else -> emptyList()
                 }
                 val messages = if (type=="message") JournalStore.messages(db,id=id.toLong()) else if (type=="search" && q.isNotBlank()) JournalStore.messages(db,q,chatLimit+1) else emptyList()
@@ -256,9 +266,14 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     } else null
                 } else null
                 val related = if (selected == null) emptyList() else JournalStore.linkedEntries(db, id)
+                val linkCounts = if (type == "journal" || type == "block") JournalStore.linkCounts(db, blocks) else emptyMap()
                 val origins = JournalStore.transcriptLinks(db, raw.map { it.id }, pages, id.takeIf { type == "sources" })
-                Snapshot(pages,blocks,selected,raw,messages,summary,related,origins,parentTitle,sourceCount,
-                    openTaskCount = if (type == "journal") JournalStore.openTaskCount(db) else null)
+                val showCategories = type == "journal" || type == "block"
+                Snapshot(pages,blocks,selected,raw,messages,summary,related,origins,linkCounts,parentTitle,sourceCount,
+                    openTaskCount = if (type == "journal") JournalStore.openTaskCount(db) else null,
+                    categories = if (showCategories) JournalCategories.list(db) else emptyList(),
+                    categoryLinks = if (showCategories) JournalCategories.links(db,blocks.map { it.id }+listOfNotNull(selected?.id))
+                        else emptyMap())
             }
             val content = when (type) {
                 "summary" -> rows.summary?.markdown()
@@ -273,7 +288,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
             )
             if (timeline) {
                 val previous = tabSnapshots[route]?.takeIf {
-                    it.day == day && it.query == query && (type != "raw" || it.showLowInfo == showLowInfo)
+                    it.day == day && (type != "raw" || it.showLowInfo == showLowInfo)
                 }?.data
                 val index = state.firstVisibleItemIndex
                 val offset = state.firstVisibleItemScrollOffset
@@ -305,7 +320,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 }
             }
             if (route == "journal" || route == "raw" || route == "pages") {
-                tabSnapshots[route] = TabSnapshot(day, query, showLowInfo, revision, rawRevision, ready)
+                tabSnapshots[route] = TabSnapshot(day, showLowInfo, revision, rawRevision, ready)
             }
             snapshot = ready
             error = null
@@ -335,20 +350,19 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
             }
             else -> SettingsPageTitle(appText(title))
         }
-        if (type == "search" || type == "raw") {
-            val hint = appText(if (type == "raw") R.string.j_raw_filter else R.string.j_search_hint)
+        if (search != null) {
             val focus = LocalFocusManager.current
             val inputFocus = remember { FocusRequester() }
             LaunchedEffect(Unit) {
-                if (type == "search" && query.isEmpty()) inputFocus.requestFocus()
+                if (query.isEmpty()) inputFocus.requestFocus()
             }
-            AppTextField(query, { query = it.take(300) },
+            AppTextField(query, { search.value = it.take(300) },
                 Modifier.fillMaxWidth().padding(bottom = 4.dp).focusRequester(inputFocus),
-                placeholder = { Text(hint) }, singleLine = true,
+                placeholder = { Text(appText(R.string.j_search_hint)) }, singleLine = true,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
                 trailingIcon = {
-                    if (query.isNotEmpty()) IconButton({ query = ""; inputFocus.requestFocus() }) {
+                    if (query.isNotEmpty()) IconButton({ search.value = ""; inputFocus.requestFocus() }) {
                         AppIcon(R.drawable.ic_close, appText(R.string.j_close_search))
                     } else {
                         AppIcon(R.drawable.ic_search)
@@ -359,7 +373,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
         if (timeline) {
             JournalDateSelector(day, today, revision,
                 trailing = if (type == "journal") ({
-                    AllTasksButton(data?.openTaskCount) { go("tasks") }
+                    CategoriesButton(data?.openTaskCount) { go("categories") }
                 }) else null) { go("date/$it") }
         }
         LaunchedEffect(listReselected, state) {
@@ -442,7 +456,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 }
             }
         }
-        if (type == "search" || type == "raw") {
+        if (search != null) {
             val dragging by state.interactionSource.collectIsDraggedAsState()
             val focus = LocalFocusManager.current
             LaunchedEffect(dragging) { if (dragging) focus.clearFocus() }
@@ -520,6 +534,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     val linkedPages = data.pages.filter { it.id in current.pages }
                     item(key = "entry/$id") {
                         JournalDetail(current, data.parentTitle, linkedPages, go)
+                        JournalCategoryLinks(current,data.categories,data.categoryLinks[id].orEmpty(),go)
                         if (current.kind == "todo") TextButton(onClick = { go("locate/${current.at}/$id") }) {
                             Icon(painterResource(R.drawable.ic_calendar_days), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -532,7 +547,8 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     }
                     items(visible, key = { it.block.id }) { child ->
                         JournalRow(child, pagesById, go, collapsed = child.block.id in collapsed,
-                            onToggle = { toggle(child.block.id) })
+                            categories = data.categoriesFor(child.block.id),
+                            onToggle = { toggle(child.block.id) }, linkCounts = data.linkCounts[child.block.id])
                     }
                     if (linkedPages.isNotEmpty()) item(key = "links/$id") {
                         Caption(appText(R.string.j_links))
@@ -551,7 +567,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     }
                 }
                 if (type == "raw" && data.raw.isEmpty())
-                    item { AppEmptyState(appText(if (query.isBlank()) R.string.j_no_raw else R.string.no_results), R.drawable.ic_text_quote) }
+                    item { AppEmptyState(appText(R.string.j_no_raw), R.drawable.ic_text_quote) }
                 if ((type == "message" && data.messages.isEmpty()) || (type == "sources" && data.raw.isEmpty()) || (type == "block" && current == null))
                     item { AppEmptyState(appText(R.string.no_results)) }
                 if (type != "block") items(visible, key = { it.block.id },
@@ -560,20 +576,21 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     if(type=="summary" || type=="page" || type=="search") {
                         val linked = remember(block.pages, pagesById) { block.pages.mapNotNull(pagesById::get) }
                         val detail = remember(block, term, linked) {
-                            val fields = listOf(block.body.journalDisplay(linked).text, (block.value + " " + block.unit).trim())
-                            if (term.isEmpty()) fields.firstOrNull { it.isNotEmpty() }.orEmpty()
-                            else fields.firstOrNull { it.contains(term, true) }
-                                ?: linked.firstOrNull { page ->
+                            val body = block.body.journalDisplay(linked).text
+                            if (term.isEmpty() || body.contains(term, true)) body
+                            else linked.firstOrNull { page ->
                                     page.name.contains(term, true) || page.aliases.any { it.contains(term, true) }
                                 }?.name
-                                ?: fields.first()
+                                ?: body
                         }
                         ContentRow(remember(block.title, linked) { block.title.journalDisplay(linked).text },
                             time = if (type == "summary") formatClock(block.at) else formatDayTime(block.at, dot = true),
                             summary = detail, subtopic = block.parent != null) { go("block/" + block.id) }
                     } else {
                         JournalRow(entry, pagesById, go, collapsed = block.id in collapsed,
+                            categories = data.categoriesFor(block.id),
                             onToggle = { toggle(block.id) },
+                            linkCounts = data.linkCounts[block.id],
                             belowCalendar = data.summary == null && entry == visible.first())
                         if (entry === visible.last()) JumpClearance(jumpHeight)
                     }
@@ -604,7 +621,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 }
             }
             }
-            if (timeline) key(route, day.start, query, rawIncludesLowInfo) {
+            if (timeline) key(route, day.start, rawIncludesLowInfo) {
                 val raw = type == "raw"
                 val first = if (raw) data.raw.firstOrNull()?.let { TimelineHead(it.id, it.startedAt) }
                     else visible.firstOrNull()?.block?.let { TimelineHead(it.id, it.at) }

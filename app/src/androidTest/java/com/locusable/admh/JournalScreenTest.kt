@@ -263,6 +263,30 @@ class JournalScreenTest {
         }
     }
 
+    @Test fun homeShowsSeparateLinkCountsAndFoldedTopicOpensItsOwnDetails() {
+        val db = RecordingDatabase.get(context).writableDatabase
+        val now = System.currentTimeMillis()
+        val root = JournalStore.put(db, null, now, EntryDraft("产品周会"), null)
+        val topic = JournalStore.put(db, null, now, EntryDraft("日历调整", "统一周历和月历"), root)
+        val before = JournalStore.put(db, null, now - 172800000L, EntryDraft("讨论原型"), null)
+        val after = JournalStore.put(db, null, now + 172800000L, EntryDraft("新版上线"), null)
+        for ((source, target) in listOf(root to before, topic to before, after to topic)) {
+            db.execSQL("INSERT INTO block_reference(source,target) VALUES(?,?)", arrayOf(source, target))
+        }
+        start()
+        val earlier = appText(R.string.j_earlier_count, 1)
+        val both = earlier + " · " + appText(R.string.j_later_count, 1)
+        waitFor(earlier).assertTextContains("产品周会")
+        waitFor(both).assertTextContains("日历调整")
+        ui.onAllNodesWithContentDescription(appText(R.string.j_open))[1].performClick()
+        ui.onNodeWithText("统一周历和月历").assertDoesNotExist()
+        ui.onNodeWithText(both, useUnmergedTree = true).assertIsDisplayed().performTouchInput { click() }
+        waitFor(appText(R.string.j_detail))
+        waitFor("统一周历和月历").assertIsDisplayed()
+        waitFor("讨论原型").assertHasClickAction()
+        waitFor("新版上线").assertHasClickAction()
+    }
+
     @Test fun referencesAtTheSameInstantHaveNoEarlierOrLaterLabel() {
         val db = RecordingDatabase.get(context).writableDatabase
         val at = System.currentTimeMillis()
@@ -606,17 +630,21 @@ class JournalScreenTest {
         snap("update",true)
     }
 
-    @Test fun rawSearchSurvivesEmptyResultsAndTabChanges() {
+    @Test fun transcriptsUseOnlyTheSharedSearch() {
         start()
         tap(R.string.j_raw)
+        waitFor(appText(R.string.j_no_raw))
+        ui.onNode(hasSetTextAction()).assertDoesNotExist()
+        icon(R.string.j_search)
         val field = ui.onNode(hasSetTextAction())
         field.assertIsDisplayed().performTextInput("周会")
         field.performImeAction()
-        tap(R.string.j_pages)
-        tap(R.string.j_raw)
-        field.assertIsDisplayed().assertTextContains("周会")
+        waitFor(appText(R.string.no_results))
         icon(R.string.j_close_search)
         field.assertIsDisplayed().assertTextContains("")
+        icon(R.string.back)
+        waitFor(appText(R.string.j_no_raw))
+        ui.onNode(hasSetTextAction()).assertDoesNotExist()
     }
 
     @Test fun emptyTabs() {
@@ -666,7 +694,7 @@ class JournalScreenTest {
             }
         }
         start()
-        val all = hasText(appText(R.string.j_all_tasks)) and hasText("6")
+        val all = hasContentDescription(appText(R.string.cat_title)) and hasText("6")
         ui.waitUntil(6000) { ui.onAllNodes(all).fetchSemanticsNodes().isNotEmpty() }
         snap("tasks-journal")
         ui.onNode(all).performClick()
@@ -720,9 +748,9 @@ class JournalScreenTest {
         ui.onNode(all).assertIsDisplayed()
         ui.onAllNodesWithContentDescription(appText(R.string.j_todo)).onFirst().performClick()
         ui.waitUntil(6000) {
-            ui.onAllNodes(hasText(appText(R.string.j_all_tasks)) and hasText("5")).fetchSemanticsNodes().isNotEmpty()
+            ui.onAllNodes(hasContentDescription(appText(R.string.cat_title)) and hasText("5")).fetchSemanticsNodes().isNotEmpty()
         }
-        tap(R.string.j_all_tasks)
+        icon(R.string.cat_title)
         waitFor(appText(R.string.j_task_open) + "  5")
         ui.onNodeWithText("复现锁屏后录音中断的问题").assertDoesNotExist()
     }
@@ -747,20 +775,26 @@ class JournalScreenTest {
         icon(R.string.j_open)
         ui.onNodeWithText(last).assertDoesNotExist()
         list.performScrollToIndex(0)
-        tap(R.string.j_all_tasks)
+        icon(R.string.cat_title)
         waitFor("任务 84")
         list.performScrollToIndex(80)
         waitFor("任务 5")
         list.performScrollToNode(hasText(last))
         waitFor(last).performClick()
         tap(R.string.j_task_day)
-        waitFor(appText(R.string.j_all_tasks))
+        categoryButton()
         waitFor(last).assertIsDisplayed()
-        tap(R.string.j_all_tasks)
+        icon(R.string.cat_title)
         waitFor("任务 84").performClick()
         tap(R.string.j_task_day)
-        waitFor(appText(R.string.j_all_tasks))
+        categoryButton()
         waitFor("任务 84").assertIsDisplayed()
+    }
+
+    private fun categoryButton(): SemanticsNodeInteraction {
+        val label=appText(R.string.cat_title)
+        ui.waitUntil(6000) { ui.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isNotEmpty() }
+        return ui.onNodeWithContentDescription(label)
     }
 
     @Test fun prototypeWalkthrough() {
@@ -799,9 +833,9 @@ class JournalScreenTest {
             JournalStore.commit(context,rows,listOf(
                 EntryDraft(meeting,notes,pages=setOf(project,person,logseq),sources=setOf("s0","s1")),
                 EntryDraft(task,kind="todo",sources=setOf("s1"),parentIndex=0),
-                EntryDraft(lunch,"午餐支出 68 元。","ledger",setOf(person),setOf("s2"),value="-68",unit="CNY"),
-                EntryDraft(passport,"出门前记得带上。","item",setOf(document,room),setOf("s3"),value="书房 · 第二个抽屉"),
-                EntryDraft(weight,"晚饭后测量。","measurement",sources=setOf("s4"),value="65.2",unit="kg")))
+                EntryDraft(lunch,"午餐支出 68 元。",pages=setOf(person),sources=setOf("s2")),
+                EntryDraft(passport,"书房 · 第二个抽屉",pages=setOf(document,room),sources=setOf("s3"),categories=setOf("items")),
+                EntryDraft(weight,"晚饭后测量 65.2 kg。",sources=setOf("s4"))))
             JournalStore.saveBlock(context,null,at(16,10,1),EntryDraft("为 ADMH 选择首页布局","和 林澈 约好明天看日记的交互。"),null)
             JournalStore.saveBlock(context,null,at(11,30,2),EntryDraft("试用 Logseq 的日记功能","准备在 ADMH 里尝试按日期查看记录。"),null)
             val db=RecordingDatabase.get(context).readableDatabase
@@ -814,7 +848,7 @@ class JournalScreenTest {
         start()
         waitFor(summary)
         waitFor("定下日记首页的布局")
-        waitFor(appText(R.string.j_all_tasks)).assertTextContains("1")
+        categoryButton().assertTextContains("1")
         ui.onNodeWithText("标题：", substring = true).assertDoesNotExist()
         ui.onNodeWithText("首页设计").assertDoesNotExist()
         waitFor(weight)
@@ -1000,10 +1034,10 @@ class JournalScreenTest {
         waitFor(appText(R.string.j_noentries))
         ui.onNode(isPopup()).assertDoesNotExist()
         heading.assertTextContains(formatSelectedDay(date, today))
-        waitFor(appText(R.string.j_all_tasks)).assertTextContains("3")
+        categoryButton().assertTextContains("3")
         tap(R.string.j_raw)
         heading.assertTextContains(formatSelectedDay(date, today))
-        ui.onNodeWithText(appText(R.string.j_all_tasks)).assertDoesNotExist()
+        ui.onNodeWithContentDescription(appText(R.string.cat_title)).assertDoesNotExist()
         ui.onNodeWithTag("journal_week").assertDoesNotExist()
         icon(R.string.j_date)
         ui.onNodeWithContentDescription(date.format(format)).assertIsSelected()
@@ -1186,18 +1220,43 @@ class JournalScreenTest {
         waitFor("产品周会").assertHasClickAction()
     }
 
-    @Test fun structuredEntriesAreSearchableWithoutCategories() {
+    @Test fun categoryBadgesOpenDetailsAndTheHeaderStartsOnTasks() {
+        captureScreens=false
+        val category=JournalCategories.list(RecordingDatabase.get(context).readableDatabase).single()
+        runBlocking {
+            JournalStore.saveBlock(context,null,System.currentTimeMillis(),
+                EntryDraft("读卡器","书房第二个抽屉",categories=setOf(category.id)),null)
+        }
+        start()
+        waitFor("读卡器")
+        categoryButton().assert(hasText("0").not())
+        ui.onNodeWithText(category.name).assertDoesNotExist()
+        ui.onNodeWithContentDescription(category.name).performClick()
+        waitFor(appText(R.string.j_detail))
+        waitFor(category.name).performClick()
+        waitFor(category.description).assertIsDisplayed()
+        ui.onNodeWithText(appText(R.string.j_todo)).assertDoesNotExist()
+        waitFor("读卡器").performClick()
+        waitFor(appText(R.string.j_detail))
+        icon(R.string.back)
+        categoryButton().performClick()
+        waitFor(appText(R.string.j_todo)).assertIsSelected()
+        waitFor(category.name).assertIsNotSelected()
+        waitFor(appText(R.string.j_task_empty))
+    }
+
+    @Test fun categorizedEntriesRemainSearchable() {
         captureScreens=false
         val now=System.currentTimeMillis()
         runBlocking {
-            for (draft in listOf(EntryDraft("Send report",kind="todo"),EntryDraft("Lunch",kind="ledger",value="-18.20",unit="CNY"),
-                EntryDraft("Passport",kind="item",value="Desk"),EntryDraft("Weight",kind="measurement",value="65.2",unit="kg"))) {
+            for (draft in listOf(EntryDraft("Send report",kind="todo"),EntryDraft("Lunch","18.20 CNY"),
+                EntryDraft("Passport","Desk",categories=setOf("items")),EntryDraft("Weight","65.2 kg"))) {
                 JournalStore.saveBlock(context,null,now,draft,null)
             }
         }
         start()
         waitFor("Send report")
-        ui.onNodeWithContentDescription("分类查看").assertDoesNotExist()
+        categoryButton().assertIsDisplayed()
         icon(R.string.j_search)
         ui.onNode(hasSetTextAction()).performTextInput("Desk")
         waitFor("Passport")
@@ -1239,7 +1298,7 @@ class JournalScreenTest {
         waitFor(appText(R.string.j_back_to_top)).assertIsDisplayed()
     }
 
-    @Test fun transcriptJumpOnlyAnnouncesNewMatchingSpeechAndResetsAtTheTop() {
+    @Test fun transcriptJumpAnnouncesNewSpeechAndResetsAtTheTop() {
         captureScreens = false
         val startTime = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         fun segment(i: Int, text: String = "Audio sample $i") =
@@ -1248,15 +1307,11 @@ class JournalScreenTest {
         start()
         tap(R.string.j_raw)
         waitFor("Audio sample 31")
-        ui.onNode(hasSetTextAction()).performTextInput("Audio sample")
-        ui.onNode(hasSetTextAction()).performImeAction()
-        waitFor("Audio sample 31")
         val list = ui.onNode(hasScrollToIndexAction())
         list.performScrollToIndex(12)
         waitFor(appText(R.string.j_back_to_top)).assertIsDisplayed()
         runBlocking { MemoryStore.save(context, segment(32, "Unrelated speech")) }
-        ui.waitForIdle()
-        ui.onNodeWithText(appText(R.string.j_view_new_transcripts)).assertDoesNotExist()
+        waitFor(appText(R.string.j_view_new_transcripts)).assertIsDisplayed()
         runBlocking { MemoryStore.save(context, segment(33)) }
         waitFor(appText(R.string.j_view_new_transcripts)).assertIsDisplayed()
         waitFor("Audio sample 19").assertIsDisplayed()
@@ -1268,7 +1323,7 @@ class JournalScreenTest {
         runBlocking { MemoryStore.save(context, segment(34)) }
         waitFor(appText(R.string.j_view_new_transcripts)).performClick()
         waitFor("Audio sample 34").assertIsDisplayed()
-        ui.onNode(hasSetTextAction()).assertTextContains("Audio sample")
+        ui.onNode(hasSetTextAction()).assertDoesNotExist()
     }
 
     @Test fun transcriptReadingPositionSurvivesMoreThanAPageOfNewSpeechWhileAway() {
@@ -1316,8 +1371,7 @@ class JournalScreenTest {
         ui.onNodeWithTag("journal_week").assertDoesNotExist()
         ui.onNodeWithContentDescription(appText(R.string.j_date)).assertIsDisplayed()
         waitFor("Transcript number 0").assertIsDisplayed()
-        ui.onNode(hasSetTextAction()).performTextInput("Transcript number")
-        ui.onNode(hasSetTextAction()).performImeAction()
+        waitFor(appText(R.string.j_back_to_top)).performClick()
         waitFor("Transcript number 84").assertIsDisplayed()
         list.performScrollToIndex(30)
         waitFor("Transcript number 54").assertIsDisplayed()

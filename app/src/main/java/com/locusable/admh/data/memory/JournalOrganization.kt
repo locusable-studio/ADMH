@@ -208,6 +208,7 @@ internal object JournalOrganization {
             }
             for (id in rootIds.drop(ids.size)) {
                 moveBlockReferences(id,ids.first())
+                moveCategories(id,ids.first())
                 delete("block","id=?",arrayOf(id))
             }
         }

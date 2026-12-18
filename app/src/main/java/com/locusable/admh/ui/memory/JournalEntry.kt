@@ -202,14 +202,6 @@ private fun Modifier.topicBranch(entry: JournalItem, collapsed: Boolean): Modifi
     }.padding(start = (23 + (level - 1) * 18).dp)
 }
 
-private fun JournalBlock.costLabel(): String {
-    if (kind != "ledger") return ""
-    val amount = value.toBigDecimalOrNull()
-    val sign = if (amount?.signum() == -1) R.string.j_spent else R.string.j_received
-    return "    " + appText(sign) + (if (unit == "CNY") "¥" else unit + " ") +
-        (amount?.abs()?.toPlainString() ?: value)
-}
-
 @Composable
 private fun EntryTitle(block: JournalBlock, title: AnnotatedString, style: TextStyle, root: Boolean) {
     var failed by remember(block.id) { mutableStateOf(false) }
@@ -261,11 +253,19 @@ private fun TopicToggle(folded: Boolean, root: Boolean, onToggle: () -> Unit) {
     }
 }
 
+@Composable
+private fun JournalLinkCounts.label(): String = listOfNotNull(
+    if (earlier > 0) stringResource(R.string.j_earlier_count, earlier) else null,
+    if (simultaneous > 0) stringResource(R.string.j_simultaneous_count, simultaneous) else null,
+    if (later > 0) stringResource(R.string.j_later_count, later) else null,
+).joinToString(" · ")
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun JournalRow(
     entry: JournalItem, pages: Map<String, JournalPage>, go: (String) -> Unit, collapsed: Boolean, onToggle: () -> Unit,
-    belowCalendar: Boolean = false,
+    belowCalendar: Boolean = false, linkCounts: JournalLinkCounts? = null,
+    categories: List<JournalCategory> = emptyList(),
 ) {
     val block = entry.block
     val root = entry.depth == 0
@@ -277,31 +277,39 @@ internal fun JournalRow(
     val title = linkedText(preview.title, go)
     val titleStyle = if (root) MaterialTheme.typography.titleLarge
         else MaterialTheme.typography.titleSmall.copy(lineHeight = topicLineHeight, fontWeight = FontWeight.Medium)
+    val metaStyle = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp)
+    val inset = if (block.kind == "todo") 48.dp else 0.dp
+    val linkLabel = linkCounts?.label().orEmpty()
     val spacing = if (root) Modifier.padding(top = if (belowCalendar) 8.dp else 26.dp)
         else Modifier.topicBranch(entry, folded).animateContentSize(tween(180))
     Column(Modifier.fillMaxWidth().then(spacing).clickable { go("block/" + block.id) }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = if (root) Alignment.CenterVertically else Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 if (root) {
-                    val metaStyle = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp)
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text(formatClock(block.at) + block.costLabel(), Modifier.alignByBaseline(),
+                        Text(formatClock(block.at), Modifier.alignByBaseline(),
                             style = metaStyle, color = palette.onSurfaceVariant)
+                        for (category in categories) CategorySymbol(category,Modifier.align(Alignment.CenterVertically))
                         if (entry.children > 0) {
                             val count = pluralStringResource(R.plurals.j_topics, entry.children, entry.children)
                             Text("·  " + count, Modifier.alignByBaseline(), style = metaStyle, color = palette.primary)
                         }
+                        if (linkLabel.isNotEmpty()) {
+                            Text(linkLabel, Modifier.alignByBaseline(), style = metaStyle, color = palette.primary)
+                        }
                     }
                 }
                 EntryTitle(block, title, titleStyle, root)
+                if (!root && (linkLabel.isNotEmpty() || categories.isNotEmpty())) {
+                    FlowRow(Modifier.padding(start = inset, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (category in categories) CategorySymbol(category,Modifier.align(Alignment.CenterVertically))
+                        if (linkLabel.isNotEmpty()) Text(linkLabel, style = metaStyle, color = palette.primary)
+                    }
+                }
             }
             if (entry.expandable) TopicToggle(folded, root, onToggle)
         }
         if (showBody) {
-            val inset = if (block.kind == "todo") 48.dp else 0.dp
-            if (block.value.isNotEmpty() && !root && block.kind != "ledger")
-                Text((block.value + " " + block.unit).trim(), Modifier.padding(start = inset),
-                    style = MaterialTheme.typography.bodyMedium, color = palette.primary)
             val body = linkedText(preview.body, go)
             var remaining by remember(preview) { mutableStateOf(links.outsidePreview(title, body, body.length)) }
             if (block.body.isNotBlank()) {
@@ -379,7 +387,7 @@ internal fun JournalDetail(
         EntryTitle(block, linkedText(block.title, links, go), MaterialTheme.typography.headlineSmall, root = true)
         FlowRow(Modifier.fillMaxWidth().padding(start = inset).heightIn(min = 48.dp).wrapContentHeight(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            JournalMeta(formatDayTime(block.at, dot = true) + block.costLabel(), Modifier.align(Alignment.CenterVertically))
+            JournalMeta(formatDayTime(block.at, dot = true), Modifier.align(Alignment.CenterVertically))
             RecordingPlaceLabel(block, Modifier.align(Alignment.CenterVertically))
             if (block.parent != null && parentTitle != null) {
                 Row(Modifier.align(Alignment.CenterVertically)
@@ -392,10 +400,6 @@ internal fun JournalDetail(
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-        }
-        if (block.value.isNotEmpty() && block.kind != "ledger") {
-            Text((block.value + " " + block.unit).trim(), Modifier.padding(start = inset, top = 8.dp),
-                style = MaterialTheme.typography.titleMedium, color = colors.primary)
         }
         if (block.body.isNotBlank()) {
             EntityText(linkedText(block.body, links, go),

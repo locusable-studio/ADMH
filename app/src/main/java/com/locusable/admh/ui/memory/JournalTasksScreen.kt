@@ -31,7 +31,6 @@ import com.locusable.admh.data.memory.*
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.components.*
-import com.locusable.admh.ui.settings.SettingsPageTitle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -40,15 +39,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun AllTasksButton(count: Int?, onClick: () -> Unit) {
+internal fun CategoriesButton(count: Int?, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(onClick = onClick, shape = CircleShape, color = colors.primaryContainer.copy(alpha = .62f),
         contentColor = colors.primary) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Icon(painterResource(R.drawable.ic_list_checks), null, Modifier.size(17.dp))
-            Text(appText(R.string.j_all_tasks), style = MaterialTheme.typography.labelLarge)
-            if (count != null) Surface(shape = CircleShape, color = colors.primary, contentColor = colors.onPrimary) {
+            Icon(painterResource(R.drawable.ic_cat_categories), appText(R.string.cat_title), Modifier.size(20.dp))
+            if (count != null && count > 0) Surface(shape = CircleShape, color = colors.primary, contentColor = colors.onPrimary) {
                 Box(Modifier.defaultMinSize(20.dp, 20.dp).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
                     Text(count.toString(), style = MaterialTheme.typography.labelSmall)
                 }
@@ -60,14 +58,13 @@ internal fun AllTasksButton(count: Int?, onClick: () -> Unit) {
 private const val batchSize = 80
 
 @Composable
-internal fun JournalTasksScreen(today: LocalDate, zone: ZoneId, padding: PaddingValues, go: (String) -> Unit) {
+internal fun JournalTasksScreen(today: LocalDate, zone: ZoneId, searching: Boolean, go: (String) -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val notices = remember { SnackbarHostState() }
     var completed by rememberSaveable { mutableStateOf(false) }
-    var searching by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable(searching) { mutableStateOf("") }
     val term = query.trim()
     var limit by rememberSaveable(term, completed) { mutableIntStateOf(batchSize) }
     val list = key(term, completed) { rememberLazyListState() }
@@ -116,17 +113,7 @@ internal fun JournalTasksScreen(today: LocalDate, zone: ZoneId, padding: Padding
     }
 
     val page = result
-    Column(Modifier.fillMaxSize().padding(padding)) {
-        SettingsPageTitle(appText(R.string.j_todo), secondary = true, actions = {
-            IconButton({
-                searching = !searching
-                query = ""
-                focus.clearFocus()
-            }) {
-                if (searching) AppIcon(R.drawable.ic_close, appText(R.string.j_task_close_search))
-                else AppIcon(R.drawable.ic_search, appText(R.string.j_task_search))
-            }
-        })
+    Column(Modifier.fillMaxSize()) {
         PrimaryTabRow(selectedTabIndex = if (completed) 1 else 0, containerColor = MaterialTheme.colorScheme.surface) {
             for (done in listOf(false, true)) {
                 val label = appText(if (done) R.string.j_completed else R.string.j_task_open)
@@ -177,7 +164,7 @@ internal fun JournalTasksScreen(today: LocalDate, zone: ZoneId, padding: Padding
                     val inset = if (notices.currentSnackbarData == null) 16.dp else 84.dp
                     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = inset)) {
                         for ((date, tasks) in groups) {
-                            item(key = "day/$date") { TaskDay(date, today, date == groups.keys.first()) }
+                            item(key = "day/$date") { JournalDayHeading(date, today, date == groups.keys.first()) }
                             items(tasks, key = { it.id }) { task ->
                                 if (task.id == page.tasks.last().id && total > limit) {
                                     LaunchedEffect(page) { limit = page.tasks.size + batchSize }
@@ -194,7 +181,7 @@ internal fun JournalTasksScreen(today: LocalDate, zone: ZoneId, padding: Padding
 }
 
 @Composable
-private fun TaskDay(date: LocalDate, today: LocalDate, first: Boolean) {
+internal fun JournalDayHeading(date: LocalDate, today: LocalDate, first: Boolean) {
     val formatted = formatSelectedDay(date, today)
     val title = when (date) {
         today -> appText(R.string.j_task_today, formatted)

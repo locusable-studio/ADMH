@@ -81,11 +81,31 @@ class BlockLinksTest {
         assertEquals(setOf(third),incoming(second))
         assertEquals(setOf(second),outgoing(third))
         assertTrue(outgoing(other).isEmpty())
+        assertEquals(JournalLinkCounts(1,0,1),JournalStore.linkCounts(db,listOf(block(second)))[second])
         val detail = conversationTools(context,ConversationTime(ZonedDateTime.now()),mutableMapOf()) {}
             .getValue("read_journal").execute(JSONObject().put("id",second))
         assertEquals(first,detail.getJSONArray("references").getJSONObject(0).getString("id"))
         assertEquals(third,detail.getJSONArray("backlinks").getJSONObject(0).getString("id"))
         assertTrue(BlockLinker.run(context,config,{}) { _,_,_ -> error("already processed") })
+    }
+
+    @Test fun linkCountsMatchDetailByTimeAndCountEachPeerOnce() = runBlocking {
+        val day = 86_400_000L
+        val earlier = note(day,"此前")
+        val root = note(2*day,"主记录")
+        val topic = note(2*day,"子议题",root)
+        val same = note(2*day,"同时")
+        val later = note(3*day,"后续")
+        fun connect(from: String, to: String) {
+            db.execSQL("INSERT INTO block_reference(source,target) VALUES(?,?)",arrayOf(from,to))
+        }
+        connect(earlier,topic)
+        connect(topic,earlier)
+        connect(same,topic)
+        connect(topic,later)
+        val counts = JournalStore.linkCounts(db,listOf(block(root),block(topic)))
+        assertEquals(mapOf(topic to JournalLinkCounts(1,1,1)),counts)
+        assertEquals(listOf(earlier,same,later),JournalStore.linkedEntries(db,topic).map { it.id })
     }
 
     @Test fun staleAndFailedRequestsLeaveWorkQueuedAndUndoRechecksBothEnds() = runBlocking {
@@ -168,7 +188,7 @@ class BlockLinksTest {
         val file = File(AppStorage.directory(context,"memory"),"journal.db")
         SQLiteDatabase.openOrCreateDatabase(file,null).use { old ->
             old.createMemoryTables()
-            old.createJournal()
+            old.createJournalBeforeCategories()
             old.createJournalAssistant()
             for ((i,title) in listOf("讨论发版","决定发版","完成发版").withIndex())
                 JournalStore.put(old,null,1000L+i,EntryDraft(title),null,newId="b$i")
@@ -193,7 +213,7 @@ class BlockLinksTest {
         val file = File(AppStorage.directory(context,"memory"),"journal.db")
         SQLiteDatabase.openOrCreateDatabase(file,null).use { old ->
             old.createMemoryTables()
-            old.createJournal()
+            old.createJournalBeforeCategories()
             old.createBlockLinking()
             old.createJournalAssistant()
             repeat(5) { JournalStore.put(old,null,1000L+it,EntryDraft("项目排期$it"),null,newId="b$it") }

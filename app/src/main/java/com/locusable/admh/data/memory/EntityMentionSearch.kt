@@ -38,7 +38,7 @@ internal fun findMentions(db: SQLiteDatabase, name: String, page: JournalPage?, 
             }
         }
     }
-    collect("block b","(b.title||char(10)||b.body||char(10)||b.value)","NULL")
+    collect("block b","(b.title||char(10)||b.body)","NULL")
     collect("ambient_memory m JOIN block_source s ON s.memory_id=m.id JOIN block b ON b.id=s.block_id","m.text","m.id")
     return EntityMatches(name,page,matches.values.sortedWith(compareByDescending<MentionMatch> { it.at }.thenBy { it.id }),
         linked.size,excluded.size)

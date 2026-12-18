@@ -46,11 +46,15 @@ internal data class ReviewSnapshot(
     val sources: Map<String,Set<String>>, val rows: List<MemorySegment>,
     val excluded: Map<String,Set<String>> = emptyMap(),
     val edits: Map<String,EditedText> = emptyMap(),
+    val categories: List<JournalCategory> = emptyList(),
+    val categoryLinks: Map<String,Map<String,String>> = emptyMap(),
 )
 internal data class ReviewedTopic(val title: String, val body: String, val sources: Set<String>,
-    val people: Set<String> = emptySet(), val entities: List<EntityDecision> = emptyList())
+    val people: Set<String> = emptySet(), val entities: List<EntityDecision> = emptyList(),
+    val categories: Set<String> = emptySet())
 internal data class ReviewedEvent(val roots: List<String>, val title: String, val body: String,
-    val topics: List<ReviewedTopic>, val people: Set<String> = emptySet(), val entities: List<EntityDecision> = emptyList())
+    val topics: List<ReviewedTopic>, val people: Set<String> = emptySet(), val entities: List<EntityDecision> = emptyList(),
+    val categories: Set<String> = emptySet())
 
 internal object EventReviewStore {
     fun next(db: SQLiteDatabase, cutoff: Long = Long.MAX_VALUE): List<ReviewRange> = db.rawQuery(
@@ -100,7 +104,9 @@ internal object EventReviewStore {
                 while (c.moveToNext()) excluded.getOrPut(c.getString(0)) { mutableSetOf() }.add(c.getString(1))
             }
         }
-        return ReviewSnapshot(ranges,blocks,sources,rows,excluded,db.editedText(blocks.map { it.id }))
+        val blockIds = blocks.map { it.id }
+        return ReviewSnapshot(ranges,blocks,sources,rows,excluded,db.editedText(blockIds),
+            JournalCategories.list(db),JournalCategories.links(db,blockIds))
     }
 
     suspend fun commit(context: Context, snapshot: ReviewSnapshot, events: List<ReviewedEvent>,
@@ -140,7 +146,7 @@ internal object EventReviewStore {
             decisions.mapNotNull { it.pageId.ifEmpty { null } }
         val sharedSources = event.topics.flatMap { it.sources }.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
         fun save(old: JournalBlock?, title: String, body: String, ids: Set<String>, parent: String?,
-            people: Set<String>, choices: List<EntityDecision>): String {
+            people: Set<String>, choices: List<EntityDecision>, categories: Set<String>): String {
             val edited = old?.let { snapshot.edits[it.id] }
             val finalTitle = if (old != null && edited?.title == true) old.title else title
             val finalBody = if (old != null && edited?.body == true) old.body else body
@@ -160,13 +166,15 @@ internal object EventReviewStore {
             val pages = entities.resolve(ids,people,choices,inherited,old?.id,excluded)
             if (old != null) {
                 delete("block_page","block_id=? AND origin='agent'",arrayOf(old.id))
+                delete("block_category","block_id=? AND origin='agent'",arrayOf(old.id))
             }
-            val id = JournalStore.put(this,old,at,EntryDraft(finalTitle,finalBody,pages=pages,sources=evidenceIds),parent,true)
+            val id = JournalStore.put(this,old,at,EntryDraft(finalTitle,finalBody,pages=pages,sources=evidenceIds,
+                categories=categories),parent,true)
             execSQL("UPDATE block SET parent_id=?,occurred_at=? WHERE id=?",arrayOf<Any?>(parent,at,id))
             return id
         }
         val mentioned = event.people + event.topics.flatMap { it.people }
-        save(root,event.title,event.body,allSources,null,mentioned,decisions)
+        save(root,event.title,event.body,allSources,null,mentioned,decisions,event.categories)
         // Reserve exact matches first so a reordered topic cannot take a sibling's identity.
         val matches = event.topics.map { topic ->
             notes.firstOrNull { it.title == topic.title && sources.getValue(it.id).any(topic.sources::contains) }
@@ -187,11 +195,11 @@ internal object EventReviewStore {
                     groundedEntities(listOf(d.name,d.mention),listOf(topic.title,topic.body)).isEmpty()) null
                 else d.copy(sources=shared,addAlias=false)
             }
-            val id = save(old,topic.title,topic.body,topic.sources,root.id,people,topic.entities + supported)
+            val id = save(old,topic.title,topic.body,topic.sources,root.id,people,topic.entities + supported,topic.categories)
             topic to id
         }
         for (old in notes) {
-            if (old.id in snapshot.edits) {
+            if (old.id in snapshot.edits || old.parent != null && snapshot.categoryLinks[old.id]?.values?.any { it!="agent" } == true) {
                 if (old.parent == null) execSQL("UPDATE block SET parent_id=? WHERE id=?",arrayOf(root.id,old.id))
                 continue
             }
@@ -205,6 +213,7 @@ internal object EventReviewStore {
                 arrayOf<Any>(target,old.id,if (mergeRoots) 1 else 0))
             execSQL("UPDATE block SET parent_id=? WHERE parent_id=?",arrayOf(target,old.id))
             moveBlockReferences(old.id,target)
+            moveCategories(old.id,if (old.id in event.roots) root.id else target,includeAutomatic=false)
             execSQL("UPDATE journal_chat SET links=replace(links,?,?) WHERE instr(links,?)>0",arrayOf(old.id,target,old.id))
             check(delete("block","id=?",arrayOf(old.id)) == 1)
         }

@@ -1,0 +1,166 @@
+package com.locusable.admh
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.database.sqlite.SQLiteDatabase
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.locusable.admh.application.memory.*
+import com.locusable.admh.data.AppStorage
+import com.locusable.admh.data.RecordingDatabase
+import com.locusable.admh.data.memory.*
+import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.tools.JsonSchema
+import java.io.File
+import java.nio.file.Files
+import java.time.ZonedDateTime
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+internal fun SQLiteDatabase.createJournalBeforeCategories() {
+    execSQL("""CREATE TABLE block(id TEXT PRIMARY KEY NOT NULL,occurred_at INTEGER NOT NULL,
+        kind TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,parent_id TEXT REFERENCES block(id) ON DELETE SET NULL,
+        value TEXT NOT NULL DEFAULT '',unit TEXT NOT NULL DEFAULT '',done INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0)""")
+    createJournalRelations()
+}
+
+@RunWith(AndroidJUnit4::class)
+class CategoryStoreTest {
+    private val app = ApplicationProvider.getApplicationContext<Context>()
+    private val root = Files.createTempDirectory(app.cacheDir.toPath(),"categories-").toFile()
+    private val context = object : ContextWrapper(app) { override fun getFilesDir() = root }
+    private val db get() = RecordingDatabase.get(context).writableDatabase
+    private fun categories() = JournalCategories.list(db)
+    private fun links(id: String) = JournalCategories.links(db,listOf(id))[id].orEmpty()
+    private fun block(id: String) = JournalStore.blocks(db,id=id).single()
+    private suspend fun undo() = JournalHistory.undo(JournalHistory.list(db,0).first(),"撤销").apply(context)
+
+    @After fun clean() {
+        RecordingDatabase.get(context).close()
+        root.deleteRecursively()
+    }
+
+    @Test fun upgradeFromTenConvertsItemsAndRemovesRetiredEntries() {
+        val file = File(AppStorage.directory(context,"memory"),"journal.db")
+        SQLiteDatabase.openOrCreateDatabase(file,null).use { old ->
+            old.createMemoryTables()
+            old.createJournalBeforeCategories()
+            old.createBlockLinking()
+            old.createJournalAssistant()
+            old.createJournalTextEdits()
+            old.execSQL("""INSERT INTO block(id,occurred_at,kind,title,body,parent_id,value,unit,done) VALUES
+                ('root',1,'note','整理书房','原文',NULL,'','',0),
+                ('card',2,'item','读卡器','出门带上','root','第二个抽屉','',0),
+                ('key',3,'item','钥匙','在柜子里',NULL,'柜子','',0),
+                ('weight',4,'measurement','称重','',NULL,'60','kg',0),
+                ('lunch',5,'ledger','午餐','',NULL,'-20','CNY',0),
+                ('task',6,'todo','取餐','','lunch','','',1)""")
+            old.execSQL("INSERT INTO block_reference VALUES('root','card',0),('root','weight',1)")
+            old.version=10
+        }
+        assertEquals(RecordingDatabase.VERSION,db.version)
+        val category = categories().single()
+        assertEquals(appText(R.string.cat_items),category.name)
+        assertEquals(setOf("card","key"),JournalStore.blocks(db,category=category.id).map { it.id }.toSet())
+        assertEquals("第二个抽屉\n出门带上",block("card").body)
+        assertEquals("在柜子里",block("key").body)
+        assertEquals("root",block("card").parent)
+        assertEquals(listOf("card"),JournalStore.related(db,"root",false).keys.toList())
+        assertTrue(block("task").done)
+        assertNull(block("task").parent)
+        assertEquals(listOf("todo","note","note","note"),JournalStore.blocks(db).map { it.kind })
+        assertEquals(0,db.rawQuery("PRAGMA foreign_key_check",null).use { it.count })
+    }
+
+    @Test fun classificationAndDeletionAreReversibleWithoutLosingNotes() = runBlocking {
+        val items=categories().single()
+        val id=JournalStore.saveBlock(context,null,100,EntryDraft("读卡器","抽屉",categories=setOf(items.id)),null)
+        val old=block(id)
+        val pending=JournalCategories.delete(context,categories(),items)
+        JournalCategories.adjust(context,categories(),old,links(id),emptySet()).apply(context)
+        assertTrue(runCatching { pending.apply(context) }.isFailure)
+        assertEquals("excluded",links(id)[items.id])
+        assertTrue(JournalStore.blocks(db,category=items.id,unassigned=true).isEmpty())
+        assertTrue(runCatching { JournalCategories.backfill(context,items,listOf(old)) }.isFailure)
+        JournalCategories.adjust(context,categories(),old,links(id),setOf(items.id)).apply(context)
+        JournalCategories.delete(context,categories(),items).apply(context)
+        assertEquals(old,block(id))
+        assertTrue(categories().isEmpty())
+        assertTrue(links(id).isEmpty())
+        undo()
+        assertEquals(items,categories().single())
+        assertEquals("confirmed",links(id)[items.id])
+        assertEquals(old,block(id))
+    }
+
+    @Test fun automaticReviewKeepsManualExclusionsAndDetectsCatalogChanges() = runBlocking {
+        val category=categories().single()
+        val rows=listOf(MemorySegment("a","s",1000,1500,"读卡器在书房"))
+        MemoryStore.saveSegments(context,rows)
+        JournalStore.commit(context,rows,listOf(EntryDraft("读卡器","书房",
+            sources=setOf("a"),categories=setOf(category.id))))
+        val note=JournalStore.blocks(db).single()
+        JournalCategories.adjust(context,categories(),note,links(note.id),emptySet()).apply(context)
+        val ranges=EventReviewStore.next(db)
+        val initial=EventReviewStore.snapshot(db,ranges)
+        JournalCategories.save(context,categories(),category,"位置","具体位置","pin").apply(context)
+        val event=ReviewedEvent(listOf(note.id),note.title,note.body,emptyList(),categories=setOf(category.id))
+        assertTrue(runCatching { EventReviewStore.commit(context,initial,listOf(event)) }.isFailure)
+        EventReviewStore.commit(context,EventReviewStore.snapshot(db,ranges),listOf(event))
+        assertEquals("excluded",links(note.id)[category.id])
+        assertTrue(JournalStore.blocks(db,category=category.id).isEmpty())
+        assertEquals(listOf("a"),JournalStore.sourceIds(db,note.id))
+    }
+
+    @Test fun chatUsesReadThenPlanAndCanEditReorderBackfillAndRemove() = runBlocking {
+        val id=JournalStore.saveBlock(context,null,100,EntryDraft("新项目","下周讨论"),null)
+        val read=mutableMapOf<String,JournalBlock>()
+        val actions=JournalChangeTools(context,"创建并整理工作分类",read,emptyMap()) {}
+        val catalog=JournalToolCatalog(actions.tools(ConversationTime(ZonedDateTime.now()),read)) {}
+        suspend fun call(name: String, args: JSONObject=JSONObject()): JSONObject {
+            val tool=catalog.tools.getValue(name)
+            JsonSchema.validate(name,tool.schema,args,"args")
+            return tool.execute(args)
+        }
+        suspend fun applyPlan(name: String, args: JSONObject) {
+            actions.select(call(name,args).getString("confirmation_id"))!!.apply(context)
+        }
+        call("skill",JSONObject().put("name","categories"))
+        assertTrue(catalog.available().containsAll(categoryToolDirectory.keys))
+        val create=JSONObject().put("name","工作决策").put("description","项目的具体决定")
+        assertTrue(runCatching { call("create_category",create) }.isFailure)
+        call("list_categories")
+        assertTrue(runCatching { call("delete_category",JSONObject().put("category_id","todo")) }.isFailure)
+        assertEquals("work",call("list_category_icons",create).getString("suggested"))
+        val pending=actions.select(call("create_category",create).getString("confirmation_id"))!!
+        assertEquals(1,categories().size)
+        pending.apply(context)
+        val category=categories().last()
+        assertEquals("work",category.icon)
+        val args=JSONObject().put("category_id",category.id)
+        call("list_categories")
+        applyPlan("update_category",JSONObject(args.toString()).put("name","项目动态"))
+        assertEquals("work",categories().last().icon)
+        call("list_categories")
+        applyPlan("reorder_categories",JSONObject().put("category_ids",JSONArray(categories().map { it.id }.reversed())))
+        assertEquals(category.id,categories().first().id)
+        call("list_categories")
+        val add=JSONObject(args.toString()).put("block_ids",JSONArray().put(id))
+        assertTrue(runCatching { call("add_category_entries",add) }.isFailure)
+        assertEquals(1,call("list_category_candidates",args).getJSONArray("entries").length())
+        applyPlan("add_category_entries",add)
+        assertEquals(1,call("list_category_entries",args).getJSONArray("entries").length())
+        call("get_entry_categories",JSONObject().put("block_id",id))
+        applyPlan("set_entry_categories",JSONObject().put("block_id",id).put("add_ids",JSONArray())
+            .put("remove_ids",JSONArray().put(category.id)))
+        assertEquals(0,call("list_category_candidates",args).getJSONArray("entries").length())
+        applyPlan("delete_category",args)
+        assertEquals(1,categories().size)
+        assertEquals("新项目",block(id).title)
+    }
+}

@@ -21,16 +21,21 @@ internal fun SQLiteDatabase.createJournalAssistant() {
         dangerous INTEGER NOT NULL, undone_at INTEGER)""")
     execSQL("""CREATE TABLE journal_vector(type TEXT NOT NULL, owner TEXT NOT NULL, version TEXT NOT NULL,
         embedding BLOB NOT NULL, PRIMARY KEY(type,owner)) WITHOUT ROWID""")
-    for ((table, fields) in listOf("block" to "title,body,value,unit", "page" to "name,description")) {
-        execSQL("""CREATE TRIGGER ${table}_vector_update AFTER UPDATE OF $fields ON $table BEGIN
-            DELETE FROM journal_vector WHERE type='$table' AND owner=OLD.id; END""")
-        execSQL("""CREATE TRIGGER ${table}_vector_delete AFTER DELETE ON $table BEGIN
-            DELETE FROM journal_vector WHERE type='$table' AND owner=OLD.id; END""")
-    }
+    createBlockVectorTriggers()
+    createVectorTriggers("page","name,description")
     for ((operation, ids) in listOf("insert" to "NEW.page_id", "delete" to "OLD.page_id", "update" to "OLD.page_id,NEW.page_id")) {
         execSQL("""CREATE TRIGGER alias_vector_$operation AFTER $operation ON page_alias BEGIN
             DELETE FROM journal_vector WHERE type='page' AND owner IN ($ids); END""")
     }
+}
+
+internal fun SQLiteDatabase.createBlockVectorTriggers() = createVectorTriggers("block","title,body")
+
+private fun SQLiteDatabase.createVectorTriggers(table: String, fields: String) {
+    execSQL("""CREATE TRIGGER ${table}_vector_update AFTER UPDATE OF $fields ON $table BEGIN
+        DELETE FROM journal_vector WHERE type='$table' AND owner=OLD.id; END""")
+    execSQL("""CREATE TRIGGER ${table}_vector_delete AFTER DELETE ON $table BEGIN
+        DELETE FROM journal_vector WHERE type='$table' AND owner=OLD.id; END""")
 }
 
 internal data class JournalDocument(val type: String, val id: String, val text: String)
@@ -38,7 +43,7 @@ internal data class JournalDocument(val type: String, val id: String, val text: 
 internal object JournalVectors {
     val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
     const val VERSION = "journal-v1:" + EmbeddingModelStore.VERSION
-    private const val blockText = "trim(b.title||' '||b.body||' '||b.value||' '||b.unit)"
+    private const val blockText = "trim(b.title||' '||b.body)"
     private const val pageText = """trim(b.name||' '||b.description||' '||coalesce(
         (SELECT group_concat(name,' ') FROM page_alias WHERE page_id=b.id),''))"""
     private const val linked = "EXISTS (SELECT 1 FROM block_page l WHERE l.page_id=b.id AND l.origin!='excluded')"

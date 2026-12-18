@@ -34,7 +34,7 @@ internal object JournalAgent {
     private fun JSONArray.ids() = List(length()) { getString(it) }.toSet()
 
     internal fun parse(json: JSONObject, rows: List<MemorySegment>, pages: List<JournalPage>,
-        existing: Map<String,JournalBlock> = emptyMap()): List<EntryDraft> {
+        existing: Map<String,JournalBlock> = emptyMap(), categories: List<JournalCategory> = emptyList()): List<EntryDraft> {
         val merged = hashSetOf<String>()
         fun target(id: String): JournalBlock? {
             if (id.isBlank()) return null
@@ -52,7 +52,7 @@ internal object JournalAgent {
                 require(ids.isNotEmpty() && sources.keys.containsAll(ids))
                 val draft = EntryDraft(b.getString("title").trim(),b.getString("body").trim(),b.getString("kind"),
                     b.getJSONArray("pages").ids(),ids,b.getInt("parent"),
-                    b.optString("value").trim(),b.optString("unit").trim(),
+                    categories = b.categoryIds(categories),
                     newPages = b.optJSONArray("new_pages")?.ids().orEmpty(),
                     people = b.optJSONArray("people")?.ids().orEmpty(),
                     entities = b.entityDecisions(ids,texts,allowed),
@@ -68,7 +68,7 @@ internal object JournalAgent {
                     draft.forCommit()
                 }
                 require(draft.title.length in 1..300 && draft.body.length <= 4000 && draft.kind in journalKinds)
-                require(draft.parentIndex in -1 until i && draft.validDetails())
+                require(draft.parentIndex in -1 until i)
                 require(allowed.keys.containsAll(draft.pages))
                 val commitment = b.optString("self_commitment").trim()
                 val unsupportedTask = draft.kind == "todo" && (commitment.isBlank() || draft.sources.none { id ->
@@ -158,7 +158,7 @@ internal object JournalAgent {
             val rows = pending.take(size)
             val transcript = rows.joinToString("\n") { entityText(it.text) }
             val terms = com.locusable.admh.data.ContentIndex.terms(transcript)
-            val all = SessionStore.readSnapshot(context) { JournalStore.entityCatalog(it) }
+            val (all,categories) = SessionStore.readSnapshot(context) { JournalStore.entityCatalog(it) to JournalCategories.list(it) }
             val lookup = EntityLookup(all,all.select(transcript))
             val direct = lookup.pages.filter { page -> page.names.any { mentionsEntity(transcript,it) } }
             // Select by relevance first. Recency and transcript mentions must not reorder an unchanged catalog.
@@ -176,9 +176,10 @@ internal object JournalAgent {
                     current = byId[current.parent]
                 }
             }
-            val (evidence, lastAt) = SessionStore.readSnapshot(context) { db ->
+            val (evidence, lastAt, memberships) = SessionStore.readSnapshot(context) { db ->
                 val ids = existing.mapValues { JournalStore.sourceIds(db, it.key) }
-                ids to ids.mapValues { (_, list) -> list.lastOrNull()?.let { MemoryStore.read(db,it)?.endedAt } }
+                Triple(ids,ids.mapValues { (_, list) -> list.lastOrNull()?.let { MemoryStore.read(db,it)?.endedAt } },
+                    JournalCategories.links(db,existing.keys))
             }
             val contextReplies = SessionStore.read(context) { db ->
                 db.rawQuery("""SELECT id, session_id, started_at FROM ambient_memory
@@ -196,12 +197,15 @@ internal object JournalAgent {
                 }
             }
             val catalog = JSONObject()
+                .put("categories",categories.categoryInput())
                 .put("preferences", ConversationMemory.read(context).text)
                 .put("pages",lookup.json())
             val batch = JSONObject().put("existing_blocks", JSONArray(existing.values.map {
                 JSONObject().put("id",it.id).put("parent_id",it.parent ?: JSONObject.NULL)
                     .put("kind",it.kind).put("title",it.title).put("body",it.body.takeLast(320))
                     .put("page_ids",JSONArray(it.pages)).put("revision",it.revision)
+                    .put("category_ids",JSONArray(memberships[it.id].orEmpty().filterValues { it!="excluded" }.keys.sorted()))
+                    .put("excluded_category_ids",JSONArray(memberships[it.id].orEmpty().filterValues { it=="excluded" }.keys.sorted()))
                     .put("source_ids",JSONArray(evidence.getValue(it.id).takeLast(4)))
                     .put("last_at",lastAt[it.id]?.let { at -> java.time.Instant.ofEpochMilli(at).atZone(zone).toString() })
                     .put("local_time",java.time.Instant.ofEpochMilli(it.at).atZone(zone).toString())
@@ -216,8 +220,8 @@ internal object JournalAgent {
                     "people" to personNamesSchema(),
                     "entities" to entityDecisionsSchema(),
                     "continue_root" to JsonSchema.string(), "merge_into" to JsonSchema.string(),
-                    "value" to JsonSchema.string(),"unit" to JsonSchema.string(),
-                    required=listOf("title","body","kind","parent","pages","sources","people"))),
+                    "category_ids" to strings(),
+                    required=listOf("title","body","kind","parent","pages","sources","people","category_ids"))),
                 "page_descriptions" to JsonSchema.array(JsonSchema.obj(
                     "id" to JsonSchema.string(), "name" to JsonSchema.string(),
                     "description" to JsonSchema.string().put("minLength", 1).put("maxLength", 200),
@@ -225,7 +229,7 @@ internal object JournalAgent {
             )
             var pageDescriptions = emptyMap<String,String>()
             val tool = StructuredResultTool("organize_journal","提交按事件整理的日记记录、来源和页面关联，以及本次涉及页面的最新描述。只提交值得回顾或跟进的内容，整批无记录价值时提交空的 blocks 数组和 page_descriptions 数组。",AppPrompts.Journal.organize,schema) {
-                val drafts = parse(it,rows,lookup.pages,existing)
+                val drafts = parse(it,rows,lookup.pages,existing,categories)
                 val texts = rows.associate { row -> row.id to row.text }
                 lookup.checkNew(drafts.flatMap { d -> groundedEntities(d.newPages + d.people,d.sources.map(texts::getValue)) },
                     drafts.flatMap { d -> d.entities })
@@ -241,7 +245,7 @@ internal object JournalAgent {
                 runTaskAgent(config,payload,checked,request=request,tools=tools,availableTools={ available })
             }
             checkConfig()
-            JournalStore.commit(context,rows,result,pageDescriptions,all)
+            JournalStore.commit(context,rows,result,pageDescriptions,all,categories)
             checkpoint.clear()
         }
         return false
@@ -501,7 +505,7 @@ internal object JournalAgent {
         }
         val catalog = JournalToolCatalog(processingTools(context,time,progress) +
             conversationTools(context,time,read,progress) + journalSearchTools(context,time,read,knownPages,{ turn.current },progress) +
-            actions.tools(time) + ("semantic_sources" to semantic)) { progress(appText(it)) }
+            actions.tools(time,read) + ("semantic_sources" to semantic)) { progress(appText(it)) }
         fun taskStarted(count: Int) {
             if (count > 1) progress(appText(R.string.j_task_progress, turn.index + 1, count))
         }

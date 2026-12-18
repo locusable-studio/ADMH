@@ -44,7 +44,7 @@ internal object JournalEntityLinks {
         if (match != null) {
             val page = links.single()
             val names = (listOf(page.name) + page.aliases).mapNotNull(::entityName)
-            val text = if (match.sourceId == null) listOf(block.title,block.body,block.value).joinToString("\n")
+            val text = if (match.sourceId == null) listOf(block.title,block.body).joinToString("\n")
             else db.rawQuery("""SELECT m.text FROM block_source s JOIN ambient_memory m ON m.id=s.memory_id
                 WHERE s.block_id=? AND s.memory_id=?""",arrayOf(block.id,match.sourceId)).use {
                 if (it.moveToFirst()) it.getString(0) else null
@@ -52,7 +52,7 @@ internal object JournalEntityLinks {
             require(text != null && mentionExcerpt(text,names) == match.excerpt) { "提及的上下文已变化，请重新查找" }
             return
         }
-        val evidence = listOf(block.title,block.body,block.value,question).map(::entityText)
+        val evidence = listOf(block.title,block.body,question).map(::entityText)
         val sources by lazy { JournalStore.sources(db,block.id).map { entityText(it.text) } }
         for (page in links) {
             val names = (page.aliases + page.name).mapNotNull(::entityName)

@@ -4,7 +4,6 @@
 *.iml
 .DS_Store
 local.properties
-/AGENTS.md
 /CLAUDE.md
 
 # Android / Kotlin build outputs

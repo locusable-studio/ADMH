@@ -82,16 +82,24 @@ internal object MemoryStore {
     private fun transcriptFilter(names: List<String>) =
         names.joinToString(" OR ","(",")") { "instr(lower(text),lower(?))>0" }
 
-    fun transcripts(db: SQLiteDatabase, query: String, after: Long, before: Long, limit: Int,
+    fun transcripts(db: SQLiteDatabase, after: Long, before: Long, limit: Int,
         includeLowInfo: Boolean): List<MemorySegment> {
-        val names = JournalStore.searchNames(db,query)
         val noiseFilter = if (includeLowInfo) "" else " AND low_info=0"
-        val args = arrayOf(after.toString(),before.toString(),*names.toTypedArray(),limit.toString())
-        return db.rawQuery("""SELECT id FROM ambient_memory WHERE started_at>=? AND started_at<?
-            AND ${transcriptFilter(names)}$noiseFilter ORDER BY started_at DESC,id DESC LIMIT ?""",args).use { rows ->
+        return transcriptRows(db,"started_at>=? AND started_at<?$noiseFilter",
+            arrayOf(after.toString(),before.toString(),limit.toString()))
+    }
+
+    fun searchTranscripts(db: SQLiteDatabase, query: String, limit: Int): List<MemorySegment> {
+        require(query.isNotBlank())
+        val names = JournalStore.searchNames(db,query)
+        return transcriptRows(db,transcriptFilter(names),arrayOf(*names.toTypedArray(),limit.toString()))
+    }
+
+    private fun transcriptRows(db: SQLiteDatabase, filter: String, args: Array<String>) =
+        db.rawQuery("""SELECT id FROM ambient_memory WHERE $filter
+            ORDER BY started_at DESC,id DESC LIMIT ?""",args).use { rows ->
             buildList { while (rows.moveToNext()) read(db,rows.getString(0))?.let(::add) }
         }
-    }
 
     fun search(db: SQLiteDatabase, query: String, after: Long, before: Long, offset: Int, limit: Int,
         speaker: String = "", endedBy: Long = Long.MAX_VALUE, ascending: Boolean = false): List<MemorySegment> {

@@ -4,6 +4,7 @@ import android.content.Context
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.memory.JournalBlock
+import com.locusable.admh.data.memory.JournalCategories
 import com.locusable.admh.data.memory.JournalStore
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.session.ConversationMemory
@@ -126,10 +127,12 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
                     JSONObject().put("id",it.key).put("title",it.value.take(200))
                 })
                 JSONObject().put("id",block.id).put("title",block.title).put("body",block.body)
-                    .put("kind",block.kind).put("done",block.done).put("value",block.value).put("unit",block.unit)
+                    .put("kind",block.kind).put("done",block.done)
                     .put("time",time.local(block.at)).put("parent_id",block.parent)
                     .put("source_ids",JSONArray(JournalStore.sourceIds(db,block.id)))
                     .put("page_ids",JSONArray(block.pages))
+                    .put("category_ids",JSONArray(JournalCategories.links(db,listOf(block.id))[block.id].orEmpty()
+                        .filterValues { it != "excluded" }.keys.sorted()))
                     .put("references",links(references)).put("backlinks",links(backlinks))
                     .put("pages",JSONArray(JournalStore.pages(db).filter { it.id in block.pages }.map { it.name }))
                     .put("children",JSONArray(children.take(10).map {

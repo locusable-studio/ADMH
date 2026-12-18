@@ -61,6 +61,6 @@ internal class JournalToolCatalog(
             "change_vocabulary" to "修改词表",
             "list_changes" to "查询修改历史",
             "undo_changes" to "撤销修改",
-        )
+        ) + categoryToolDirectory
     }
 }

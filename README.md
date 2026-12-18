@@ -4,22 +4,48 @@
 ![App version](assets/badges/version.svg)
 ![Android 11 or later](assets/badges/android.svg)
 
-ADMH (All-Day-Memory Harness) turns conversations into a searchable journal on Android. It transcribes speech on your device. When you connect an AI provider, the assistant organizes conversations into entries, links related entries across days, and answers questions about what you discussed.
+ADMH (All-Day-Memory Harness) turns conversations into a searchable journal on Android. It transcribes speech offline on your device. Connect an AI provider to organize conversations into events, follow decisions across days, and ask questions about what you discussed.
 
-[**Download the latest APK**](https://github.com/locusable-studio/ADMH/releases/latest)
+[**Download the latest APK**](https://github.com/locusable-studio/ADMH/releases/latest) · [Set up](#install-and-set-up) · [Chat examples](#ask-about-your-journal) · [Privacy](#data-and-privacy) · [How it works](#how-it-works)
 
 ## Features
 
-- In **Journal**, choose a date, read the daily summary, expand an entry to see its subtopics, or check off a task. Open **All tasks** to search open and completed tasks across days. The assistant also identifies transactions, item locations, and measurements.
-- In **Transcripts**, choose a date to see what was said and when. Filter that day’s transcripts by keyword or follow a link to the corresponding journal entry.
-- In **Pages**, follow a person, place, or subject across days. Tap a linked name in the journal to see all the entries on its page.
-- In **Chat**, ask a question like “Where did I put the projector adapter?” Expand **Activity** to see what the assistant looked up. You can also ask it to save a new note or correct an entry.
+### Follow a decision across days
 
-Use **Search** from any tab to find pages, journal entries, transcript excerpts, and chat messages. Open an entry to review its source transcripts, follow a reference back to an earlier discussion, or follow a backlink forward to a later decision.
+> What time did we settle on for Sunday’s screening? Did I tell everyone?
+
+The answer is spread across three conversations with the [film club](#screenshots).
+
+| Monday | Thursday | Friday |
+| --- | --- | --- |
+| Nina suggests 6 PM. | The club agrees on 7 PM. | You confirm you sent the new time. |
+
+Open Thursday’s decision in **Journal**. Look under **Earlier entries** for Monday’s proposal and **Follow-ups** for Friday’s update. Related entries with matching timestamps appear under **Recorded at the same time**. Follow any link to read the entry and check the original transcript.
+
+ADMH links direct replies, corrections, changes of plan, and task outcomes. If nobody explained the time change, the assistant can tell you what changed without guessing why.
+
+### From a conversation to a journal
+
+- In **Journal**, a meeting stays together across short pauses, speaker changes, and transcription batches. Expand the event to see its topics. Each topic brings together the problem, the decision, and any next steps, even when people return to it later in the meeting.
+- In **Transcripts**, choose a date to read timestamped passages or jump to the entries they support. Use **Search** to find transcripts across days.
+- In **Pages**, follow a person, project, place, or film across days. The assistant checks nicknames and alternate spellings against past entries to match the right person, even when names overlap. Tap a linked name in the journal or transcript to open its page.
+- In **Chat**, ask how a plan changed. The assistant can follow links and check the surrounding conversation. Expand **Activity** to see what it looked up.
+
+<details>
+<summary><strong>Daily summaries, tasks, and the home screen widget</strong></summary>
+
+- **Review a day.** Calendar dots mark days with entries or transcripts. A second color marks days with a **Daily summary**, a short journal that weaves together events and corrections from the day. It supports Markdown headings, lists, and quotes.
+- **Track commitments.** The **Categories** button in **Journal** shows the number of open tasks and opens **Tasks** first. Search open and completed tasks by title, description, or parent event. Check off a task, reopen it, undo a status change, or choose **View in journal** to return to its original day.
+- **Organize entries.** ADMH starts with **Item locations**. Describe what belongs in a category and choose an icon, or ask Chat to create one. Tap a category label in a journal entry to see its description and timeline.
+- **Read from your home screen.** The **ADMH Journal** widget groups today’s entries by event. Tap an entry to open it.
+
+In the **unreleased version**, each event and subtopic in the journal list also shows counts of related entries across days, for example *Earlier 2 · Same time 1 · Later 3*.
+
+</details>
 
 ## Screenshots
 
-Over breakfast, a fictional film club plans a Sunday screening, finds a spare HDMI adapter, and splits the bill. Here’s how the same conversation appears in all four tabs using the light theme.
+At Thursday’s breakfast, a fictional film club agrees on the screening time, finds a spare HDMI adapter, and splits the bill. All four tabs draw on the same conversation.
 
 <table>
   <tr>
@@ -32,6 +58,32 @@ Over breakfast, a fictional film club plans a Sunday screening, finds a spare HD
   </tr>
 </table>
 
+## Ask about your journal
+
+Use **Search** from any tab to find a keyword in pages, entries, transcripts, or chat messages. If you remember the idea but forget the words, enable **Semantic search** with the local embedding model and ask in **Chat**.
+
+| Try asking | What the assistant can do |
+| --- | --- |
+| “How did the club’s plans change over the past month?” | Combine daily summaries with individual entries, group updates by event, and separate proposals from decisions and follow-ups. |
+| “When I said ‘tomorrow’ at breakfast, which day did I mean?” | Interpret relative dates and times from the original statement and check for later changes. |
+| “Did I volunteer to test the sound, or did I just mention Marco?” | Search your own speech using your voiceprint. Check nearby lines to distinguish who spoke, who was mentioned, and who agreed to act. |
+| “How many meetings did we have last month? Show me the second one.” | Count events once, even if they have subtopics. Look up entries or transcripts by position, from either end of a date range. |
+| “What did we discuss near the diner?” | With [location recording](#data-and-privacy) enabled, find conversations recorded near a city, district, street, or venue. |
+| “What did I ask you about the projector last week?” | Look up earlier chat messages and continue the discussion. |
+
+You can combine questions and edits in one message. The assistant works through them in order. When a change needs confirmation, you can see your progress, skip that task, or cancel the remaining tasks.
+
+<details>
+<summary><strong>Correct an entry, organize pages, or undo a change</strong></summary>
+
+- **Edit a passage.** Ask to change a title, rewrite the body, or replace just one phrase. Automatic event review preserves your edits. The original transcript stays intact.
+- **Regroup events.** Ask to merge two entries from the same meeting on the same day, or split unrelated discussions into separate events. Tasks and source passages stay with the relevant event.
+- **Fill in missing links.** Try “Find earlier mentions of Marco and link them to his page.” The assistant checks journal entries and transcripts, then proposes links for matching mentions. It can create a page if needed.
+- **Correct a name.** Rename a page and keep the old name as an alias, add or remove nicknames, or merge duplicate pages. If two people share a name, move just the entries linked to the wrong person. Deleting a page keeps its entries and transcripts.
+- **Review changes.** Ask what the assistant changed, then ask it to undo a specific change. See [when ADMH asks for confirmation](#changes-made-through-chat).
+
+</details>
+
 ## Install and set up
 
 ADMH requires an ARM64 device running Android 11 or later. Download the APK from the **Assets** section of the latest release and open it. Android may ask you to allow installation from the app that opened the file.
@@ -40,9 +92,33 @@ ADMH requires an ARM64 device running Android 11 or later. Download the APK from
 
 1. Grant microphone access and **All files access**, and allow unrestricted battery use. Notifications and location are optional. Allowing location during setup turns on location recording. Choose precise location for street and venue matching. You can change permissions later in **Settings → Permissions**.
 2. Download the speech recognition model. The local embedding and speaker recognition models are optional.
-3. For automatic journal entries, linked pages, and chat, connect a provider that supports the OpenAI Responses API with function calling. For local transcription only, finish setup without connecting a provider. You can connect later in **Settings → Models**.
+3. For automatic journal entries, linked pages, and chat, choose the **OpenAI** or **DeepSeek** preset, or enter a base URL under **Custom**. Test the connection with a model that supports the OpenAI Responses API with function calling. For local transcription only, skip this step and connect later in **Settings → Models**.
 
-Tap **Not recording** at the top of any tab to start recording. Tap **Recording** to pause. If you enroll your voice, ADMH labels your speech **Me** in transcripts. Other speakers remain unnamed.
+Tap **Not recording** at the top of any tab to start recording. Tap **Recording** to pause. For quick access, add the **All-day recording** tile to Android Quick Settings. You can start and stop from the tile or stop from the notification.
+
+<details>
+<summary><strong>Customize recording, transcripts, and journal preferences</strong></summary>
+
+Open **Settings** to tailor what ADMH captures and how you read it.
+
+| Setting | What you can change |
+| --- | --- |
+| **Recording & transcripts** | Resume interrupted recording when you reopen ADMH. A manual stop stays in effect. Show emotion and sound tags such as laughter, applause, and music. Hide short replies like “mm” without changing journal processing. |
+| **My voiceprint** | Enroll your voice to label matching speech **Me** in transcripts. Other speakers remain unnamed. You can re-record or delete your voiceprint. |
+| **Vocabulary** | Add names, companies, and technical terms to improve future transcripts. Choose highlight colors for words you want to spot in transcripts and entries. |
+| **Journal preferences** | Tell the assistant what to prioritize or skip when organizing future entries. You can also change preferences and vocabulary through Chat. |
+| **Appearance & language** | Choose English, Simplified Chinese, or the system language. Switch between light and dark themes or use wallpaper colors on Android 12 and later. |
+
+</details>
+
+<details>
+<summary><strong>Manage local models and check token usage</strong></summary>
+
+In **Settings → Models**, preload the speech, speaker, or embedding model for faster startup at the cost of extra memory. Open **Embedding model** to enable semantic search, check indexing progress, or rebuild the index.
+
+In **Settings → Token usage**, view trends by day, week, month, year, or all time. Compare requests and tokens used for chat, journal organization, and daily summaries. ADMH shows input and output totals and, when the provider reports it, the number of cached input tokens.
+
+</details>
 
 ### Changes made through chat
 
@@ -99,13 +175,18 @@ flowchart TD
     Raw -->|Eligible transcripts| Queue[("Local processing queue")]
     Queue -->|Batch by date| Organize["AI journal organization"]
     Organize -->|Entries and page links| Journal[("Local SQLite journal")]
-    Journal <-->|Related entries| Review["Review and regroup events"]
+    Journal <-->|Events and subtopics| Review["Review and regroup events"]
+    Journal -->|Pages and keywords| Candidates["Find links on device"]
+    Candidates --> Links["AI checks for follow-ups"]
+    Links -->|Save references| Journal
     Journal -->|Entries before 23:30| Summarize["Save daily summary"]
 ```
 
 Transcription works offline. ADMH keeps transcripts on the device and skips low-information segments when queuing work for the assistant. With a provider connected, background workers organize each batch into entries and subtopics, review related events, and generate daily summaries.
 
 One SQLite transaction saves the entries, their source references, and their page links, then removes the processed batch from the queue. The journal, linked pages, and search results all open the same underlying entry.
+
+After event review, ADMH looks for possible links on the device. A shared page or keyword makes two entries candidates. The configured model checks for a direct follow-up before ADMH saves a reference that you can follow in either direction. Edits and merges trigger another check. After an upgrade, ADMH checks existing entries in batches. These checks use additional model requests.
 
 ADMH schedules the daily summary for **23:30 in the device’s time zone**. It uses entries from midnight up to that cutoff and can consult their source transcripts. Pending work or a network outage can delay the summary.
 
@@ -114,13 +195,15 @@ ADMH schedules the daily summary for **23:30 in the device’s time zone**. It u
 ```mermaid
 flowchart TD
     Chat["Chat"] <-->|Prompt and reply| Agent["On-device agent"]
-    Agent <-->|Text and tool requests| Provider["Configured model provider"]
-    Agent <-->|Tool calls and results| Tools["Local retrieval tools"]
+    Agent <-->|Text and tool requests| Provider["Model provider"]
+    Agent <-->|Tool calls and results| Tools["Local retrieval"]
     Tools --> Keywords["Keyword search"]
+    Tools --> Linked["Links and sources"]
     Tools -.-> Semantic["Optional semantic search"]
     Keywords --> Records[("Local SQLite records")]
+    Linked --> Records
     Semantic --> Vectors[("On-device vector index")]
-    Agent -->|Proposed edits| Checks["Validate proposed edits"]
+    Agent -->|Proposed edits| Checks["Validate changes"]
     Checks -->|Confirm if required| Records
 ```
 
@@ -130,13 +213,11 @@ With semantic search enabled and the embedding model installed, a background wor
 
 For requests that change the journal, ADMH validates the proposed changes and applies the [chat confirmation rules](#changes-made-through-chat) before saving them.
 
-After event review, the app uses shared pages and keywords to find candidate entries on the device. The configured model checks whether a later entry directly follows up on an earlier one. Each accepted reference works in both directions. Edits and merges trigger another check. Existing journal entries are processed in batches after upgrade. This uses additional model requests.
-
 ## Contributing
 
-For feature proposals, see the [product principles](PRODUCT.md) and the [one-week test](PRODUCT.md#the-one-week-test).
+For suspected vulnerabilities, follow the [security policy](SECURITY.md) to report them privately.
 
-Open an [issue](https://github.com/locusable-studio/ADMH/issues) for bug reports or feature requests. For bugs, include the app version, Android version, and steps to reproduce. Remove recordings, transcripts, credentials, and other private data before attaching logs or screenshots. For code changes, include a short description and how you tested them in your pull request.
+See the [contribution guide](CONTRIBUTING.md) to report a bug, suggest a feature, or submit a pull request. The [product principles](PRODUCT.md) explain how we evaluate new features.
 
 ## License
 

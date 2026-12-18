@@ -75,7 +75,7 @@ internal object BlockLinker {
             text.take(limit/2).dropLastWhile(Char::isHighSurrogate) + "…" + text.takeLast(limit/2).dropWhile(Char::isLowSurrogate)
         return JSONObject().put("id",index).put("time",time.toString()).put("kind",block.kind)
             .put("title",excerpt(block.title,160)).put("body",excerpt(block.body,320))
-            .put("value",block.value).put("unit",block.unit).put("done",block.done)
+            .put("done",block.done)
     }
 
     suspend fun run(context: Context, config: AiConfig, checkConfig: suspend () -> Unit,

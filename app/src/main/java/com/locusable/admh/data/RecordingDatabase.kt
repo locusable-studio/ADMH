@@ -1,6 +1,8 @@
 package com.locusable.admh.data
 
 import com.locusable.admh.data.memory.createJournal
+import com.locusable.admh.data.memory.createJournalCategories
+import com.locusable.admh.data.memory.migrateJournalCategories
 import com.locusable.admh.data.memory.createBlockLinking
 import com.locusable.admh.data.memory.MAX_AUTO_LINKS
 import com.locusable.admh.data.memory.createJournalAssistant
@@ -36,6 +38,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         db.execSQL("CREATE TABLE conversation_memory(id INTEGER PRIMARY KEY, text TEXT NOT NULL, revision INTEGER NOT NULL)")
         db.createJournalAssistant()
         db.createJournalTextEdits()
+        db.createJournalCategories()
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -51,10 +54,11 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
             SELECT source FROM block_reference WHERE automatic=1 GROUP BY source HAVING count(*)>$MAX_AUTO_LINKS
             ON CONFLICT(block_id) DO UPDATE SET historical=0""")
         if (oldVersion < 10) db.createJournalTextEdits()
+        if (oldVersion < 11) db.migrateJournalCategories()
     }
 
     companion object {
-        const val VERSION = 10
+        const val VERSION = 11
         private val databases = java.util.concurrent.ConcurrentHashMap<String, RecordingDatabase>()
 
         fun get(context: Context): RecordingDatabase {

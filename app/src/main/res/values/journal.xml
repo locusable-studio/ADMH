@@ -8,11 +8,9 @@
     <string name="j_links">Linked pages</string>
     <string name="j_empty">The assistant creates pages from transcripts and links related entries automatically.</string>
     <string name="j_detail">Entry details</string>
-    <string name="j_raw_filter">Filter transcripts for this day</string>
     <string name="j_raw">Transcripts</string>
     <string name="j_search">Search</string>
     <string name="j_todo">Tasks</string>
-    <string name="j_all_tasks">All tasks</string>
     <string name="j_task_open">Open</string>
     <string name="j_task_search">Search tasks</string>
     <string name="j_task_hint">Search tasks or event titles</string>
@@ -54,6 +52,9 @@
     <string name="j_refs">Earlier entries</string>
     <string name="j_concurrent">Recorded at the same time</string>
     <string name="j_backlinks">Follow-ups</string>
+    <string name="j_earlier_count">Earlier %1$d</string>
+    <string name="j_simultaneous_count">Same time %1$d</string>
+    <string name="j_later_count">Later %1$d</string>
     <string name="j_parent">Parent entry</string>
     <string name="j_subtopic">Subtopic</string>
     <string name="j_edit_confirm">Apply this edit?</string>
@@ -108,8 +109,6 @@
     <string name="j_connect">Connect assistant</string>
     <string name="j_download">Download models</string>
     <string name="j_configure">Set up permissions</string>
-    <string name="j_spent">Spent</string>
-    <string name="j_received">Received</string>
     <string name="j_service">Model service</string>
     <string name="j_devices">On-device models</string>
     <string name="j_required">Required</string>

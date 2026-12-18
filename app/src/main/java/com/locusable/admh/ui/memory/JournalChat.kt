@@ -320,7 +320,7 @@ internal class JournalChatModel : ViewModel() {
     }
     private suspend fun saveNote(context: Context) {
         val old=target
-        val draft=if(old==null) EntryDraft(proposal) else EntryDraft(proposal,old.body,old.kind,value=old.value,unit=old.unit)
+        val draft=if(old==null) EntryDraft(proposal) else EntryDraft(proposal,old.body,old.kind)
         val label = if (old == null) appText(R.string.j_add_one,proposal.take(100))
             else appText(R.string.j_change_one,old.title.take(60) + " → " + proposal.take(60))
         val id=JournalStore.saveBlock(context,old,old?.at ?: System.currentTimeMillis(),draft,null,historyLabel=label)

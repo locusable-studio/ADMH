@@ -47,7 +47,7 @@ class JournalEntityBatchTest {
         val row = segment("r",1000,"欧盟委员会主席彭德莱恩发表讲话，林彻提到了这场讲话")
         MemoryStore.save(context,row)
         val payload = JSONObject("""{"blocks":[{"title":"欧盟委员会主席的讲话","body":"林澈提到冯德莱恩",
-            "kind":"note","parent":-1,"sources":["r"],"pages":[],"people":["彭德莱恩","林彻"]}],"page_descriptions":[]}""")
+            "kind":"note","parent":-1,"sources":["r"],"pages":[],"category_ids":[],"people":["彭德莱恩","林彻"]}],"page_descriptions":[]}""")
         var calls = 0
         var schema = ""
         var instructions = ""
@@ -111,7 +111,7 @@ class JournalEntityBatchTest {
         val source = segment("m",1000,"欧洲讨论卡雅卡拉斯的发言")
         val decision = EntityDecision("卡雅卡拉斯","卡娅·卡拉斯",id,setOf("m"),false)
         val item = JSONObject("""{"title":"发言","body":"","kind":"note","pages":[],"sources":["m"],
-            "people":["卡雅卡拉斯"],"parent":-1}""").put("entities",JSONArray().put(decision.json()))
+            "category_ids":[],"people":["卡雅卡拉斯"],"parent":-1}""").put("entities",JSONArray().put(decision.json()))
         val output = JSONObject().put("blocks",JSONArray().put(item))
         assertTrue(runCatching { JournalAgent.parse(output,listOf(source),lookup.pages) }.isFailure)
         val result = lookup.tool(context).second.execute(JSONObject("""{"names":["卡雅卡拉斯","卡拉斯"]}"""))
@@ -173,12 +173,12 @@ class JournalEntityBatchTest {
         val original = JournalStore.blocks(db).single { it.parent != null }
         db.execSQL("UPDATE block_page SET origin='confirmed' WHERE block_id=? AND page_id=?",arrayOf(original.id,person))
         db.execSQL("INSERT INTO block_page VALUES(?,?,'excluded')",arrayOf(original.id,excluded))
-        val response = JSONObject("""{"events":[{"roots":[0],"title":"讨论","body":"","people":[],
-            "topics":[{"title":"AdsGo 优化看板指标","body":"","sources":[0],"people":[]},
-            {"title":"西安限行时段","body":"","sources":[1],"people":[]},
-            {"title":"《蜘蛛侠3》的结尾","body":"","sources":[2],"people":["蜘蛛侠"]},
-            {"title":"《盗梦空间》结尾的解读","body":"","sources":[3],"people":[]},
-            {"title":"安排开会","body":"","sources":[4],"people":[]}]}]}""")
+        val response = JSONObject("""{"events":[{"roots":[0],"title":"讨论","body":"","category_ids":[],"people":[],
+            "topics":[{"title":"AdsGo 优化看板指标","body":"","sources":[0],"category_ids":[],"people":[]},
+            {"title":"西安限行时段","body":"","sources":[1],"category_ids":[],"people":[]},
+            {"title":"《蜘蛛侠3》的结尾","body":"","sources":[2],"category_ids":[],"people":["蜘蛛侠"]},
+            {"title":"《盗梦空间》结尾的解读","body":"","sources":[3],"category_ids":[],"people":[]},
+            {"title":"安排开会","body":"","sources":[4],"category_ids":[],"people":[]}]}]}""")
         response.getJSONArray("events").getJSONObject(0).put("entities",
             JSONArray().put(EntityDecision("刀梦空间","盗梦空间",dream,setOf("d"),false).json()))
         EventReview.run(context,5000+REVIEW_IDLE_MS+1000,config,{}, {}) { _,_,request ->
@@ -226,7 +226,7 @@ class JournalEntityBatchTest {
         val row = segment("a",1000,"保罗谈到迪克森堡又名迪克森保的由来，小林负责记录")
         MemoryStore.save(context,row)
         val output = JSONObject("""{"blocks":[{"title":"地名由来","body":"小林负责记录","kind":"note",
-            "pages":[],"sources":["a"],"people":["保罗","小林"],"parent":-1}],"page_descriptions":[]}""")
+            "pages":[],"sources":["a"],"category_ids":[],"people":["保罗","小林"],"parent":-1}],"page_descriptions":[]}""")
         output.getJSONArray("blocks").getJSONObject(0).put("entities",JSONArray()
             .put(EntityDecision("迪克森保","迪克森堡","",setOf(row.id),true).json()))
         var calls = 0

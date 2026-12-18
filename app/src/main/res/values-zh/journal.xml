@@ -8,11 +8,9 @@
     <string name="j_links">关联页面</string>
     <string name="j_empty">助手会从转写中自动创建页面，关联相关日记。</string>
     <string name="j_detail">记录详情</string>
-    <string name="j_raw_filter">筛选当天原文</string>
     <string name="j_raw">原文</string>
     <string name="j_search">统一搜索</string>
     <string name="j_todo">待办</string>
-    <string name="j_all_tasks">全部待办</string>
     <string name="j_task_open">未完成</string>
     <string name="j_task_search">搜索待办</string>
     <string name="j_task_hint">搜索待办或来源标题</string>
@@ -53,6 +51,9 @@
     <string name="j_refs">此前记录</string>
     <string name="j_concurrent">同时记录</string>
     <string name="j_backlinks">后续进展</string>
+    <string name="j_earlier_count">此前 %1$d</string>
+    <string name="j_simultaneous_count">同时 %1$d</string>
+    <string name="j_later_count">后续 %1$d</string>
     <string name="j_parent">上级记录</string>
     <string name="j_subtopic">子议题</string>
     <string name="j_edit_confirm">确认修改这条记录？</string>
@@ -107,8 +108,6 @@
     <string name="j_connect">连接助手</string>
     <string name="j_download">下载模型</string>
     <string name="j_configure">配置权限</string>
-    <string name="j_spent">支出</string>
-    <string name="j_received">收入</string>
     <string name="j_service">模型服务</string>
     <string name="j_devices">本机模型</string>
     <string name="j_required">必选</string>

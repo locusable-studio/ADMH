@@ -13,7 +13,11 @@ internal fun SQLiteDatabase.createBlockLinking() {
     execSQL("""CREATE TABLE block_link_pending(block_id TEXT PRIMARY KEY NOT NULL
         REFERENCES block(id) ON DELETE CASCADE, historical INTEGER NOT NULL DEFAULT 0)""")
     execSQL("INSERT INTO block_link_pending SELECT id,1 FROM block ORDER BY occurred_at,id")
-    val fields = "title,body,kind,value,unit,done,parent_id,occurred_at"
+    createBlockLinkTriggers()
+}
+
+internal fun SQLiteDatabase.createBlockLinkTriggers() {
+    val fields = "title,body,kind,done,parent_id,occurred_at"
     val changed = fields.split(',').joinToString(" OR ") { "OLD.$it IS NOT NEW.$it" }
     for ((name, event, id) in listOf(
         Triple("new", "AFTER INSERT ON block", "NEW.id"),

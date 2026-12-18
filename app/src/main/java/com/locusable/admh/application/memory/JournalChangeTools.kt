@@ -77,7 +77,8 @@ internal class JournalChangeTools(
             }))
     }
 
-    fun tools(time: ConversationTime): Map<String,ToolDefinition<JSONObject>> = buildMap {
+    fun tools(time: ConversationTime, read: MutableMap<String,JournalBlock> = mutableMapOf()): Map<String,ToolDefinition<JSONObject>> = buildMap {
+        putAll(categoryTools(context,time,blocks,read,::plan))
         put("rename_page",plan(JsonSchema.obj("name" to id(),"new_name" to id().put("maxLength",80)),
             "修改实体主名称。name 用 search_pages 返回的当前主名称，new_name 用用户指定的新名称。原名自动保留为别名，允许把自己的别名设为主名称。保留关联和原文，不合并页面。") { args ->
             JournalOrganization.renamePage(context,namedPage(args),args.getString("new_name"))
@@ -122,7 +123,6 @@ internal class JournalChangeTools(
                 val rows = ids.drop(offset).take(12).map { requireNotNull(MemoryStore.read(db,it)) { "原文已变化，请重新读取" } }
                 val linked = JournalStore.pages(db).filter { it.id in entry.pages }
                 JSONObject().put("block_id",entry.id).put("title",entry.title).put("body",entry.body)
-                    .put("value",entry.value).put("unit",entry.unit)
                     .put("linked",JSONArray(linked.map { p -> JSONObject().put("name",p.name).put("aliases",JSONArray(p.aliases)) }))
                     .put("sources",JSONArray(rows.map { row ->
                         JSONObject().put("source_id",row.id).put("time",time.local(row.startedAt))

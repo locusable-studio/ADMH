@@ -188,7 +188,7 @@ class JournalTest {
         val file = java.io.File(com.locusable.admh.data.AppStorage.directory(context,"memory"),"journal.db")
         android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file,null).use { old ->
             old.createMemoryTables()
-            old.createJournal()
+            old.createJournalBeforeCategories()
             JournalStore.put(old,null,day.start+5000,EntryDraft("Before",kind="todo"),null)
             old.execSQL("DELETE FROM journal_dirty")
             old.execSQL("INSERT INTO journal_summary VALUES(?,?,?)",arrayOf<Any>(day.start,day.end,"Early"))
@@ -295,7 +295,7 @@ class JournalTest {
         for (query in listOf(page.name,"银河计划")) {
             assertEquals(2,JournalStore.blocks(db,query=query).size)
             assertEquals(listOf(later.id,first.id),MemoryStore.search(db,query,0,6000,0,10).map { it.id })
-            assertEquals(listOf(later.id,first.id),MemoryStore.transcripts(db,query,0,6000,10,true).map { it.id })
+            assertEquals(listOf(later.id,first.id),MemoryStore.searchTranscripts(db,query,10).map { it.id })
         }
         val note = JournalStore.saveBlock(context,null,5400,EntryDraft("继续讨论[[银河计划]]"),null)
         assertEquals(setOf(id),JournalStore.blocks(db,id=note).single().pages)
@@ -335,19 +335,15 @@ class JournalTest {
         assertEquals(listOf(useful.id), MemoryStore.search(db, "就20分", 0, 3000, 0, 10).map { it.id })
     }
 
-    @Test fun structuredDetailsAndReferencesPersist() = runBlocking {
+    @Test fun categoriesAndReferencesPersist() = runBlocking {
         val db = RecordingDatabase.get(context).readableDatabase
-        val amount = EntryDraft("Lunch",kind="ledger",value="-19.50",unit="CNY")
-        val first = JournalStore.saveBlock(context,null,1000,amount,null)
-        val item = EntryDraft("Keys",kind="item",value="Drawer")
+        val first = JournalStore.saveBlock(context,null,1000,EntryDraft("Lunch","19.50 CNY"),null)
+        val item = EntryDraft("Keys","Drawer",categories=setOf("items"))
         val second = JournalStore.saveBlock(context,null,2000,item,null)
-        val reading = EntryDraft("Weight",kind="measurement",value="62.1",unit="kg")
-        JournalStore.saveBlock(context,null,3000,reading,null)
-        assertEquals("-19.50",JournalStore.blocks(db).single { it.kind == "ledger" }.value)
         assertEquals(second,JournalStore.blocks(db,query="Drawer").single().id)
-        assertEquals("kg",JournalStore.blocks(db).single { it.kind == "measurement" }.unit)
-        assertFalse(amount.copy(value="1e500").validDetails())
-        assertFalse(reading.copy(unit="").validDetails())
+        assertEquals(second,JournalStore.blocks(db,category="items").single().id)
+        assertEquals("note",JournalStore.blocks(db,category="items").single().kind)
+        assertTrue(runCatching { JournalStore.put(db,null,3000,item.copy(kind="item"),null) }.isFailure)
         db.execSQL("INSERT INTO block_reference(source,target) VALUES(?,?)",arrayOf(first,second))
         assertEquals("Keys",JournalStore.related(db,first,false)[second])
         assertEquals("Lunch",JournalStore.related(db,second,true)[first])
@@ -453,7 +449,7 @@ class JournalTest {
         val rows = JournalStore.pending(db,3000,10)
         assertEquals(1,rows.size)
         fun draft(parent: Int) = JSONObject().put("title","Prototype").put("body","Share it")
-            .put("kind",if(parent<0) "note" else "todo").put("parent",parent)
+            .put("category_ids",JSONArray()).put("kind",if(parent<0) "note" else "todo").put("parent",parent)
             .put("sources",JSONArray().put(row.id)).put("pages",JSONArray().put(page))
         fun parse(second: JSONObject) = JournalAgent.parse(JSONObject().put("blocks",
             JSONArray().put(draft(-1)).put(second)),rows,JournalStore.pages(db,includeUnlinked=true))
@@ -478,7 +474,7 @@ class JournalTest {
         val row=MemorySegment("one","a",1000,1200,"Project review")
         MemoryStore.save(context,row)
         val entries = JSONArray()
-        for (i in 0..2) entries.put(JSONObject().put("title","Level $i").put("kind","note")
+        for (i in 0..2) entries.put(JSONObject().put("title","Level $i").put("category_ids",JSONArray()).put("kind","note")
             .put("body","").put("parent",i-1).put("pages",JSONArray()).put("sources",JSONArray().put(row.id)))
         val drafts=JournalAgent.parse(JSONObject().put("blocks",entries),listOf(row),emptyList())
         JournalStore.commit(context,listOf(row),drafts)
@@ -521,9 +517,9 @@ class JournalTest {
         JournalStore.commit(context, rows, listOf(EntryDraft("会议",sources=setOf("meeting")),
             EntryDraft("午饭",sources=setOf("lunch"))))
         val snapshot = EventReviewStore.snapshot(db,EventReviewStore.next(db))
-        val bad = JSONObject("""{"events":[{"roots":[0],"title":"会议","body":"","people":[],
-            "topics":[{"title":"无关","body":"","sources":[1],"people":[]}]},
-            {"roots":[1],"title":"午饭","body":"","people":[],"topics":[]}]}""")
+        val bad = JSONObject("""{"events":[{"roots":[0],"title":"会议","body":"","category_ids":[],"people":[],
+            "topics":[{"title":"无关","body":"","sources":[1],"category_ids":[],"people":[]}]},
+            {"roots":[1],"title":"午饭","body":"","category_ids":[],"people":[],"topics":[]}]}""")
         assertTrue(runCatching { EventReview.tool(snapshot).prepare(bad) }.isFailure)
     }
 
@@ -559,8 +555,8 @@ class JournalTest {
         assertTrue(EventReview.run(context,due-1,config,{}, { scheduled=it }) { _,_,_ -> error("early review") })
         assertEquals(due,scheduled)
         val before = EventReviewStore.snapshot(db,EventReviewStore.next(db))
-        val event = JSONObject("""{"roots":[0,1],"title":"交付讨论","body":"已定交付时间","people":[],
-            "topics":[{"title":"时间安排","body":"周五交付","sources":[1],"people":[]}]}""")
+        val event = JSONObject("""{"roots":[0,1],"title":"交付讨论","body":"已定交付时间","category_ids":[],"people":[],
+            "topics":[{"title":"时间安排","body":"周五交付","sources":[1],"category_ids":[],"people":[]}]}""")
         val response = JSONObject().put("events",JSONArray().put(event))
         val plan = EventReview.tool(before).prepare(response)
         db.execSQL("UPDATE block SET revision=revision+1 WHERE kind='note'")
@@ -589,7 +585,7 @@ class JournalTest {
         val next = MemorySegment("meeting-next","session",2000,2100,"周五上线。问卷月底截止")
         MemoryStore.save(context,next)
         fun entry(title: String, body: String) = JSONObject().put("title",title).put("body",body)
-            .put("kind","note").put("parent",-1).put("pages",JSONArray()).put("people",JSONArray()).put("sources",JSONArray().put(next.id))
+            .put("category_ids",JSONArray()).put("kind","note").put("parent",-1).put("pages",JSONArray()).put("people",JSONArray()).put("sources",JSONArray().put(next.id))
         val update = entry(root.title,"周五上线").put("merge_into",root.id)
         val topic = entry("问卷","月底截止").put("continue_root",root.id)
         JournalAgent.organize(context,3000,config,{}) { _,_,request ->
@@ -648,7 +644,7 @@ class JournalTest {
             MemoryStore.save(context, MemorySegment(id, "session", 1000L+index, 1100L+index, text))
             JournalAgent.organize(context, 2000, config, {}) { _,_,request ->
                 requests.add(request)
-                val entry = JSONObject().put("title", text).put("kind", "note").put("body", "").put("parent", -1)
+                val entry = JSONObject().put("title", text).put("category_ids",JSONArray()).put("kind", "note").put("body", "").put("parent", -1)
                     .put("sources", JSONArray().put(id)).put("pages", JSONArray()).put("people", JSONArray())
                     .put("new_pages", JSONArray(listOf("ADMH", "admh", "林澈", "无来源", " ")))
                 val descriptions = JSONArray()
@@ -737,7 +733,7 @@ class JournalTest {
         val row = MemorySegment("m1","meeting",100000,101000,"Send the prototype")
         MemoryStore.save(context,row)
         val payload = JSONObject().put("blocks",JSONArray().put(JSONObject().put("title","Prototype")
-            .put("kind","todo").put("self_commitment",row.text).put("body","Send the prototype").put("parent",-1)
+            .put("category_ids",JSONArray()).put("kind","todo").put("self_commitment",row.text).put("body","Send the prototype").put("parent",-1)
             .put("sources",JSONArray().put("m1")).put("people",JSONArray()).put("pages",JSONArray().put(p))))
             .put("page_descriptions",JSONArray().put(JSONObject().put("id",p).put("name","Work")
                 .put("description","原型设计与交付进度")))
