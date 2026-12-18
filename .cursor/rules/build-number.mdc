@@ -1,7 +1,0 @@
----
-description: ADMH Android 提交前递增构建号
-alwaysApply: true
----
-
-- 提交前递增 `app/build.gradle.kts` 中的 `versionCode`，本次已递增则不重复增加。
-- 仅在用户要求时提交或推送。
