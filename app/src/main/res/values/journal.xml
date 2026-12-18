@@ -91,11 +91,11 @@
     <string name="j_completed">Completed</string>
     <string name="j_process_done">Answer generated</string>
     <string name="j_open_entry">View linked entries</string>
-    <string name="j_auto_apply">Auto-apply journal and entity changes</string>
+    <string name="j_auto_apply">Auto-apply all changes from chat</string>
     <string name="j_auto_apply_confirm">Apply changes from chat automatically?</string>
-    <string name="j_auto_apply_warning">The assistant will edit journal titles and text, rename entities, and change aliases and links without asking. It will also apply requested deletions, merges, splits, bulk changes and undo actions automatically.</string>
+    <string name="j_auto_apply_warning">The assistant will apply all changes you request in chat to your journal, entities, categories, preferences and vocabulary. Deletions, merges, splits, bulk edits and undo actions will also run without further confirmation.</string>
     <string name="j_auto_apply_enable">Enable</string>
-    <string name="j_auto_apply_info">Apply changes to entries, entities, aliases and links directly from chat, including deletions and bulk edits. Turn off to confirm each change first.</string>
+    <string name="j_auto_apply_info">Add, edit, delete or undo changes in chat without confirmation, including changes to preferences and vocabulary.</string>
     <string name="j_confirm_changes">Apply these changes?</string>
     <string name="j_remove_entry">Delete entry</string>
     <string name="j_usage_hint">Chat and journal organization send relevant text to your provider. Audio stays on your device.</string>

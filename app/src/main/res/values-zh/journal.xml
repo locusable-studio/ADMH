@@ -90,11 +90,11 @@
     <string name="j_completed">已完成</string>
     <string name="j_process_done">已生成回答</string>
     <string name="j_open_entry">查看关联记录</string>
-    <string name="j_auto_apply">自动执行日记和实体修改</string>
+    <string name="j_auto_apply">自动执行对话中的所有修改</string>
     <string name="j_auto_apply_confirm">自动执行对话中的修改？</string>
-    <string name="j_auto_apply_warning">助手会直接修改日记标题和正文，调整实体名称、别名和关联，也会按你的要求执行删除、合并、拆分和批量修改。撤销这些操作时也不再询问。</string>
+    <string name="j_auto_apply_warning">助手会直接执行你在对话中要求的所有更改，涉及日记、实体、分类、整理偏好和词库。删除、合并、拆分、批量修改和撤销也不会再次询问。</string>
     <string name="j_auto_apply_enable">确认开启</string>
-    <string name="j_auto_apply_info">开启后，在对话中修改日记、实体、别名或关联无需确认，包括删除和批量修改。关闭后，每次修改前都会询问。</string>
+    <string name="j_auto_apply_info">开启后，在对话中新增、修改、删除或撤销都无需确认，包括整理偏好和词库。</string>
     <string name="j_confirm_changes">确认以下修改？</string>
     <string name="j_remove_entry">删除记录</string>
     <string name="j_usage_hint">问答和自动整理会向服务商发送相关文本，录音留在本机。</string>
