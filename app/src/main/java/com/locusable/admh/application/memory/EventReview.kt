@@ -18,6 +18,23 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object EventReview {
+    private const val batchLimit = 80
+
+    internal fun reviewInput(snapshot: ReviewSnapshot): ReviewSnapshot {
+        if (snapshot.rows.size <= batchLimit) return snapshot
+        val evidence = snapshot.sources.values.flatten().toHashSet()
+        if (evidence.isEmpty()) return snapshot
+        val included = hashSetOf<String>()
+        for (session in snapshot.rows.groupBy { it.sessionId }.values) {
+            for ((i, row) in session.withIndex()) {
+                if (row.id !in evidence) continue
+                for (j in maxOf(0, i - 2)..minOf(session.lastIndex, i + 2)) included.add(session[j].id)
+            }
+        }
+        check(included.containsAll(evidence))
+        return snapshot.copy(rows = snapshot.rows.filter { it.id in included })
+    }
+
     private fun indices() = JsonSchema.array(JSONObject().put("type","integer")
         .put("minimum",0).put("maximum",Int.MAX_VALUE)).put("minItems",1)
 
@@ -160,9 +177,10 @@ internal object EventReview {
             if (cutoff < due) schedule(due)
             return true
         }
-        val (snapshot,catalog) = SessionStore.readSnapshot(context) {
+        val (original,catalog) = SessionStore.readSnapshot(context) {
             EventReviewStore.snapshot(it,ranges) to JournalStore.entityCatalog(it)
         }
+        val snapshot = reviewInput(original)
         val linked = snapshot.blocks.flatMapTo(hashSetOf()) { it.pages }
         val checkpoint = TaskCheckpoint(context)
         val preferences = ConversationMemory.read(context).text
@@ -171,7 +189,7 @@ internal object EventReview {
         while (start < snapshot.rows.size) {
             var end = start
             var chars = 0
-            while (end < snapshot.rows.size && end - start < 80) {
+            while (end < snapshot.rows.size && end - start < batchLimit) {
                 val length = snapshot.rows[end].text.length
                 if (end > start && chars + length > 12000) break
                 chars += length
@@ -192,7 +210,7 @@ internal object EventReview {
             }
         }
         checkConfig()
-        EventReviewStore.commit(context,snapshot,result,catalog)
+        EventReviewStore.commit(context,original,result,catalog)
         checkpoint.clear()
         return false
     }

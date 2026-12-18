@@ -98,8 +98,6 @@
     <string name="j_confirm_changes">确认以下修改？</string>
     <string name="j_remove_entry">删除记录</string>
     <string name="j_usage_hint">问答和自动整理会向服务商发送相关文本，录音留在本机。</string>
-    <string name="j_note_saved">已记入今天的日记</string>
-    <string name="j_saved">已保存更改</string>
     <string name="j_no_model">请先下载声纹模型</string>
     <string name="j_message">对话记录</string>
     <string name="j_recover_config">原有模型配置无法解密。重新配置会保留原加密文件，需要重新填写服务和密钥。</string>
@@ -157,7 +155,6 @@
     <string name="j_regroup_events">重新整理事件 · %1$d 条 → %2$d 条</string>
     <string name="j_history">查看修改历史</string>
     <string name="j_undo">撤销这次修改</string>
-    <string name="j_plan">准备修改</string>
     <string name="j_task_progress">处理第 %1$d 项，共 %2$d 项</string>
     <string name="j_task_cancelled">已取消第 %1$d 项</string>
     <string name="j_skip_task">跳过此项</string>

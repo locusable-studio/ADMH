@@ -41,7 +41,7 @@ internal class EntityCatalog(val pages: List<JournalPage>, private val sound: (S
         }
         val ranked = others.map { page ->
             page to ContentIndex.terms((page.names + page.description).joinToString(" ")).sumOf { if (it in terms) it.length else 0 }
-        }.sortedByDescending { it.second }
+        }.filter { it.second > 0 }.sortedByDescending { it.second }
         return (direct + ranked.take((50-direct.size).coerceAtLeast(0)).map { it.first }).sortedBy { it.id }
     }
 

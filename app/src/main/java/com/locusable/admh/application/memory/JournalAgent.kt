@@ -314,17 +314,29 @@ internal object JournalAgent {
         return false
     }
 
-    internal fun summaryTool() = StructuredResultTool("summarize_journal",
-        "提交一篇写给自己重读的日记。题目、开头和后文连起来读，事件明细已在日记下方展示。",
+    private val paragraphBreak = Regex("""\r?\n\s*\r?\n""")
+
+    internal fun summaryTool(minBodyParagraphs: Int = 0) = StructuredResultTool("summarize_journal",
+        "提交一篇覆盖当天主要经历的个人日记，篇幅与实际内容相称。",
         AppPrompts.Journal.summary,
         JsonSchema.obj(
             "title" to JsonSchema.string().put("description", "从具体场景或变化中取一个简短题目，支持行内 Markdown"),
             "abstract" to JsonSchema.string().put("description", "日记开头的一两句话，支持行内 Markdown，也用作首页预览"),
-            "body" to JsonSchema.string().put("description", "接续开头的 Markdown 正文，按内容选择排版。没有新细节时留空"),
+            "body" to JsonSchema.string().put("description", "接续开头展开主要经历和具体进展，用空行分隔自然段"),
         )) {
         val summary = DailySummary.fromFields(it.getString("title"), it.getString("abstract"), it.getString("body"))
         require(summary.title.isNotBlank() && summary.abstract.isNotBlank()) { "题目和日记开头不能为空" }
-        summary.markdown().also { text -> require(text.length <= 4000) { "请将日记精简至 4000 字符内" } }
+        val markdown = summary.markdown()
+        require(markdown.length <= 4000) { "请将日记精简至 4000 字符内" }
+        if (minBodyParagraphs > 0) {
+            val paragraphs = summary.body.split(paragraphBreak).map { paragraph ->
+                paragraph.lineSequence().filterNot { it.trimStart().startsWith("#") }.joinToString("\n").trim()
+            }.filter { it.isNotEmpty() && it != summary.abstract }.distinct()
+            require(paragraphs.size >= minBodyParagraphs) {
+                "body 请重新核对全部材料，补写遗漏的主要经历和具体进展。至少写 $minBodyParagraphs 个内容不同的正文段落，用空行分隔，不重复开头。"
+            }
+        }
+        markdown
     }
 
     private const val compactDescriptionLength = 240
@@ -349,11 +361,11 @@ internal object JournalAgent {
         return blocks.filter { it.parent !in ids }.map(::entry)
     }
 
-    private fun summaryPayload(day: MemoryDay, field: String, values: List<*>) =
-        input(JSONObject().put("date", day.date.toString()).put(field, JSONArray(values)))
-
-    internal fun summaryInput(day: MemoryDay, blocks: List<JournalBlock>, compact: Boolean = false) =
-        summaryPayload(day, "journal", summaryRows(blocks, compact))
+    private fun minimumBodyParagraphs(rows: List<JSONObject>): Int {
+        val events = rows.filter { it.getString("description").isNotBlank() }
+            .distinctBy { it.getString("title") }.distinctBy { it.getString("description") }
+        return if (events.size >= 4 && events.sumOf { it.getString("description").length } >= 240) 2 else 0
+    }
 
     private fun splitSummary(rows: List<JSONObject>): Pair<List<JSONObject>, List<JSONObject>>? {
         if (rows.size > 1) {
@@ -370,32 +382,40 @@ internal object JournalAgent {
     }
 
     internal suspend fun writeSummary(day: MemoryDay, blocks: List<JournalBlock>,
-        write: suspend (JSONArray) -> String): String {
-        suspend fun merge(drafts: List<String>): String {
+        write: suspend (JSONArray, StructuredResultTool<String>) -> String): String {
+        suspend fun submit(field: String, values: List<*>, minimum: Int): String {
+            val payload = JSONObject().put("date", day.date.toString())
+            if (minimum > 0) payload.put("min_body_paragraphs", minimum)
+            payload.put(field, JSONArray(values))
+            return write(input(payload), summaryTool(minimum))
+        }
+        suspend fun merge(drafts: List<String>, minimum: Int): String {
             val smaller = listOf(1000, compactDescriptionLength).map { limit -> drafts.map { excerpt(it, limit) } }
             val attempts = (listOf(drafts) + smaller).distinct()
             for (parts in attempts.dropLast(1)) {
                 try {
-                    return write(summaryPayload(day, "partial_summaries", parts))
+                    return submit("partial_summaries", parts, minimum)
                 } catch (error: Exception) {
                     if (!error.isMemoryContextLimit()) throw error
                 }
             }
-            return write(summaryPayload(day, "partial_summaries", attempts.last()))
+            return submit("partial_summaries", attempts.last(), minimum)
         }
         suspend fun reduce(rows: List<JSONObject>): String {
+            val minimum = minimumBodyParagraphs(rows)
             try {
-                return write(summaryPayload(day, "journal", rows))
+                return submit("journal", rows, minimum)
             } catch (error: Exception) {
                 if (!error.isMemoryContextLimit()) throw error
                 val (left, right) = splitSummary(rows) ?: throw error
-                return merge(listOf(reduce(left), reduce(right)))
+                return merge(listOf(reduce(left), reduce(right)), minimum)
             }
         }
         val canCompact = blocks.any { maxOf(it.title.length, it.body.length) > compactDescriptionLength }
         if (canCompact) {
             try {
-                return write(summaryInput(day, blocks))
+                val rows = summaryRows(blocks, compact = false)
+                return submit("journal", rows, minimumBodyParagraphs(rows))
             } catch (error: Exception) {
                 if (!error.isMemoryContextLimit()) throw error
             }
@@ -407,8 +427,7 @@ internal object JournalAgent {
         checkpoint: TaskCheckpoint, checkConfig: suspend () -> Unit): String = withContext(Dispatchers.IO) {
         check(AiSettings.ready(context))
         val config = AiSettings.load(context)
-        val tool = summaryTool()
-        suspend fun write(payload: JSONArray): String {
+        suspend fun write(payload: JSONArray, tool: StructuredResultTool<String>): String {
             checkConfig()
             return checkpoint.run(config, payload, tool) { checked ->
                 runTaskAgent(config, payload, checked)
@@ -469,9 +488,6 @@ internal object JournalAgent {
         val actions = JournalChangeTools(context,question,read,knownPages,{ turn.current },progress)
         val tool = StructuredResultTool("answer_journal","提交当前任务的回答和相关记录。应用按设置处理确认和执行，然后继续下一项。",AppPrompts.Journal.answer,schema) {
             turn.validateAnswer(it)
-            require(!actions.multiplePlans || turn.planned) {
-                "已有多个修改方案，先用 plan_tasks 核对用户的各项请求，逐项提交，不能漏掉后面的操作。"
-            }
             val links = it.getJSONArray("links").ids()
             require(read.keys.containsAll(links) && it.getString("answer").isNotBlank())
             val target = it.optString("edit_id").takeIf(String::isNotBlank)?.let { id -> requireNotNull(read[id]) }
@@ -485,8 +501,9 @@ internal object JournalAgent {
             val edits=it.optJSONArray("changes") ?: JSONArray()
             require(edits.length()==0 || (proposal.isEmpty() && choices.isEmpty()))
             val changes = parseChanges(edits,read)
-            val confirmation = actions.select(it.optString("confirmation_id"))
-            require(confirmation == null || (changes.isEmpty() && choices.isEmpty() && proposal.isEmpty() && target == null))
+            val id = it.optString("confirmation_id")
+            require(id.isBlank() || (changes.isEmpty() && choices.isEmpty() && proposal.isEmpty() && target == null))
+            val confirmation = actions.select(id,clarifying=choices.isNotEmpty())
             Answer(it.getString("answer"),links.toList(),proposal,target,choices,changes,confirmation)
         }
         val recent = turn.history ?: SessionStore.read(context) { JournalStore.messages(it,limit=11) }.also { turn.history = it }
@@ -512,14 +529,42 @@ internal object JournalAgent {
             conversationTools(context,time,read,progress) + journalSearchTools(context,time,read,knownPages,{ turn.current },progress) +
             actions.tools(time,read) + ("semantic_sources" to semantic)) { progress(appText(it)) }
         fun taskStarted(count: Int) {
-            if (count > 1) progress(appText(R.string.j_task_progress, turn.index + 1, count))
+            if (count > 1) progress(turn.action.ifBlank { appText(R.string.j_task_progress, turn.index + 1, count) })
         }
         if (turn.planned) taskStarted(turn.size)
-        val planner = turn.planner(::taskStarted)
+        val planner = turn.planner({ actions.multiplePlans }) { count ->
+            actions.discardPlans()
+            taskStarted(count)
+        }
         runTaskAgent(config,input(*conversation.toTypedArray()),tool,request=request,maxRequests=16,
-            scope={ "${time.scopeKey()}:${JournalStore.changes.value}:${MemoryStore.changes.value}" },
+            scope={ "${turn.planned}:${turn.size}:${time.scopeKey()}:${JournalStore.changes.value}:${MemoryStore.changes.value}" },
             tools=catalog.tools + (JournalTurn.PLAN to planner),
-            availableTools = { if (turn.planned) catalog.available() else listOf(JournalTurn.PLAN) + catalog.available() },
+            availableTools = { listOf(JournalTurn.PLAN) + catalog.available() },
             requiredTool = { JournalTurn.PLAN.takeIf { turn.needsPlan } })
+    }
+
+    data class ChangeResult(val number: Int, val request: String, val applied: Boolean, val result: String)
+
+    suspend fun reportChanges(config: AiConfig, results: List<ChangeResult>,
+        request: suspend (AiConfig,AiProfile,JSONObject) -> String = ResponsesClient::request): String {
+        val rows = results.map { result ->
+            JSONObject().put("number",result.number).put("request",result.request)
+                .put("status",if (result.applied) "applied" else "failed").put("result",result.result)
+        }
+        val numbers = JsonSchema.array(JSONObject().put("type","integer"))
+        val report = StructuredResultTool("report_changes","根据应用的执行结果答复用户。",
+            AppPrompts.Journal.reportChanges, JsonSchema.obj("applied" to numbers, "failed" to numbers,
+                "answer" to JsonSchema.string().put("minLength",1).put("maxLength",2000))) { args ->
+            for (status in listOf("applied","failed")) {
+                val expected = rows.filter { it.getString("status") == status }.map { it.getInt("number") }
+                val ids = args.getJSONArray(status)
+                require(List(ids.length(),ids::getInt).sorted() == expected.sorted()) {
+                    "按实际执行结果逐项核对 $status 的编号，不能漏项、重复或改变状态。"
+                }
+            }
+            args.getString("answer").trim().also { require(it.isNotEmpty()) }
+        }
+        return runTaskAgent(config,input(JSONObject().put("results",JSONArray(rows))),report,
+            request=request,maxRequests=2)
     }
 }

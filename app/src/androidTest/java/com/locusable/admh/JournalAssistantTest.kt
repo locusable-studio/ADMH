@@ -417,7 +417,7 @@ class JournalAssistantTest {
         assertFalse(JournalStore.messages(db).any { it.text.contains(answer.text) })
         val receipt = JournalStore.messages(db).first().text
         assertTrue(receipt.contains("初稿 → 终稿"))
-        assertTrue(receipt.contains(appText(R.string.j_saved)))
+        assertTrue(receipt.contains(appText(R.string.j_action_saved,appText(R.string.j_batch_edit,"初稿 → 终稿"))))
         model.handleAnswer(context,answer.copy(proposal="过期修改"))
         assertEquals(R.string.j_conflict,model.error)
         assertEquals("终稿",block(id).title)
@@ -450,6 +450,69 @@ class JournalAssistantTest {
         JournalOrganization.renamePage(context,page(project),"ATLAS").apply(context)
         assertEquals("ATLAS",page(project).name)
         assertTrue(page(project).aliases.isEmpty())
+    }
+
+    @Test fun oneDeletionRequestRemovesBothNamedPagesAndKeepsTheirSharedEntry() = runBlocking {
+        val names = listOf("青石桥","南湖书店")
+        val ids = names.map { fixturePage(context,it,"") }
+        val entry = JournalStore.saveBlock(context,null,1000,EntryDraft("散步",pages=ids.toSet()),null)
+        val question = "删除「青石桥」「南湖书店」"
+        JournalStore.message(context,true,question)
+        JournalPermissions.setAutoApplyDangerous(context,true)
+        val turn = JournalTurn(question,autoApplyAtSend=true)
+        val model = JournalChatModel()
+        val config = com.locusable.admh.ai.AiConfig(model="replay")
+        val results = mutableListOf<JournalAgent.ChangeResult>()
+        turn.runPending { active ->
+            val name = names[active.index]
+            var step = if (active.index == 0) 0 else 2
+            val answer = JournalAgent.ask(context,question,config,turn=active,request={ _,_,body ->
+                val input = body.getJSONArray("input")
+                fun last() = JSONObject(input.getJSONObject(input.length()-1).getString("output"))
+                val (tool,args) = when (step++) {
+                    0 -> JournalTurn.PLAN to JSONObject().put("tasks",JSONArray().put(question))
+                    1 -> {
+                        assertTrue(last().has("error"))
+                        JournalTurn.PLAN to JSONObject().put("tasks",JSONArray().put("删除「青石桥」").put("「南湖书店」"))
+                            .put("actions",JSONArray().put("删除青石桥").put("删除南湖书店"))
+                    }
+                    2 -> {
+                        if (active.index == 1) {
+                            assertEquals(setOf(ids.last()),block(entry).pages)
+                            assertTrue(input.toString().contains("applied"))
+                        }
+                        "skill" to JSONObject().put("name","entity_correction")
+                    }
+                    3 -> "search_pages" to JSONObject().put("query",name)
+                    4 -> "delete_page" to JSONObject().put("name",name)
+                    5 -> "answer_journal" to JSONObject().put("task_number",active.index+1).put("answer","删除$name")
+                        .put("proposal","").put("links",JSONArray()).put("confirmation_id",last().getString("confirmation_id"))
+                    else -> error("Unexpected call $step")
+                }
+                JSONObject().put("status","completed").put("output",JSONArray().put(JSONObject()
+                    .put("type","function_call").put("name",tool).put("call_id","step-$step")
+                    .put("arguments",args.toString()))).toString()
+            },progress={})
+            model.handleAnswer(context,answer,autoApplyAtSend=active.autoApplyAtSend)
+            assertNull(model.confirmation)
+            assertNull(model.error)
+            val action = requireNotNull(answer.confirmation).title
+            results.add(JournalAgent.ChangeResult(active.index+1,active.current,true,action))
+            JournalTurn.Outcome("applied",action)
+        }
+        assertTrue(block(entry).pages.isEmpty())
+        assertEquals("散步",block(entry).title)
+        assertEquals(2,results.size)
+        assertFalse(JournalStore.pages(db,true).any { it.id in ids })
+        val reply = JournalAgent.reportChanges(config,results) { _,_,body ->
+            assertEquals(1,body.getJSONArray("tools").length())
+            val args = JSONObject().put("applied",JSONArray().put(1).put(2)).put("failed",JSONArray())
+                .put("answer","已删除青石桥和南湖书店两个页面。")
+            JSONObject().put("status","completed").put("output",JSONArray().put(JSONObject()
+                .put("type","function_call").put("name","report_changes").put("call_id","report")
+                .put("arguments",args.toString()))).toString()
+        }
+        assertEquals("已删除青石桥和南湖书店两个页面。",reply)
     }
 
     @Test fun oneMessageRenamesThenAddsAnAliasUsingTheUpdatedEntity() = runBlocking {

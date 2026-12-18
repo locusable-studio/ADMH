@@ -190,6 +190,8 @@
     <string name="token_usage_io">Input %1$s · Output %2$s</string>
     <string name="token_usage_conversation">Conversation</string>
     <string name="token_usage_memories">Journal organization</string>
+    <string name="token_usage_event_review">Event review</string>
+    <string name="token_usage_block_links">Event linking</string>
     <string name="token_usage_daily_summary">Daily summary</string>
     <string name="token_usage_other">Other</string>
     <string name="token_usage_empty">No usage recorded for this period.</string>
