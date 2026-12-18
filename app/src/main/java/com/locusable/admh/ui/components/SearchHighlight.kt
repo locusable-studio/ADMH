@@ -24,8 +24,10 @@ internal fun literalMatchRanges(text: String, query: String): List<IntRange> {
 
 @Composable
 internal fun searchHighlight(text: String): AnnotatedString {
-    val ranges = literalMatchRanges(text, LocalSearchQuery.current)
+    val query = LocalSearchQuery.current
     val terms = LocalHighlightVocabulary.current
+    if (text.isEmpty() || (query.isBlank() && terms.isEmpty())) return AnnotatedString(text)
+    val ranges = literalMatchRanges(text, query)
     val darkTheme = highlightDarkTheme()
     val highlight = SpanStyle(background = MaterialTheme.colorScheme.tertiaryContainer,
         color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.SemiBold)

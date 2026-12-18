@@ -8,13 +8,16 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
-import com.locusable.admh.appText
 
 internal data class TimelineHead(val id: String, val at: Long) {
     fun isNewerThan(seenId: String, seenAt: Long, contains: (String) -> Boolean) =
@@ -22,11 +25,10 @@ internal data class TimelineHead(val id: String, val at: Long) {
 }
 
 @Composable
-internal fun timelineJumpLabel(
-    state: LazyListState, first: TimelineHead?, hasSummary: Boolean, raw: Boolean,
+private fun timelineJumpLabel(
+    state: LazyListState, first: TimelineHead, hasSummary: Boolean, raw: Boolean,
     contains: (String) -> Boolean,
 ): Int? {
-    if (first == null) return null
     val away by remember(state, hasSummary) {
         derivedStateOf { state.firstVisibleItemIndex > (if (hasSummary) 1 else 0) }
     }
@@ -48,12 +50,32 @@ internal fun timelineJumpLabel(
 }
 
 @Composable
-internal fun TimelineJump(label: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun TimelineJump(
+    state: LazyListState, first: TimelineHead?, hasSummary: Boolean, raw: Boolean, enabled: Boolean,
+    height: MutableIntState, modifier: Modifier, contains: (String) -> Boolean,
+) {
+    if (first == null) return
+    val label = timelineJumpLabel(state, first, hasSummary, raw, contains)
+    val visible = enabled && label != null
+    // Measure once and only place the button when it should be reachable.
+    Layout(
+        modifier = modifier.onSizeChanged { height.intValue = it.height }
+            .then(if (visible) Modifier else Modifier.clearAndSetSemantics {}),
+        content = { JumpButton(label ?: R.string.j_back_to_top) { state.requestScrollToItem(0) } },
+    ) { children, constraints ->
+        val button = children.single().measure(constraints)
+        if (visible) layout(button.width, button.height) { button.place(0, 0) }
+        else layout(0, 0) {}
+    }
+}
+
+@Composable
+private fun JumpButton(label: Int, onClick: () -> Unit) {
     val updated = label != R.string.j_back_to_top
     val colors = MaterialTheme.colorScheme
     FilledTonalButton(
         onClick = onClick,
-        modifier = modifier.semantics { if (updated) liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.padding(bottom = 6.dp).semantics { if (updated) liveRegion = LiveRegionMode.Polite },
         colors = if (updated) ButtonDefaults.filledTonalButtonColors(
             containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer,
         ) else ButtonDefaults.filledTonalButtonColors(),
@@ -61,6 +83,6 @@ internal fun TimelineJump(label: Int, modifier: Modifier = Modifier, onClick: ()
     ) {
         Icon(painterResource(R.drawable.ic_expand), null, Modifier.size(18.dp).rotate(180f))
         Spacer(Modifier.width(6.dp))
-        Text(appText(label), Modifier.animateContentSize())
+        Text(stringResource(label), Modifier.animateContentSize())
     }
 }

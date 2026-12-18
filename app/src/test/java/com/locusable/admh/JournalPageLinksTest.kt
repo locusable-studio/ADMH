@@ -7,6 +7,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.sp
+import com.locusable.admh.data.memory.JournalBlock
 import com.locusable.admh.data.memory.JournalPage
 import com.locusable.admh.data.memory.JournalTask
 import com.locusable.admh.data.memory.forDisplay
@@ -14,6 +15,7 @@ import com.locusable.admh.ui.memory.TranscriptEntities
 import com.locusable.admh.ui.memory.journalDisplay
 import com.locusable.admh.ui.memory.summaryDisplay
 import com.locusable.admh.ui.memory.outsidePreview
+import com.locusable.admh.ui.memory.preview
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -132,6 +134,26 @@ class JournalPageLinksTest {
         assertEquals(listOf("康明老师","康明老师","杭州"), text.getLinkAnnotations(0,text.length)
             .map { text.text.substring(it.start,it.end) })
         assertEquals("小康联系Ann去杭州",source)
+    }
+
+    @Test fun journalPreviewUsesTheCurrentLinkedPagesAndKeepsClickOffsets() {
+        val block = JournalBlock("entry", 1000, "note", "[[小康]]讨论安排", "Ann去杭州，Annie没去",
+            null, setOf("person", "missing"), false, 0)
+        val preview = block.preview(pages.associateBy { it.id })
+        val folded = block.preview(pages.associateBy { it.id }, showBody = false)
+        assertEquals(preview.title, folded.title)
+        assertTrue(folded.body.text.isEmpty() && folded.body.links.isEmpty())
+        assertEquals(listOf(person), preview.pages)
+        assertEquals("康明讨论安排", preview.title.text)
+        assertEquals("康明去杭州，Annie没去", preview.body.text)
+        assertEquals(listOf(AnnotatedString.Range(person.id, 0, 2)), preview.body.links)
+        val renamed = block.preview(mapOf(person.id to person.copy(name = "康明老师")))
+        assertEquals("康明老师讨论安排", renamed.title.text)
+        assertEquals(4, renamed.body.links.single().end)
+        val unlinked = block.preview(emptyMap())
+        assertEquals("小康讨论安排", unlinked.title.text)
+        assertEquals(block.body, unlinked.body.text)
+        assertTrue(unlinked.body.links.isEmpty())
     }
 
     @Test fun onlyLinkedPagesWithoutAFullyVisibleMentionNeedAnExtraTarget() {

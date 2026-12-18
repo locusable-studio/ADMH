@@ -17,8 +17,10 @@ private fun datePattern(locale: Locale, zh: String, other: String) = if (locale.
 private fun formatter(pattern: String, locale: Locale = AppLanguage.locale()) =
     DateTimeFormatter.ofPattern(pattern, locale)
 
+private val clockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+
 internal fun formatClock(at: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-    Instant.ofEpochMilli(at).atZone(zone).format(formatter("HH:mm"))
+    Instant.ofEpochMilli(at).atZone(zone).format(clockFormat)
 
 internal fun formatTranscriptTime(at: Long, includeDate: Boolean, zone: ZoneId = ZoneId.systemDefault()): String {
     val locale = AppLanguage.locale()
@@ -45,6 +47,12 @@ internal fun formatCalendarMonth(month: YearMonth, locale: Locale = AppLanguage.
 internal fun calendarGridStart(month: YearMonth, locale: Locale): LocalDate {
     val first = if (locale.language == "zh") DayOfWeek.MONDAY else WeekFields.of(locale).firstDayOfWeek
     return month.atDay(1).with(TemporalAdjusters.previousOrSame(first))
+}
+
+internal fun calendarWeeks(month: YearMonth, locale: Locale): List<List<LocalDate>> {
+    val start = calendarGridStart(month, locale)
+    val rows = (month.atEndOfMonth().toEpochDay() - start.toEpochDay()) / 7 + 1
+    return List(rows.toInt()) { week -> List(7) { start.plusDays(week * 7L + it) } }
 }
 
 internal fun formatSummaryDate(date: LocalDate): String {

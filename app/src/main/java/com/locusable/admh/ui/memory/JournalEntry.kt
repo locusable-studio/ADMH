@@ -4,6 +4,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -15,6 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -98,16 +100,30 @@ internal data class JournalDisplay(val text: String, val links: List<AnnotatedSt
 }
 
 internal fun String.journalDisplay(pages: List<JournalPage>): JournalDisplay {
+    if (isEmpty() || (pages.isEmpty() && "[[" !in this)) return JournalDisplay(this)
     val links = mutableListOf<AnnotatedString.Range<String>>()
     val text = journalText(pages) { id, start, end -> links.add(AnnotatedString.Range(id, start, end)) }
     return JournalDisplay(text, links)
 }
 
+internal data class JournalPreview(
+    val pages: List<JournalPage>, val title: JournalDisplay, val body: JournalDisplay,
+)
+
+internal fun JournalBlock.preview(pagesById: Map<String, JournalPage>, showBody: Boolean = true): JournalPreview {
+    val linked = pages.mapNotNull(pagesById::get)
+    return JournalPreview(linked, title.journalDisplay(linked), if (showBody) body.journalDisplay(linked) else JournalDisplay(""))
+}
+
 @Composable
-private fun linkedText(text: String, links: List<JournalPage>, go: (String) -> Unit): AnnotatedString {
+private fun linkedText(text: String, links: List<JournalPage>, go: (String) -> Unit): AnnotatedString =
+    linkedText(remember(text, links) { text.journalDisplay(links) }, go)
+
+@Composable
+private fun linkedText(display: JournalDisplay, go: (String) -> Unit): AnnotatedString {
     val color = MaterialTheme.colorScheme.primary
-    val display = remember(text, links) { text.journalDisplay(links) }
     val styled = searchHighlight(display.text)
+    if (display.links.isEmpty()) return styled
     return remember(styled, display, color, go) {
         display.linked(styled, TextLinkStyles(SpanStyle(color = color, fontWeight = FontWeight.SemiBold,
             textDecoration = TextDecoration.Underline)), go)
@@ -170,27 +186,28 @@ private fun JournalBlock.costLabel(): String {
 
 @Composable
 private fun EntryTitle(block: JournalBlock, title: AnnotatedString, style: TextStyle, root: Boolean) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var failed by remember(block.id) { mutableStateOf(false) }
     val palette = MaterialTheme.colorScheme
     val task = block.kind == "todo"
     Row(Modifier.fillMaxWidth().heightIn(min = if (root) 36.dp else 48.dp),
         verticalAlignment = if (root) Alignment.CenterVertically else Alignment.Top) {
-        if (task) Checkbox(
-            checked = block.done,
-            onCheckedChange = {
-                scope.launch {
-                    failed = false
-                    try { JournalStore.complete(context, block) }
-                    catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { failed = true }
-                }
-            },
-            modifier = Modifier.padding(top = topicControlInset(root)).size(48.dp).semantics {
-                contentDescription = appText(if (block.done) R.string.j_completed else R.string.j_todo)
-            },
-        )
+        if (task) {
+            val context = LocalContext.current
+            val scope = rememberCoroutineScope()
+            val label = stringResource(if (block.done) R.string.j_completed else R.string.j_todo)
+            Checkbox(
+                checked = block.done,
+                onCheckedChange = {
+                    scope.launch {
+                        failed = false
+                        try { JournalStore.complete(context, block) }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { failed = true }
+                    }
+                },
+                modifier = Modifier.padding(top = topicControlInset(root)).size(48.dp).semantics { contentDescription = label },
+            )
+        }
         Text(title, style = style,
             modifier = Modifier.weight(1f).padding(vertical = if (root) 5.dp else topicTitlePadding)
                 .then(if (root) Modifier.semantics { heading() } else Modifier),
@@ -208,11 +225,11 @@ private fun EntryTitle(block: JournalBlock, title: AnnotatedString, style: TextS
 private fun TopicToggle(folded: Boolean, root: Boolean, onToggle: () -> Unit) {
     val palette = MaterialTheme.colorScheme
     val angle by animateFloatAsState(if (folded) 0f else 180f, tween(180), label = "journalChevron")
-    val state = appText(if (folded) R.string.j_collapsed else R.string.j_expanded)
+    val state = stringResource(if (folded) R.string.j_collapsed else R.string.j_expanded)
     IconButton(onToggle, Modifier.padding(top = topicControlInset(root)).size(48.dp).semantics { stateDescription = state }) {
         val icon = if (root) Modifier.size(32.dp).background(palette.surfaceContainerLow, CircleShape).padding(6.dp)
             else Modifier.size(17.dp)
-        Icon(painterResource(R.drawable.ic_expand), appText(R.string.j_open), icon.rotate(angle),
+        Icon(painterResource(R.drawable.ic_expand), stringResource(R.string.j_open), icon.rotate(angle),
             tint = if (root) palette.primary else palette.onSurfaceVariant)
     }
 }
@@ -224,16 +241,18 @@ internal fun JournalRow(
     belowCalendar: Boolean = false,
 ) {
     val block = entry.block
-    val links = remember(block.pages, pages) { block.pages.mapNotNull(pages::get) }
-    val title = linkedText(block.title, links, go)
     val root = entry.depth == 0
     val palette = MaterialTheme.colorScheme
     val folded = entry.expandable && collapsed
+    val showBody = root || !folded
+    val preview = remember(block, pages, showBody) { block.preview(pages, showBody) }
+    val links = preview.pages
+    val title = linkedText(preview.title, go)
     val titleStyle = if (root) MaterialTheme.typography.titleLarge
         else MaterialTheme.typography.titleSmall.copy(lineHeight = topicLineHeight, fontWeight = FontWeight.Medium)
     val spacing = if (root) Modifier.padding(top = if (belowCalendar) 8.dp else 26.dp)
         else Modifier.topicBranch(entry, folded).animateContentSize(tween(180))
-    Column(Modifier.fillMaxWidth().then(spacing).rowClick { go("block/" + block.id) }) {
+    Column(Modifier.fillMaxWidth().then(spacing).clickable { go("block/" + block.id) }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = if (root) Alignment.CenterVertically else Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 if (root) {
@@ -251,26 +270,30 @@ internal fun JournalRow(
             }
             if (entry.expandable) TopicToggle(folded, root, onToggle)
         }
-        if (root || !folded) {
+        if (showBody) {
             val inset = if (block.kind == "todo") 48.dp else 0.dp
             if (block.value.isNotEmpty() && !root && block.kind != "ledger")
                 Text((block.value + " " + block.unit).trim(), Modifier.padding(start = inset),
                     style = MaterialTheme.typography.bodyMedium, color = palette.primary)
-            val body = linkedText(block.body, links, go)
-            var bodyEnd by remember(body.text) { mutableIntStateOf(body.length) }
+            val body = linkedText(preview.body, go)
+            var remaining by remember(preview) { mutableStateOf(links.outsidePreview(title, body, body.length)) }
             if (block.body.isNotBlank()) {
-                Text(body,
-                    Modifier.fillMaxWidth().padding(start = inset, bottom = if (root) 0.dp else 7.dp),
-                    style = MaterialTheme.typography.bodyMedium, fontSize = 14.sp, lineHeight = 23.sp,
-                    color = palette.onSurfaceVariant,
-                    onTextLayout = { layout ->
-                        if (root && links.isNotEmpty()) {
-                            bodyEnd = layout.getLineEnd(layout.lineCount - 1, visibleEnd = true)
-                        }
-                    },
-                    maxLines = if (root) 3 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+                val modifier = Modifier.fillMaxWidth().padding(start = inset, bottom = if (root) 0.dp else 7.dp)
+                val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 23.sp,
+                    color = palette.onSurfaceVariant)
+                val maxLines = if (root) 3 else Int.MAX_VALUE
+                if (preview.body.links.isEmpty() && body.spanStyles.isEmpty()) {
+                    Text(body.text, modifier, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Text(body, modifier, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { layout ->
+                            if (root && preview.body.links.isNotEmpty()) {
+                                val end = layout.getLineEnd(layout.lineCount - 1, visibleEnd = true)
+                                remaining = links.outsidePreview(title, body, end)
+                            }
+                        })
+                }
             }
-            val remaining = links.outsidePreview(title, body, bodyEnd)
             if (remaining.isNotEmpty()) PagePills(remaining, go, Modifier.padding(start = inset))
             if (root && entry.expandable && !folded) Spacer(Modifier.height(8.dp))
         }

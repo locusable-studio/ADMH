@@ -3,6 +3,7 @@ package com.locusable.admh
 import com.locusable.admh.ui.memory.formatChatDay
 import com.locusable.admh.ui.memory.formatClock
 import com.locusable.admh.ui.memory.calendarGridStart
+import com.locusable.admh.ui.memory.calendarWeeks
 import com.locusable.admh.ui.memory.formatCalendarMonth
 import com.locusable.admh.ui.memory.formatSelectedDay
 import com.locusable.admh.ui.memory.formatDayTime
@@ -42,6 +43,12 @@ class JournalFormatTest {
         assertEquals("Dec 2026", formatCalendarMonth(YearMonth.from(previous), Locale.US))
     }
 
+    @Test fun calendarOnlyBuildsWeeksIntersectingTheMonth() {
+        assertEquals(4, calendarWeeks(YearMonth.of(2021, 2), Locale.CHINA).size)
+        assertEquals(5, calendarWeeks(YearMonth.of(2026, 12), Locale.CHINA).size)
+        assertEquals(6, calendarWeeks(YearMonth.of(2026, 3), Locale.CHINA).size)
+    }
+
     @Test fun monthGridUsesLocalWeekStartsAcrossYearAndLeapDayBoundaries() {
         val january = YearMonth.of(2024, 1)
         assertEquals(LocalDate.of(2024, 1, 1), calendarGridStart(january, Locale.CHINA))
@@ -51,7 +58,10 @@ class JournalFormatTest {
                 val month = january.plusMonths(offset)
                 val first = calendarGridStart(month, locale)
                 assertTrue(month.atDay(1) in first..first.plusDays(6))
-                assertTrue(month.atEndOfMonth() in first..first.plusDays(41))
+                val weeks = calendarWeeks(month, locale)
+                assertTrue(weeks.all { week -> week.size == 7 && week.any { YearMonth.from(it) == month } })
+                assertEquals(List(weeks.size * 7) { first.plusDays(it.toLong()) }, weeks.flatten())
+                assertTrue(month.atEndOfMonth() in weeks.last())
             }
         }
     }

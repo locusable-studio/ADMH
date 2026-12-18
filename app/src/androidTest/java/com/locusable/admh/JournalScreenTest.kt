@@ -43,12 +43,14 @@ import com.locusable.admh.ui.memory.JournalChatModel
 import com.locusable.admh.ui.memory.JournalItem
 import com.locusable.admh.ui.memory.JournalRow
 import com.locusable.admh.ui.memory.JournalHeader
+import com.locusable.admh.ui.memory.MemoryDaySelector
 import com.locusable.admh.ui.memory.formatCalendarMonth
 import com.locusable.admh.ui.memory.formatSelectedDay
 import com.locusable.admh.ui.memory.PageRow
 import com.locusable.admh.ui.memory.TranscriptEntities
 import com.locusable.admh.ui.memory.TranscriptRow
 import com.locusable.admh.ui.theme.AdmhTheme
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import java.io.File
@@ -869,6 +871,63 @@ class JournalScreenTest {
         waitFor("ADMH 首页为什么改成日记？")
     }
 
+    @Test fun calendarCanReachLastWeekWithLimitedSpaceBelowAnchor() {
+        val last = java.time.LocalDate.of(2026, 3, 31)
+        val format = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL)
+            .withLocale(AppLanguage.locale())
+        var selected: java.time.LocalDate? = null
+        ui.setContent {
+            AdmhTheme {
+                Column(Modifier.fillMaxSize()) {
+                    Spacer(Modifier.weight(1f))
+                    MemoryDaySelector(last.withDayOfMonth(1), last, 0, { _, _ -> emptyMap() }) { selected = it }
+                    Spacer(Modifier.height(180.dp))
+                }
+            }
+        }
+        icon(R.string.j_date)
+        val month = ui.onNodeWithTag("journal_month")
+        val scroll = month.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        ui.runOnIdle { Assert.assertTrue(scroll.maxValue() > 0f) }
+        ui.onNodeWithContentDescription(last.format(format)).performScrollTo().assertIsDisplayed().performClick()
+        ui.runOnIdle { Assert.assertEquals(last, selected) }
+    }
+
+    @Test fun calendarReusesMarkersUntilTheJournalChanges() {
+        val day = java.time.LocalDate.of(2026, 12, 18)
+        val format = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL)
+            .withLocale(AppLanguage.locale())
+        val version = mutableIntStateOf(0)
+        val refresh = CompletableDeferred<Unit>()
+        var loads = 0
+        ui.setContent {
+            AdmhTheme {
+                MemoryDaySelector(day, day, version.intValue, loadMarkers = { start, end ->
+                    Assert.assertTrue(day >= start && day < end)
+                    loads++
+                    if (version.intValue > 0) refresh.await()
+                    mapOf(day to if (version.intValue == 0) CalendarMarker.CONTENT else CalendarMarker.SUMMARY)
+                }) {}
+            }
+        }
+        val selected = ui.onNodeWithContentDescription(day.format(format))
+        repeat(2) {
+            icon(R.string.j_date)
+            ui.onNodeWithContentDescription(day.plusDays(1).format(format)).assertIsNotEnabled()
+            selected.assertIsSelected().assert(hasStateDescription(appText(R.string.j_has_content))).performClick()
+            ui.onNode(isPopup()).assertDoesNotExist()
+        }
+        ui.runOnIdle {
+            Assert.assertEquals(1, loads)
+            version.intValue++
+        }
+        icon(R.string.j_date)
+        selected.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        ui.runOnIdle { refresh.complete(Unit) }
+        selected.assert(hasStateDescription(appText(R.string.memory_daily_summary)))
+        ui.runOnIdle { Assert.assertEquals(2, loads) }
+    }
+
     @Test fun calendarAndEvidence() {
         captureScreens=false
         val due = java.time.ZonedDateTime.now().withHour(23).withMinute(30).withSecond(0).withNano(0)
@@ -902,7 +961,6 @@ class JournalScreenTest {
         ui.onNode(isPopup()).assertIsDisplayed()
         ui.onNodeWithTag("journal_month").assertIsDisplayed()
         ui.onNodeWithContentDescription(today.format(format)).assertIsSelected()
-        ui.onNodeWithContentDescription(today.plusDays(1).format(format)).assertIsNotEnabled()
         ui.onNodeWithContentDescription(appText(R.string.j_next)).assertIsNotEnabled()
         icon(R.string.j_prev)
         waitFor(formatCalendarMonth(java.time.YearMonth.from(date))).assertIsDisplayed()
