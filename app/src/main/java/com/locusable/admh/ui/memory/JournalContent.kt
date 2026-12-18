@@ -9,11 +9,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,6 +35,11 @@ import com.locusable.admh.ui.components.LocalSearchQuery
 import com.locusable.admh.ui.components.rowClick
 import com.locusable.admh.ui.components.rowFeedback
 import com.locusable.admh.ui.components.searchHighlight
+import com.locusable.admh.ui.assistant.imageCaption
+import com.mikepenz.markdown.annotator.DefaultAnnotatorSettings
+import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
+import com.mikepenz.markdown.model.markdownAnnotator
+import org.intellij.markdown.MarkdownElementTypes
 
 private val markdownPrefix = Regex("""(?m)^\s{0,3}(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+|\x60{3}\w*)""")
 private val markdownLink = Regex("""!?\[([^]]+)]\([^)]+\)""")
@@ -91,7 +103,8 @@ internal fun MessageBubble(
 @Composable
 internal fun TranscriptRow(
     segment: MemorySegment, links: List<Pair<String, String>>, showTags: Boolean,
-    includeDate: Boolean, markLowInfo: Boolean, sourceBlock: String?, go: (String) -> Unit,
+    includeDate: Boolean, markLowInfo: Boolean, sourceBlock: String?,
+    display: TranscriptDisplay = TranscriptDisplay(segment.text), go: (String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val self = segment.speakerIsSelf && segment.speaker.status == "matched"
@@ -114,10 +127,17 @@ internal fun TranscriptRow(
                 if (showTags) segment.audioTags?.let { AudioTagLabels(it) }
             }
             MessageBubble(self, interaction = if (singleLink != null) interaction else null) {
-                Text(searchHighlight(segment.text), style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Paragraph))
+                val name = SpanStyle(color = if (self) colors.onPrimaryContainer else colors.primary,
+                    fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
+                val hint = SpanStyle(color = LocalContentColor.current.copy(alpha = .72f),
+                    fontSize = MaterialTheme.typography.bodySmall.fontSize, fontWeight = FontWeight.Normal)
+                val styled = searchHighlight(display.text)
+                val annotated = remember(display, styled, name, hint, go) { display.linked(styled, name, hint, go) }
+                Text(annotated,
+                    style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Paragraph))
                 if (links.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, side)) {
                     links.forEach { (key, name) ->
-                        if (key != sourceBlock) AppPill(name.displayJournalText(), containerColor = colors.surface) {
+                        if (key != sourceBlock) AppPill(name, containerColor = colors.surface) {
                             go("block/$key")
                         }
                     }
@@ -148,11 +168,38 @@ private fun TranscriptHeader(time: String, self: Boolean, linked: Boolean, label
     }
 }
 
+internal fun summaryPreview(source: String): AnnotatedString {
+    val line = source.replace(whitespace, " ").trim()
+    if (line.none { it in "*_`~[<\\" }) return AnnotatedString(line)
+    val settings = DefaultAnnotatorSettings(
+        linkTextSpanStyle = TextLinkStyles(),
+        codeSpanStyle = SpanStyle(fontFamily = FontFamily.Monospace),
+        annotator = markdownAnnotator { content, node ->
+            if (node.type != MarkdownElementTypes.IMAGE) false else {
+                append(node.imageCaption(content))
+                true
+            }
+        },
+    )
+    val styled = line.buildMarkdownAnnotatedString(TextStyle.Default, settings)
+    return if (styled.isBlank()) AnnotatedString(previewText(source, "", markdown = true))
+        else AnnotatedString(styled.text, styled.spanStyles)
+}
+
+@Composable
+private fun highlightedPreview(text: AnnotatedString): AnnotatedString {
+    val highlights = searchHighlight(text.text)
+    return AnnotatedString(text.text, text.spanStyles + highlights.spanStyles)
+}
+
 @Composable
 internal fun JournalSummaryRow(summary: DailySummary, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val title = remember(summary.title) { previewText(summary.title, "", markdown = true) }
-    val excerpt = remember(summary) { previewText(summary.abstract.ifBlank { summary.body }, "", markdown = true) }
+    val title = remember(summary.title) { summaryPreview(summary.title) }
+    val excerpt = remember(summary) {
+        if (summary.abstract.isBlank()) AnnotatedString(previewText(summary.body, "", markdown = true))
+        else summaryPreview(summary.abstract)
+    }
     Column(
         Modifier.fillMaxWidth()
             .background(colors.primaryContainer.copy(alpha = .55f), AppShapes.container)
@@ -168,12 +215,12 @@ internal fun JournalSummaryRow(summary: DailySummary, onClick: () -> Unit) {
             Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp), tint = colors.primary)
         }
         if (title.isNotBlank()) {
-            Text(searchHighlight(title), Modifier.semantics { heading() },
+            Text(highlightedPreview(title), Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleMedium, color = colors.onSurface,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (excerpt.isNotBlank() && excerpt != title) {
-            Text(searchHighlight(excerpt), style = MaterialTheme.typography.bodySmall,
+        if (excerpt.isNotBlank() && excerpt.text != title.text) {
+            Text(highlightedPreview(excerpt), style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -201,11 +248,11 @@ internal fun ContentRow(
 internal fun PageRow(name: String, count: Int, description: String, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().rowClick(onClick = onClick).heightIn(min = 48.dp).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top) {
-            Text(searchHighlight(name), Modifier.weight(1f).alignByBaseline(), style = MaterialTheme.typography.titleMedium,
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(searchHighlight(name), Modifier.padding(end = 12.dp).alignByBaseline(), style = MaterialTheme.typography.titleMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            JournalMeta(appText(R.string.j_count, count), Modifier.alignByBaseline())
+            JournalMeta(pluralStringResource(R.plurals.j_count, count, count), Modifier.alignByBaseline())
         }
         EntryExcerpt(description)
     }
@@ -225,11 +272,11 @@ private fun EntryExcerpt(summary: String) {
 internal fun MessageResult(preview: String, user: Boolean, time: String, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().rowClick(onClick = onClick).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(appText(if (user) R.string.speaker_me else R.string.j_assistant),
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(appText(if (user) R.string.speaker_me else R.string.j_assistant), Modifier.alignByBaseline(),
                 style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                 color = if (user) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-            JournalMeta(time)
+            JournalMeta(time, Modifier.alignByBaseline())
         }
         Text(searchHighlight(preview), style = MaterialTheme.typography.bodyMedium,
             maxLines = 3, overflow = TextOverflow.Ellipsis)

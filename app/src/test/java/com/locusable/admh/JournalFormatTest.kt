@@ -2,12 +2,15 @@ package com.locusable.admh
 
 import com.locusable.admh.ui.memory.formatChatDay
 import com.locusable.admh.ui.memory.formatClock
-import com.locusable.admh.ui.memory.formatDateHeading
+import com.locusable.admh.ui.memory.calendarGridStart
+import com.locusable.admh.ui.memory.formatCalendarMonth
+import com.locusable.admh.ui.memory.formatSelectedDay
 import com.locusable.admh.ui.memory.formatDayTime
 import com.locusable.admh.ui.memory.formatTranscriptTime
 import com.locusable.admh.ui.memory.weekdayLabels
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -19,14 +22,38 @@ class JournalFormatTest {
     private val at = LocalDate.of(2026, 12, 17).atTime(10, 2).atZone(zone).toInstant().toEpochMilli()
 
     @Test fun chineseDatesUseCompactConsistentPatterns() {
-        assertEquals("12月17日", formatDateHeading(LocalDate.of(2026, 12, 17), expanded = false))
-        assertEquals("2026年12月", formatDateHeading(LocalDate.of(2026, 12, 17), expanded = true))
+        val date = LocalDate.of(2026, 12, 17)
+        assertEquals("12月17日", formatSelectedDay(date, date))
+        assertEquals("2026年12月", formatCalendarMonth(YearMonth.from(date)))
         assertEquals("10:02", formatClock(at, zone))
         assertEquals("12月17日 10:02", formatDayTime(at, dot = false, zone = zone))
         assertEquals("12月17日 · 10:02", formatDayTime(at, dot = true, zone = zone))
         val today = LocalDate.now(zone)
         val todayAt = today.atTime(10, 2).atZone(zone).toInstant().toEpochMilli()
         assertTrue(formatChatDay(todayAt, zone).startsWith("${today.monthValue}月${today.dayOfMonth}日 周"))
+    }
+
+    @Test fun selectedDateKeepsTheYearWhenBrowsingPastYears() {
+        val today = LocalDate.of(2027, 1, 1)
+        val previous = today.minusDays(1)
+        assertEquals("2026年12月31日", formatSelectedDay(previous, today, Locale.CHINA))
+        assertEquals("Dec 31, 2026", formatSelectedDay(previous, today, Locale.US))
+        assertEquals("Jan 1", formatSelectedDay(today, today, Locale.US))
+        assertEquals("Dec 2026", formatCalendarMonth(YearMonth.from(previous), Locale.US))
+    }
+
+    @Test fun monthGridUsesLocalWeekStartsAcrossYearAndLeapDayBoundaries() {
+        val january = YearMonth.of(2024, 1)
+        assertEquals(LocalDate.of(2024, 1, 1), calendarGridStart(january, Locale.CHINA))
+        assertEquals(LocalDate.of(2023, 12, 31), calendarGridStart(january, Locale.US))
+        for (locale in listOf(Locale.CHINA, Locale.US)) {
+            for (offset in 0L..47L) {
+                val month = january.plusMonths(offset)
+                val first = calendarGridStart(month, locale)
+                assertTrue(month.atDay(1) in first..first.plusDays(6))
+                assertTrue(month.atEndOfMonth() in first..first.plusDays(41))
+            }
+        }
     }
 
     @Test fun distinguishTranscriptSegmentsWithinAMinuteWithoutChangingJournalTimes() {

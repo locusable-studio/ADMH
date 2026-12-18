@@ -29,7 +29,7 @@ internal fun processingTools(context: Context, time: ConversationTime, progress:
             }
         },
         "read_source_context" to ToolDefinition(JsonSchema.obj("id" to JsonSchema.string().put("minLength", 1)),
-            "按原文 ID 读取同次录音前后两分钟内各最多 3 条相邻发言。仅供理解上下文，不推定发言者相同。") { args ->
+            "按原文 ID 读取同次录音前后两分钟内各最多 3 条相邻发言，结合上下文理解指代，逐条判断发言者。") { args ->
             progress(appText(R.string.j_source_context))
             val range = time.bounds(JSONObject())
             SessionStore.readSnapshot(context) { db ->

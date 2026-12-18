@@ -36,10 +36,14 @@ internal fun AppPill(
 }
 
 @Composable
-internal fun EditorActions(enabled: Boolean, busy: Boolean, cancel: () -> Unit, save: () -> Unit) {
+internal fun EditorActions(enabled: Boolean, busy: Boolean, cancel: () -> Unit, save: () -> Unit,
+    skip: (() -> Unit)? = null) {
     FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), itemVerticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-        TextButton(onClick = cancel, enabled = !busy) { Text(appText(R.string.cancel)) }
+        TextButton(onClick = cancel, enabled = !busy) {
+            Text(appText(if (skip == null) R.string.cancel else R.string.j_cancel_remaining))
+        }
+        if (skip != null) TextButton(onClick = skip, enabled = !busy) { Text(appText(R.string.j_skip_task)) }
         Button(onClick = save, enabled = enabled && !busy) {
             Text(appText(if (busy) R.string.saving else R.string.save))
         }

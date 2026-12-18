@@ -30,7 +30,8 @@ internal data class SearchWindow(val offset: Int, val size: Int, val ascending: 
 }
 
 internal fun journalSearchTools(context: Context, time: ConversationTime, read: MutableMap<String, JournalBlock>,
-    knownPages: MutableMap<String, JournalPage>, progress: (String) -> Unit): Map<String,ToolDefinition<JSONObject>> {
+    knownPages: MutableMap<String, JournalPage>, currentRequest: () -> String = { "" },
+    progress: (String) -> Unit): Map<String,ToolDefinition<JSONObject>> {
     fun keyword() = JsonSchema.string().put("maxLength",300).put("description","短关键词。浏览列表时省略。")
     fun offset() = JSONObject().put("type","integer").put("minimum",0).put("maximum",100000)
     fun pageSearch(semantic: Boolean): ToolDefinition<JSONObject> {
@@ -72,7 +73,7 @@ internal fun journalSearchTools(context: Context, time: ConversationTime, read: 
             "page_id" to JsonSchema.string().put("description","限定人物或实体的页面关联，与说话人无关"),
             "kind" to JsonSchema.string(*journalKinds.toTypedArray()),
             "roots_only" to JSONObject().put("type","boolean").put("description","只查顶层事件，不重复计入子议题"),
-            "self_only" to JSONObject().put("type","boolean").put("description","至少一段来源匹配本人声纹，不能证明是本人执行"),
+            "self_only" to JSONObject().put("type","boolean").put("description","筛选至少一段来源匹配本人声纹的记录，行动者按原文判断"),
             required = if (semantic) listOf("query") else emptyList()))
         if (!semantic) SearchWindow.schema(schema).getJSONObject("properties").put("offset",offset())
         return ToolDefinition(schema, if (semantic) "按语义找相关日记、事件或议题，支持范围、人物页面和类型筛选。最多 10 个候选，不能用于计数或排序。"
@@ -110,5 +111,6 @@ internal fun journalSearchTools(context: Context, time: ConversationTime, read: 
         }
     }
     return mapOf("search_pages" to pageSearch(false),"semantic_pages" to pageSearch(true),
+        "search_recording_places" to recordingPlaceTool(context, time, currentRequest, progress),
         "search_journal" to journalSearch(false),"semantic_journal" to journalSearch(true))
 }

@@ -11,6 +11,7 @@ import com.locusable.admh.MainActivity
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.AppStorage
+import com.locusable.admh.location.RecordingLocation
 import com.locusable.admh.speaker.MicrophoneAccess
 import com.locusable.admh.speaker.SpeakerEnrollment
 import com.locusable.admh.speech.*
@@ -169,6 +170,7 @@ class AmbientCaptureService : Service() {
         private const val TAG = "MemoryCapture"
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val places = RecordingLocation(this)
     private var job: Job? = null
     private var lastStartId = 0
     private var explicitStop = false
@@ -181,6 +183,25 @@ class AmbientCaptureService : Service() {
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction(STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         open to Notification.Action.Builder(null, appText(R.string.capture_stop), stop).build()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        scope.launch(Dispatchers.IO) {
+            places.observe { enabled ->
+                withContext(Dispatchers.Main.immediate) {
+                    val phase = AmbientRecorder.state.value.phase
+                    if (destroyed || !foreground || phase == CapturePhase.Stopping ||
+                        (enabled && phase != CapturePhase.Recording)) return@withContext false
+                    val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                        if (enabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+                    try {
+                        startForeground(NOTICE, notification(phase), types)
+                        true
+                    } catch (_: Exception) { false }
+                }
+            }
+        }
     }
 
     override fun onBind(intent: Intent?) = null
@@ -391,7 +412,7 @@ class AmbientCaptureService : Service() {
                         AppStorage.directory(this, "recordings/ambient").usableSpace > 64L * 1024 * 1024) {
                         appText(R.string.capture_storage_full)
                     }
-                    AmbientChunk.create(this, session, startedAt)
+                    AmbientChunk.create(this, session, startedAt).also { places.onSpeech(session, startedAt) }
                 },
                 enqueue = { id -> AmbientChunk.enqueue(this, id) },
             ).also { window = it }

@@ -56,33 +56,43 @@ internal fun settingsContainerColor() = MaterialTheme.colorScheme.surfaceContain
 @Composable
 internal fun MicrophonePermissionRow(allowed: Boolean, onPermissionChanged: (Boolean) -> Unit) {
     val context = LocalContext.current
+    val request = rememberPermissionRequest(android.Manifest.permission.RECORD_AUDIO, allowed,
+        R.string.allow_microphone, R.string.microphone_settings, { openPermissionSettings(context) },
+        onPermissionChanged = onPermissionChanged)
+    OptionSwitch(appText(R.string.microphone), appText(R.string.microphone_description), allowed) {
+        if (allowed) openPermissionSettings(context) else request()
+    }
+}
+
+@Composable
+internal fun rememberPermissionRequest(
+    permission: String, allowed: Boolean, title: Int, settingsHint: Int,
+    openSettings: () -> Unit, optionalPermission: String? = null, onPermissionChanged: (Boolean) -> Unit,
+): () -> Unit {
     val activity = androidx.activity.compose.LocalActivity.current
-    val permission = android.Manifest.permission.RECORD_AUDIO
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val requestPermission = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { granted ->
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val granted = result[permission] == true
         onPermissionChanged(granted)
         showSettings = !granted && activity != null &&
             !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
     }
     LaunchedEffect(allowed) { if (allowed) showSettings = false }
-    OptionSwitch(appText(R.string.microphone), appText(R.string.microphone_description), allowed) {
-        if (allowed) openPermissionSettings(context) else requestPermission.launch(permission)
-    }
     if (showSettings) AppDialog(
-        title = appText(R.string.allow_microphone),
+        title = appText(title),
         onDismissRequest = { showSettings = false },
-        text = { SettingsDialogText(appText(R.string.microphone_settings)) },
+        text = { SettingsDialogText(appText(settingsHint)) },
         confirmButton = {
             TextButton(onClick = {
                 showSettings = false
-                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    android.net.Uri.parse("package:${context.packageName}")))
+                openSettings()
             }) { Text(appText(R.string.open_settings)) }
         },
         dismissButton = { TextButton(onClick = { showSettings = false }) { Text(appText(R.string.cancel)) } }
     )
+    return { requestPermission.launch(listOfNotNull(permission, optionalPermission).toTypedArray()) }
 }
 
 @Composable
@@ -142,6 +152,11 @@ internal fun AboutSettingsPage(contentPadding: PaddingValues, onCheckUpdate: (()
             }
             Spacer(Modifier.height(36.dp))
             Text("Apache License 2.0", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Text(androidx.compose.ui.text.buildAnnotatedString {
+                append("© OpenStreetMap contributors · ODbL")
+                addLink(androidx.compose.ui.text.LinkAnnotation.Url("https://www.openstreetmap.org/copyright"), 0, length)
+            }, modifier = Modifier.padding(vertical = 10.dp), style = MaterialTheme.typography.bodySmall,
+                color = colors.primary)
         }
     }
 }

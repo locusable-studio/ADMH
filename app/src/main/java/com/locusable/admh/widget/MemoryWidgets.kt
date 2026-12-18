@@ -9,7 +9,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.BulletSpan
+import android.text.style.LeadingMarginSpan
 import android.util.SizeF
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
@@ -18,13 +23,16 @@ import com.locusable.admh.MainActivity
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.AppStorage
+import com.locusable.admh.data.memory.JournalHeading
 import com.locusable.admh.data.memory.JournalStore
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.ui.memory.displayJournalText
 import com.locusable.admh.ui.memory.formatClock
+import com.locusable.admh.ui.memory.journalTree
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
 
 class JournalWidget : AppWidgetProvider() {
@@ -114,19 +122,60 @@ class MemoryWidgetListService : RemoteViewsService() {
     }
 }
 
-internal data class WidgetRow(val id: String, val title: String, val time: String)
+internal data class WidgetRow(
+    val id: String,
+    val title: String,
+    val time: String,
+    val depth: Int = 0,
+    val gapBefore: Boolean = false,
+)
+
+internal fun journalWidgetRows(headings: List<JournalHeading>, zone: ZoneId): List<WidgetRow> {
+    val entries = journalTree(headings, emptySet())
+    return entries.mapIndexed { index, item ->
+        val block = item.block
+        WidgetRow(
+            block.id, block.title.displayJournalText().take(200), formatClock(block.at, zone),
+            depth = item.depth.coerceAtMost(2),
+            gapBefore = index > 0 && item.depth == 0 && (item.children > 0 || entries[index - 1].depth > 0),
+        )
+    }
+}
+
+private fun WidgetRow.displayTitle(size: WidgetSize, density: Float, color: Int): CharSequence {
+    if (depth == 0 || title.isEmpty()) return title
+    val compact = size == WidgetSize.COMPACT
+    val indent = if (compact) 4 + 4 * depth else 14 * depth
+    val radius = ((if (compact) 1.5f else 2f) * density).roundToInt()
+    val gap = ((if (compact) 3 else 6) * density).roundToInt()
+    val inset = (indent * density).roundToInt() - 2 * radius - gap
+    return SpannableString(title).apply {
+        setSpan(LeadingMarginSpan.Standard(inset), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(BulletSpan(gap, color, radius), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+}
 
 internal fun journalWidgetRow(context: Context, size: WidgetSize, row: WidgetRow): RemoteViews {
     val layout = if (size.inlineTime) R.layout.memory_widget_row else R.layout.memory_widget_row_stacked
+    val density = context.resources.displayMetrics.density
+    val secondary = context.getColor(R.color.widget_secondary)
+    val child = row.depth > 0
+    val titleSize = if (size.inlineTime) 15f else 14f
     return RemoteViews(context.packageName, layout).apply {
-        setTextViewText(R.id.widget_item_title, row.title)
+        setTextViewText(R.id.widget_item_title, row.displayTitle(size, density, secondary))
+        setTextViewTextSize(R.id.widget_item_title, TypedValue.COMPLEX_UNIT_SP, if (child) titleSize - 1 else titleSize)
+        setTextColor(R.id.widget_item_title, if (child) secondary else context.getColor(R.color.widget_foreground))
         setInt(R.id.widget_item_title, "setMaxLines", if (size == WidgetSize.EXPANDED) 2 else 1)
         setTextViewText(R.id.widget_item_date, row.time)
+        setTextColor(R.id.widget_item_date, if (child) secondary else context.getColor(R.color.widget_accent))
         setViewVisibility(R.id.widget_item_date, if (size == WidgetSize.COMPACT) View.GONE else View.VISIBLE)
-        if (!size.inlineTime && !size.singleRow) {
+        if (!size.singleRow) {
             val inset = context.resources.getDimensionPixelSize(R.dimen.widget_column_inset)
-            setViewPadding(R.id.widget_item, inset, 0, inset, 0)
-            setInt(R.id.widget_item, "setMinimumHeight", context.resources.getDimensionPixelSize(R.dimen.widget_row_height))
+            val padding = if (size.inlineTime) (4 * density).roundToInt() else 0
+            val gap = if (row.gapBefore) (4 * density).roundToInt() else 0
+            val height = context.resources.getDimensionPixelSize(R.dimen.widget_row_height)
+            setViewPadding(R.id.widget_item, inset, padding + gap, inset, padding)
+            setInt(R.id.widget_item, "setMinimumHeight", height + gap)
         }
         val uri = Uri.Builder().scheme("admh").authority("block").appendPath(row.id).build()
         setOnClickFillInIntent(R.id.widget_item, Intent().setData(uri))
@@ -145,9 +194,8 @@ private class MemoryWidgetRows(private val context: Context, private val size: W
             runBlocking {
                 val zone = ZoneId.systemDefault()
                 val day = MemoryDay(LocalDate.now(zone), zone)
-                SessionStore.read(context) { db ->
-                    JournalStore.blocks(db, day.start, day.end, limit = 25)
-                }.map { WidgetRow(it.id, it.title.displayJournalText().take(200), formatClock(it.at, zone)) }
+                val headings = SessionStore.readSnapshot(context) { db -> JournalStore.dayHeadings(db, day) }
+                journalWidgetRows(headings, zone)
             }
         }.getOrElse { emptyList() }
     }

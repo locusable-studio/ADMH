@@ -6,11 +6,29 @@
     <include layout="@layout/memory_widget_header" />
 
     <LinearLayout style="@style/WidgetJournalEntry">
-        <TextView style="@style/WidgetJournalTime" android:text="@string/widget_journal_sample_time_one" />
-        <TextView style="@style/WidgetJournalTitle" android:text="@string/widget_journal_sample_one" />
+        <LinearLayout style="@style/WidgetJournalLine">
+            <TextView style="@style/WidgetJournalTime" android:text="@string/widget_journal_sample_time_one" />
+            <TextView style="@style/WidgetJournalTitle" android:text="@string/widget_journal_sample_one" />
+        </LinearLayout>
     </LinearLayout>
     <LinearLayout style="@style/WidgetJournalEntry">
-        <TextView style="@style/WidgetJournalTime" android:text="@string/widget_journal_sample_time_two" />
-        <TextView style="@style/WidgetJournalTitle" android:text="@string/widget_journal_sample_two" />
+        <LinearLayout style="@style/WidgetJournalLine">
+            <TextView
+                style="@style/WidgetJournalTime"
+                android:textColor="@color/widget_secondary"
+                android:text="@string/widget_journal_sample_time_two" />
+            <TextView
+                style="@style/WidgetJournalTitle"
+                android:layout_width="14dp"
+                android:gravity="center"
+                android:importantForAccessibility="no"
+                android:textColor="@color/widget_secondary"
+                android:text="@string/widget_journal_sample_bullet" />
+            <TextView
+                style="@style/WidgetJournalTitle"
+                android:textColor="@color/widget_secondary"
+                android:textSize="14sp"
+                android:text="@string/widget_journal_sample_two" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

@@ -32,8 +32,8 @@ android {
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release"; targets += "admh-embedding" } }
         targetSdk = 37
-        versionCode = 1424
-        versionName = "2026.12.17"
+        versionCode = 1425
+        versionName = "2026.12.18"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     }
@@ -61,6 +61,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
     bundle { language { enableSplit = false } }
+    androidResources { noCompress += "geometry.bin" }
     packaging {
         jniLibs.excludes += setOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
         resources.excludes += setOf(

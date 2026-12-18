@@ -1,6 +1,8 @@
 package com.locusable.admh
 
 import com.locusable.admh.data.memory.JournalBlock
+import com.locusable.admh.ui.memory.TimelineHead
+import com.locusable.admh.ui.memory.expandable
 import com.locusable.admh.ui.memory.journalTree
 import org.junit.Assert.*
 import org.junit.Test
@@ -13,6 +15,16 @@ class JournalTreeTest {
         note("earlier", body = "正文"), note("meeting", body = "摘要"),
         note("first", "meeting"), note("nested", "first"), note("last", "meeting", "议题正文")
     )
+
+    @Test fun timelineOnlyMarksANewerHeadAndNotDeletionOrAnotherPageOfHistory() {
+        val newest = TimelineHead("latest", 500)
+        assertTrue(newest.isNewerThan("seen", 400) { false })
+        assertTrue(newest.isNewerThan("same-time", 500) { it == "same-time" })
+        assertFalse(newest.isNewerThan("deleted", 500) { false })
+        assertFalse(newest.isNewerThan("later", 600) { true })
+        assertFalse(newest.isNewerThan("latest", 500) { true })
+        assertFalse(newest.isNewerThan("latest", 400) { true })
+    }
 
     @Test fun connectorEndsAtLastSiblingAndContinuesPastNestedTopics() {
         val rows = journalTree(records, emptySet())

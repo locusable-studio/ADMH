@@ -1,4 +1,4 @@
 <resources>
     <string name="battery_optimization_permission">Allow background activity</string>
-    <string name="battery_optimization_description">Unrestricted battery use</string>
+    <string name="battery_optimization_description">Allow unrestricted battery use to keep recording when the screen locks.</string>
 </resources>

@@ -43,25 +43,161 @@ class JournalTest {
         root.deleteRecursively()
     }
 
+    @Test fun taskSearchUsesTheSameCaseFoldingWithAndWithoutAliases() {
+        val db = RecordingDatabase.get(context).writableDatabase
+        val id = JournalStore.put(db,null,1000,EntryDraft("Résumé","Überblick","todo"),null)
+        fun verify() {
+            for (term in listOf("RÉSUMÉ","überblick")) {
+                val result = JournalStore.taskPage(db,false,term,10)
+                assertEquals(1,result.open)
+                assertEquals(id,result.tasks.single().id)
+            }
+        }
+        verify()
+        val page = fixturePage(context,"小林","")
+        db.execSQL("INSERT INTO block_page VALUES(?,?,'agent')",arrayOf(id,page))
+        db.execSQL("INSERT INTO page_alias VALUES(?,?,0)",arrayOf(page,"老林"))
+        verify()
+    }
+
+    @Test fun taskPageUsesRootContextAndGuardsUndoAgainstLaterEdits() = runBlocking {
+        val db = RecordingDatabase.get(context).writableDatabase
+        val root = JournalStore.put(db, null, 100, EntryDraft("[[ADMH]] 首页评审"), null)
+        val topic = JournalStore.put(db, null, 150, EntryDraft("移动端"), root)
+        val task = EntryDraft("修改首页", "字号调大 10%", "todo")
+        val nested = JournalStore.put(db, null, 200, task, topic)
+        val other = JournalStore.put(db, null, 300, task.copy(body = "检查间距"), null)
+        fun page(term: String = "", done: Boolean = false, limit: Int = 20) =
+            JournalStore.taskPage(db, done, term, limit)
+        assertEquals(2, JournalStore.openTaskCount(db))
+        assertEquals(listOf(other, nested), page("修改首页").tasks.map { it.id })
+        assertEquals(2, page(limit = 1).open)
+        assertNull(page(limit = 1).tasks.single().eventTitle)
+        val row = page(" admh 首页 ").tasks.single()
+        assertEquals(nested, row.id)
+        assertEquals("ADMH 首页评审", row.eventTitle)
+        assertEquals(nested, page("%").tasks.single().id)
+        assertEquals("字号调大 10%", page("%").tasks.single().matchExcerpt)
+        assertEquals(0, page("_").open)
+        JournalStore.toggleTask(context, row.id, row.revision, row.done)
+        assertEquals(1, JournalStore.openTaskCount(db))
+        assertEquals(other, page().tasks.single().id)
+        assertEquals(0, page("ADMH").open)
+        val finished = page("ADMH", done = true)
+        assertEquals(1, finished.completed)
+        assertEquals(row.copy(done = true, revision = row.revision + 1), finished.tasks.single())
+        val block = JournalStore.blocks(db, id = nested).single()
+        JournalStore.saveBlock(context, block, block.at, task.copy(title = "调整字号"), topic)
+        val undo = runCatching { JournalStore.toggleTask(context, nested, row.revision + 1, true) }
+        assertTrue(undo.exceptionOrNull() is IllegalStateException)
+        assertEquals("调整字号", page(done = true).tasks.single().title)
+        assertEquals(other, page().tasks.single().id)
+    }
+
+    @Test fun renamedPagesStayConsistentAcrossTasksReferencesWidgetAndSharedTranscript() = runBlocking {
+        val day = com.locusable.admh.domain.memory.MemoryDay(java.time.LocalDate.now(), java.time.ZoneId.systemDefault())
+        val db = RecordingDatabase.get(context).writableDatabase
+        val page = fixturePage(context, "小林", "")
+        val speech = MemorySegment("shared", "s", day.start, day.start + 1000, "小林发样张")
+        MemoryStore.save(context, speech)
+        val event = JournalStore.put(db, null, day.start, EntryDraft("小林的周会", pages = setOf(page)), null)
+        val draft = EntryDraft("问小林", "确认样张", "todo", setOf(page), setOf(speech.id))
+        val a = JournalStore.put(db, null, day.start + 1, draft, event, newId = "a")
+        val z = JournalStore.put(db, null, day.start + 1, draft.copy(title = "第二条"), event, newId = "z")
+        db.execSQL("INSERT INTO block_reference(source,target) VALUES(?,?)", arrayOf(z,a))
+        db.execSQL("UPDATE block_page SET origin='excluded' WHERE block_id=? AND page_id=?", arrayOf(z,page))
+        JournalOrganization.renamePage(context, JournalStore.pages(db).single(), "林老师").apply(context)
+        val tasks = JournalStore.taskPage(db,false,"林老师的周会",10)
+        assertEquals(2,tasks.open)
+        assertEquals(listOf(a,z),tasks.tasks.map { it.id })
+        assertEquals(listOf(a,z),JournalStore.taskPage(db,false,"",10).tasks.map { it.id })
+        assertEquals("问林老师",JournalStore.taskPage(db,false,"问林老师",1).tasks.single().title)
+        assertEquals("问林老师",JournalStore.linkedEntries(db,z).single().title)
+        val headings = JournalStore.dayHeadings(db,day)
+        assertEquals(listOf("林老师的周会","问林老师","第二条"),headings.map { it.title })
+        fun origin(block: String? = null) = JournalStore.transcriptLinks(db,listOf(speech.id),JournalStore.pages(db),block)
+            .getValue(speech.id)
+        assertEquals(listOf(a to "问林老师", z to "第二条"),origin(z).entries)
+        fun denied(block: String? = null) = origin(block).excludedPages
+        assertTrue(denied().isEmpty())
+        assertTrue(denied(a).isEmpty())
+        assertEquals(setOf(page),denied(z))
+        db.execSQL("UPDATE block_page SET origin='excluded' WHERE block_id=?", arrayOf(a))
+        assertEquals(setOf(page),denied())
+        assertEquals("小林发样张",MemoryStore.read(db,speech.id)?.text)
+    }
+
+    @Test fun widgetHeadingsMatchTheFullDayEvenAcrossMidnightAndTiedTimes() {
+        val day = com.locusable.admh.domain.memory.MemoryDay(
+            java.time.LocalDate.of(2026, 12, 18), java.time.ZoneId.of("Asia/Shanghai"))
+        val db = RecordingDatabase.get(context).writableDatabase
+        fun note(at: Long, title: String, parent: String? = null) =
+            JournalStore.put(db, null, at, EntryDraft(title), parent)
+        val previous = note(day.start - 1, "Yesterday")
+        val first = note(day.start, "Continuation", previous)
+        val meeting = note(day.start + 1000, "Meeting")
+        val topics = (1..30).map { note(day.start + 2000, "Topic $it", meeting) }
+        val last = note(day.end - 1, "Today")
+        note(day.end, "Tomorrow")
+
+        val headings = JournalStore.dayHeadings(db, day)
+        val full = JournalStore.blocks(db, day.start, day.end, ascending = true, limit = Int.MAX_VALUE)
+        assertEquals(full.map { JournalHeading(it.id, it.at, it.title, it.parent) }, headings)
+        val rows = com.locusable.admh.widget.journalWidgetRows(headings, day.zone)
+        assertEquals(listOf(last, meeting) + topics + first, rows.map { it.id })
+        assertEquals(0, rows.last().depth)
+    }
+
     @Test fun summaryToolBuildsMarkdownWithoutFieldLabels() = runBlocking {
         val tool = JournalAgent.summaryTool()
-        val result = tool.prepare(JSONObject().put("title", "标题：日记改版")
-            .put("abstract", "摘要：确定首页布局。").put("body", "正文：## 设计\n\n保留时间线。"))
-        assertEquals("# 日记改版\n\n> 确定首页布局。\n\n## 设计\n\n保留时间线。", result)
+        val result = tool.prepare(JSONObject().put("title", "标题：日历收起来了")
+            .put("abstract", "摘要：首页只留了今天的日期。").put("body", "正文：点开月历，下面的记录还在原来的位置。"))
+        assertEquals("# 日历收起来了\n\n> 首页只留了今天的日期。\n\n点开月历，下面的记录还在原来的位置。", result)
         assertTrue(tool.description.isNotBlank())
+    }
+
+    @Test fun aDayOverTheContextLimitDoesNotBlockTheNextDayOrLoseItsRetry() = runBlocking {
+        val now = java.time.ZonedDateTime.parse("2026-12-16T23:31:00+08:00[Asia/Shanghai]")
+        val day = com.locusable.admh.domain.memory.MemoryDay(now.toLocalDate(), now.zone)
+        val earlier = day.copy(date = day.date.minusDays(1))
+        val invalid = earlier.copy(date = earlier.date.minusDays(1))
+        JournalStore.saveBlock(context, null, invalid.start + 1000, EntryDraft("Invalid"), null)
+        JournalStore.saveBlock(context, null, earlier.start + 1000, EntryDraft("Long"), null)
+        JournalStore.saveBlock(context, null, day.start + 1000, EntryDraft("Today"), null)
+        val seen = mutableListOf<String>()
+        var resume = Long.MIN_VALUE
+        assertTrue(JournalAgent.finishDueDays(context, {}, now, resumeAt = { resume = it }) { _, rows ->
+            val title = rows.single().title
+            seen.add(title)
+            if (title == "Invalid") throw com.locusable.admh.agent.AgentRequestLimitException(6)
+            if (title == "Long") throw com.locusable.admh.ai.RequestContextLimitException()
+            title
+        })
+        assertEquals(listOf("Invalid", "Long", "Today"), seen)
+        assertEquals(day.start, resume)
+        assertTrue(JournalAgent.finishDueDays(context, {}, now, resume) { _, _ -> error("Skipped day") })
+        seen.clear()
+        assertTrue(JournalAgent.finishDueDays(context, {}, now) { _, rows -> rows.single().title.also { seen.add(it) } })
+        assertEquals(listOf("Invalid", "Long"), seen)
+        assertTrue(JournalAgent.finishDay(context, {}, now) { _, _ -> error("Duplicate summary") })
     }
 
     @Test fun dailySummaryUpgradeAndLateRecords() = runBlocking {
         val due = java.time.ZonedDateTime.parse("2026-12-16T23:30:00+08:00[Asia/Shanghai]")
         val day = com.locusable.admh.domain.memory.MemoryDay(due.toLocalDate(),due.zone)
-        val db = RecordingDatabase.get(context).writableDatabase
-        JournalStore.saveBlock(context,null,day.start+5000,EntryDraft("Before",kind="todo"),null)
-        val rows = JournalStore.blocks(db)
-        assertTrue(JournalStore.summary(context,day,rows,"Early"))
-        db.execSQL("INSERT INTO journal_summary VALUES(?,?,?)",arrayOf<Any>(day.start-86400000L,day.start,"Previous"))
-        db.version = 1
-        db.close()
+        val file = java.io.File(com.locusable.admh.data.AppStorage.directory(context,"memory"),"journal.db")
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file,null).use { old ->
+            old.createMemoryTables()
+            old.createJournal()
+            JournalStore.put(old,null,day.start+5000,EntryDraft("Before",kind="todo"),null)
+            old.execSQL("DELETE FROM journal_dirty")
+            old.execSQL("INSERT INTO journal_summary VALUES(?,?,?)",arrayOf<Any>(day.start,day.end,"Early"))
+            old.execSQL("INSERT INTO journal_summary VALUES(?,?,?)",arrayOf<Any>(day.start-86400000L,day.start,"Previous"))
+            old.version = 1
+        }
         val upgraded = RecordingDatabase.get(context).writableDatabase
+        val rows = JournalStore.blocks(upgraded)
+        assertEquals(rows.map { it.id },BlockLinks.next(upgraded)!!.pending)
         // Simulate an upgrade before the cutoff independently of the device date.
         upgraded.upgradeDailySummary(due.minusHours(1))
         fun markers() = JournalStore.markedDays(upgraded,day.date.minusDays(1),day.date.plusDays(1),day.zone)
@@ -212,7 +348,7 @@ class JournalTest {
         assertEquals("kg",JournalStore.blocks(db).single { it.kind == "measurement" }.unit)
         assertFalse(amount.copy(value="1e500").validDetails())
         assertFalse(reading.copy(unit="").validDetails())
-        db.execSQL("INSERT INTO block_reference VALUES(?,?)",arrayOf(first,second))
+        db.execSQL("INSERT INTO block_reference(source,target) VALUES(?,?)",arrayOf(first,second))
         assertEquals("Keys",JournalStore.related(db,first,false)[second])
         assertEquals("Lunch",JournalStore.related(db,second,true)[first])
         db.execSQL("DELETE FROM block_reference WHERE source=? AND target=?",arrayOf(first,second))
@@ -320,7 +456,7 @@ class JournalTest {
             .put("kind",if(parent<0) "note" else "todo").put("parent",parent)
             .put("sources",JSONArray().put(row.id)).put("pages",JSONArray().put(page))
         fun parse(second: JSONObject) = JournalAgent.parse(JSONObject().put("blocks",
-            JSONArray().put(draft(-1)).put(second)),rows,JournalStore.pages(db))
+            JSONArray().put(draft(-1)).put(second)),rows,JournalStore.pages(db,includeUnlinked=true))
         assertTrue(runCatching { parse(draft(1)) }.isFailure)
         assertTrue(runCatching { parse(draft(0).put("sources",JSONArray().put("unknown"))) }.isFailure)
         assertEquals("note",parse(draft(0)).last().kind)
@@ -744,6 +880,28 @@ class JournalTest {
         val db=RecordingDatabase.get(context).readableDatabase
         assertEquals(1,JournalStore.blocks(db).size)
         assertTrue(JournalStore.messages(db).isEmpty())
+    }
+
+    @Test fun followAutomaticReferenceAndBacklinkInCompose() {
+        val current = runBlocking {
+            val db = RecordingDatabase.get(context).writableDatabase
+            val first = JournalStore.saveBlock(context,null,1000,EntryDraft("Discuss prototype","Original discussion"),null)
+            val last = JournalStore.saveBlock(context,null,86401000,EntryDraft("Approve prototype","Final decision"),null)
+            BlockLinks.commit(context,BlockLinks.next(db)!!,setOf(BlockLink(last,first)))
+            last
+        }
+        val model = JournalChatModel()
+        ui.setContent {
+            CompositionLocalProvider(LocalContext provides context) {
+                AdmhTheme { JournalApp(false,false,current,{}, {},model) }
+            }
+        }
+        waitFor(appText(R.string.j_refs))
+        ui.onNodeWithText("Discuss prototype").performClick()
+        waitFor("Original discussion")
+        waitFor(appText(R.string.j_backlinks))
+        ui.onNodeWithText("Approve prototype").performClick()
+        waitFor("Final decision")
     }
 
     @Test fun readAndSearchInCompose() {

@@ -34,6 +34,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     private var showSpeech by mutableStateOf(false)
     override fun onResume() {
         super.onResume()
+        com.locusable.admh.location.LocationPreference.refresh()
         val storageAvailable = com.locusable.admh.data.AppStorage.available()
         if (!storageAvailable) {
             if (!awaitingStorage) recreate()

@@ -8,6 +8,8 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
+import java.time.temporal.TemporalAdjusters
+import java.time.temporal.WeekFields
 import java.util.Locale
 
 private fun datePattern(locale: Locale, zh: String, other: String) = if (locale.language == "zh") zh else other
@@ -31,12 +33,18 @@ internal fun formatDayTime(at: Long, dot: Boolean = false, zone: ZoneId = ZoneId
     return Instant.ofEpochMilli(at).atZone(zone).format(formatter(pattern, locale))
 }
 
-internal fun formatDateHeading(date: LocalDate, expanded: Boolean): String {
-    val locale = AppLanguage.locale()
-    val month = YearMonth.from(date)
-    val pattern = if (expanded) datePattern(locale, "yyyy年M月", "MMM yyyy")
-        else datePattern(locale, "M月d日", "MMM d")
-    return if (expanded) month.format(formatter(pattern, locale)) else date.format(formatter(pattern, locale))
+internal fun formatSelectedDay(date: LocalDate, today: LocalDate, locale: Locale = AppLanguage.locale()): String {
+    val pattern = if (date.year == today.year) datePattern(locale, "M月d日", "MMM d")
+        else datePattern(locale, "yyyy年M月d日", "MMM d, yyyy")
+    return date.format(formatter(pattern, locale))
+}
+
+internal fun formatCalendarMonth(month: YearMonth, locale: Locale = AppLanguage.locale()): String =
+    month.format(formatter(datePattern(locale, "yyyy年M月", "MMM yyyy"), locale))
+
+internal fun calendarGridStart(month: YearMonth, locale: Locale): LocalDate {
+    val first = if (locale.language == "zh") DayOfWeek.MONDAY else WeekFields.of(locale).firstDayOfWeek
+    return month.atDay(1).with(TemporalAdjusters.previousOrSame(first))
 }
 
 internal fun formatSummaryDate(date: LocalDate): String {

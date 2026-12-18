@@ -4,6 +4,8 @@ import com.locusable.admh.tools.ToolCall
 import org.json.JSONArray
 import org.json.JSONObject
 
+private val pinnedTools = setOf("skill", "plan_tasks")
+
 private fun canonical(value: Any?): String = when (value) {
     is JSONObject -> value.keys().asSequence().sorted().joinToString(",", "{", "}") {
         JSONObject.quote(it) + ":" + canonical(value.get(it))
@@ -34,9 +36,9 @@ internal class TaskReceipts {
         for (i in 0 until turn.length()) {
             val id = turn.getJSONObject(i).optString("call_id")
             val receipt = receipts[id] ?: continue
-            val skill = receipt.call.name == "skill"
+            val keep = receipt.call.name in pinnedTools
             val text = receipt.output.toString()
-            val limit = if (skill) text.length else 1200
+            val limit = if (keep) text.length else 1200
             compacted[id] = JSONObject().put("call_id", id).put("tool", receipt.call.name)
                 .put("data", text.take(limit)).put("truncated", text.length > limit)
         }
@@ -44,7 +46,7 @@ internal class TaskReceipts {
 
     fun appendTo(input: JSONArray) {
         if (compacted.isEmpty()) return
-        val retained = compacted.values.partition { it.optString("tool") == "skill" }
+        val retained = compacted.values.partition { it.optString("tool") in pinnedTools }
         val evidence = retained.first + retained.second.takeLast(5)
         input.put(JSONObject().put("role","user").put("content",
             JSONObject().put("earlier_tool_results", JSONArray(evidence)).toString()))

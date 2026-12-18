@@ -13,7 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal fun evidenceTools(
-    context: Context, sources: Set<String>, blocks: Map<String, JournalBlock> = emptyMap(),
+    context: Context, sources: Set<String>, blocks: Map<String, JournalBlock>? = null,
     cutoff: Long = Long.MAX_VALUE,
 ): Map<String, ToolDefinition<JSONObject>> {
     val zone = ZoneId.systemDefault()
@@ -37,13 +37,13 @@ internal fun evidenceTools(
                 JSONObject().put("resolved", resolveJournalTime(base,"",number("days"),args.optString("clock"),number("minutes")))
             })
             if (cutoff != Long.MAX_VALUE) put("read_source_context", ToolDefinition(JsonSchema.obj("id" to id()),
-                "查看同次录音邻近发言。上下文仅供消歧，不作为本批新增来源。") { args ->
+                "查看同次录音邻近发言，帮助理解指代。不要把上下文片段填入本批 sources。") { args ->
                 val center = source(args.getString("id"))
                 val rows = SessionStore.read(context) { MemoryStore.neighbors(it,center,cutoff) }
                 JSONObject().put("context", JSONArray(rows.map { it.json(false) }))
             })
         }
-        if (blocks.isNotEmpty()) put("read_journal", ToolDefinition(JsonSchema.obj("id" to id()),
+        if (blocks != null) put("read_journal", ToolDefinition(JsonSchema.obj("id" to id()),
             "按当前任务提供的日记 ID 回看完整内容、关联页面和来源。") { args ->
             val block = requireNotNull(blocks[args.getString("id")]) { "只能查询当前材料中的记录" }
             JSONObject().put("title",block.title).put("body",block.body).put("pages",JSONArray(block.pages))

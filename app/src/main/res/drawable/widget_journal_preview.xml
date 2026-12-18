@@ -11,9 +11,13 @@
             android:pathData="M2 6h4 M2 10h4 M2 14h4 M2 18h4 M6,2h12q2,0 2,2v16q0,2 -2,2h-12q-2,0 -2,-2v-16q0,-2 2,-2z M9.5 8h5 M9.5 12H16 M9.5 16H14"/>
     </group>
     <path android:strokeColor="@color/widget_foreground" android:strokeWidth="9" android:strokeLineCap="round"
-        android:pathData="M65 28h36 M68 74h94 M68 118h130" />
+        android:pathData="M65 28h36 M68 74h94" />
     <path android:strokeColor="@color/widget_secondary" android:strokeWidth="6" android:strokeLineCap="round"
-        android:pathData="M165 28h54" />
+        android:pathData="M165 28h54 M21 118h24" />
+    <path android:fillColor="@color/widget_secondary"
+        android:pathData="M68 118a2 2 0 1 1 4 0a2 2 0 1 1 -4 0" />
+    <path android:strokeColor="@color/widget_secondary" android:strokeWidth="7" android:strokeLineCap="round"
+        android:pathData="M82 118h105" />
     <path android:strokeColor="@color/widget_accent" android:strokeWidth="6" android:strokeLineCap="round"
-        android:pathData="M21 74h24 M21 118h24" />
+        android:pathData="M21 74h24" />
 </vector>

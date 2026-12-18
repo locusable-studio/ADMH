@@ -2,10 +2,12 @@
     android:id="@+id/widget_item"
     style="@style/WidgetJournalEntry">
 
-    <TextView
-        android:id="@+id/widget_item_date"
-        style="@style/WidgetJournalTime" />
-    <TextView
-        android:id="@+id/widget_item_title"
-        style="@style/WidgetJournalTitle" />
+    <LinearLayout style="@style/WidgetJournalLine">
+        <TextView
+            android:id="@+id/widget_item_date"
+            style="@style/WidgetJournalTime" />
+        <TextView
+            android:id="@+id/widget_item_title"
+            style="@style/WidgetJournalTitle" />
+    </LinearLayout>
 </LinearLayout>

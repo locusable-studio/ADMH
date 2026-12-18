@@ -1,4 +1,4 @@
 <resources>
     <string name="battery_optimization_permission">允许后台运行</string>
-    <string name="battery_optimization_description">不限制电池使用</string>
+    <string name="battery_optimization_description">解除电池限制，让录音在锁屏后继续。</string>
 </resources>

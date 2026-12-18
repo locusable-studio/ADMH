@@ -132,8 +132,8 @@ private fun VocabularyTerms(highlight: Boolean) {
     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AppSupportingText(appText(hint), Modifier.weight(1f))
-                AppSupportingText("${words.size} / ${CustomVocabulary.MAX_TERMS}")
+                AppSupportingText(appText(hint), Modifier.weight(1f).alignByBaseline())
+                AppSupportingText("${words.size} / ${CustomVocabulary.MAX_TERMS}", Modifier.alignByBaseline())
             }
         }
         if (words.isNotEmpty() && visible.isEmpty()) item {

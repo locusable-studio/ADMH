@@ -207,10 +207,7 @@ internal object JournalOrganization {
                 invalidateSummary(at)
             }
             for (id in rootIds.drop(ids.size)) {
-                execSQL("INSERT OR IGNORE INTO block_reference SELECT ?,target FROM block_reference WHERE source=? AND target!=?",
-                    arrayOf(ids.first(),id,ids.first()))
-                execSQL("INSERT OR IGNORE INTO block_reference SELECT source,? FROM block_reference WHERE target=? AND source!=?",
-                    arrayOf(ids.first(),id,ids.first()))
+                moveBlockReferences(id,ids.first())
                 delete("block","id=?",arrayOf(id))
             }
         }
