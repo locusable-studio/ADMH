@@ -22,6 +22,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters) : Corou
             }
         } finally {
             WorkQueue.enqueue<JournalReviewWorker>(context,"journal-review",ExistingWorkPolicy.APPEND_OR_REPLACE,network=true)
+            BlockLinkWorker.enqueue(context)
             WorkQueue.enqueue<JournalSummaryWorker>(context,"journal-daily",ExistingWorkPolicy.KEEP,network=true)
         }
     }
@@ -85,15 +86,17 @@ class JournalReviewWorker(context: Context, params: WorkerParameters) : Coroutin
 class JournalSummaryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context,params) {
     override suspend fun doWork(): Result {
         val context = applicationContext
+        var from = inputData.getLong("summary_from", Long.MIN_VALUE)
         return runMemoryAgentWork(context,"JournalSummary", {
-            WorkQueue.enqueue<JournalSummaryWorker>(context,"journal-daily",ExistingWorkPolicy.APPEND_OR_REPLACE,network=true)
+            WorkQueue.enqueue<JournalSummaryWorker>(context,"journal-daily",ExistingWorkPolicy.APPEND_OR_REPLACE,
+                data = workDataOf("summary_from" to from), network = true)
         }) { _, check ->
             val now = ZonedDateTime.now()
             val boundary = MemoryDay(now.toLocalDate(), now.zone).summaryTime
             val due = if (now < boundary) boundary.minusDays(1) else boundary
             val cutoff = AmbientChunk.transcriptionCutoff(context, System.currentTimeMillis())
             if (cutoff < due.toInstant().toEpochMilli()) return@runMemoryAgentWork true
-            drainMemoryBatches { JournalAgent.finishDay(context,check,now) }
+            JournalAgent.finishDueDays(context, check, now, from, resumeAt = { from = it })
         }
     }
 }

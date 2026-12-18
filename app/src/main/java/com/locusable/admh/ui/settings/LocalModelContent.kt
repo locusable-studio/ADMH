@@ -33,7 +33,7 @@ internal fun LocalModelContent(
         else -> R.string.download_model
     }
     val supporting = MaterialTheme.typography.bodySmall
-    val detailsHeight = with(LocalDensity.current) { supporting.lineHeight.toDp() * 2 + 2.dp }
+    val detailsHeight = with(LocalDensity.current) { maxOf(48.dp, supporting.lineHeight.toDp() * 2 + 2.dp) }
     var showError by remember(error) { mutableStateOf(false) }
     if (showError && error != null) {
         AppDialog(appText(R.string.j_model_error), { showError = false },
@@ -83,7 +83,7 @@ internal fun LocalModelContent(
     }
     @Composable
     fun ModelAction(modifier: Modifier) {
-        Box(modifier.height(detailsHeight.coerceAtLeast(48.dp)), contentAlignment = Alignment.Center) {
+        Box(modifier.height(detailsHeight), contentAlignment = Alignment.Center) {
             when {
                 ready -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp), tint = colors.primary)

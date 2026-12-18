@@ -31,6 +31,7 @@ internal fun CaptureOptions() {
     OptionSwitch(appText(R.string.j_retain),appText(R.string.j_retain_hint),value.retainAudio) {
         AssistantPreferences.save(context,value.copy(retainAudio=it))
     }
+    RecordingLocationSetting()
 }
 
 @Composable

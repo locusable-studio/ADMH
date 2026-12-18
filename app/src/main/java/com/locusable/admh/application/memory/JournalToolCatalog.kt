@@ -39,6 +39,7 @@ internal class JournalToolCatalog(
             "memory_overview" to "统计日记、原文和最近转写时间",
             "read_daily_summaries" to "读取全天总结",
             "read_source_context" to "读取原文前后文",
+            "search_recording_places" to "按录音附近的城市、区县、街道或场所查日记",
             "recall_conversation" to "检索历史对话",
             "semantic_journal" to "语义检索日记",
             "semantic_pages" to "语义检索页面",

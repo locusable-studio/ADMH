@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.work.ExistingWorkPolicy
 import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.ai.ResponseUsage
+import com.locusable.admh.application.memory.BlockLinkWorker
 import com.locusable.admh.application.memory.MemoryProcessingWorker
 import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.capture.MemoryVectorWorker
@@ -84,6 +85,11 @@ class AdmhApplication : Application() {
         scope.launch {
             MemoryStore.changes.filter { it > 0 }.debounce(45_000).collect {
                 if (AiSettings.ready(this@AdmhApplication)) MemoryProcessingWorker.recover(this@AdmhApplication)
+            }
+        }
+        scope.launch {
+            com.locusable.admh.data.memory.JournalVectors.changes.filter { it > 0 }.debounce(1500).collect {
+                if (AiSettings.ready(this@AdmhApplication)) BlockLinkWorker.enqueue(this@AdmhApplication)
             }
         }
         scope.launch {

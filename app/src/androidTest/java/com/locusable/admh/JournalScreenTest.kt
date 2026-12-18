@@ -19,6 +19,8 @@ import com.locusable.admh.ui.settings.SettingsLabel
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -40,8 +42,15 @@ import com.locusable.admh.ui.memory.JournalApp
 import com.locusable.admh.ui.memory.JournalChatModel
 import com.locusable.admh.ui.memory.JournalItem
 import com.locusable.admh.ui.memory.JournalRow
+import com.locusable.admh.ui.memory.JournalHeader
+import com.locusable.admh.ui.memory.MemoryDaySelector
+import com.locusable.admh.ui.memory.formatCalendarMonth
+import com.locusable.admh.ui.memory.formatSelectedDay
+import com.locusable.admh.ui.memory.PageRow
+import com.locusable.admh.ui.memory.TranscriptEntities
 import com.locusable.admh.ui.memory.TranscriptRow
 import com.locusable.admh.ui.theme.AdmhTheme
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import java.io.File
@@ -52,10 +61,16 @@ class JournalScreenTest {
     private val app=ApplicationProvider.getApplicationContext<Context>()
     private val folder=Files.createTempDirectory(app.cacheDir.toPath(),"journal-ui").toFile()
     private val permissionPrefs = "test-actions-" + folder.name
+    private val locationPrefs = "test-location-" + folder.name
     private fun wrappedContext(base: Context) = object : ContextWrapper(base) {
         override fun getFilesDir() = folder
+        override fun getNoBackupFilesDir() = File(folder, "private").apply { mkdirs() }
         override fun getSharedPreferences(name: String, mode: Int) =
-            super.getSharedPreferences(if (name == "journal-actions") permissionPrefs else name, mode)
+            super.getSharedPreferences(when (name) {
+                "journal-actions" -> permissionPrefs
+                "recording-location" -> locationPrefs
+                else -> name
+            }, mode)
     }
     private val context = wrappedContext(app)
     private val model=JournalChatModel()
@@ -63,17 +78,18 @@ class JournalScreenTest {
     @After fun close() {
         RecordingDatabase.get(context).close()
         app.deleteSharedPreferences(permissionPrefs)
+        app.deleteSharedPreferences(locationPrefs)
         folder.deleteRecursively()
     }
 
-    private fun start(settings:Boolean=false, capture:(Boolean)->Unit={}) {
+    private fun start(settings:Boolean=false, initialId:String?=null, capture:(Boolean)->Unit={}) {
         ui.setContent {
             val activity=LocalContext.current
             val wrapped=androidx.compose.runtime.remember(activity) {
                 wrappedContext(activity)
             }
             CompositionLocalProvider(LocalContext provides wrapped) {
-                AdmhTheme { JournalApp(settings,false,null,capture, {},model) }
+                AdmhTheme { JournalApp(settings,false,initialId,capture, {},model) }
             }
         }
     }
@@ -105,6 +121,54 @@ class JournalScreenTest {
         }
         row.assertTextContains("周会 确认排期").performClick()
         ui.runOnIdle { Assert.assertEquals(2, opened) }
+    }
+
+    private fun textLayout(node: SemanticsNodeInteraction): androidx.compose.ui.text.TextLayoutResult {
+        val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        node.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(results) }
+        return results.single()
+    }
+
+    @Test fun narrowHeaderPreservesTitleAndActionsWhenTextIsEnlarged() {
+        ui.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.25f)) {
+                AdmhTheme {
+                    Box(Modifier.width(292.dp)) { JournalHeader(R.string.j_raw, {}, {}) }
+                }
+            }
+        }
+        val title = textLayout(ui.onNodeWithText(appText(R.string.j_raw), useUnmergedTree = true))
+        Assert.assertEquals(1, title.lineCount)
+        Assert.assertFalse(title.hasVisualOverflow)
+        ui.onNodeWithContentDescription(appText(R.string.j_search)).assertIsDisplayed().assertHasClickAction()
+        ui.onNodeWithContentDescription(appText(R.string.settings)).assertIsDisplayed().assertHasClickAction()
+    }
+
+    @Test fun longPageNameKeepsItsWidthAndMovesTheCountToTheNextLine() {
+        val name = "ADMH 会议纪要".repeat(5)
+        ui.setContent {
+            AdmhTheme { Box(Modifier.width(240.dp)) { PageRow(name, 12, "") {} } }
+        }
+        val title = ui.onNodeWithText(name, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val count = ui.onNodeWithText(context.resources.getQuantityString(R.plurals.j_count, 12, 12),
+            useUnmergedTree = true).getUnclippedBoundsInRoot()
+        Assert.assertTrue(count.top >= title.bottom)
+        Assert.assertTrue(title.right - title.left > 200.dp)
+    }
+
+    @Test fun journalTimeAndTopicCountShareATextBaseline() {
+        val block = JournalBlock("meeting", 1000L, "note", "项目周会", "", null, emptySet(), false, 0)
+        ui.setContent {
+            AdmhTheme {
+                JournalRow(JournalItem(block, children = 12), emptyMap(), {}, collapsed = false, onToggle = {})
+            }
+        }
+        fun baseline(node: SemanticsNodeInteraction): Float {
+            return node.fetchSemanticsNode().positionInRoot.y + textLayout(node).firstBaseline
+        }
+        val time = ui.onNodeWithText(com.locusable.admh.ui.memory.formatClock(block.at), useUnmergedTree = true)
+        val topics = ui.onNodeWithText("·  ", substring = true, useUnmergedTree = true)
+        Assert.assertEquals(baseline(time), baseline(topics), 1f)
     }
 
     @Test fun onlyJournalArrowTogglesWhileTitleAndBodyOpenDetails() {
@@ -174,6 +238,68 @@ class JournalScreenTest {
         }
     }
 
+    @Test fun referencesAtTheSameInstantHaveNoEarlierOrLaterLabel() {
+        val db = RecordingDatabase.get(context).writableDatabase
+        val at = System.currentTimeMillis()
+        val current = JournalStore.put(db, null, at, EntryDraft("项目周会"), null)
+        val other = JournalStore.put(db, null, at, EntryDraft("确认发布日期"), null)
+        db.execSQL("INSERT INTO block_reference(source,target) VALUES(?,?)", arrayOf(other,current))
+        start(initialId = current)
+        waitFor(appText(R.string.j_concurrent)).assertIsDisplayed()
+        ui.onNodeWithText(appText(R.string.j_refs)).assertDoesNotExist()
+        ui.onNodeWithText(appText(R.string.j_backlinks)).assertDoesNotExist()
+        waitFor("确认发布日期").assertHasClickAction().performClick()
+        waitFor("项目周会").assertHasClickAction()
+        waitFor(appText(R.string.j_concurrent)).assertIsDisplayed()
+    }
+
+    @Test fun linkedEntriesShowDatesAndTimesInChronologicalOrder() {
+        val today = java.time.LocalDate.now()
+        fun date(day: Int) = java.time.LocalDate.of(today.year,12,day)
+        val discussion = "讨论把日记设为首页"
+        val trial = "试用日记首页原型"
+        val decision = "确定日记为默认首页"
+        val change = "完成首页切换和日期导航"
+        val release = "日记首页随新版上线"
+        val current = runBlocking {
+            val project = fixturePage(context,"ADMH","全天记忆助手")
+            suspend fun entry(day: Int, time: String, title: String, body: String = ""): String {
+                val at = date(day).atTime(java.time.LocalTime.parse(time)).atZone(java.time.ZoneId.systemDefault())
+                    .toInstant().toEpochMilli()
+                val sources = if (body.isEmpty()) emptySet() else {
+                    val row = MemorySegment("sample-$day","demo",at,at+8000,body)
+                    MemoryStore.save(context,row)
+                    setOf(row.id)
+                }
+                return JournalStore.saveBlock(context,null,at,EntryDraft(title,body,pages=setOf(project),sources=sources),null)
+            }
+            val a = entry(14,"10:15",discussion,"林檎提议打开应用就能看到今天发生的事。先试一版原型，再决定是否调整首页。")
+            val b = entry(15,"15:40",trial)
+            val c = entry(16,"14:30",decision,"团队决定打开 ADMH 时直接展示当天日记。顶部可以切换日期，原文、页面和对话保留在底部导航。")
+            val d = entry(17,"17:05",change)
+            val e = entry(18,"09:20",release,"新版已发布，打开应用就能看到当天的日记。旧版用户升级后也会进入新首页。")
+            val db = RecordingDatabase.get(context).writableDatabase
+            BlockLinks.commit(context,BlockLinks.next(db)!!,setOf(BlockLink(e,c),BlockLink(c,b),BlockLink(d,c),BlockLink(c,a)))
+            c
+        }
+        start(initialId=current)
+        fun checkRow(title: String, day: Int, time: String) = waitFor(title).assertHasClickAction()
+            .assertTextContains(formatSelectedDay(date(day),today)).assertTextContains(time).getUnclippedBoundsInRoot().top
+        val earlier = waitFor(appText(R.string.j_refs)).getUnclippedBoundsInRoot().top
+        val later = waitFor(appText(R.string.j_backlinks)).getUnclippedBoundsInRoot().top
+        val positions = listOf(earlier,checkRow(discussion,14,"10:15"),checkRow(trial,15,"15:40"),
+            later,checkRow(change,17,"17:05"),checkRow(release,18,"09:20"))
+        Assert.assertTrue(positions.zipWithNext().all { (a,b) -> a < b })
+        snap("decision")
+        waitFor(discussion).performClick()
+        waitFor(appText(R.string.j_backlinks)).assertIsDisplayed()
+        snap("earlier")
+        waitFor(decision).performClick()
+        waitFor(release).performClick()
+        waitFor(appText(R.string.j_refs)).assertIsDisplayed()
+        snap("later")
+    }
+
     @Test fun detailShowsNestedTopicsAndFoldsOnlyTheSelectedBranch() {
         captureScreens = false
         val now = System.currentTimeMillis()
@@ -217,6 +343,7 @@ class JournalScreenTest {
             state.value = original.copy(phase = com.locusable.admh.capture.CapturePhase.Recording)
             start { error("Opening details must not change recording") }
             waitFor(appText(R.string.j_recording)).assertIsDisplayed()
+            snap("journal-recording")
             waitFor(title).performClick()
             waitFor(appText(R.string.j_detail)).assertIsDisplayed()
             ui.onNodeWithText(appText(R.string.j_recording)).assertDoesNotExist()
@@ -337,12 +464,35 @@ class JournalScreenTest {
         }
     }
 
+    private fun assertPermissionGroups() {
+        val required = listOf(R.string.microphone, R.string.storage_access_title, R.string.battery_optimization_permission)
+        val optional = listOf(R.string.notification_permission, R.string.location_permission)
+        ui.onAllNodes(isToggleable()).assertCountEquals(required.size + optional.size)
+        val sequence = listOf(R.string.j_required) + required + R.string.permission_optional + optional
+        val bounds = sequence.map { label ->
+            val node = ui.onNodeWithText(appText(label))
+            if (label in required || label in optional) node.assert(isToggleable()).assertHasClickAction()
+            else node.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+            node.getUnclippedBoundsInRoot()
+        }
+        bounds.zipWithNext().forEach { (first, second) -> Assert.assertTrue(first.bottom <= second.top) }
+        Assert.assertEquals(bounds.first().left, bounds[required.size + 1].left)
+        ui.onNodeWithText(appText(R.string.j_record_location)).assertDoesNotExist()
+        ui.onNodeWithText(appText(R.string.j_clear_places)).assertDoesNotExist()
+    }
+
     @Test fun setupScreens() {
         val page=androidx.compose.runtime.mutableIntStateOf(0)
         var done=false
-        ui.setContent { AdmhTheme {
-            com.locusable.admh.ui.settings.SetupPage(page.intValue,true,{ page.intValue=it }) { done=true }
-        } }
+        ui.setContent {
+            val activity = LocalContext.current
+            val wrapped = androidx.compose.runtime.remember(activity) { wrappedContext(activity) }
+            CompositionLocalProvider(LocalContext provides wrapped) {
+                AdmhTheme {
+                    com.locusable.admh.ui.settings.SetupPage(page.intValue,true,{ page.intValue=it }) { done=true }
+                }
+            }
+        }
         ui.onNodeWithContentDescription(appText(R.string.back)).assertDoesNotExist()
         snap("welcome")
         val button = ui.onNodeWithText(appText(R.string.j_start)).getUnclippedBoundsInRoot()
@@ -352,6 +502,8 @@ class JournalScreenTest {
         back()
         waitFor(appText(R.string.j_start)).performClick()
         waitFor(appText(R.string.notification_permission))
+        assertPermissionGroups()
+        ui.onNodeWithText(appText(R.string.next)).assertIsEnabled()
         snap("setup-permissions")
         tap(R.string.next)
         waitFor("SenseVoice Small")
@@ -368,6 +520,39 @@ class JournalScreenTest {
     private fun proposeEdit(title: String) {
         model.target = JournalBlock("existing", 1000, "note", "原记录", "", null, emptySet(), false, 0)
         model.proposal = title
+    }
+
+    @Test fun chatPreviewsTitleAndBodyEditsSeparately() {
+        val id = runBlocking {
+            JournalStore.message(context,true,"把周会标题里的「飞书文档」改成「飞书表格」，正文的「小林」改成「小琳」。")
+            JournalStore.message(context,false,"找到这条周会记录，两处修改如下。")
+            JournalStore.saveBlock(context,null,1000,EntryDraft("周会 · 飞书文档排期","小林周三确认排期。"),null)
+        }
+        fun current() = JournalStore.blocks(RecordingDatabase.get(context).readableDatabase,id=id).single()
+        val original = current()
+        val edits = listOf(JournalChange.replace(original,listOf(
+            JournalReplacement("title","飞书文档","飞书表格"),
+            JournalReplacement("body","小林","小琳"))))
+        start()
+        tap(R.string.j_chat)
+        waitFor("找到这条周会记录，两处修改如下。")
+        ui.runOnIdle { model.edits = edits }
+        waitFor(appText(R.string.j_replace_title)).assertIsDisplayed()
+        waitFor("飞书文档 → 飞书表格").assertIsDisplayed()
+        waitFor(appText(R.string.j_replace_body)).assertIsDisplayed()
+        waitFor("小林 → 小琳").assertIsDisplayed()
+        snap("journal-text-edit")
+        tap(R.string.cancel)
+        ui.waitForIdle()
+        Assert.assertEquals(original,current())
+        ui.runOnIdle {
+            model.edits = edits
+            model.save(context)
+        }
+        ui.waitUntil(5000) { !model.busy }
+        Assert.assertNull(model.error)
+        Assert.assertEquals("周会 · 飞书表格排期",current().title)
+        Assert.assertEquals("小琳周三确认排期。",current().body)
     }
 
     @Test fun swipeDownDismissesConfirmationWithoutSaving() {
@@ -422,6 +607,137 @@ class JournalScreenTest {
         ui.onNode(hasSetTextAction()).assertIsEnabled()
     }
 
+    @Test fun allTasksShowContextUndoAndNavigateToOnlyTheirOwnEvidenceAndDay() {
+        val today = java.time.LocalDate.now()
+        val zone = java.time.ZoneId.systemDefault()
+        fun at(h: Int, m: Int, ago: Long = 0) =
+            today.minusDays(ago).atTime(h, m).atZone(zone).toInstant().toEpochMilli()
+        val title = "把新版日记原型发给林澈"
+        val poster = "去印刷店取海报"
+        val original = "明天下班去印刷店取一下海报，记得带取件码。"
+        val rawTime = at(15, 20, 1)
+        runBlocking {
+            MemoryStore.saveSegments(context, listOf(
+                MemorySegment("poster", "studio", rawTime, rawTime + 1000, original),
+                MemorySegment("hike", "trip", at(10, 15), at(10, 16), "周日徒步，先问游客中心。"),
+                MemorySegment("other", "studio", rawTime - 3000, rawTime - 1000, "选了蓝色的海报。")))
+            JournalStore.write(context) {
+                fun event(at: Long, name: String, body: String, sources: Set<String> = emptySet()) =
+                    JournalStore.put(this, null, at, EntryDraft(name, body, sources = sources), null)
+                fun todo(at: Long, title: String, parent: String? = null, body: String = "", sources: Set<String> = emptySet()) =
+                    JournalStore.put(this, null, at, EntryDraft(title, body, "todo", sources = sources), parent)
+                val meeting = event(at(16, 10), "ADMH 首页评审", "和林澈确认了日记首页的布局，先试用一周。")
+                todo(at(16, 15), title, meeting)
+                val film = event(at(12, 0), "周六的放映会", "场地已经订好，周六下午三点进场布置。")
+                todo(at(12, 10), "带投影仪和转接头", film)
+                todo(at(10, 15), "确认北门步道是否开放", sources = setOf("hike"))
+                val recording = event(at(17, 0, 1), "录音稳定性测试", "在两台手机上测试。")
+                todo(at(17, 8, 1), "复现锁屏后录音中断的问题", recording)
+                val print = event(rawTime - 3000, "放映会海报定稿", "海报已送印。", setOf("other"))
+                todo(rawTime, poster, print, sources = setOf("poster"))
+                todo(at(9, 0, 2), "向客服要新套餐报价", body = "对比两档套餐的月费。")
+                val done = todo(at(8, 0, 2), "预约会议室")
+                execSQL("UPDATE block SET done=1 WHERE id=?", arrayOf(done))
+            }
+        }
+        start()
+        val all = hasText(appText(R.string.j_all_tasks)) and hasText("6")
+        ui.waitUntil(6000) { ui.onAllNodes(all).fetchSemanticsNodes().isNotEmpty() }
+        snap("tasks-journal")
+        ui.onNode(all).performClick()
+        waitFor(appText(R.string.j_task_open) + "  6").assertIsSelected()
+        waitFor(title).assertTextContains("ADMH 首页评审")
+        waitFor("10:15 · 周日徒步，先问游客中心。").assertIsDisplayed()
+        waitFor(appText(R.string.j_task_yesterday, formatSelectedDay(today.minusDays(1), today))).assertIsDisplayed()
+        ui.onNodeWithText("预约会议室").assertDoesNotExist()
+        snap("tasks-open")
+        fun mark() = ui.onNodeWithContentDescription(appText(R.string.j_task_mark, title)).performClick()
+        mark()
+        waitFor(appText(R.string.j_task_open) + "  5")
+        ui.onNodeWithText(title).assertDoesNotExist()
+        tap(R.string.j_task_undo)
+        waitFor(title).assertIsDisplayed()
+        mark()
+        waitFor(appText(R.string.j_completed) + "  2").performClick()
+        waitFor("预约会议室")
+        ui.onNodeWithContentDescription(appText(R.string.j_task_reopen, title)).performClick()
+        waitFor(appText(R.string.j_task_open) + "  6").performClick()
+        waitFor(title)
+        icon(R.string.j_task_search)
+        val search = ui.onNode(hasSetTextAction())
+        search.performTextInput("游客中心")
+        waitFor(appText(R.string.j_task_open) + "  1")
+        waitFor("确认北门步道是否开放")
+        search.performTextReplacement("无匹配的待办")
+        waitFor(appText(R.string.no_results))
+        tap(R.string.j_close_search)
+        waitFor(title)
+        search.performTextInput("放映会")
+        search.performImeAction()
+        waitFor(appText(R.string.j_task_open) + "  2")
+        ui.onNodeWithText(title).assertDoesNotExist()
+        waitFor("带投影仪和转接头")
+        waitFor(poster).assertTextContains("放映会海报定稿").performClick()
+        waitFor(appText(R.string.j_detail))
+        waitFor(appText(R.string.j_task_day))
+        snap("tasks-detail")
+        tap(R.string.j_raw)
+        waitFor(original).assertIsDisplayed()
+        ui.onNodeWithText("选了蓝色的海报。").assertDoesNotExist()
+        back()
+        waitFor(appText(R.string.j_task_day))
+        back()
+        waitFor(appText(R.string.j_task_open) + "  2")
+        waitFor(poster).performClick()
+        tap(R.string.j_task_day)
+        waitFor(formatSelectedDay(today.minusDays(1), today)).assertIsDisplayed()
+        waitFor(poster).assertIsDisplayed()
+        ui.onNode(all).assertIsDisplayed()
+        ui.onAllNodesWithContentDescription(appText(R.string.j_todo)).onFirst().performClick()
+        ui.waitUntil(6000) {
+            ui.onAllNodes(hasText(appText(R.string.j_all_tasks)) and hasText("5")).fetchSemanticsNodes().isNotEmpty()
+        }
+        tap(R.string.j_all_tasks)
+        waitFor(appText(R.string.j_task_open) + "  5")
+        ui.onNodeWithText("复现锁屏后录音中断的问题").assertDoesNotExist()
+    }
+
+    @Test fun allTasksPaginateAndLocateAChildOfACollapsedEvent() {
+        val time = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val last = "最早的待办"
+        runBlocking {
+            JournalStore.write(context) {
+                val parent = JournalStore.put(this, null, time, EntryDraft("项目讨论"), null)
+                JournalStore.put(this, null, time + 1, EntryDraft(last, kind = "todo"), parent)
+                repeat(85) {
+                    JournalStore.put(this, null, time + 1000 + it, EntryDraft("任务 $it", kind = "todo"), null)
+                }
+            }
+        }
+        start()
+        waitFor("任务 84")
+        val list = ui.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(86)
+        waitFor(last)
+        icon(R.string.j_open)
+        ui.onNodeWithText(last).assertDoesNotExist()
+        list.performScrollToIndex(0)
+        tap(R.string.j_all_tasks)
+        waitFor("任务 84")
+        list.performScrollToIndex(80)
+        waitFor("任务 5")
+        list.performScrollToNode(hasText(last))
+        waitFor(last).performClick()
+        tap(R.string.j_task_day)
+        waitFor(appText(R.string.j_all_tasks))
+        waitFor(last).assertIsDisplayed()
+        tap(R.string.j_all_tasks)
+        waitFor("任务 84").performClick()
+        tap(R.string.j_task_day)
+        waitFor(appText(R.string.j_all_tasks))
+        waitFor("任务 84").assertIsDisplayed()
+    }
+
     @Test fun prototypeWalkthrough() {
         val today=java.time.LocalDate.now()
         val zone=java.time.ZoneId.systemDefault()
@@ -452,7 +768,8 @@ class JournalScreenTest {
                 at(20,10) to "称了一下，六十五点二公斤。",
             ).mapIndexed { index,(time,text) -> MemorySegment("s$index","demo",time,time+4000,text,
                 if(index==1) com.locusable.admh.speaker.SpeakerMatch(status="other")
-                else com.locusable.admh.speaker.SpeakerMatch(self,"matched",1f,true)) }
+                else com.locusable.admh.speaker.SpeakerMatch(self,"matched",1f,true),
+                speakerIsSelf = index != 1) }
             MemoryStore.saveSegments(context,rows)
             JournalStore.commit(context,rows,listOf(
                 EntryDraft(meeting,notes,pages=setOf(project,person,logseq),sources=setOf("s0","s1")),
@@ -472,6 +789,7 @@ class JournalScreenTest {
         start()
         waitFor(summary)
         waitFor("定下日记首页的布局")
+        waitFor(appText(R.string.j_all_tasks)).assertTextContains("1")
         ui.onNodeWithText("标题：", substring = true).assertDoesNotExist()
         ui.onNodeWithText("首页设计").assertDoesNotExist()
         waitFor(weight)
@@ -492,10 +810,11 @@ class JournalScreenTest {
         waitFor(task)
         list.performScrollToIndex(0)
         icon(R.string.j_date)
-        ui.onNode(isPopup()).assertDoesNotExist()
-        snap("calendar")
+        ui.onNode(isPopup()).assertIsDisplayed()
+        snap("calendar", true)
         icon(R.string.j_prev)
-        icon(R.string.j_date)
+        androidx.test.espresso.Espresso.pressBack()
+        ui.onNode(isPopup()).assertDoesNotExist()
         waitFor(summary).performClick()
         waitFor(appText(R.string.j_related))
         waitFor("首页设计")
@@ -552,48 +871,126 @@ class JournalScreenTest {
         waitFor("ADMH 首页为什么改成日记？")
     }
 
+    @Test fun calendarCanReachLastWeekWithLimitedSpaceBelowAnchor() {
+        val last = java.time.LocalDate.of(2026, 3, 31)
+        val format = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL)
+            .withLocale(AppLanguage.locale())
+        var selected: java.time.LocalDate? = null
+        ui.setContent {
+            AdmhTheme {
+                Column(Modifier.fillMaxSize()) {
+                    Spacer(Modifier.weight(1f))
+                    MemoryDaySelector(last.withDayOfMonth(1), last, 0, { _, _ -> emptyMap() }) { selected = it }
+                    Spacer(Modifier.height(180.dp))
+                }
+            }
+        }
+        icon(R.string.j_date)
+        val month = ui.onNodeWithTag("journal_month")
+        val scroll = month.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        ui.runOnIdle { Assert.assertTrue(scroll.maxValue() > 0f) }
+        ui.onNodeWithContentDescription(last.format(format)).performScrollTo().assertIsDisplayed().performClick()
+        ui.runOnIdle { Assert.assertEquals(last, selected) }
+    }
+
+    @Test fun calendarReusesMarkersUntilTheJournalChanges() {
+        val day = java.time.LocalDate.of(2026, 12, 18)
+        val format = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL)
+            .withLocale(AppLanguage.locale())
+        val version = mutableIntStateOf(0)
+        val refresh = CompletableDeferred<Unit>()
+        var loads = 0
+        ui.setContent {
+            AdmhTheme {
+                MemoryDaySelector(day, day, version.intValue, loadMarkers = { start, end ->
+                    Assert.assertTrue(day >= start && day < end)
+                    loads++
+                    if (version.intValue > 0) refresh.await()
+                    mapOf(day to if (version.intValue == 0) CalendarMarker.CONTENT else CalendarMarker.SUMMARY)
+                }) {}
+            }
+        }
+        val selected = ui.onNodeWithContentDescription(day.format(format))
+        repeat(2) {
+            icon(R.string.j_date)
+            ui.onNodeWithContentDescription(day.plusDays(1).format(format)).assertIsNotEnabled()
+            selected.assertIsSelected().assert(hasStateDescription(appText(R.string.j_has_content))).performClick()
+            ui.onNode(isPopup()).assertDoesNotExist()
+        }
+        ui.runOnIdle {
+            Assert.assertEquals(1, loads)
+            version.intValue++
+        }
+        icon(R.string.j_date)
+        selected.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        ui.runOnIdle { refresh.complete(Unit) }
+        selected.assert(hasStateDescription(appText(R.string.memory_daily_summary)))
+        ui.runOnIdle { Assert.assertEquals(2, loads) }
+    }
+
     @Test fun calendarAndEvidence() {
         captureScreens=false
-        val now=System.currentTimeMillis()
+        val due = java.time.ZonedDateTime.now().withHour(23).withMinute(30).withSecond(0).withNano(0)
+        val now = due.minusHours(9).toInstant().toEpochMilli()
         runBlocking {
             val source=MemorySegment("source","s",now,now,"Prototype discussion")
             MemoryStore.save(context,source)
             JournalStore.commit(context,listOf(source),listOf(EntryDraft("Meeting",sources=setOf(source.id))))
-            val due = java.time.ZonedDateTime.now().withHour(23).withMinute(30).withSecond(0).withNano(0)
             Assert.assertTrue(JournalAgent.finishDay(context,{},due.minusNanos(1)) { _, _ -> error("Too early") })
-            repeat(3) { JournalStore.saveBlock(context,null,now,EntryDraft("Detail $it"),null) }
-            Assert.assertFalse(JournalAgent.finishDay(context,{},due) { _, entries ->
+            repeat(3) { JournalStore.saveBlock(context,null,now,EntryDraft("Detail $it", kind = "todo"),null) }
+            Assert.assertTrue(JournalAgent.finishDay(context,{},due) { _, _ -> error("Pending event review") })
+            Assert.assertFalse(JournalAgent.finishDay(context,{},due.plusMinutes(15)) { _, entries ->
                 Assert.assertEquals(4,entries.size)
                 "Updated summary"
             })
-            Assert.assertTrue(JournalAgent.finishDay(context,{},due.plusMinutes(1)) { _, _ -> error("Already summarized") })
+            Assert.assertTrue(JournalAgent.finishDay(context,{},due.plusMinutes(16)) { _, _ -> error("Already summarized") })
         }
         start()
         waitFor("Meeting")
         snap("journal")
-        val weekWidth = ui.onNodeWithTag("journal_week").getUnclippedBoundsInRoot().let { it.right - it.left }
-        icon(R.string.j_date)
-        Assert.assertEquals(weekWidth, ui.onNodeWithTag("journal_month").getUnclippedBoundsInRoot().let { it.right - it.left })
-        ui.onNode(isPopup()).assertDoesNotExist()
-        ui.onNodeWithContentDescription(appText(R.string.j_next)).assertIsNotEnabled()
-        val date = java.time.LocalDate.now().minusMonths(1)
-        icon(R.string.j_prev)
-        waitFor(com.locusable.admh.ui.memory.formatDateHeading(date, expanded = true)).assertIsDisplayed()
-        icon(R.string.j_next)
-        waitFor(com.locusable.admh.ui.memory.formatDateHeading(java.time.LocalDate.now(), expanded = true)).assertIsDisplayed()
-        icon(R.string.j_prev)
+        val today = java.time.LocalDate.now()
+        val date = today.minusMonths(1)
         val format = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL)
             .withLocale(AppLanguage.locale())
+        val heading = ui.onNodeWithContentDescription(appText(R.string.j_date))
+        heading.assertTextContains(formatSelectedDay(today, today))
+        ui.onNodeWithTag("journal_week").assertDoesNotExist()
+        ui.onNodeWithTag("journal_month").assertDoesNotExist()
+        val firstEntryBounds = waitFor("Updated summary").getUnclippedBoundsInRoot()
+        icon(R.string.j_date)
+        ui.onNode(isPopup()).assertIsDisplayed()
+        ui.onNodeWithTag("journal_month").assertIsDisplayed()
+        ui.onNodeWithContentDescription(today.format(format)).assertIsSelected()
+        ui.onNodeWithContentDescription(appText(R.string.j_next)).assertIsNotEnabled()
+        icon(R.string.j_prev)
+        waitFor(formatCalendarMonth(java.time.YearMonth.from(date))).assertIsDisplayed()
+        Assert.assertEquals(firstEntryBounds, waitFor("Updated summary").getUnclippedBoundsInRoot())
+        androidx.test.espresso.Espresso.pressBack()
+        ui.onNode(isPopup()).assertDoesNotExist()
+        heading.assertTextContains(formatSelectedDay(today, today))
+        icon(R.string.j_date)
+        waitFor(formatCalendarMonth(java.time.YearMonth.from(today))).assertIsDisplayed()
+        icon(R.string.j_prev)
         ui.onNodeWithContentDescription(date.format(format)).performClick()
         waitFor(appText(R.string.j_noentries))
         ui.onNode(isPopup()).assertDoesNotExist()
+        heading.assertTextContains(formatSelectedDay(date, today))
+        waitFor(appText(R.string.j_all_tasks)).assertTextContains("3")
+        tap(R.string.j_raw)
+        heading.assertTextContains(formatSelectedDay(date, today))
+        ui.onNodeWithText(appText(R.string.j_all_tasks)).assertDoesNotExist()
+        ui.onNodeWithTag("journal_week").assertDoesNotExist()
         icon(R.string.j_date)
+        ui.onNodeWithContentDescription(date.format(format)).assertIsSelected()
         icon(R.string.j_next)
-        ui.onNodeWithContentDescription(java.time.LocalDate.now().format(format)).performClick()
+        ui.onNodeWithContentDescription(today.format(format)).performClick()
+        ui.onNode(isPopup()).assertDoesNotExist()
+        waitFor("Prototype discussion").assertIsDisplayed()
+        tap(R.string.j_journal)
         waitFor("Meeting")
         ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Detail 2"))
         waitFor("Detail 2").assertIsDisplayed()
-        ui.onNodeWithTag("journal_week").assertIsDisplayed()
+        heading.assertIsDisplayed().assertTextContains(formatSelectedDay(today, today))
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         waitFor("Updated summary")
         tap(R.string.memory_daily_summary)
@@ -601,11 +998,12 @@ class JournalScreenTest {
         snap("summary")
         waitFor("Meeting").performClick()
         waitFor(appText(R.string.j_detail))
-        waitFor(appText(R.string.j_raw)).assertHasClickAction()
-            .assert(hasStateDescription(appText(R.string.j_transcript_count, 1)))
+        val sources = hasStateDescription(context.resources.getQuantityString(R.plurals.j_transcript_count, 1, 1))
+        ui.waitUntil(6000) { ui.onAllNodes(sources).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(sources).assertHasClickAction().assertIsDisplayed()
         ui.onNodeWithText("Prototype discussion").assertDoesNotExist()
         snap("block")
-        tap(R.string.j_raw)
+        ui.onNode(sources).performClick()
         waitFor("Prototype discussion")
         snap("raw")
         ui.onNodeWithText(appText(R.string.j_open_entry)).assertDoesNotExist()
@@ -626,7 +1024,7 @@ class JournalScreenTest {
         waitFor("讨论产品设计")
         ui.onNodeWithContentDescription("添加记录").assertDoesNotExist()
         tap(R.string.j_pages)
-        waitFor("ADMH").assertHasClickAction().assertTextContains(appText(R.string.j_count, 1))
+        waitFor("ADMH").assertHasClickAction().assertTextContains(context.resources.getQuantityString(R.plurals.j_count, 1, 1))
         ui.onNodeWithContentDescription("新建页面").assertDoesNotExist()
         waitFor("ADMH").performClick()
         waitFor("讨论产品设计")
@@ -670,6 +1068,32 @@ class JournalScreenTest {
         ui.onNodeWithText("项目周会").assertDoesNotExist()
         ui.onNodeWithText("排期").performClick()
         ui.runOnIdle { Assert.assertEquals(listOf("block/meeting", "block/plan"), opened) }
+    }
+
+    @Test fun transcriptAliasAndSmallerNameOpenTheSameEntityInsideALinkedBubble() {
+        val segment = MemorySegment("a", "s", 0, 1000, "小康说周五下午一起看新版本的页面设计。")
+        val display = TranscriptEntities(listOf(JournalPage("person", "康明", "", aliases = listOf("小康"))))
+            .display(segment.text)
+        val routes = mutableListOf<String>()
+        ui.setContent { AdmhTheme {
+            Column(Modifier.width(230.dp)) {
+                TranscriptRow(segment, listOf("meeting" to "项目周会"), showTags = false,
+                    includeDate = false, markLowInfo = false, sourceBlock = null, display = display) { routes.add(it) }
+            }
+        } }
+        val text = "小康（康明）说周五下午一起看新版本的页面设计。"
+        val node = ui.onNodeWithText(text, useUnmergedTree = true)
+        val layout = textLayout(node)
+        Assert.assertTrue(layout.lineCount > 1)
+        Assert.assertFalse(layout.hasVisualOverflow)
+        val hint = layout.layoutInput.text.spanStyles.first { it.start == 2 && it.end == 6 }.item
+        Assert.assertTrue(hint.fontSize.value < layout.layoutInput.style.fontSize.value)
+        Assert.assertTrue(hint.color.alpha in 0.6f..0.85f)
+        for (offset in listOf(0, 3, text.lastIndex - 1)) {
+            val target = layout.getBoundingBox(offset).center
+            node.performTouchInput { click(target) }
+        }
+        ui.runOnIdle { Assert.assertEquals(listOf("page/person", "page/person", "block/meeting"), routes) }
     }
 
     @Test fun transcriptBubblesKeepShortTextCompactAndLongTextOnItsOwnSide() {
@@ -752,6 +1176,95 @@ class JournalScreenTest {
         snap("search")
     }
 
+    @Test fun journalJumpKeepsTheReadingPositionAndDistinguishesUpdatesAcrossTabs() {
+        captureScreens = false
+        val startTime = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        fun add(i: Int) = runBlocking {
+            JournalStore.saveBlock(context, null, startTime + i * 1000L, EntryDraft("Entry number $i"), null)
+        }
+        repeat(30) { add(it) }
+        start()
+        waitFor("Entry number 29").assertIsDisplayed()
+        ui.onNodeWithText(appText(R.string.j_back_to_top)).assertDoesNotExist()
+        val list = ui.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(12)
+        waitFor("Entry number 17").assertIsDisplayed()
+        waitFor(appText(R.string.j_back_to_top)).performClick()
+        waitFor("Entry number 29").assertIsDisplayed()
+        add(30)
+        waitFor("Entry number 30").assertIsDisplayed()
+        ui.onNodeWithText(appText(R.string.j_view_new_entries)).assertDoesNotExist()
+        list.performScrollToIndex(13)
+        waitFor(appText(R.string.j_back_to_top))
+        add(31)
+        waitFor(appText(R.string.j_view_new_entries)).assertIsDisplayed()
+        waitFor("Entry number 17").assertIsDisplayed()
+        tap(R.string.j_raw)
+        ui.onNodeWithText(appText(R.string.j_view_new_entries)).assertDoesNotExist()
+        add(32)
+        tap(R.string.j_journal)
+        waitFor("Entry number 17").assertIsDisplayed()
+        waitFor(appText(R.string.j_view_new_entries)).performClick()
+        waitFor("Entry number 32").assertIsDisplayed()
+        ui.onNodeWithText(appText(R.string.j_view_new_entries)).assertDoesNotExist()
+        list.performScrollToIndex(10)
+        waitFor(appText(R.string.j_back_to_top)).assertIsDisplayed()
+    }
+
+    @Test fun transcriptJumpOnlyAnnouncesNewMatchingSpeechAndResetsAtTheTop() {
+        captureScreens = false
+        val startTime = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        fun segment(i: Int, text: String = "Audio sample $i") =
+            MemorySegment("audio$i", "session", startTime + i * 1000L, startTime + i * 1000L + 900, text)
+        runBlocking { MemoryStore.saveSegments(context, List(32) { segment(it) }) }
+        start()
+        tap(R.string.j_raw)
+        waitFor("Audio sample 31")
+        ui.onNode(hasSetTextAction()).performTextInput("Audio sample")
+        ui.onNode(hasSetTextAction()).performImeAction()
+        waitFor("Audio sample 31")
+        val list = ui.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(12)
+        waitFor(appText(R.string.j_back_to_top)).assertIsDisplayed()
+        runBlocking { MemoryStore.save(context, segment(32, "Unrelated speech")) }
+        ui.waitForIdle()
+        ui.onNodeWithText(appText(R.string.j_view_new_transcripts)).assertDoesNotExist()
+        runBlocking { MemoryStore.save(context, segment(33)) }
+        waitFor(appText(R.string.j_view_new_transcripts)).assertIsDisplayed()
+        waitFor("Audio sample 19").assertIsDisplayed()
+        list.performScrollToIndex(0)
+        waitFor("Audio sample 33").assertIsDisplayed()
+        ui.onNodeWithText(appText(R.string.j_view_new_transcripts)).assertDoesNotExist()
+        list.performScrollToIndex(10)
+        waitFor(appText(R.string.j_back_to_top)).assertIsDisplayed()
+        runBlocking { MemoryStore.save(context, segment(34)) }
+        waitFor(appText(R.string.j_view_new_transcripts)).performClick()
+        waitFor("Audio sample 34").assertIsDisplayed()
+        ui.onNode(hasSetTextAction()).assertTextContains("Audio sample")
+    }
+
+    @Test fun transcriptReadingPositionSurvivesMoreThanAPageOfNewSpeechWhileAway() {
+        captureScreens = false
+        val startTime = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        fun append(range: IntRange) = runBlocking {
+            MemoryStore.saveSegments(context, range.map { i ->
+                MemorySegment("audio$i", "session", startTime + i * 1000L, startTime + i * 1000L + 900, "Audio sample $i")
+            })
+        }
+        append(0..39)
+        start()
+        tap(R.string.j_raw)
+        waitFor("Audio sample 39")
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(15)
+        waitFor("Audio sample 24").assertIsDisplayed()
+        tap(R.string.j_journal)
+        append(40..125)
+        tap(R.string.j_raw)
+        waitFor("Audio sample 24").assertIsDisplayed()
+        waitFor(appText(R.string.j_view_new_transcripts)).performClick()
+        waitFor("Audio sample 125").assertIsDisplayed()
+    }
+
     @Test fun transcriptAndSearchScrollBeyondFirstBatch() {
         captureScreens = false
         val startTime = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -770,20 +1283,64 @@ class JournalScreenTest {
             list.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.IndexForKey]("raw/part0") >= 0
         }
         list.performScrollToIndex(84)
-        ui.onNodeWithTag("journal_week").assertIsDisplayed()
+        waitFor(appText(R.string.j_back_to_top)).assertIsDisplayed()
+        ui.onNodeWithText(appText(R.string.j_view_new_transcripts)).assertDoesNotExist()
+        ui.onNodeWithTag("journal_week").assertDoesNotExist()
         ui.onNodeWithContentDescription(appText(R.string.j_date)).assertIsDisplayed()
         waitFor("Transcript number 0").assertIsDisplayed()
+        ui.onNode(hasSetTextAction()).performTextInput("Transcript number")
+        ui.onNode(hasSetTextAction()).performImeAction()
+        waitFor("Transcript number 84").assertIsDisplayed()
+        list.performScrollToIndex(30)
+        waitFor("Transcript number 54").assertIsDisplayed()
+        ui.onNode(hasText(appText(R.string.j_raw)) and hasClickAction()).performClick()
+        waitFor("Transcript number 84").assertIsDisplayed()
         icon(R.string.j_search)
         ui.onNode(hasSetTextAction()).performTextInput("Transcript number")
         ui.onNode(hasSetTextAction()).performImeAction()
         waitFor("Transcript number 84")
         list.performScrollToIndex(80)
+        ui.onNodeWithText(appText(R.string.j_back_to_top)).assertDoesNotExist()
         waitFor("Transcript number 5")
         ui.waitUntil(6000) {
             list.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.IndexForKey]("raw/part0") >= 0
         }
         list.performScrollToNode(hasText("Transcript number 0"))
         waitFor("Transcript number 0").assertIsDisplayed()
+    }
+
+    @Test fun dailySummaryDetailRendersMarkdownAtPhoneWidth() {
+        val body = """
+            ## 出发前
+
+            - [x] 带上相机
+            - [ ] 记得取票
+
+            ---
+
+            | 车次 | 站点 |
+            | --- | --- |
+            | G12 | 南站 |
+
+            ![站台](https://example.org/station.png)
+        """.trimIndent()
+        val content = DailySummary("回家的 **车票**", "周五就能回家了。", body).markdown()
+        val parsed = runBlocking { com.locusable.admh.ui.assistant.PreparedMarkdown.prepare(content) }
+        ui.setContent {
+            AdmhTheme {
+                Column(Modifier.width(300.dp).verticalScroll(rememberScrollState())) {
+                    com.locusable.admh.ui.assistant.ConversationMessageText(
+                        content, fromUser = false, prepared = parsed, journalSummary = true,
+                    )
+                }
+            }
+        }
+        for (word in listOf("回家的 车票", "周五就能回家了。", "出发前", "带上相机", "记得取票", "南站")) {
+            ui.onNodeWithText(word, substring = true).performScrollTo().assertIsDisplayed()
+        }
+        ui.onNodeWithText("example.org", substring = true).performScrollTo().assertIsDisplayed()
+        ui.onNode(isDialog()).assertDoesNotExist()
+        ui.onNodeWithText("**车票**", substring = true).assertDoesNotExist()
     }
 
     @Test fun markdownRendersWhileAnswerIsStillStreaming() {
@@ -1062,7 +1619,7 @@ class JournalScreenTest {
         }
         start(true)
         waitFor(appText(R.string.settings_records))
-        val recordingOptions = listOf(R.string.j_resume, R.string.j_retain,
+        val recordingOptions = listOf(R.string.j_resume, R.string.j_retain, R.string.j_record_location,
             R.string.filter_low_information, R.string.show_audio_tags)
         val destinations = listOf(
             R.string.settings_section_recording to R.string.j_resume,
@@ -1086,6 +1643,7 @@ class JournalScreenTest {
             waitFor(appText(child))
             if(id==R.string.token_usage) waitFor(com.locusable.admh.domain.usage.compactTokenCount(12480L, AppLanguage.locale()))
             snap(app.resources.getResourceEntryName(id))
+            if (id == R.string.permissions) assertPermissionGroups()
             if (id == R.string.settings_section_recording) {
                 ui.onAllNodes(isToggleable()).assertCountEquals(recordingOptions.size)
                 for (option in recordingOptions) {

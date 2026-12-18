@@ -33,18 +33,22 @@ internal object CustomVocabulary {
     private val sounds = object : LinkedHashMap<Char, String>(1024, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Char, String>?): Boolean = size > 4096
     }
+
+    private fun sound(char: Char) = sounds.getOrPut(char) {
+        if (Character.UnicodeScript.of(char.code) == Character.UnicodeScript.HAN)
+            "han:" + transliterator.transliterate(char.toString()).trim()
+        else "text:" + char.lowercaseChar()
+    }
+
+    @Synchronized
+    fun pronunciation(name: String) = name.toList().joinToString("/",transform=::sound)
+
     @Synchronized
     fun correct(context: Context, transcript: TimedTranscript): TimedTranscript {
         val words = load(context)
         if (words.isEmpty()) return transcript
         if (cachedWords != words) {
-            correction = VocabularyCorrection(words) { char ->
-                sounds.getOrPut(char) {
-                    if (Character.UnicodeScript.of(char.code) == Character.UnicodeScript.HAN)
-                        "han:" + transliterator.transliterate(char.toString()).trim()
-                    else "text:" + char.lowercaseChar()
-                }
-            }
+            correction = VocabularyCorrection(words,::sound)
             cachedWords = words
         }
         return checkNotNull(correction).correct(transcript)

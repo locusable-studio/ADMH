@@ -266,7 +266,6 @@ private fun VoiceprintWaveform(session: SpeakerEnrollment.Session?) {
             appText(if (session != null) R.string.speaker_recording_now else R.string.speaker_waveform),
             color = color,
             style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
         )
         Canvas(Modifier.fillMaxWidth().height(40.dp)) {
             val history = levels.value

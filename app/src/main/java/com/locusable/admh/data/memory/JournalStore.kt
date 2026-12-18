@@ -14,11 +14,22 @@ import kotlinx.coroutines.flow.update
 
 internal data class JournalPage(val id: String, val name: String, val description: String, val count: Int = 0,
     val aliases: List<String> = emptyList())
+internal data class LinkedEntry(val id: String, val title: String, val at: Long)
+internal data class TranscriptLinks(val entries: List<Pair<String, String>>, val excludedPages: Set<String>)
+internal interface JournalNode {
+    val id: String
+    val parent: String?
+}
+
+internal data class JournalHeading(
+    override val id: String, val at: Long, val title: String, override val parent: String?,
+) : JournalNode
+
 internal data class JournalBlock(
-    val id: String, val at: Long, val kind: String, val title: String, val body: String,
-    val parent: String?, val pages: Set<String>, val done: Boolean, val revision: Int,
+    override val id: String, val at: Long, val kind: String, val title: String, val body: String,
+    override val parent: String?, val pages: Set<String>, val done: Boolean, val revision: Int,
     val value: String = "", val unit: String = "",
-)
+) : JournalNode
 
 internal data class EntryDraft(
     val title: String, val body: String = "", val kind: String = "note",
@@ -27,6 +38,7 @@ internal data class EntryDraft(
     val newPages: Set<String> = emptySet(),
     val existingRoot: JournalBlock? = null, val mergeInto: JournalBlock? = null,
     val people: Set<String> = emptySet(),
+    val entities: List<EntityDecision> = emptyList(),
 ) {
     fun forCommit(): EntryDraft {
         val old = mergeInto ?: return this
@@ -46,7 +58,6 @@ internal data class EntryDraft(
     }
 }
 
-internal data class JournalChange(val original: JournalBlock, val newTitle: String?)
 internal val List<JournalChange>.isDangerous: Boolean
     get() = size > 1 || any { it.newTitle == null }
 internal data class JournalMessage(val id: Long, val user: Boolean, val text: String, val links: List<String>,
@@ -170,13 +181,28 @@ internal object JournalStore {
         }
     }
 
-    fun pages(db: SQLiteDatabase, includeUnlinked: Boolean = false): List<JournalPage> {
+    private fun aliases(db: SQLiteDatabase): Map<String,List<String>> {
         val aliases = mutableMapOf<String, MutableList<String>>()
         db.rawQuery("SELECT page_id,name FROM page_alias ORDER BY created_at,name", null).use { cursor ->
             while (cursor.moveToNext()) {
                 aliases.getOrPut(cursor.getString(0)) { mutableListOf() }.add(cursor.getString(1))
             }
         }
+        return aliases
+    }
+
+    fun entityCatalog(db: SQLiteDatabase): EntityCatalog {
+        val aliases = aliases(db)
+        return EntityCatalog(db.rawQuery("SELECT id,name,description FROM page ORDER BY updated_at DESC,name",null).use { c ->
+            buildList {
+                while (c.moveToNext()) add(JournalPage(c.getString(0),c.getString(1),c.getString(2),
+                    aliases=aliases[c.getString(0)].orEmpty()))
+            }
+        },com.locusable.admh.data.settings.CustomVocabulary::pronunciation)
+    }
+
+    fun pages(db: SQLiteDatabase, includeUnlinked: Boolean = false): List<JournalPage> {
+        val aliases = aliases(db)
         return db.rawQuery("""
             SELECT p.id,p.name,p.description,count(b.id) FROM page p
             LEFT JOIN block_page l ON l.page_id=p.id AND l.origin!='excluded'
@@ -188,6 +214,53 @@ internal object JournalStore {
                     aliases[it.getString(0)].orEmpty()))
             }
         }
+    }
+
+    fun transcriptLinks(db: SQLiteDatabase, ids: List<String>, pages: List<JournalPage>,
+        sourceBlock: String? = null): Map<String, TranscriptLinks> = buildMap {
+        if (ids.isEmpty()) return@buildMap
+        val byId = pages.associateBy { it.id }
+        for (batch in ids.chunked(500)) {
+            val entries = mutableMapOf<String, MutableMap<String, String>>()
+            val linked = mutableMapOf<String, MutableSet<JournalPage>>()
+            val excluded = mutableMapOf<String, MutableSet<String>>()
+            val included = mutableMapOf<String, MutableSet<String>>()
+            db.rawQuery("""
+                SELECT s.memory_id,b.id,b.title,l.page_id,l.origin FROM block_source s
+                JOIN block b ON b.id=s.block_id
+                LEFT JOIN block_page l ON l.block_id=b.id
+                WHERE s.memory_id IN (${batch.joinToString(",") { "?" }}) ORDER BY s.memory_id,b.occurred_at,b.rowid
+            """, batch.toTypedArray()).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0)
+                    val block = c.getString(1)
+                    entries.getOrPut(id) { linkedMapOf() }[block] = c.getString(2)
+                    val page = c.getString(3) ?: continue
+                    val denied = c.getString(4) == "excluded"
+                    if (!denied) byId[page]?.let { linked.getOrPut(block) { mutableSetOf() }.add(it) }
+                    if (sourceBlock != null && sourceBlock != block) continue
+                    val group = if (denied) excluded else included
+                    group.getOrPut(id) { mutableSetOf() }.add(page)
+                }
+            }
+            entries.forEach { (id, links) ->
+                val titles = links.map { (block, title) -> block to title.journalText(linked[block].orEmpty().toList()) }
+                put(id, TranscriptLinks(titles, excluded[id].orEmpty() - included[id].orEmpty()))
+            }
+        }
+    }
+
+    fun dayHeadings(db: SQLiteDatabase, day: MemoryDay): List<JournalHeading> = db.rawQuery("""
+        SELECT id, occurred_at, title, parent_id FROM block
+        WHERE occurred_at >= ? AND occurred_at < ? ORDER BY occurred_at, rowid
+    """, arrayOf(day.start.toString(), day.end.toString())).use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) add(JournalHeading(
+                cursor.getString(0), cursor.getLong(1), cursor.getString(2), cursor.getString(3)))
+        }
+    }.let { headings ->
+        val names = db.namesForBlocks(headings.map { it.id })
+        headings.map { it.copy(title = it.title.journalText(names[it.id].orEmpty())) }
     }
 
     fun blocks(db: SQLiteDatabase, start: Long = 0, end: Long = Long.MAX_VALUE, page: String? = null,
@@ -291,16 +364,16 @@ internal object JournalStore {
             if (!automatic) invalidateSummary(old.at)
             if (!automatic) execSQL("DELETE FROM block_page WHERE block_id=? AND origin IN ('name','inline')",arrayOf(id))
         }
-        val text = listOf(title,body,value,unit).joinToString(" ")
-        if (!automatic) for (match in reference.findAll(text)) {
-            val name = match.groupValues[1].trim()
-            if (name.isBlank()) continue
+        if (!automatic) for (name in draft.inlineNames()) {
             val pageId = ensurePage(name)
             execSQL("INSERT OR IGNORE INTO block_page(block_id,page_id,origin) VALUES(?,?,'inline')",arrayOf(id,pageId))
         }
-        for (page in draft.pages) execSQL("""INSERT INTO block_page VALUES(?,?,'agent')
-            ON CONFLICT(block_id,page_id) DO UPDATE SET origin='agent' WHERE block_page.origin IN ('name','inline')""",
-            arrayOf(id,page))
+        for (page in draft.pages) {
+            if (automatic) execSQL("INSERT OR IGNORE INTO block_page VALUES(?,?,'agent')",arrayOf(id,page))
+            else execSQL("""INSERT INTO block_page VALUES(?,?,'agent')
+                ON CONFLICT(block_id,page_id) DO UPDATE SET origin='agent' WHERE block_page.origin IN ('name','inline')""",
+                arrayOf(id,page))
+        }
         if (!automatic) {
             val content = entityText(listOf(title,body,value,unit).joinToString("\n"))
             val matches = rawQuery("SELECT id,name FROM page UNION ALL SELECT page_id,name FROM page_alias",null).use { rows ->
@@ -315,11 +388,28 @@ internal object JournalStore {
         id
     }
 
+    private fun EntryDraft.inlineNames() = reference.findAll(listOf(title,body,value,unit).joinToString(" "))
+        .map { it.groupValues[1].trim() }.filter(String::isNotEmpty).distinct()
+
+    private fun <T> SQLiteDatabase.recordDrafts(context: Context, affected: Set<String>, drafts: Collection<EntryDraft>,
+        edited: Collection<JournalBlock>, label: String, dangerous: Boolean, save: () -> T): T {
+        val pending = edited.filter { it.kind == "note" }.mapNotNull { pendingReviewRoot(it.id) }.toSet()
+        // Reserve IDs before taking the undo snapshot. Existing pages and aliases are not owned by this edit.
+        val created = drafts.asSequence().flatMap { it.inlineNames() }.distinct()
+            .filter { pageIdByName(it) == null }.associateWith { UUID.randomUUID().toString() }
+        val scope = ChangeScope(affected + pending,created.values.toSet())
+        return JournalHistory.record(context,this,scope,label,dangerous) {
+            for ((name,id) in created) ensurePage(name,id)
+            for (root in pending) delete("event_review","root_id=?",arrayOf(root))
+            save()
+        }
+    }
+
     suspend fun saveBlock(context: Context, old: JournalBlock?, at: Long, draft: EntryDraft, parent: String?,
         historyLabel: String? = null) = write(context) {
         if (historyLabel == null) return@write put(this,old,at,draft,parent)
         val id = old?.id ?: UUID.randomUUID().toString()
-        JournalHistory.record(context,this,ChangeScope(setOf(id)),historyLabel,old == null) {
+        recordDrafts(context,setOf(id),listOf(draft),listOfNotNull(old),historyLabel,old == null) {
             put(this,old,at,draft,parent,newId=id)
         }
     }
@@ -337,30 +427,55 @@ internal object JournalStore {
     suspend fun applyChanges(context: Context, changes: List<JournalChange>, label: String = changes.joinToString { it.original.title }) = write(context) {
         require(changes.isNotEmpty() && changes.map { it.original.id }.distinct().size==changes.size)
         val affected = changes.mapTo(mutableSetOf()) { it.original.id }
+        val drafts = changes.mapNotNull { (old,title,body) ->
+            if (title == null) return@mapNotNull null
+            require(title.length in 1..4000)
+            check(blocks(this,id=old.id).singleOrNull() == old) { "日记已变化，请重新核对" }
+            old to EntryDraft(title,body,old.kind,value=old.value,unit=old.unit)
+        }.toMap()
         for ((old,title) in changes) if (title == null) {
             blocks(this,parent=old.id,limit=Int.MAX_VALUE).mapTo(affected) { it.id }
         }
-        JournalHistory.record(context,this,ChangeScope(affected),label,changes.isDangerous) {
-            changes.forEach { (old, title) ->
-                if (title==null) {
-                    deleteEntry(old)
-                } else {
-                    require(title.length in 1..4000)
-                    put(this,old,old.at,EntryDraft(title,old.body,old.kind,value=old.value,unit=old.unit),old.parent)
-                }
+        recordDrafts(context,affected,drafts.values,drafts.keys,label,changes.isDangerous) {
+            for ((old,title) in changes) {
+                if (title == null) deleteEntry(old)
+                else put(this,old,old.at,drafts.getValue(old),old.parent)
             }
             changes.filter { it.newTitle!=null }.map { it.original.id }
         }
     }
 
-    suspend fun complete(context: Context, block: JournalBlock) = write(context) {
-        execSQL("UPDATE block SET done=1-done,revision=revision+1 WHERE id=? AND kind='todo'",arrayOf(block.id))
+    suspend fun complete(context: Context, block: JournalBlock) =
+        toggleTask(context, block.id, block.revision, block.done)
+
+    suspend fun toggleTask(context: Context, id: String, revision: Int, wasDone: Boolean) = write(context) {
+        val values = android.content.ContentValues().apply {
+            put("done", if (wasDone) 0 else 1)
+            put("revision", revision + 1)
+        }
+        check(update("block", values, "id=? AND kind='todo' AND revision=? AND done=?",
+            arrayOf(id, revision.toString(), if (wasDone) "1" else "0")) == 1)
     }
 
-    fun related(db: SQLiteDatabase, id: String, incoming: Boolean): Map<String,String> {
+    fun linkedEntries(db: SQLiteDatabase, id: String): List<LinkedEntry> =
+        db.rawQuery("""SELECT id,title,occurred_at FROM block WHERE id IN (
+            SELECT target FROM block_reference WHERE source=?
+            UNION ALL SELECT source FROM block_reference WHERE target=?
+        ) ORDER BY occurred_at,rowid""",arrayOf(id,id)).use { rows ->
+            buildList { while (rows.moveToNext()) add(LinkedEntry(rows.getString(0),rows.getString(1),rows.getLong(2))) }
+        }.let { entries ->
+            val names = db.namesForBlocks(entries.map { it.id })
+            entries.map { it.copy(title = it.title.journalText(names[it.id].orEmpty())) }
+        }
+
+    fun related(db: SQLiteDatabase, id: String, incoming: Boolean, limit: Int = Int.MAX_VALUE,
+        offset: Int = 0): Map<String,String> {
         val (from,to) = if (incoming) "target" to "source" else "source" to "target"
-        return db.rawQuery("SELECT b.id,b.title FROM block_reference r JOIN block b ON b.id=r.$to WHERE r.$from=? ORDER BY b.occurred_at DESC",
-            arrayOf(id)).use { rows -> buildMap { while (rows.moveToNext()) put(rows.getString(0),rows.getString(1)) } }
+        return db.rawQuery("""SELECT b.id,b.title FROM block_reference r JOIN block b ON b.id=r.$to
+            WHERE r.$from=? ORDER BY b.occurred_at DESC,b.id LIMIT ? OFFSET ?""",
+            arrayOf(id,limit.toString(),offset.toString())).use { rows ->
+            buildMap { while (rows.moveToNext()) put(rows.getString(0),rows.getString(1)) }
+        }
     }
 
     private fun SQLiteDatabase.pageIdByName(name: String): String? {
@@ -373,9 +488,9 @@ internal object JournalStore {
         return null
     }
 
-    private fun SQLiteDatabase.ensurePage(name: String): String {
+    internal fun SQLiteDatabase.ensurePage(name: String, newId: String? = null): String {
         pageIdByName(name)?.let { return it }
-        val id = UUID.randomUUID().toString()
+        val id = newId ?: UUID.randomUUID().toString()
         execSQL("INSERT INTO page(id,name,description,updated_at) VALUES(?,?,?,?)",
             arrayOf<Any>(id, name, "", System.currentTimeMillis()))
         return id
@@ -388,15 +503,8 @@ internal object JournalStore {
             arrayOf(id,id)).use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0)) } }
     }
 
-    internal fun SQLiteDatabase.linkMentions(block: String, names: Collection<String>, evidence: List<String>) {
-        for (name in groundedEntities(names,evidence)) {
-            val pageId = ensurePage(name)
-            execSQL("INSERT OR IGNORE INTO block_page(block_id,page_id,origin) VALUES(?,?,'agent')",arrayOf(block,pageId))
-        }
-    }
-
     suspend fun commit(context: Context, rows: List<MemorySegment>, drafts: List<EntryDraft>,
-        pageDescriptions: Map<String, String> = emptyMap()) = write(context) {
+        pageDescriptions: Map<String, String> = emptyMap(), expected: EntityCatalog? = null) = write(context) {
         val sources = rows.associateBy { it.id }
         for (row in rows) {
             val current = checkNotNull(MemoryStore.read(this, row.id))
@@ -407,21 +515,32 @@ internal object JournalStore {
         for (root in drafts.mapNotNull { it.existingRoot }.distinctBy { it.id }) {
             check(blocks(this, id = root.id).singleOrNull() == root)
         }
+        val entities = EntityBatch(context,this,rows,expected,drafts.flatMap { it.entities },
+            drafts.flatMap { it.newPages + it.people })
         val ids = mutableListOf<String>()
+        val touched = mutableMapOf<String,Long>()
         for (draft in drafts) {
             val evidence = draft.sources.map { sources.getValue(it) }
             val at = evidence.minOf { it.startedAt }
             val parent = if (draft.parentIndex < 0) draft.existingRoot?.id else ids[draft.parentIndex]
-            val blockId = put(this, draft.mergeInto, at, draft.forCommit(), parent, true)
+            val pages = entities.resolve(draft.sources,draft.people,draft.entities,draft.pages,
+                draft.mergeInto?.id,newPages=draft.newPages)
+            val blockId = put(this, draft.mergeInto, at, draft.forCommit().copy(pages=pages), parent, true)
+            val latest = evidence.maxOf { it.startedAt }
+            for (page in pages) touched[page] = maxOf(touched[page] ?: Long.MIN_VALUE,latest)
             ids.add(blockId)
             queueReview(blockId, evidence, rows)
-            linkMentions(blockId,draft.newPages + draft.people,evidence.map { it.text })
         }
         for ((name, description) in pageDescriptions) {
             val text = description.trim()
             if (text.isNotEmpty()) {
                 pageIdByName(name)?.let { pageId ->
-                    execSQL("UPDATE page SET description=? WHERE id=?", arrayOf(text, pageId))
+                    val latest = touched[pageId] ?: return@let
+                    if (!entities.descriptionUnchanged(pageId)) return@let
+                    execSQL("""UPDATE page SET description=? WHERE id=? AND (description='' OR NOT EXISTS
+                        (SELECT 1 FROM block_page l JOIN block b ON b.id=l.block_id
+                         WHERE l.page_id=page.id AND l.origin!='excluded' AND b.occurred_at>?))""",
+                        arrayOf<Any>(text,pageId,latest))
                 }
             }
         }

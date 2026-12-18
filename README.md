@@ -10,12 +10,12 @@ ADMH (All-Day-Memory Harness) turns conversations into a searchable journal on A
 
 ## Features
 
-- In **Journal**, read today’s summary, expand an entry to see its subtopics, or check off a task. The assistant also identifies transactions, item locations, and measurements.
+- In **Journal**, choose a date, read the daily summary, expand an entry to see its subtopics, or check off a task. Open **All tasks** to search open and completed tasks across days. The assistant also identifies transactions, item locations, and measurements.
 - In **Transcripts**, choose a date to see what was said and when. Filter that day’s transcripts by keyword or follow a link to the corresponding journal entry.
 - In **Pages**, follow a person, place, or subject across days. Tap a linked name in the journal to see all the entries on its page.
 - In **Chat**, ask a question like “Where did I put the projector adapter?” Expand **Activity** to see what the assistant looked up. You can also ask it to save a new note or correct an entry.
 
-Use **Search** from any tab to find pages, journal entries, transcript excerpts, and chat messages. Open an entry to review its source transcripts, references, and backlinks.
+Use **Search** from any tab to find pages, journal entries, transcript excerpts, and chat messages. Open an entry to review its source transcripts, follow a reference back to an earlier discussion, or follow a backlink forward to a later decision.
 
 ## Screenshots
 
@@ -38,7 +38,7 @@ ADMH requires an ARM64 device running Android 11 or later. Download the APK from
 
 **Upgrading from the previous memory system?** The journal starts empty. ADMH does not import earlier cards, topics, or chats. Earlier transcripts remain in the original database and do not appear in the new journal.
 
-1. Grant microphone access and **All files access**, and allow unrestricted battery use. Setup requires all three.
+1. Grant microphone access and **All files access**, and allow unrestricted battery use. Notifications and location are optional. Allowing location during setup turns on location recording. Choose precise location for street and venue matching. You can change permissions later in **Settings → Permissions**.
 2. Download the speech recognition model. The local embedding and speaker recognition models are optional.
 3. For automatic journal entries, linked pages, and chat, connect a provider that supports the OpenAI Responses API with function calling. For local transcription only, finish setup without connecting a provider. You can connect later in **Settings → Models**.
 
@@ -46,7 +46,7 @@ Tap **Not recording** at the top of any tab to start recording. Tap **Recording*
 
 ### Changes made through chat
 
-When you explicitly ask the assistant to save a new note, it adds the note directly to your journal. By default, it asks for confirmation before changing existing entries. **Settings → Chat settings → Danger zone → Skip confirmation** lets the assistant apply requested deletions, merges, splits, and bulk changes immediately. This setting also applies when you undo those actions.
+When you explicitly ask the assistant to save a new note, it adds the note directly to your journal. By default, it asks for confirmation before changing existing entries, entities, aliases, or links. **Settings → Chat settings → Danger zone → Auto-apply journal and entity changes** lets the assistant apply those changes immediately, including deletions, merges, splits, bulk edits, and undo. Changes to preferences and vocabulary still require confirmation.
 
 ### Updates
 
@@ -57,6 +57,12 @@ Official builds check GitHub Releases for updates when you open the app, at most
 Only record conversations you have permission to record. Voice activity detection, transcription, speaker matching, and embedding generation run on your device. Microphone audio stays on your device. Chat and background organization send relevant text to your configured provider. Depending on the task, that can include transcript excerpts, journal entries, candidate page names and descriptions, chat history, or saved preferences.
 
 Audio retention is off by default. When enabled, new recordings are kept as 16 kHz mono signed 16-bit little-endian PCM files in `ADMH/recordings/retained/` after transcription. Turning retention off leaves existing files in place.
+
+Recording location is optional and off by default. During speech, ADMH reuses recent system fixes or asks Android's network provider for a single fix at most once every ten minutes during continuous recording. Location lookup runs independently from audio capture and transcription. A nearby place describes the phone's surroundings when speech was recorded. It cannot establish a visit or the location of someone mentioned in a transcript.
+
+Address lookup is offline by default. The app uses selected [GeoNames](https://www.geonames.org/) cities under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), administrative boundaries in the Guangdong region and named streets and places in Shenzhen. The [offline address dataset](app/src/main/assets/nearby-places) is derived from [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Coverage varies. With precise permission, you can separately enable **Online address lookup** under **Recording & transcripts**. When offline coverage is insufficient, Android may then send coordinates to its geocoding provider.
+
+ADMH stores only rounded coordinates and resolved names in encrypted app-private storage excluded from backups. Turn off location recording to disable collection, online lookup and chat access, then choose **Clear recorded locations** to remove history. Chat can filter by district, street and venue on the device. The location tool returns recording times and entry IDs to the configured chat provider. It includes a city name only when the local catalog explicitly identifies it as shareable. Coordinates, other localities and detailed addresses stay out of tool results.
 
 The shared `ADMH/` directory holds the SQLite database (`memory/journal.db`), downloaded models (`models/`), and pending or retained recordings (`recordings/`). Files in that directory can remain after uninstalling the app. ADMH keeps provider settings and API credentials separate in app-private storage, encrypted with a key managed by Android Keystore.
 
@@ -123,6 +129,8 @@ The on-device agent starts with basic search and reading tools and loads additio
 With semantic search enabled and the embedding model installed, a background worker indexes transcripts, journal entries, and pages on the device. The assistant can then find related passages even when your question uses different words. Chat history remains searchable by keyword.
 
 For requests that change the journal, ADMH validates the proposed changes and applies the [chat confirmation rules](#changes-made-through-chat) before saving them.
+
+After event review, the app uses shared pages and keywords to find candidate entries on the device. The configured model checks whether a later entry directly follows up on an earlier one. Each accepted reference works in both directions. Edits and merges trigger another check. Existing journal entries are processed in batches after upgrade. This uses additional model requests.
 
 ## Contributing
 

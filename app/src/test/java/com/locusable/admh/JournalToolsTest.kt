@@ -6,12 +6,13 @@ import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.application.memory.SearchWindow
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.tools.JsonSchema
+import com.locusable.admh.ui.memory.shouldAutoApply
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class JournalToolsTest {
-    @Test fun skipConfirmationCoversDeletionsAndBulkEditsButNotSingleTitleChanges() {
+    @Test fun historyMarksDeletionsAndBulkEditsAsDangerous() {
         val first = JournalBlock("first", 1L, "note", "初稿", "", null, emptySet(), false, 0)
         val second = first.copy(id = "second")
         val rename = JournalChange(first, "修改稿")
@@ -20,6 +21,51 @@ class JournalToolsTest {
         assertTrue(listOf(JournalChange(first, null)).isDangerous)
         assertTrue(listOf(rename, JournalChange(second, "发布稿")).isDangerous)
         assertTrue(listOf(rename, JournalChange(second, null)).isDangerous)
+    }
+
+    private val answer = JournalAgent.Answer("准备修改", emptyList(), "", null, emptyList(), emptyList())
+
+    @Test fun oneSwitchCoversFullAndPartialJournalEditsAtSendAndExecution() {
+        val entry = JournalBlock("first", 1L, "note", "初稿", "请小林确认", null, emptySet(), false, 0)
+        val rename = JournalChange(entry, "终稿")
+        val title = JournalReplacement("title", "初", "终")
+        val body = JournalReplacement("body", "小林", "小琳")
+        for (edit in listOf(
+            answer.copy(target = entry, proposal = "终稿"),
+            answer.copy(changes = listOf(rename)),
+            answer.copy(changes = listOf(JournalChange.replace(entry, listOf(title)))),
+            answer.copy(changes = listOf(JournalChange.replace(entry, listOf(body)))),
+            answer.copy(changes = listOf(JournalChange.replace(entry, listOf(title, body)))),
+            answer.copy(changes = listOf(JournalChange(entry, null))),
+            answer.copy(changes = listOf(rename, JournalChange(entry.copy(id = "second"), "新标题"))),
+        )) {
+            assertTrue(edit.shouldAutoApply(true, true))
+            assertFalse(edit.shouldAutoApply(false, true))
+            assertFalse(edit.shouldAutoApply(true, false))
+            assertFalse(edit.shouldAutoApply(false, false))
+        }
+        assertFalse(answer.shouldAutoApply(true, true))
+        assertFalse(answer.copy(choices = listOf("周一", "周二")).shouldAutoApply(true, true))
+        assertFalse(answer.copy(proposal = "新笔记").shouldAutoApply(true, true))
+    }
+
+    @Test fun autoApplyCoversIndividualEntityChangesAndUndoButKeepsSettingsSeparate() {
+        fun checkScope(scope: ChangeScope, expected: Boolean) {
+            val plan = JournalProposal("修改", "", scope) {}
+            val undo = JournalHistory.undo(ChangeRecord(1, 1, "修改", false, false, scope), "撤销")
+            for (action in listOf(plan, undo)) {
+                val edit = answer.copy(confirmation = action)
+                assertEquals(expected, edit.shouldAutoApply(true, true))
+                assertFalse(edit.shouldAutoApply(false, true))
+                assertFalse(edit.shouldAutoApply(true, false))
+            }
+        }
+        checkScope(ChangeScope(pages = setOf("p"), renameNames = setOf("小林", "林澈")), true)
+        checkScope(ChangeScope(aliasOwner = "p", aliasName = "小林"), true)
+        checkScope(ChangeScope(linkBlocks = setOf("b")), true)
+        checkScope(ChangeScope(blocks = setOf("b")), true)
+        checkScope(ChangeScope(preference = true), false)
+        checkScope(ChangeScope(vocabulary = "custom", words = setOf("小林")), false)
     }
 
     @Test fun namedRequestIsAMentionEvenWithoutAPageDescriptionOrSpeakerMatch() {

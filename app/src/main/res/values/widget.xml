@@ -6,11 +6,12 @@
     <color name="widget_icon_surface">#D6E8FF</color>
     <color name="widget_feedback">#200961C3</color>
     <string name="widget_journal">ADMH Journal</string>
-    <string name="widget_journal_description">Today’s journal, newest first. Tap an entry to open it.</string>
-    <string name="widget_journal_sample_one">Passport in the study</string>
-    <string name="widget_journal_sample_two">Weekend plans</string>
-    <string name="widget_journal_sample_time_one" translatable="false">17:42</string>
-    <string name="widget_journal_sample_time_two" translatable="false">10:31</string>
+    <string name="widget_journal_description">Today’s journal, grouped by event. Tap an entry to open it.</string>
+    <string name="widget_journal_sample_one">Product review</string>
+    <string name="widget_journal_sample_two">Release date</string>
+    <string name="widget_journal_sample_time_one" translatable="false">10:30</string>
+    <string name="widget_journal_sample_time_two" translatable="false">10:38</string>
+    <string name="widget_journal_sample_bullet" translatable="false">•</string>
     <string name="widget_journal_empty">No entries today</string>
     <string name="widget_journal_empty_short">Empty</string>
     <string name="widget_journal_date">EEE, MMM d</string>
@@ -38,13 +39,20 @@
         <item name="android:layout_height">wrap_content</item>
         <item name="android:minHeight">@dimen/widget_row_height</item>
         <item name="android:gravity">center_vertical</item>
-        <item name="android:orientation">horizontal</item>
+        <item name="android:orientation">vertical</item>
         <item name="android:paddingHorizontal">@dimen/widget_column_inset</item>
         <item name="android:paddingVertical">4dp</item>
-        <item name="android:baselineAligned">false</item>
+    </style>
+    <style name="WidgetJournalLine">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:baselineAligned">true</item>
     </style>
     <style name="WidgetJournalTime">
-        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:minWidth">44dp</item>
+        <item name="android:paddingEnd">8dp</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:textColor">@color/widget_accent</item>
         <item name="android:textSize">12sp</item>

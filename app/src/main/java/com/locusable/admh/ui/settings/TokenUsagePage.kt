@@ -150,9 +150,10 @@ internal fun TokenUsageBreakdown(
     Card(Modifier.fillMaxWidth(), shape = AppShapes.container, colors = cardColors) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                itemVerticalAlignment = Alignment.CenterVertically) {
-                SettingsLabel(appText(R.string.token_usage_total))
-                Text(appText(R.string.token_usage_requests, total.requests), style = MaterialTheme.typography.labelMedium, color = secondary)
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsLabel(appText(R.string.token_usage_total), Modifier.padding(end = 8.dp).alignByBaseline())
+                Text(appText(R.string.token_usage_requests, total.requests), Modifier.alignByBaseline(),
+                    style = MaterialTheme.typography.labelMedium, color = secondary)
             }
             Text(format(total.total), style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.primary)
@@ -164,9 +165,10 @@ internal fun TokenUsageBreakdown(
             }
             if (total.cachedInput != null) {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                    itemVerticalAlignment = Alignment.CenterVertically) {
-                    Text(appText(R.string.token_usage_cached_label), style = MaterialTheme.typography.bodySmall, color = secondary)
-                    Text(format(total.cachedInput), style = MaterialTheme.typography.labelLarge)
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(appText(R.string.token_usage_cached_label), Modifier.padding(end = 8.dp).alignByBaseline(),
+                        style = MaterialTheme.typography.bodySmall, color = secondary)
+                    Text(format(total.cachedInput), Modifier.alignByBaseline(), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -218,7 +220,8 @@ private fun TokenUsageTrend(
     val magnitude = 10.0.pow(floor(log10(interval)))
     val step = listOf(1, 2, 5, 10).first { it * magnitude >= interval } * magnitude
     val chartTop = step * 3
-    val edge = 6.dp
+    val styles = MaterialTheme.typography
+    val edge = with(LocalDensity.current) { styles.labelSmall.lineHeight.toDp() / 2 }
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val chartHeight = 112.dp * fontScale
     val columnWidth = when (period) {
@@ -226,7 +229,6 @@ private fun TokenUsageTrend(
         TokenUsagePeriod.MONTH -> 44.dp
         else -> 34.dp
     } * fontScale
-    val styles = MaterialTheme.typography
 
     fun label(bucket: TokenUsageBucket) = if (period == TokenUsagePeriod.YEAR) month.format(bucket.range.start)
         else bucket.range.label(date)
@@ -314,8 +316,8 @@ private fun TokenUsageTrend(
         FlowRow(Modifier.fillMaxWidth().background(colors.surfaceContainerHighest, RoundedCornerShape(8.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label(active), style = styles.bodySmall, color = colors.onSurfaceVariant)
-            Text(value(active), style = styles.labelMedium)
+            Text(label(active), Modifier.padding(end = 8.dp).alignByBaseline(), style = styles.bodySmall, color = colors.onSurfaceVariant)
+            Text(value(active), Modifier.alignByBaseline(), style = styles.labelMedium)
         }
     }
 }

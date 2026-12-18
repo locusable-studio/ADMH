@@ -1,5 +1,6 @@
 package com.locusable.admh.data.memory
 
+import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
@@ -11,8 +12,10 @@ import com.locusable.admh.data.settings.HighlightVocabulary
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class JournalProposal(val title: String, val detail: String, val dangerous: Boolean,
-    val apply: suspend (Context) -> Unit)
+internal class JournalProposal(val title: String, val detail: String, scope: ChangeScope,
+    val apply: suspend (Context) -> Unit) {
+    val changesSettings = scope.preference || scope.vocabulary.isNotEmpty()
+}
 internal data class ChangeRecord(val id: Long, val at: Long, val label: String, val undone: Boolean,
     val dangerous: Boolean, val scope: ChangeScope)
 
@@ -33,6 +36,57 @@ internal data class ChangeScope(
             return ChangeScope(ids("blocks"),ids("pages"),json.getBoolean("preference"),json.getString("vocabulary"),
                 ids("words"),ids("link_blocks"),json.optString("alias_owner"),json.optString("alias_name"),
                 if (json.has("rename_names")) ids("rename_names") else emptySet())
+        }
+    }
+}
+
+internal data class EditedText(val title: Boolean, val body: Boolean)
+
+// Index the history entry, not the live block. Deleting and undoing a block must retain prior edits.
+internal fun SQLiteDatabase.createJournalTextEdits() {
+    execSQL("""CREATE TABLE journal_text_edit(
+        block_id TEXT NOT NULL,change_id INTEGER NOT NULL REFERENCES journal_change(id) ON DELETE CASCADE,
+        title INTEGER NOT NULL,body INTEGER NOT NULL,PRIMARY KEY(block_id,change_id)) WITHOUT ROWID""")
+    // A large batch can have two snapshots that together exceed the Android cursor window.
+    compileStatement("SELECT '[' || previous || ',' || applied || ']' FROM journal_change WHERE id=?").use { read ->
+        rawQuery("""SELECT id FROM journal_change WHERE undone_at IS NULL
+            AND instr(previous,'"block":')>0""",null).use { rows ->
+            while (rows.moveToNext()) {
+                val id = rows.getLong(0)
+                read.bindLong(1,id)
+                try {
+                    val snapshots = JSONArray(read.simpleQueryForString())
+                    indexTextEdits(id,snapshots.getJSONObject(0),snapshots.getJSONObject(1))
+                } catch (_: org.json.JSONException) {
+                    // An unreadable legacy undo record must not prevent opening the journal.
+                }
+            }
+        }
+    }
+}
+
+private fun SQLiteDatabase.indexTextEdits(change: Long, before: JSONObject, after: JSONObject) {
+    val original = before.optJSONArray("block") ?: return
+    val updated = after.getJSONArray("block")
+    val byId = List(original.length(),original::getJSONArray).associateBy { it.getString(0) }
+    for (i in 0 until updated.length()) {
+        val row = updated.getJSONArray(i)
+        if (row.getString(2) != "note") continue
+        val id = row.getString(0)
+        val old = byId[id] ?: continue
+        val title = row.getString(3) != old.getString(3)
+        val body = row.getString(4) != old.getString(4)
+        if (title || body) execSQL("INSERT INTO journal_text_edit VALUES(?,?,?,?)",
+            arrayOf<Any>(id,change,if (title) 1 else 0,if (body) 1 else 0))
+    }
+}
+
+internal fun SQLiteDatabase.editedText(ids: List<String>): Map<String,EditedText> = buildMap {
+    for (batch in ids.chunked(500)) {
+        rawQuery("""SELECT e.block_id,max(e.title),max(e.body) FROM journal_text_edit e
+            JOIN journal_change c ON c.id=e.change_id WHERE c.undone_at IS NULL
+            AND e.block_id IN (${batch.joinToString(",") { "?" }}) GROUP BY e.block_id""",batch.toTypedArray()).use { c ->
+            while (c.moveToNext()) put(c.getString(0),EditedText(c.getInt(1) != 0,c.getInt(2) != 0))
         }
     }
 }
@@ -78,7 +132,8 @@ internal object JournalHistory {
         if (blocks.isNotEmpty()) {
             add(Rows("block","id,occurred_at,kind,title,body,parent_id,value,unit,done,revision","id IN ($b)",blocks))
             add(Rows("block_source","block_id,memory_id","block_id IN ($b)",blocks))
-            add(Rows("block_reference","source,target","source IN ($b) OR target IN ($b)",blocks + blocks))
+            // Background links are derived. Recomputing them must not invalidate a pending edit or undo.
+            add(Rows("block_reference","source,target","automatic=0 AND (source IN ($b) OR target IN ($b))",blocks + blocks))
             add(Rows("event_review","root_id,first_at,last_at,from_at,through_at","root_id IN ($b)",blocks))
         }
         val linked = (scope.blocks + scope.linkBlocks).sorted()
@@ -90,7 +145,7 @@ internal object JournalHistory {
         if (scope.preference) add(Rows("conversation_memory","id,text,revision","id=1",emptyList()))
     }
 
-    private fun snapshot(context: Context, db: SQLiteDatabase, scope: ChangeScope): String {
+    private fun snapshot(context: Context, db: SQLiteDatabase, scope: ChangeScope): JSONObject {
         val data = JSONObject()
         for (table in tables(scope)) data.put(table.name, table.read(db))
         if (scope.blocks.isNotEmpty()) {
@@ -103,7 +158,7 @@ internal object JournalHistory {
             for (word in scope.words.sorted()) terms.put(word, entries[word] ?: JSONObject.NULL)
             data.put("terms",terms)
         }
-        return data.toString()
+        return data
     }
 
     fun vocabulary(context: Context, name: String): Map<String,String> = when (name) {
@@ -123,8 +178,19 @@ internal object JournalHistory {
         val before = snapshot(context,db,scope)
         val result = change()
         val after = snapshot(context,db,scope)
-        if (before != after) db.execSQL("""INSERT INTO journal_change(created_at,label,scope,previous,applied,dangerous)
-            VALUES(?,?,?,?,?,?)""",arrayOf<Any>(System.currentTimeMillis(),label,scope.encode(),before,after,if (dangerous) 1 else 0))
+        val previous = before.toString()
+        val applied = after.toString()
+        if (previous != applied) {
+            val id = db.insertOrThrow("journal_change",null,ContentValues().apply {
+                put("created_at",System.currentTimeMillis())
+                put("label",label)
+                put("scope",scope.encode())
+                put("previous",previous)
+                put("applied",applied)
+                put("dangerous",if (dangerous) 1 else 0)
+            })
+            if (scope.blocks.isNotEmpty()) db.indexTextEdits(id,before,after)
+        }
         return result
     }
 
@@ -132,11 +198,11 @@ internal object JournalHistory {
         verify: (SQLiteDatabase) -> Unit, change: SQLiteDatabase.(Context) -> Unit): JournalProposal {
         val expected = SessionStore.readSnapshot(context) {
             verify(it)
-            snapshot(context,it,scope)
+            snapshot(context,it,scope).toString()
         }
-        return JournalProposal(title,detail,dangerous) { app ->
+        return JournalProposal(title,detail,scope) { app ->
             write(app,scope) {
-                check(snapshot(app,this,scope) == expected) { "内容已变化，请重新核对" }
+                check(snapshot(app,this,scope).toString() == expected) { "内容已变化，请重新核对" }
                 verify(this)
                 record(app,this,scope,title,dangerous) { change(app) }
             }
@@ -167,14 +233,14 @@ internal object JournalHistory {
             c.getInt(4)!=0,ChangeScope.decode(c.getString(5)))) }
     }
 
-    fun undo(record: ChangeRecord, title: String) = JournalProposal(title,record.label,record.dangerous) { context ->
+    fun undo(record: ChangeRecord, title: String) = JournalProposal(title,record.label,record.scope) { context ->
         write(context,record.scope) {
             rawQuery("SELECT scope,previous,applied,dangerous FROM journal_change WHERE id=? AND undone_at IS NULL",
                 arrayOf(record.id.toString())).use { c ->
                 check(c.moveToFirst())
                 val scope = ChangeScope.decode(c.getString(0))
                 check((c.getInt(3) != 0) == record.dangerous)
-                check(scope == record.scope && snapshot(context,this,scope) == c.getString(2)) { "已有后续更改，无法直接撤销" }
+                check(scope == record.scope && snapshot(context,this,scope).toString() == c.getString(2)) { "已有后续更改，无法直接撤销" }
                 restore(context,this,scope,JSONObject(c.getString(1)))
                 execSQL("UPDATE journal_change SET undone_at=? WHERE id=?",arrayOf(System.currentTimeMillis(),record.id))
             }
@@ -223,7 +289,11 @@ internal object JournalHistory {
             }
             val fields = table.columns.split(',')
             val updates = fields.drop(1).joinToString(",") { "$it=excluded.$it" }
-            val conflict = if (table.name == "block" || table.name == "page") " ON CONFLICT(id) DO UPDATE SET $updates" else ""
+            val conflict = when (table.name) {
+                "block", "page" -> " ON CONFLICT(id) DO UPDATE SET $updates"
+                "block_reference" -> " ON CONFLICT(source,target) DO UPDATE SET automatic=0"
+                else -> ""
+            }
             val sql = "INSERT INTO ${table.name}(${table.columns}) VALUES(${fields.joinToString(",") { "?" }})$conflict"
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONArray(i)

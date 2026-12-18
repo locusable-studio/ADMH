@@ -18,11 +18,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object EventReview {
-    private fun indices(size: Int) = JsonSchema.array(JSONObject().put("type","integer")
-        .put("minimum",0).put("maximum",size - 1)).put("minItems",1)
+    private fun indices() = JsonSchema.array(JSONObject().put("type","integer")
+        .put("minimum",0).put("maximum",Int.MAX_VALUE)).put("minItems",1)
 
     private fun fields() = arrayOf(
         "people" to personNamesSchema(),
+        "entities" to entityDecisionsSchema(),
         "title" to JsonSchema.string().put("minLength",1).put("maxLength",300),
         "body" to JsonSchema.string().put("maxLength",4000)
     )
@@ -33,7 +34,8 @@ internal object EventReview {
     }
     private fun JSONObject.title() = getString("title").trim().also { require(it.isNotEmpty()) }
 
-    internal fun tool(snapshot: ReviewSnapshot, through: Int = snapshot.rows.size): StructuredResultTool<List<ReviewedEvent>> {
+    internal fun tool(snapshot: ReviewSnapshot, through: Int = snapshot.rows.size,
+        lookup: EntityLookup? = null): StructuredResultTool<List<ReviewedEvent>> {
         val roots = snapshot.ranges
         val owners = roots.associate { it.id to it.id }.toMutableMap()
         val evidence = roots.associate { it.id to hashSetOf<String>() }
@@ -42,12 +44,19 @@ internal object EventReview {
             owners[block.id] = owner
             evidence.getValue(owner).addAll(snapshot.sources.getValue(block.id))
         }
-        val topic = JsonSchema.obj(*fields(),"sources" to indices(through))
-        val event = JsonSchema.obj(*fields(),"roots" to indices(roots.size),"topics" to JsonSchema.array(topic))
+        val texts = snapshot.rows.take(through).associate { it.id to it.text }
+        val topic = JsonSchema.obj(*fields(),"sources" to indices(),required=listOf("title","body","people","sources"))
+        val event = JsonSchema.obj(*fields(),"roots" to indices(),"topics" to JsonSchema.array(topic),
+            required=listOf("title","body","people","roots","topics"))
         return StructuredResultTool("review_events","重新归纳完整事件，合并散落的议题并保留原文依据。",
             AppPrompts.Journal.review, JsonSchema.obj("events" to JsonSchema.array(event))) { result ->
             val events = result.getJSONArray("events")
             val used = mutableSetOf<Int>()
+            val pages = lookup?.pages.orEmpty().associateBy { it.id }
+            val mentions = mutableSetOf<String>()
+            fun JSONObject.mentions(ids: Set<String>) = groundedEntities(people(),ids.map(texts::getValue)).also {
+                mentions.addAll(it)
+            }
             val output = List(events.length()) { i ->
                 val e = events.getJSONObject(i)
                 val members = e.getJSONArray("roots").numbers().map {
@@ -55,7 +64,7 @@ internal object EventReview {
                     roots[it].id
                 }
                 require(members.isNotEmpty())
-                val allowed = members.flatMapTo(hashSetOf()) { evidence.getValue(it) }
+                val allowed = members.flatMapTo(hashSetOf()) { evidence.getValue(it) }.intersect(texts.keys)
                 val topics = e.getJSONArray("topics")
                 ReviewedEvent(members,e.title(),e.getString("body").trim(),List(topics.length()) { j ->
                     val t = topics.getJSONObject(j)
@@ -66,16 +75,18 @@ internal object EventReview {
                         }
                     }.toSet()
                     require(sources.isNotEmpty())
-                    ReviewedTopic(t.title(),t.getString("body").trim(),sources,t.people())
-                },e.people())
+                    ReviewedTopic(t.title(),t.getString("body").trim(),sources,t.mentions(sources),
+                        t.entityDecisions(sources,texts,pages))
+                },e.mentions(allowed),e.entityDecisions(allowed,texts,pages))
             }
             require(used.size == roots.size) { "每条初稿都必须归入一个事件" }
+            lookup?.checkNew(mentions,output.flatMap { it.entities + it.topics.flatMap { t -> t.entities } })
             output
         }
     }
 
     private fun input(snapshot: ReviewSnapshot, start: Int, end: Int, previous: List<ReviewedEvent>,
-        preferences: String): JSONArray {
+        preferences: String, lookup: EntityLookup): JSONArray {
         val zone = ZoneId.systemDefault()
         val indices = snapshot.rows.mapIndexed { index, row -> row.id to index }.toMap()
         val roots = snapshot.ranges.mapIndexed { i, range -> range.id to i }.toMap().toMutableMap()
@@ -86,6 +97,8 @@ internal object EventReview {
             val ids = snapshot.sources.getValue(b.id).map(indices::getValue).filter { it in start until end }
             if (b.parent != null && ids.isEmpty()) continue
             drafts.put(JSONObject().put("root",root).put("kind",b.kind).put("title",b.title)
+                .put("page_ids",JSONArray(b.pages.sorted()))
+                .put("excluded_page_ids",JSONArray(snapshot.excluded[b.id].orEmpty().sorted()))
                 .put("body",b.body.take(300)).put("sources",JSONArray(ids)))
         }
         val segments = JSONArray()
@@ -98,12 +111,14 @@ internal object EventReview {
         }
         val prior = previous.map { event ->
             JSONObject().put("roots",JSONArray(event.roots.map(roots::getValue))).put("title",event.title)
+                .put("entities",JSONArray(event.entities.map { it.json() }))
                 .put("body",event.body).put("people",JSONArray(event.people)).put("topics",JSONArray(event.topics.map { topic ->
                     JSONObject().put("title",topic.title).put("body",topic.body).put("people",JSONArray(topic.people))
+                        .put("entities",JSONArray(topic.entities.map { it.json() }))
                         .put("sources",JSONArray(topic.sources.map(indices::getValue)))
                 }))
         }
-        val content = JSONObject().put("preferences",preferences).put("previous",JSONArray(prior))
+        val content = JSONObject().put("preferences",preferences).put("pages",lookup.json()).put("previous",JSONArray(prior))
             .put("drafts",drafts).put("segments",segments).put("final_part",end == snapshot.rows.size)
         return JSONArray().put(JSONObject().put("role","user").put("content",content.toString()))
     }
@@ -122,7 +137,10 @@ internal object EventReview {
             if (cutoff < due) schedule(due)
             return true
         }
-        val snapshot = SessionStore.readSnapshot(context) { EventReviewStore.snapshot(it,ranges) }
+        val (snapshot,catalog) = SessionStore.readSnapshot(context) {
+            EventReviewStore.snapshot(it,ranges) to JournalStore.entityCatalog(it)
+        }
+        val linked = snapshot.blocks.flatMapTo(hashSetOf()) { it.pages }
         val checkpoint = TaskCheckpoint(context)
         val preferences = ConversationMemory.read(context).text
         var result = emptyList<ReviewedEvent>()
@@ -139,16 +157,19 @@ internal object EventReview {
             processSummaryPrefix(end - start) { count ->
                 checkConfig()
                 val until = start + count
-                val payload = input(snapshot,start,until,result,preferences)
+                val prior = result.flatMap { it.entities + it.topics.flatMap { t -> t.entities } }
+                val text = snapshot.rows.subList(start,until).joinToString("\n") { it.text }
+                val lookup = EntityLookup(catalog,catalog.select(text,linked + prior.map { it.pageId }))
+                val payload = input(snapshot,start,until,result,preferences,lookup)
                 val ids = snapshot.rows.subList(start,until).mapTo(hashSetOf()) { it.id }
-                result = checkpoint.run(config,payload,tool(snapshot,until)) { checked ->
-                    runTaskAgent(config,payload,checked,request=request,tools=evidenceTools(context,ids))
+                result = checkpoint.run(config,payload,tool(snapshot,until,lookup)) { checked ->
+                    runTaskAgent(config,payload,checked,request=request,tools=evidenceTools(context,ids) + lookup.tool(context))
                 }
                 start = until
             }
         }
         checkConfig()
-        EventReviewStore.commit(context,snapshot,result)
+        EventReviewStore.commit(context,snapshot,result,catalog)
         checkpoint.clear()
         return false
     }

@@ -1,0 +1,19 @@
+Offline address data © OpenStreetMap contributors
+https://www.openstreetmap.org/copyright
+
+The derived database in nearby-places is available under the Open Database
+License (ODbL) 1.0 at https://opendatacommons.org/licenses/odbl/1-0/
+Source: OpenStreetMap France, Guangdong extract, 2026-12-09
+https://download.openstreetmap.fr/extracts/asia/china/guangdong-latest.osm.pbf
+
+Changes: selected closed administrative boundary linework (levels 5, 6, 8),
+simplified geometries, selected named roads and public places around Shenzhen,
+converted place footprints to representative points, localized names and
+indexed the result by bounding box. Coverage is incomplete.
+
+index.tsv contains type, name, west, south, east, north, offset and byte length.
+Each range in geometry.bin is a gzip member containing UTF-8 text. Coordinates
+are WGS84 longitude,latitude in units of 1e-5 degrees. Administrative members
+consist of semicolon-separated polylines with comma-separated ordinates.
+Local tiles (L) contain tab-separated lines with type (P point or R road),
+name and comma-separated ordinates.

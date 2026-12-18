@@ -2,7 +2,6 @@
     android:id="@id/widget_item"
     style="@style/WidgetJournalEntry"
     android:minHeight="48dp"
-    android:orientation="vertical"
     android:paddingHorizontal="4dp">
 
     <TextView

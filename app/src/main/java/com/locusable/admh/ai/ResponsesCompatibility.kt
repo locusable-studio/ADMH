@@ -3,6 +3,8 @@ package com.locusable.admh.ai
 import org.json.JSONArray
 import org.json.JSONObject
 
+private val stablePrefixModels = Regex("""gpt-[56](?:[.-].+)?""", RegexOption.IGNORE_CASE)
+
 internal fun AiConfig.reasoningInclude(): JSONArray? =
     if (provider == AiProvider.CUSTOM) null else JSONArray().put("reasoning.encrypted_content")
 
@@ -10,6 +12,9 @@ internal class ResponsesCompatibility(config: AiConfig) {
     private val provider = AiProvider.fromBaseUrl(config.baseUrl)
     private val custom = config.provider == AiProvider.CUSTOM
     private val nativeReplay = !custom || config.credentialScope.isNotBlank()
+    val officialOpenAI = provider == AiProvider.OPENAI && config.provider == AiProvider.OPENAI
+    val supportsStablePrefix = officialOpenAI && stablePrefixModels.matches(config.model.trim())
+
     fun replay(items: JSONArray): JSONArray = JSONArray().apply {
         for (i in 0 until items.length()) {
             val item=items.getJSONObject(i)

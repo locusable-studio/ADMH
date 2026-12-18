@@ -14,12 +14,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal class JournalChangeTools(
-    private val context: Context, private val question: String,
+    private val context: Context, question: String,
     private val blocks: Map<String,JournalBlock>, private val pages: Map<String,JournalPage>,
+    private val currentRequest: () -> String = { question },
     private val progress: (String) -> Unit,
 ) {
     private val history = mutableMapOf<Long,ChangeRecord>()
     private val plans = mutableMapOf<String,JournalProposal>()
+    val multiplePlans get() = plans.size > 1
     private data class Lookup(val id: String, val result: EntityMatches, val seen: MutableSet<Int> = mutableSetOf())
     private val lookups = mutableMapOf<Pair<String,Pair<Long,Long>>,Lookup>()
 
@@ -139,7 +141,7 @@ internal class JournalChangeTools(
                 val item = entities.getJSONObject(i)
                 EntityLink(item.getString("name"),item.optString("description"))
             }
-            JournalEntityLinks.propose(context,entries,names,question)
+            JournalEntityLinks.propose(context,entries,names,currentRequest())
         })
         put("list_changes",ToolDefinition(JsonSchema.obj(
             "offset" to JSONObject().put("type","integer").put("minimum",0).put("maximum",100000),required=emptyList()),
@@ -166,7 +168,7 @@ internal class JournalChangeTools(
             val evidence = args.getString("evidence").trim()
             val next = args.getString("text").trim()
             val old = ConversationMemory.read(context)
-            require(evidence.isNotEmpty() && evidence in question && ConversationMemory.fits(next))
+            require(evidence.isNotEmpty() && evidence in currentRequest() && ConversationMemory.fits(next))
             require(old.revision == args.getLong("revision") && old.text != next) { "先核对偏好版本和内容" }
             val detail = listOf(old.text,next.ifBlank { appText(R.string.j_clear_text) }).filter(String::isNotEmpty).joinToString("\n↓\n")
             JournalHistory.propose(context,appText(R.string.j_change_preferences),detail,ChangeScope(preference=true),false,

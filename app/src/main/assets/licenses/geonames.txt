@@ -1,0 +1,10 @@
+Nearby city lookup uses GeoNames (https://www.geonames.org/).
+Source: https://download.geonames.org/export/dump/cities15000.zip (2026-12-17)
+License: Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Modified for ADMH: selected larger cities and administrative seats, rounded
+point coordinates to hundredths of a degree, selected and normalized city
+names. These points indicate proximity, not administrative boundaries.
+The optional fifth column marks a conservative subset of city names eligible
+for chat results. Unmarked localities are used only on the device.

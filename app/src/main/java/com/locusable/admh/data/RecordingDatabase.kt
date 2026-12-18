@@ -1,7 +1,10 @@
 package com.locusable.admh.data
 
 import com.locusable.admh.data.memory.createJournal
+import com.locusable.admh.data.memory.createBlockLinking
+import com.locusable.admh.data.memory.MAX_AUTO_LINKS
 import com.locusable.admh.data.memory.createJournalAssistant
+import com.locusable.admh.data.memory.createJournalTextEdits
 import com.locusable.admh.data.memory.createTaskCheckpoints
 import com.locusable.admh.data.memory.createEventReview
 import com.locusable.admh.data.memory.createPageAliases
@@ -28,9 +31,11 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         db.createSpeakerTables()
         db.createMemoryVectors()
         db.createJournal()
+        db.createBlockLinking()
         db.createTokenUsageTables()
         db.execSQL("CREATE TABLE conversation_memory(id INTEGER PRIMARY KEY, text TEXT NOT NULL, revision INTEGER NOT NULL)")
         db.createJournalAssistant()
+        db.createJournalTextEdits()
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -41,10 +46,15 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         if (oldVersion < 6) db.restoreLinkedLowInformation()
         if (oldVersion < 7) db.createTaskCheckpoints()
         if (oldVersion < 8) db.createJournalAssistant()
+        if (oldVersion < 9) db.createBlockLinking()
+        if (oldVersion == 9) db.execSQL("""INSERT INTO block_link_pending(block_id)
+            SELECT source FROM block_reference WHERE automatic=1 GROUP BY source HAVING count(*)>$MAX_AUTO_LINKS
+            ON CONFLICT(block_id) DO UPDATE SET historical=0""")
+        if (oldVersion < 10) db.createJournalTextEdits()
     }
 
     companion object {
-        const val VERSION = 8
+        const val VERSION = 10
         private val databases = java.util.concurrent.ConcurrentHashMap<String, RecordingDatabase>()
 
         fun get(context: Context): RecordingDatabase {
