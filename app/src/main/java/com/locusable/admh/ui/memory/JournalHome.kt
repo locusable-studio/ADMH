@@ -100,7 +100,8 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
     }
     val go: (String) -> Unit = { next ->
         focus.clearFocus()
-        if (next.startsWith("block/") && next == stack.dropLast(1).lastOrNull()) {
+        val previous = stack.getOrNull(stack.lastIndex - 1)
+        if (next.startsWith("block/") && (next == previous || !next.contains('?') && next == previous?.substringBefore('?'))) {
             back()
         } else if (next.startsWith("date/")) {
             date = next.substringAfter('/')
@@ -180,11 +181,12 @@ private data class Snapshot(
     val origins: Map<String, TranscriptLinks>,
     val linkCounts: Map<String, JournalLinkCounts>,
     val parentTitle: String? = null,
-    val sourceCount: Int = 0,
+    val sourceCounts: Map<String, Int> = emptyMap(),
     val openTaskCount: Int? = null,
     val categories: List<JournalCategory> = emptyList(),
     val categoryLinks: Map<String, Map<String,String>> = emptyMap(),
     val history: List<JournalBlock> = emptyList(),
+    val activeCategory: JournalCategory? = null,
     val markdown: PreparedMarkdown? = null,
     val pagesById: Map<String, JournalPage> = emptyMap(),
 ) {
@@ -192,6 +194,8 @@ private data class Snapshot(
         val links = categoryLinks[id] ?: return emptyList()
         return categories.filter { it.id in links && links[it.id] != "excluded" }
     }
+
+    fun categoryTitle(): String? = activeCategory?.name ?: if (selected?.kind == "todo") appText(R.string.j_todo) else null
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -201,7 +205,8 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
     locateTask: String?, onLocated: () -> Unit) {
     val context = LocalContext.current
     val type = route.substringBefore('/')
-    val id = route.substringAfter('/',"")
+    val target = route.substringAfter('/',"")
+    val id = if (type == "block") target.substringBefore('?') else target
     val search = if (type == "search") rememberSaveable { mutableStateOf(id) } else null
     val query = search?.value.orEmpty()
     var limit by rememberSaveable(route,day.date.toString(),query) { mutableIntStateOf(80) }
@@ -242,7 +247,6 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                         entry.title.journalDisplay(pages.filter { it.id in entry.pages }).text
                     }
                 }
-                val sourceCount = selected?.let { JournalStore.sourceIds(db, it.id).size } ?: 0
                 val blocks = when (type) {
                     "journal","summary" -> JournalStore.blocks(db,day.start,day.end,ascending=true,limit=Int.MAX_VALUE)
                     "block" -> JournalStore.blocks(db,descendantOf=id,ascending=true,limit=Int.MAX_VALUE)
@@ -268,18 +272,22 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 val showCategories = type == "journal" || type == "block"
                 val categoryLinks = if (showCategories)
                     JournalCategories.links(db,blocks.map { it.id }+listOfNotNull(selected?.id)) else emptyMap()
-                val history = if (selected!=null && categoryLinks[id]?.values?.any { it!="excluded" }==true)
-                    JournalStore.blocks(db,historyOf=selected,limit=limit+1) else emptyList()
-                val related = if (selected == null) emptyList() else {
-                    val inHistory = history.mapTo(hashSetOf()) { it.id }
-                    JournalStore.linkedEntries(db,id).filterNot { it.id in inHistory }
+                val categories = if (showCategories) JournalCategories.list(db) else emptyList()
+                val linked = categories.filter { category ->
+                    categoryLinks[id]?.get(category.id)?.let { it != "excluded" } == true
                 }
+                val preferred = target.substringAfter("?category=", "")
+                val active = linked.firstOrNull { it.id == preferred }
+                    ?: linked.firstOrNull()?.takeUnless { selected?.kind == "todo" }
+                val history = if (selected != null && active != null)
+                    JournalStore.blocks(db,category=active.id,historyOf=selected,limit=limit+1) else emptyList()
+                val related = if (selected == null) emptyList() else JournalStore.linkedEntries(db,id)
                 val linkCounts = if (type == "journal" || type == "block") JournalStore.linkCounts(db, blocks) else emptyMap()
                 val origins = JournalStore.transcriptLinks(db, raw.map { it.id }, pages, id.takeIf { type == "sources" })
-                Snapshot(pages,blocks,selected,raw,messages,summary,related,origins,linkCounts,parentTitle,sourceCount,
+                Snapshot(pages,blocks,selected,raw,messages,summary,related,origins,linkCounts,parentTitle,
+                    sourceCounts = JournalStore.sourceCounts(db, history.ifEmpty { listOfNotNull(selected) }),
                     openTaskCount = if (type == "journal") JournalStore.openTaskCount(db) else null,
-                    categories = if (showCategories) JournalCategories.list(db) else emptyList(),
-                    categoryLinks = categoryLinks, history = history)
+                    categories = categories, activeCategory = active, categoryLinks = categoryLinks, history = history)
             }
             val content = when (type) {
                 "summary" -> rows.summary?.markdown()
@@ -348,32 +356,21 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
     Column(Modifier.fillMaxSize().padding(padding)) {
         when (type) {
             "journal", "pages", "raw" -> JournalHeader(title, capture, go)
-            "block", "page", "summary" -> {
-                val count = data?.sourceCount ?: 0
-                SettingsPageTitle(appText(title), secondary = true, actions = if (count > 0) ({
+            "block" -> {
+                val heading = if (data == null && loading) ""
+                    else data?.categoryTitle() ?: appText(title)
+                val count = data?.takeIf { it.history.isEmpty() }?.sourceCounts?.get(id) ?: 0
+                SettingsPageTitle(heading, secondary = true, actions = if (count > 0) ({
                     JournalSourcesAction(count) { go("sources/$id") }
                 }) else null)
             }
+            "page", "summary" -> SettingsPageTitle(appText(title), secondary = true)
             else -> SettingsPageTitle(appText(title))
         }
         if (search != null) {
-            val focus = LocalFocusManager.current
-            val inputFocus = remember { FocusRequester() }
-            LaunchedEffect(Unit) {
-                if (query.isEmpty()) inputFocus.requestFocus()
+            JournalSearchField(query, appText(R.string.j_search_hint), Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                search.value = it
             }
-            AppTextField(query, { search.value = it.take(300) },
-                Modifier.fillMaxWidth().padding(bottom = 4.dp).focusRequester(inputFocus),
-                placeholder = { Text(appText(R.string.j_search_hint)) }, singleLine = true,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
-                trailingIcon = {
-                    if (query.isNotEmpty()) IconButton({ search.value = ""; inputFocus.requestFocus() }) {
-                        AppIcon(R.drawable.ic_close, appText(R.string.j_close_search))
-                    } else {
-                        AppIcon(R.drawable.ic_search)
-                    }
-                })
         }
         JournalProgress(loading && data == null)
         if (timeline) {
@@ -398,6 +395,21 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
         val showTags = com.locusable.admh.data.settings.rememberShowAudioTags()
         val blocks = data.blocks
         val current = data.selected
+        val historyRows = remember(data.history,limit) { data.history.take(limit) }
+        val inHistory = remember(historyRows) { historyRows.mapTo(hashSetOf()) { it.id } }
+        val relatedIds = remember(data.related) { data.related.mapTo(hashSetOf()) { it.id } }
+        var located by rememberSaveable(route) { mutableStateOf(false) }
+        if (!located && data.history.isNotEmpty() && !loading && error == null) {
+            LaunchedEffect(data.history,limit) {
+                val index = historyRows.indexOfFirst { it.id == id }
+                if (index < 0 && data.history.size > limit) {
+                    limit *= 2
+                } else {
+                    if (index > 0) state.requestScrollToItem(index + 2)
+                    located = true
+                }
+            }
+        }
         val pagesById = data.pagesById
         val entities = if (data.raw.isEmpty()) null else remember(data.pages) { TranscriptEntities(data.pages) }
         val term = query.trim()
@@ -480,7 +492,8 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     retry++
                 }
             }
-            CompositionLocalProvider(LocalSearchQuery provides query) {
+            val toggleTask = rememberTaskToggle(notices) { retry++ }
+            CompositionLocalProvider(LocalSearchQuery provides query, LocalTaskToggle provides toggleTask) {
             LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = 8.dp),
                 verticalArrangement = if (when (type) {
                     "pages" -> data.pages.isEmpty()
@@ -540,9 +553,9 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 }
                 if(type=="block" && current!=null) {
                     val linkedPages = data.pages.filter { it.id in current.pages }
+                    val inTimeline = data.history.isNotEmpty()
                     item(key = "entry/$id") {
-                        JournalDetail(current, data.parentTitle, linkedPages, go)
-                        JournalCategoryLabels(data.categoriesFor(id))
+                        JournalDetail(current, data.parentTitle, linkedPages, inTimeline, go)
                         if (current.kind == "todo") TextButton(onClick = { go("locate/${current.at}/$id") }) {
                             Icon(painterResource(R.drawable.ic_calendar_days), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -550,10 +563,25 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                         }
                     }
                     if (data.history.isNotEmpty()) {
-                        item(key="timeline/$id") { Caption(appText(R.string.cat_timeline)) }
-                        items(data.history.take(limit),key={ "history/"+it.id }) { entry ->
-                            JournalHistoryRow(entry,pagesById,day.zone,today,entry.id==id,
-                                entry===data.history.first(),entry===data.history.last()) { go("block/"+entry.id) }
+                        item(key = "timeline/$id") { Caption(appText(R.string.cat_timeline)) }
+                        items(historyRows, key = { "history/" + it.id }) { entry ->
+                            JournalHistoryRow(entry, today, day.zone, current = entry.id == id,
+                                first = entry === historyRows.first(), last = entry === data.history.last(),
+                                relation = if (entry.id !in relatedIds) null else when {
+                                    entry.at < current.at -> R.string.j_refs
+                                    entry.at > current.at -> R.string.j_backlinks
+                                    else -> R.string.j_concurrent
+                                },
+                                sourceCount = data.sourceCounts[entry.id] ?: 0, openSources = { go("sources/" + entry.id) }) {
+                                if (entry.id != id) {
+                                    val preview = remember(entry, pagesById) { entry.preview(pagesById) }
+                                    Text(preview.body.text.ifBlank { preview.title.text }, style = MaterialTheme.typography.bodyMedium)
+                                } else if (current.body.isNotBlank()) {
+                                    JournalEntryBody(current, linkedPages, go)
+                                } else if (entry !== historyRows.first()) {
+                                    Text(current.title.displayJournalText(), style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
                         }
                     }
                     val topics = blocks.count { it.parent == id }
@@ -569,7 +597,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                         Caption(appText(R.string.j_links))
                         PagePills(linkedPages, go)
                     }
-                    val (earlier, remaining) = data.related.partition { it.at < current.at }
+                    val (earlier, remaining) = data.related.filterNot { it.id in inHistory }.partition { it.at < current.at }
                     val (simultaneous, later) = remaining.partition { it.at == current.at }
                     for ((label, links) in listOf(R.string.j_refs to earlier, R.string.j_concurrent to simultaneous,
                         R.string.j_backlinks to later)) {
@@ -626,13 +654,13 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                         requireNotNull(entities).display(segment.text, origin?.excludedPages.orEmpty())
                     }
                     TranscriptRow(segment, origin?.entries.orEmpty(), showTags = showTags, display = display,
-                        includeDate = type == "search", markLowInfo = type == "raw",
+                        includeDate = type != "raw", markLowInfo = type == "raw" || type == "search",
                         sourceBlock = id.takeIf { type == "sources" }, go = go)
                     if (type == "raw" && segment === transcripts.last()) JumpClearance(jumpHeight)
                 }
                 if (type == "message") items(data.messages) { message ->
                     var open by rememberSaveable(message.id) { mutableStateOf(false) }
-                    ChatMessage(message, data.markdown, open, detail = true) { open = !open }
+                    ChatMessage(message, data.markdown, open, detail = true, go = go) { open = !open }
                 }
             }
             }
@@ -666,6 +694,23 @@ private fun JournalDateSelector(
         loadMarkers = { start, end ->
             SessionStore.read(context) { db -> JournalStore.markedDays(db, start, end, day.zone) }
         }, trailing = trailing, onSelect = onSelect)
+}
+
+@Composable
+internal fun JournalSearchField(query: String, hint: String, modifier: Modifier, onQuery: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    val input = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (query.isEmpty()) input.requestFocus() }
+    AppTextField(query, { onQuery(it.take(300)) }, modifier.focusRequester(input),
+        placeholder = { Text(hint, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+        singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
+        trailingIcon = {
+            if (query.isNotEmpty()) IconButton({ onQuery(""); input.requestFocus() }) {
+                AppIcon(R.drawable.ic_close, appText(R.string.j_close_search))
+            } else AppIcon(R.drawable.ic_search)
+        })
 }
 
 private val capturePillMaxWidth = 148.dp

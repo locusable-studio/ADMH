@@ -195,7 +195,7 @@
     <string name="token_usage_empty">这段时间暂无用量记录。</string>
     <string name="token_usage_error">无法读取 Token 用量。</string>
     <string name="filter_low_information">过滤低信息片段</string>
-    <string name="filter_low_information_hint">隐藏「嗯」「好的」等简短片段，不影响日记整理。</string>
+    <string name="filter_low_information_hint">在原文列表隐藏「嗯」「好的」等简短片段。全局搜索仍可找到，不影响日记整理。</string>
     <string name="settings_records">记录</string>
     <string name="settings_section_recording">录音与原文</string>
     <string name="chat_settings">对话设置</string>

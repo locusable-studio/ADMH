@@ -35,7 +35,7 @@ internal object JournalEntityLinks {
                 }
             }
         }
-        return prepare(context,blocks,listOf(EntityLink(lookup.name,description)),"",lookup.copy(candidates=selected))
+        return prepare(context,blocks.associateWith { listOf(EntityLink(lookup.name,description)) },"",lookup.copy(candidates=selected))
     }
 
     private fun verify(db: SQLiteDatabase, block: JournalBlock, links: List<JournalPage>, question: String,
@@ -63,22 +63,31 @@ internal object JournalEntityLinks {
         }
     }
 
-    suspend fun propose(context: Context, blocks: List<JournalBlock>, entities: List<EntityLink>, question: String) =
-        prepare(context,blocks,entities,question,null)
+    suspend fun propose(context: Context, assignments: Map<JournalBlock,List<EntityLink>>, question: String) =
+        prepare(context,assignments,question,null)
 
-    private suspend fun prepare(context: Context, blocks: List<JournalBlock>, entities: List<EntityLink>,
+    private suspend fun prepare(context: Context, assignments: Map<JournalBlock,List<EntityLink>>,
         question: String, lookup: EntityMatches?): JournalProposal? {
-        require(blocks.isNotEmpty() && blocks.distinctBy { it.id }.size == blocks.size)
-        val names = entities.map { requireNotNull(entityName(it.name)) { "请用明确名称，不能用泛称或代词" } }
-        require(names.isNotEmpty() && names.distinctBy(::key).size == names.size)
+        require(assignments.size in 1..50)
+        val blocks = assignments.keys
+        val grouped = assignments.mapValues { (_,items) ->
+            require(items.size in 1..20)
+            items.map { item -> item.copy(name=requireNotNull(entityName(item.name)) { "请用明确名称，不能用泛称或代词" }) }
+        }
+        val entities = grouped.values.flatten().distinctBy { key(it.name) }
+        val names = entities.map { it.name }
         val keys = names.mapTo(hashSetOf(),::key)
         val known = SessionStore.readSnapshot(context) { db -> catalog(db).filterKeys { it in keys } }
         if (lookup != null) require(known[key(lookup.name)] == lookup.page) { "页面或别名已变化，请重新查找提及" }
-        val resolved = names.mapIndexed { i,name ->
-            known[key(name)] ?: JournalPage(UUID.randomUUID().toString(),name,entities[i].description.trim())
-        }.distinctBy { it.id }
+        val byName = entities.associate { item ->
+            val id = key(item.name)
+            id to (known[id] ?: JournalPage(UUID.randomUUID().toString(),item.name,item.description.trim()))
+        }
+        val resolved = byName.values.distinctBy { it.id }
         val created = resolved.filter { it !in known.values }
-        val pending = blocks.associateWith { b -> resolved.filter { it.id !in b.pages } }.filterValues { it.isNotEmpty() }
+        val pending = grouped.mapValues { (block,items) ->
+            items.map { byName.getValue(key(it.name)) }.distinctBy { it.id }.filter { it.id !in block.pages }
+        }.filterValues { it.isNotEmpty() }
         if (pending.isEmpty()) {
             SessionStore.readSnapshot(context) { db ->
                 for (block in blocks) verify(db,block,emptyList(),question)

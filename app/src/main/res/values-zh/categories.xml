@@ -22,7 +22,7 @@
     <string name="cat_order">调整分类顺序</string>
     <string name="cat_assign">调整分类</string>
     <string name="cat_management">分类管理</string>
-    <string name="cat_fixed">固定在首位</string>
+    <string name="cat_manage">管理</string>
     <string name="cat_up">上移%1$s</string>
     <string name="cat_down">下移%1$s</string>
     <string name="cat_icon">图标</string>
@@ -40,4 +40,6 @@
     <string name="cat_current">当前记录</string>
     <string name="cat_done">完成</string>
     <string name="cat_retry">操作失败，请重新加载后再试</string>
+    <string name="cat_match_time">匹配于 %1$s</string>
+    <string name="cat_changed">分类已更新，已保留你的修改。请核对后重新保存。</string>
 </resources>

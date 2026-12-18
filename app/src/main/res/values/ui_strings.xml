@@ -195,7 +195,7 @@
     <string name="token_usage_empty">No usage recorded for this period.</string>
     <string name="token_usage_error">Could not load token usage.</string>
     <string name="filter_low_information">Filter low-information speech</string>
-    <string name="filter_low_information_hint">Hide short snippets like “yeah” and “mm” without changing journal processing.</string>
+    <string name="filter_low_information_hint">Hide short snippets such as “yeah” in Transcripts. Search still includes them. Journal processing stays the same.</string>
     <string name="settings_records">Capture</string>
     <string name="settings_section_recording">Recording &amp; transcripts</string>
     <string name="chat_settings">Chat settings</string>

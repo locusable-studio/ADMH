@@ -99,7 +99,7 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
                 args.optString("date"),optional("days"),args.optString("clock"),optional("minutes")))
         },
         "memory_overview" to ToolDefinition(time.schema(JsonSchema.obj()),
-            "按时间统计日记和原文条数，返回最新时间。用于判断是否已有转写或整理结果。") { args ->
+            "按时间统计 journal 全部记录、events 顶层事件、sources 有效原文和 all_sources 含低信息的全部原文，返回最新时间。") { args ->
             progress(appText(R.string.j_overview))
             val range = time.bounds(args)
             SessionStore.readSnapshot(context) { db ->
@@ -109,6 +109,8 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
                 }
                 JSONObject().put("query_range",time.describe(range))
                     .put("journal",counts("SELECT count(*),max(occurred_at) FROM block WHERE occurred_at>=? AND occurred_at<?"))
+                    .put("events",counts("SELECT count(*),max(occurred_at) FROM block WHERE parent_id IS NULL AND occurred_at>=? AND occurred_at<?"))
+                    .put("all_sources",counts("SELECT count(*),max(started_at) FROM ambient_memory WHERE started_at>=? AND started_at<?"))
                     .put("sources",counts("SELECT count(*),max(started_at) FROM ambient_memory WHERE started_at>=? AND started_at<? AND low_info=0"))
             }
         },

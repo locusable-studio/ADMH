@@ -23,7 +23,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 
@@ -56,34 +58,48 @@ internal fun AppChoiceRow(label: String, selected: Boolean, onSelect: () -> Unit
 @Composable
 internal fun AppSectionTabs(
     labels: List<String>, selectedIndex: Int, enabled: Boolean = true,
-    preview: (@Composable (Int) -> Unit)? = null, onSelect: (Int) -> Unit,
+    preview: (@Composable (Int) -> Unit)? = null, singleLine: Boolean = false, onSelect: (Int) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth(), shape = AppShapes.container, color = colors.surfaceContainerLow) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(4.dp)) {
             val minWidth = (if (labels.size > 3) 56.dp else 76.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
-            val scrollable = maxWidth < minWidth * labels.size + 4.dp * (labels.size - 1)
+            val available = maxWidth
+            val tabWidth = if (singleLine) {
+                val measurer = rememberTextMeasurer()
+                val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                val widest = remember(labels, measurer, style) {
+                    labels.maxOfOrNull { measurer.measure(it, style, softWrap = false).size.width } ?: 0
+                }
+                maxOf(minWidth, with(LocalDensity.current) { widest.toDp() } + 16.dp)
+            } else minWidth
+            val scrollable = available < tabWidth * labels.size + 4.dp * (labels.size - 1)
             val selectedTab = remember { BringIntoViewRequester() }
-            if (scrollable) LaunchedEffect(selectedIndex, maxWidth, minWidth) {
+            if (scrollable) LaunchedEffect(selectedIndex, available, labels, tabWidth) {
                 selectedTab.bringIntoView()
             }
             val layout = if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth()
             Row(layout.selectableGroup().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 labels.forEachIndexed { index, label ->
                     val selected = index == selectedIndex
-                    val width = if (scrollable) Modifier.widthIn(min = minWidth) else Modifier.weight(1f)
+                    val width = when {
+                        !scrollable -> Modifier.weight(1f)
+                        singleLine -> Modifier.widthIn(min = minOf(minWidth, available), max = available)
+                        else -> Modifier.widthIn(min = minWidth)
+                    }
                     Column(width.fillMaxHeight().heightIn(min = 48.dp)
                         .then(if (scrollable && selected) Modifier.bringIntoViewRequester(selectedTab) else Modifier)
                         .choiceFeedback(selected, enabled, if (preview == null) Role.Tab else Role.RadioButton) {
                             if (!selected) onSelect(index)
-                        }.padding(horizontal = 4.dp, vertical = 9.dp),
+                        }.padding(horizontal = if (singleLine) 8.dp else 4.dp, vertical = 9.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
                         preview?.invoke(index)
                         Text(label, style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (selected) colors.onPrimaryContainer else colors.onSurface,
-                            textAlign = TextAlign.Center)
+                            textAlign = TextAlign.Center, maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                            overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip)
                     }
                 }
             }

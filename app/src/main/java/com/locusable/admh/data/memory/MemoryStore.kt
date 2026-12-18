@@ -102,11 +102,11 @@ internal object MemoryStore {
         }
 
     fun search(db: SQLiteDatabase, query: String, after: Long, before: Long, offset: Int, limit: Int,
-        speaker: String = "", endedBy: Long = Long.MAX_VALUE, ascending: Boolean = false): List<MemorySegment> {
+        speaker: String = "", endedBy: Long = Long.MAX_VALUE, ascending: Boolean = false, includeLowInfo: Boolean = false): List<MemorySegment> {
         require(query.length <= 300 && after >= 0 && before >= after && offset in 0..100_000 && limit in 1..101)
         val names = JournalStore.searchNames(db,query)
         val order = if (ascending) "ASC" else "DESC"
-        return db.rawQuery("SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE started_at >= ? AND started_at < ? AND ended_at <= ? AND low_info=0 AND ${transcriptFilter(names)} AND (? != 'self' OR speaker_status='matched') AND (?='' OR speaker_id IN (SELECT id FROM speaker_profile WHERE id='${SpeakerStore.SELF_ID}' AND model_version='${SpeakerModelStore.VERSION}' AND is_self=1 AND (?='self' OR id=? OR name=?))) ORDER BY started_at $order, id $order LIMIT ? OFFSET ?",
+        return db.rawQuery("SELECT id, session_id, started_at, ended_at, text FROM ambient_memory WHERE started_at >= ? AND started_at < ? AND ended_at <= ? ${if (includeLowInfo) "" else "AND low_info=0"} AND ${transcriptFilter(names)} AND (? != 'self' OR speaker_status='matched') AND (?='' OR speaker_id IN (SELECT id FROM speaker_profile WHERE id='${SpeakerStore.SELF_ID}' AND model_version='${SpeakerModelStore.VERSION}' AND is_self=1 AND (?='self' OR id=? OR name=?))) ORDER BY started_at $order, id $order LIMIT ? OFFSET ?",
             arrayOf(after.toString(), before.toString(), endedBy.toString(), *names.toTypedArray(), speaker, speaker, speaker, speaker, speaker, limit.toString(), offset.toString())).use { cursor ->
             buildList { while (cursor.moveToNext()) add(withSpeaker(db, MemorySegment(cursor.getString(0), cursor.getString(1), cursor.getLong(2), cursor.getLong(3), cursor.getString(4)))) }
         }

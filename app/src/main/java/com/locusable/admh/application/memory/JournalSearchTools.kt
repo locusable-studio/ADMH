@@ -55,11 +55,12 @@ internal fun journalSearchTools(context: Context, time: ConversationTime, read: 
             }
             val start = args.optInt("offset")
             val batch = matches.drop(start).take(10)
+            val exactTarget = if (semantic) null else matches.singleOrNull(::exact)
             JSONObject().apply {
                 if (semantic) put("candidates_only",true)
                 else put("total",matches.size).put("has_more",start + batch.size < matches.size).put("next_offset",start + batch.size)
                 put("pages",JSONArray(batch.map {
-                    knownPages[it.id] = it
+                    if (it == exactTarget) knownPages[it.id] = it
                     JSONObject().put("page_id",it.id).put("name",it.name).put("description",it.description.take(600))
                         .put("exact_name_or_alias",exact(it))
                         .put("aliases",JSONArray(it.aliases)).put("entry_count",it.count)
@@ -91,14 +92,15 @@ internal fun journalSearchTools(context: Context, time: ConversationTime, read: 
             progress(appText(R.string.j_find_journal, label.ifBlank { appText(if (page == null) R.string.j_recent_records else R.string.j_related) }))
             val vector = if (semantic) JournalVectors.embed(context,q) else null
             SessionStore.readSnapshot(context) { db ->
+                var total = 0
                 val rows = if (semantic) JournalVectors.rank(db,false,q,vector,range,page,kind,roots,self)
                     .take(10).mapNotNull { JournalStore.blocks(db,id=it).singleOrNull() }
                 else JournalStore.blocks(db,range.first,range.second,page,q,limit=window.size+1,offset=window.offset,
-                    ascending=window.ascending,kind=kind,rootsOnly=roots,selfOnly=self)
+                    ascending=window.ascending,kind=kind,rootsOnly=roots,selfOnly=self,totals={ count,_ -> total=count })
                 val batch = rows.take(window.size)
                 JSONObject().put("query_range",time.describe(range)).apply {
                     if (semantic) put("candidates_only",true)
-                    else put("has_more",rows.size > window.size).put("next_offset",window.offset + batch.size)
+                    else put("total",total).put("has_more",rows.size > window.size).put("next_offset",window.offset + batch.size)
                     put("blocks",JSONArray(batch.map {
                         read[it.id] = it
                         JSONObject().put("id",it.id).put("title",it.title).put("body",it.body.take(1500))

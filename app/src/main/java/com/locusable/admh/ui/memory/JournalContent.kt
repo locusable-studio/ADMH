@@ -246,13 +246,18 @@ internal fun ContentRow(
 
 @Composable
 internal fun PageRow(name: String, count: Int, description: String, onClick: () -> Unit) {
+    JournalPreviewRow(name, pluralStringResource(R.plurals.j_count, count, count), description, onClick)
+}
+
+@Composable
+internal fun JournalPreviewRow(name: String, metadata: String, description: String, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().rowClick(onClick = onClick).heightIn(min = 48.dp).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(searchHighlight(name), Modifier.padding(end = 12.dp).alignByBaseline(), style = MaterialTheme.typography.titleMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            JournalMeta(pluralStringResource(R.plurals.j_count, count, count), Modifier.alignByBaseline())
+            JournalMeta(metadata, Modifier.alignByBaseline())
         }
         EntryExcerpt(description)
     }

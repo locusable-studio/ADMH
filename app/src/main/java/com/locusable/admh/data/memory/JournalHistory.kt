@@ -24,13 +24,14 @@ internal data class ChangeScope(
     val vocabulary: String = "", val words: Set<String> = emptySet(), val linkBlocks: Set<String> = emptySet(),
     val aliasOwner: String = "", val aliasName: String = "", val renameNames: Set<String> = emptySet(),
     val categories: Set<String> = emptySet(), val categoryContents: Boolean = false,
-    val categoryBlocks: Set<String> = emptySet(),
+    val categoryBlocks: Set<String> = emptySet(), val chatIds: Set<String> = emptySet(),
 ) {
     fun encode() = JSONObject().put("blocks",JSONArray(blocks)).put("pages",JSONArray(pages))
         .put("preference",preference).put("vocabulary",vocabulary).put("words",JSONArray(words))
         .put("link_blocks",JSONArray(linkBlocks)).put("alias_owner",aliasOwner).put("alias_name",aliasName)
         .put("rename_names",JSONArray(renameNames)).put("categories",JSONArray(categories))
-        .put("category_contents",categoryContents).put("category_blocks",JSONArray(categoryBlocks)).toString()
+        .put("category_contents",categoryContents).put("category_blocks",JSONArray(categoryBlocks))
+        .put("chat_ids",JSONArray(chatIds)).toString()
 
     companion object {
         fun decode(value: String): ChangeScope {
@@ -39,7 +40,8 @@ internal data class ChangeScope(
             return ChangeScope(ids("blocks"),ids("pages"),json.getBoolean("preference"),json.getString("vocabulary"),
                 ids("words"),ids("link_blocks"),json.optString("alias_owner"),json.optString("alias_name"),
                 if (json.has("rename_names")) ids("rename_names") else emptySet(),
-                ids("categories"),json.getBoolean("category_contents"),ids("category_blocks"))
+                ids("categories"),json.getBoolean("category_contents"),ids("category_blocks"),
+                if (json.has("chat_ids")) ids("chat_ids") else emptySet())
         }
     }
 }
@@ -98,7 +100,7 @@ internal fun SQLiteDatabase.editedText(ids: List<String>): Map<String,EditedText
 internal object JournalHistory {
     private data class Rows(val name: String, val columns: String, val filter: String, val args: List<String>) {
         fun batches(): List<Rows> {
-            if (name != "block_category" || args.size <= 500) return listOf(this)
+            if (name !in listOf("block_category","journal_chat") || args.size <= 500) return listOf(this)
             return args.chunked(500).map { batch ->
                 copy(filter = filter.substringBefore('(') + "(${batch.joinToString(",") { "?" }})", args = batch)
             }
@@ -164,6 +166,10 @@ internal object JournalHistory {
         else if (ids.isNotEmpty())
             add(Rows("block_category","block_id,category_id,origin",
                 "block_id IN (${ids.joinToString(",") { "?" }})",ids))
+        if (scope.chatIds.isNotEmpty()) {
+            val messages = scope.chatIds.sorted()
+            add(Rows("journal_chat","id,links","id IN (${messages.joinToString(",") { "?" }})",messages))
+        }
         if (scope.preference) add(Rows("conversation_memory","id,text,revision","id=1",emptyList()))
     }
 
@@ -293,7 +299,7 @@ internal object JournalHistory {
         }
         val days = scope.blocks.mapNotNull { JournalStore.blocks(db,id=it).singleOrNull()?.at }.toMutableSet()
         for (table in tables.asReversed()) {
-            if (table.name !in listOf("block","page","conversation_memory","journal_category"))
+            if (table.name !in listOf("block","page","conversation_memory","journal_category","journal_chat"))
                 for (batch in table.batches()) delete(table.name,batch.filter,batch.args.toTypedArray())
         }
         val parents = mutableMapOf<String,String?>()
@@ -303,6 +309,13 @@ internal object JournalHistory {
                 val old = rows.getJSONArray(0)
                 execSQL("UPDATE page SET name=?,updated_at=? WHERE id=?",
                     arrayOf<Any>(old.getString(1),old.getLong(2),old.getString(0)))
+                continue
+            }
+            if (table.name == "journal_chat") {
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONArray(i)
+                    execSQL("UPDATE journal_chat SET links=? WHERE id=?",arrayOf<Any>(row.getString(1),row.getLong(0)))
+                }
                 continue
             }
             if (table.name == "conversation_memory") {

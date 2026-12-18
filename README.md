@@ -39,7 +39,7 @@ ADMH links direct replies, corrections, changes of plan, and task outcomes. If n
 - **Organize entries.** ADMH starts with **Item locations**. Describe what belongs in a category and choose an icon, or ask Chat to create one. Open a journal entry to see the same subject’s history in that category, newest first.
 - **Read from your home screen.** The **ADMH Journal** widget groups today’s entries by event. Tap an entry to open it.
 
-In the **unreleased version**, each event and subtopic in the journal list also shows counts of related entries across days, for example *Earlier 2 · Same time 1 · Later 3*.
+Events and subtopics in the journal list show counts of related entries across days, such as *Earlier 2 · Same time 1 · Later 3*.
 
 </details>
 
@@ -188,7 +188,7 @@ One SQLite transaction saves the entries, their source references, and their pag
 
 After event review, ADMH looks for possible links on the device. A shared page or keyword makes two entries candidates. The configured model checks for a direct follow-up before ADMH saves a reference that you can follow in either direction. Edits and merges trigger another check. After an upgrade, ADMH checks existing entries in batches. These checks use additional model requests.
 
-ADMH schedules the daily summary for **23:30 in the device’s time zone**. It uses entries from midnight up to that cutoff and can consult their source transcripts. Pending work or a network outage can delay the summary.
+ADMH schedules the daily summary for **23:30 in the device’s time zone**. It uses titles, descriptions, and subtopics from midnight up to that cutoff. Source transcripts and task completion flags stay out of this summary request. Pending work or a network outage can delay the summary.
 
 ### Chat and retrieval
 

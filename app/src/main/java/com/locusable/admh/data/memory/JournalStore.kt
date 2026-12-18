@@ -267,33 +267,42 @@ internal object JournalStore {
     }
 
     private const val plainTitle = "trim(replace(replace(b.title,'[[',''),']]',''))"
-    private const val categorySubject = """coalesce((
-        SELECT p.name FROM page_alias a JOIN page p ON p.id=a.page_id
-        JOIN block_page l ON l.page_id=a.page_id AND l.block_id=b.id
-        WHERE a.name=$plainTitle COLLATE NOCASE AND l.origin!='excluded'
+    private fun namesSubject(name: String) = """($plainTitle=$name COLLATE NOCASE OR (
+        length($name)>1 AND instr($plainTitle,$name||'的')=1 AND length($plainTitle)>length($name)+1
+        AND instr((SELECT name FROM journal_category WHERE id=c.category_id),substr($plainTitle,length($name)+2))>0))"""
+    private val categorySubject = """coalesce((
+        SELECT CASE WHEN count(DISTINCT p.id)=1 THEN min(p.name) END
+        FROM block_page l JOIN page p ON p.id=l.page_id
+        WHERE l.block_id=b.id AND l.origin!='excluded' AND (
+            ${namesSubject("p.name")} OR EXISTS (SELECT 1 FROM page_alias a WHERE a.page_id=p.id AND ${namesSubject("a.name")}))
     ),$plainTitle) COLLATE NOCASE"""
+
+    fun categoryCounts(db: SQLiteDatabase): Map<String,Pair<Int,Int>> =
+        db.rawQuery("""SELECT c.category_id,count(*),count(DISTINCT $categorySubject)
+            FROM block_category c JOIN block b ON b.id=c.block_id
+            WHERE c.origin!='excluded' GROUP BY c.category_id""",null).use { rows ->
+            buildMap { while (rows.moveToNext()) put(rows.getString(0),rows.getInt(1) to rows.getInt(2)) }
+        }
 
     fun blocks(db: SQLiteDatabase, start: Long = 0, end: Long = Long.MAX_VALUE, page: String? = null,
         query: String = "", id: String? = null, parent: String? = null,
         limit: Int = 101, offset: Int = 0, ascending: Boolean = false, recordedOnly: Boolean = false,
         descendantOf: String? = null, kind: String? = null, rootsOnly: Boolean = false,
         selfOnly: Boolean = false, category: String? = null, latestPerSubject: Boolean = false,
-        historyOf: JournalBlock? = null): List<JournalBlock> {
+        historyOf: JournalBlock? = null, totals: ((Int,Int) -> Unit)? = null): List<JournalBlock> {
         val args = mutableListOf(start.toString(),end.toString())
         val filter = buildString {
             if (kind != null) { require(kind in journalKinds); append(" AND b.kind=?"); args.add(kind) }
             if (category != null) {
-                append(" AND b.id IN (SELECT block_id FROM block_category WHERE category_id=? AND origin!='excluded')")
+                append(" AND c.category_id=? AND c.origin!='excluded'")
                 args.add(category)
             }
             if (historyOf != null) {
-                append(""" AND b.id IN (
-                    SELECT peer.block_id FROM block_category current
-                    JOIN block_category peer ON peer.category_id=current.category_id
-                    WHERE current.block_id=? AND current.origin!='excluded' AND peer.origin!='excluded'
-                ) AND $categorySubject=(SELECT $categorySubject FROM block b WHERE b.id=?)""")
+                requireNotNull(category)
+                append(""" AND $categorySubject=(SELECT $categorySubject FROM block b
+                    JOIN block_category c ON c.block_id=b.id WHERE b.id=? AND c.category_id=? AND c.origin!='excluded')""")
                 args.add(historyOf.id)
-                args.add(historyOf.id)
+                args.add(category)
             }
             if (rootsOnly) append(" AND b.parent_id IS NULL")
             if (selfOnly) append(" AND " + selfSourceFilter)
@@ -322,23 +331,41 @@ internal object JournalStore {
             }
         }
         val order = if (ascending) "ASC" else "DESC"
+        val from = if (category == null) "block b" else "block b JOIN block_category c ON c.block_id=b.id"
         val where = "b.occurred_at>=? AND b.occurred_at<? $filter"
+        if (totals != null) {
+            val subjects = if (category == null) "0" else "count(DISTINCT $categorySubject)"
+            db.rawQuery("SELECT count(*),$subjects FROM $from WHERE $where",args.toTypedArray()).use { c ->
+                c.moveToFirst()
+                totals(c.getInt(0),c.getInt(1))
+            }
+        }
         val selection = if (latestPerSubject) {
             require(category!=null)
             """b.id IN (SELECT id FROM (
                 SELECT b.id,row_number() OVER (PARTITION BY $categorySubject
                     ORDER BY b.occurred_at DESC,b.rowid DESC) AS position
-                FROM block b WHERE $where
+                FROM $from WHERE $where
             ) WHERE position=1)"""
         } else where
         return db.rawQuery("""SELECT b.id,b.occurred_at,b.kind,b.title,b.body,b.parent_id,b.done,b.revision,
             (SELECT group_concat(page_id) FROM block_page WHERE block_id=b.id AND origin!='excluded')
-            FROM block b WHERE $selection
+            FROM ${if (latestPerSubject) "block b" else from} WHERE $selection
             ORDER BY occurred_at $order,b.rowid $order LIMIT $limit OFFSET $offset""",args.toTypedArray()).use { c ->
             buildList {
                 while (c.moveToNext()) add(JournalBlock(c.getString(0),c.getLong(1),c.getString(2),
                     c.getString(3),c.getString(4),c.getString(5),c.getString(8)?.split(',')?.toSet().orEmpty(),
                     c.getInt(6)!=0,c.getInt(7)))
+            }
+        }
+    }
+
+    fun sourceCounts(db: SQLiteDatabase, blocks: List<JournalBlock>): Map<String, Int> = buildMap {
+        for (batch in blocks.chunked(500)) {
+            val marks = batch.joinToString(",") { "?" }
+            db.rawQuery("""SELECT block_id, count(*) FROM block_source
+                WHERE block_id IN ($marks) GROUP BY block_id""", batch.map { it.id }.toTypedArray()).use { rows ->
+                while (rows.moveToNext()) put(rows.getString(0), rows.getInt(1))
             }
         }
     }
@@ -503,6 +530,22 @@ internal object JournalStore {
                 }
             }
         }
+    }
+
+    fun linkedTitles(db: SQLiteDatabase, ids: List<String>): List<LinkedEntry> {
+        val rows = mutableMapOf<String,LinkedEntry>()
+        val unique = ids.distinct()
+        for (batch in unique.chunked(500)) {
+            db.rawQuery("SELECT id,title,occurred_at FROM block WHERE id IN (${batch.joinToString(",") { "?" }})",
+                batch.toTypedArray()).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0)
+                    rows[id] = LinkedEntry(id,c.getString(1),c.getLong(2))
+                }
+            }
+        }
+        val pages = db.namesForBlocks(rows.keys)
+        return unique.mapNotNull { id -> rows[id]?.let { it.copy(title=it.title.journalText(pages[id].orEmpty())) } }
     }
 
     fun linkedEntries(db: SQLiteDatabase, id: String): List<LinkedEntry> =

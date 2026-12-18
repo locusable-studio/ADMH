@@ -36,12 +36,8 @@ internal object JournalCategories {
         return result
     }
 
-    fun counts(db: SQLiteDatabase): Map<String,Int> =
-        db.rawQuery("SELECT category_id,count(*) FROM block_category WHERE origin!='excluded' GROUP BY category_id",null)
-            .use { c -> buildMap { while (c.moveToNext()) put(c.getString(0),c.getInt(1)) } }
-
     private fun verify(db: SQLiteDatabase, expected: List<JournalCategory>) {
-        check(list(db) == expected) { "分类已变化，请重新查看" }
+        require(list(db) == expected) { "分类已变化，请重新查看" }
     }
 
     suspend fun save(context: Context, expected: List<JournalCategory>, old: JournalCategory?,
@@ -100,8 +96,8 @@ internal object JournalCategories {
         return JournalHistory.propose(context,appText(R.string.cat_assign)+" · "+block.title,lines.joinToString("\n"),
             ChangeScope(categoryBlocks=setOf(block.id)),false,{ db ->
                 verify(db,expected)
-                check(JournalStore.blocks(db,id=block.id).singleOrNull()==block &&
-                    links(db,listOf(block.id))[block.id].orEmpty()==before)
+                require(JournalStore.blocks(db,id=block.id).singleOrNull()==block &&
+                    links(db,listOf(block.id))[block.id].orEmpty()==before) { "请重新读取日记及其分类" }
             }) {
             for (id in add+remove) execSQL("""INSERT INTO block_category VALUES(?,?,?)
                 ON CONFLICT(block_id,category_id) DO UPDATE SET origin=excluded.origin""",

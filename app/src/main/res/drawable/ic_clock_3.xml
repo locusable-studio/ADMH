@@ -1,6 +1,0 @@
-<!-- Lucide, ISC and MIT licenses in third_party/lucide/LICENSE -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="20dp" android:height="20dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M2,12a10,10 0 1,0 20,0a10,10 0 1,0 -20,0 M12 6v6h4" android:strokeWidth="1.8" android:strokeLineJoin="round"
-        android:strokeLineCap="round" android:strokeColor="#FF000000" />
-</vector>

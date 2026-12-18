@@ -9,7 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal val categoryToolDirectory = mapOf(
-    "list_categories" to "按标签页顺序查看分类、描述、图标和记录数",
+    "list_categories" to "按标签页顺序查看分类、描述、图标、记录数和主体数",
     "list_category_icons" to "查看图标目录和建议图标",
     "create_category" to "新建日记分类",
     "update_category" to "修改分类名称、描述或图标",
@@ -43,10 +43,11 @@ internal fun categoryTools(context: Context, time: ConversationTime, blocks: Map
             val rows = JournalCategories.list(db)
             if (catalog != rows) inspected.clear()
             catalog = rows
-            val counts = JournalCategories.counts(db)
+            val counts = JournalStore.categoryCounts(db)
             JSONObject().put("fixed_first","todo").put("categories",JSONArray(rows.map {
                 JSONObject().put("category_id",it.id).put("name",it.name).put("description",it.description)
-                    .put("icon_key",it.icon).put("count",counts[it.id] ?: 0)
+                    .put("icon_key",it.icon).put("entry_count",counts[it.id]?.first ?: 0)
+                    .put("subject_count",counts[it.id]?.second ?: 0)
             }))
         }
     })
@@ -76,16 +77,27 @@ internal fun categoryTools(context: Context, time: ConversationTime, blocks: Map
         JournalCategories.reorder(context,categories(),args.ids("category_ids"))
     })
     put("list_category_entries",ToolDefinition(time.schema(JsonSchema.obj("category_id" to id(),"query" to JsonSchema.string(),
+        "latest_per_subject" to JSONObject().put("type","boolean"),
+        "subject_block_id" to id(),
         "offset" to JSONObject().put("type","integer").put("minimum",0),required=listOf("category_id"))),
-        description("list_category_entries")+"。先 list_categories，按 next_offset 翻页，截断时 read_journal。") { args ->
+        description("list_category_entries")+"。先 list_categories。默认返回历史明细。列表用 latest_per_subject=true 取每个主体最新命中。指定已读的 subject_block_id 查看该分类中同一主体的历史。按 next_offset 翻页，截断时 read_journal。") { args ->
         val id = category(args).id
         val offset = args.optInt("offset")
         val (from,until) = time.bounds(args)
-        val rows = SessionStore.readSnapshot(context) { db ->
-            check(categories()==JournalCategories.list(db)) { "请刷新分类目录" }
-            JournalStore.blocks(db,from,until,query=args.optString("query"),category=id,offset=offset,limit=11)
+        val subject = args.optString("subject_block_id").takeIf { it.isNotBlank() }?.let {
+            requireNotNull(read[it] ?: blocks[it]) { "先读取主体日记" }
         }
-        JSONObject().put("entries",JSONArray(rows.take(10).map { row ->
+        val result = JSONObject().put("query_range",time.describe(from to until))
+        val rows = SessionStore.readSnapshot(context) { db ->
+            require(categories()==JournalCategories.list(db)) { "请刷新分类目录" }
+            if (subject != null) require(JournalStore.blocks(db,id=subject.id,category=id).singleOrNull() == subject) {
+                "日记已变更或不属于这个分类，请重新读取"
+            }
+            JournalStore.blocks(db,from,until,query=args.optString("query"),category=id,offset=offset,limit=11,
+                latestPerSubject=args.optBoolean("latest_per_subject"),historyOf=subject,
+                totals={ entries,subjects -> result.put("entry_count",entries).put("subject_count",subjects) })
+        }
+        result.put("entries",JSONArray(rows.take(10).map { row ->
             read[row.id] = row
             JSONObject().put("id",row.id).put("time",time.local(row.at)).put("title",row.title)
                 .put("parent_id",row.parent).put("body",row.body.take(800)).put("truncated",row.body.length>800)
@@ -95,7 +107,7 @@ internal fun categoryTools(context: Context, time: ConversationTime, blocks: Map
         val id = args.getString("block_id")
         val row = requireNotNull(read[id] ?: blocks[id]) { "先读取日记" }
         val links = SessionStore.readSnapshot(context) { db ->
-            check(categories()==JournalCategories.list(db) && JournalStore.blocks(db,id=id).singleOrNull()==row) {
+            require(categories()==JournalCategories.list(db) && JournalStore.blocks(db,id=id).singleOrNull()==row) {
                 "先刷新分类目录和日记"
             }
             JournalCategories.links(db,listOf(id))[id].orEmpty()
