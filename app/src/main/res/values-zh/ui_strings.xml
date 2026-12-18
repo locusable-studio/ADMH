@@ -190,6 +190,8 @@
     <string name="token_usage_io">输入 %1$s · 输出 %2$s</string>
     <string name="token_usage_conversation">对话</string>
     <string name="token_usage_memories">整理日记</string>
+    <string name="token_usage_event_review">复核事件</string>
+    <string name="token_usage_block_links">关联前因后果</string>
     <string name="token_usage_daily_summary">全天总结</string>
     <string name="token_usage_other">其他</string>
     <string name="token_usage_empty">这段时间暂无用量记录。</string>

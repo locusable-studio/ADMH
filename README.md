@@ -116,13 +116,15 @@ Open **Settings** to tailor what ADMH captures and how you read it.
 
 In **Settings → Models**, preload the speech, speaker, or embedding model for faster startup at the cost of extra memory. Open **Embedding model** to enable semantic search, check indexing progress, or rebuild the index.
 
-In **Settings → Token usage**, view trends by day, week, month, year, or all time. Compare requests and tokens used for chat, journal organization, and daily summaries. ADMH shows input and output totals and, when the provider reports it, the number of cached input tokens.
+In **Settings → Token usage**, view trends by day, week, month, year, or all time. Compare requests and tokens used for chat, journal organization, event review, event linking and daily summaries. ADMH counts each model request on the day it runs, including work on earlier recordings. Usage recorded before 2026.12.19 groups event review and linking under journal organization. ADMH shows input and output totals and, when the provider reports it, the number of cached input tokens.
 
 </details>
 
 ### Changes made through chat
 
 When you explicitly ask the assistant to save a new note, it adds the note directly to your journal. By default, it asks for confirmation before applying other changes. Turn on **Settings → Chat settings → Danger zone → Auto-apply all changes from chat** to apply everything you request in chat without further confirmation. This includes changes to entries, entities, categories, preferences and vocabulary, as well as deletions, merges, splits, bulk edits and undo.
+
+When you ask for several changes together, Chat works through them in order and checks the result of each change. The configured model receives the outcomes to summarize what changed. If the model is unavailable, the app shows the local results.
 
 ### Updates
 

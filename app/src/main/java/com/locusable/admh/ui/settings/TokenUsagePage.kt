@@ -402,6 +402,8 @@ private fun TokenUsagePeriod.label(): Int = when (this) {
 private fun TokenUsageCategory.label(): Int = when (this) {
     TokenUsageCategory.CONVERSATION -> R.string.token_usage_conversation
     TokenUsageCategory.MEMORIES -> R.string.token_usage_memories
+    TokenUsageCategory.EVENT_REVIEW -> R.string.token_usage_event_review
+    TokenUsageCategory.BLOCK_LINKS -> R.string.token_usage_block_links
     TokenUsageCategory.DAILY_SUMMARY -> R.string.token_usage_daily_summary
     TokenUsageCategory.OTHER -> R.string.token_usage_other
 }

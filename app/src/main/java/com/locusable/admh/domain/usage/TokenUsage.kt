@@ -9,12 +9,14 @@ import java.time.temporal.TemporalAdjusters.previousOrSame
 import java.util.Locale
 
 internal enum class TokenUsageCategory {
-    CONVERSATION, MEMORIES, DAILY_SUMMARY, OTHER;
+    CONVERSATION, MEMORIES, EVENT_REVIEW, BLOCK_LINKS, DAILY_SUMMARY, OTHER;
 
     companion object {
         fun fromPurpose(purpose: String) = when (purpose) {
-            "background:answer_journal" -> CONVERSATION
-            "background:organize_journal", "background:review_events", "background:link_blocks" -> MEMORIES
+            "background:answer_journal", "background:report_changes" -> CONVERSATION
+            "background:organize_journal" -> MEMORIES
+            "background:review_events" -> EVENT_REVIEW
+            "background:link_blocks" -> BLOCK_LINKS
             "background:summarize_journal" -> DAILY_SUMMARY
             else -> OTHER
         }

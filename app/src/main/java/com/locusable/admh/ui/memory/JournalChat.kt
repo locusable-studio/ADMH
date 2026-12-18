@@ -42,10 +42,14 @@ import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.assistant.ConversationMessageText
 import com.locusable.admh.ui.assistant.PreparedMarkdown
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val CHAT_PAGE_SIZE = 50
 
@@ -112,6 +116,8 @@ internal class JournalChatModel : ViewModel() {
     private var job: Job? = null
     private var turn: JournalTurn? = null
     private var lastReply = ""
+    private data class Receipt(val change: JournalAgent.ChangeResult, val links: List<String>, val steps: List<String>)
+    private val receipts = mutableListOf<Receipt>()
     private fun task(block: suspend () -> Unit) {
         if (busy) return
         busy=true
@@ -174,6 +180,16 @@ internal class JournalChatModel : ViewModel() {
 
     private suspend fun runPending(context: Context) {
         val pending = turn ?: return
+        try {
+            processTasks(context, pending)
+            if (pending.finished) turn = null
+            reportChanges(context)
+        } finally {
+            if (receipts.isNotEmpty()) withContext(NonCancellable) { reportChanges(context, localOnly = true) }
+        }
+    }
+
+    private suspend fun processTasks(context: Context, pending: JournalTurn) {
         pending.runPending execute@{ active ->
             asking = true
             failedQuestion = active.question
@@ -193,13 +209,15 @@ internal class JournalChatModel : ViewModel() {
             }
             currentCoroutineContext().ensureActive()
             asking = false
+            preview = ""
             failedQuestion = null
             handleAnswer(context, answer, queries, active.autoApplyAtSend)
             if (hasConfirmation) return@execute null
             if (error != null) {
                 val failure = appText(requireNotNull(error))
                 if (active.size > 1) {
-                    postReply(context, failure, emptyList(), queries)
+                    receipts.add(Receipt(JournalAgent.ChangeResult(active.index + 1,active.current,false,failure),
+                        emptyList(),queries))
                     error = null
                 }
                 JournalTurn.Outcome("failed", failure)
@@ -212,20 +230,21 @@ internal class JournalChatModel : ViewModel() {
                 }, lastReply)
             }
         }
-        if (pending.finished) turn = null
     }
 
     internal suspend fun handleAnswer(context: Context, answer: JournalAgent.Answer, queries: List<String> = emptyList(),
         autoApplyAtSend: Boolean = JournalPermissions.autoApplyDangerous(context)) {
+        if (answer.target == null && answer.proposal.isNotBlank()) {
+            proposal = answer.proposal
+            saveNote(context, null, proposal, answer.links, queries)
+            return
+        }
         if (answer.shouldAutoApply(autoApplyAtSend, JournalPermissions.autoApplyDangerous(context))) {
-            if (answer.target == null && answer.proposal.isNotBlank()) {
-                saveNote(context, null, answer.proposal, answer.links, queries)
-                return
-            }
             val changes = answer.target?.let { listOf(JournalChange(it, answer.proposal)) } ?: answer.changes
             applyChanges(context, answer.confirmation, changes, queries, answer.links)
             return
         }
+        reportChanges(context)
         val moreTasks = turn?.hasNext == true
         val reply = if (moreTasks && answer.choices.isNotEmpty()) {
             answer.text + "\n\n" + answer.choices.joinToString("\n") { "- $it" }
@@ -236,7 +255,42 @@ internal class JournalChatModel : ViewModel() {
         choices=if (moreTasks) emptyList() else answer.choices
         edits=answer.changes
         proposal=answer.proposal
-        if (target == null && proposal.isNotBlank()) saveNote(context, null, proposal)
+    }
+
+    private suspend fun applied(context: Context, action: String, links: List<String>, queries: List<String>) {
+        val active = turn
+        lastReply = action
+        receipts.add(Receipt(JournalAgent.ChangeResult((active?.index ?: 0) + 1, active?.current.orEmpty(),
+            true, action), links, queries))
+        if (active == null) reportChanges(context, localOnly = true)
+    }
+
+    private suspend fun reportChanges(context: Context, localOnly: Boolean = false) {
+        if (receipts.isEmpty()) return
+        val batch = receipts.toList()
+        val text = if (localOnly) null else try {
+            asking = true
+            steps = batch.flatMap { it.steps }
+            withTimeoutOrNull(15_000) {
+                withContext(Dispatchers.IO) {
+                    JournalAgent.reportChanges(AiSettings.load(context),batch.map { it.change })
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } finally {
+            asking = false
+        }
+        val reply = text ?: batch.joinToString("\n") {
+            if (it.change.applied) appText(R.string.j_action_saved,it.change.result)
+            else it.change.request + " · " + it.change.result
+        }
+        receipts.clear()
+        withContext(NonCancellable) {
+            postReply(context,reply,batch.flatMap { it.links }.distinct(),batch.flatMap { it.steps })
+        }
     }
     private suspend fun postReply(context: Context, text: String, links: List<String>, queries: List<String>) {
         JournalStore.message(context,false,text,links,queries)
@@ -290,7 +344,7 @@ internal class JournalChatModel : ViewModel() {
         val (text, ids) = try {
             if (plan != null) {
                 plan.apply(context)
-                appText(R.string.j_action_saved,plan.title) to emptyList<String>()
+                plan.title to emptyList<String>()
             } else {
                 val label = appText(R.string.j_batch_edit, changes.joinToString { change ->
                     val title = change.original.title.take(60)
@@ -300,8 +354,7 @@ internal class JournalChatModel : ViewModel() {
                     }
                 })
                 val ids = JournalStore.applyChanges(context,changes,label)
-                val saved = appText(R.string.j_saved)
-                (if (automaticLinks != null) "$saved\n\n$label" else saved) to ids
+                label to ids
             }
         } catch (e: CancellationException) {
             throw e
@@ -314,7 +367,7 @@ internal class JournalChatModel : ViewModel() {
         }
         confirmation = null
         edits = emptyList()
-        postReply(context, text, (automaticLinks.orEmpty() + ids).distinct(), queries)
+        applied(context, text, (automaticLinks.orEmpty() + ids).distinct(), queries)
     }
     private suspend fun saveNote(context: Context, old: JournalBlock?, title: String,
         links: List<String> = emptyList(), queries: List<String> = emptyList()) {
@@ -324,8 +377,7 @@ internal class JournalChatModel : ViewModel() {
         val id=JournalStore.saveBlock(context,old,old?.at ?: System.currentTimeMillis(),draft,null,historyLabel=label)
         target=null
         proposal=""
-        postReply(context, appText(if (old == null) R.string.j_note_saved else R.string.j_saved),
-            (links + id).distinct(), queries)
+        applied(context, label, (links + id).distinct(), queries)
     }
     suspend fun clear(context: Context): Boolean {
         if (busy) return false

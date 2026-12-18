@@ -21,18 +21,27 @@ internal class JournalChangeTools(
 ) {
     private val history = mutableMapOf<Long,ChangeRecord>()
     private val plans = mutableMapOf<String,JournalProposal>()
+    private var planNumber = 0
     val multiplePlans get() = plans.size > 1
+    fun discardPlans() = plans.clear()
     private data class Lookup(val id: String, val result: EntityMatches, val seen: MutableSet<Int> = mutableSetOf())
     private val lookups = mutableMapOf<Pair<String,Pair<Long,Long>>,Lookup>()
 
-    fun select(id: String): JournalProposal? = if (id.isBlank()) null else
-        requireNotNull(plans[id]) { "只可使用本轮工具返回的 confirmation_id" }
+    fun select(id: String, clarifying: Boolean = false): JournalProposal? {
+        if (clarifying && id.isBlank()) return null
+        require(!multiplePlans) { "当前项有多个修改方案。用 plan_tasks 细分后重新核对各项，或用 choices 澄清。" }
+        if (id.isBlank()) {
+            require(plans.isEmpty()) { "还有未提交的修改，请提交对应的 confirmation_id，或用 choices 澄清。" }
+            return null
+        }
+        return requireNotNull(plans.remove(id)) { "只可使用当前任务准备的 confirmation_id" }
+    }
 
     private fun plan(schema: JSONObject, description: String, prepare: suspend (JSONObject) -> JournalProposal?) =
         ToolDefinition(schema, "$description 只准备方案，需在 answer_journal 原样提交 confirmation_id，由应用按设置执行。") { args ->
-            progress(appText(R.string.j_plan))
             val proposal = prepare(args) ?: return@ToolDefinition JSONObject().put("status","already_linked")
-            val id = "plan_${plans.size + 1}"
+            progress(proposal.title)
+            val id = "plan_${++planNumber}"
             plans[id] = proposal
             JSONObject().put("confirmation_id",id).put("title",proposal.title).put("status","prepared")
         }

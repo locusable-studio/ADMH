@@ -99,8 +99,6 @@
     <string name="j_confirm_changes">Apply these changes?</string>
     <string name="j_remove_entry">Delete entry</string>
     <string name="j_usage_hint">Chat and journal organization send relevant text to your provider. Audio stays on your device.</string>
-    <string name="j_note_saved">Saved to today’s journal</string>
-    <string name="j_saved">Changes saved</string>
     <string name="j_no_model">Download the voice model first</string>
     <string name="j_message">Message</string>
     <string name="j_recover_config">The saved model configuration cannot be decrypted. Reconfiguration keeps the encrypted file and requires entering your provider and key again.</string>
@@ -160,7 +158,6 @@
     <string name="j_regroup_events">Reorganize events · %1$d → %2$d</string>
     <string name="j_history">Review changes</string>
     <string name="j_undo">Undo this change</string>
-    <string name="j_plan">Prepare changes</string>
     <string name="j_task_progress">Task %1$d of %2$d</string>
     <string name="j_task_cancelled">Cancelled task %1$d</string>
     <string name="j_skip_task">Skip this task</string>
