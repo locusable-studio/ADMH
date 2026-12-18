@@ -36,7 +36,7 @@ ADMH links direct replies, corrections, changes of plan, and task outcomes. If n
 
 - **Review a day.** Calendar dots mark days with entries or transcripts. A second color marks days with a **Daily summary**, a short journal that weaves together events and corrections from the day. It supports Markdown headings, lists, and quotes.
 - **Track commitments.** The **Categories** button in **Journal** shows the number of open tasks and opens **Tasks** first. Search open and completed tasks by title, description, or parent event. Check off a task, reopen it, undo a status change, or choose **View in journal** to return to its original day.
-- **Organize entries.** ADMH starts with **Item locations**. Describe what belongs in a category and choose an icon, or ask Chat to create one. Tap a category label in a journal entry to see its description and timeline.
+- **Organize entries.** ADMH starts with **Item locations**. Describe what belongs in a category and choose an icon, or ask Chat to create one. Open a journal entry to see the same subject’s history in that category, newest first.
 - **Read from your home screen.** The **ADMH Journal** widget groups today’s entries by event. Tap an entry to open it.
 
 In the **unreleased version**, each event and subtopic in the journal list also shows counts of related entries across days, for example *Earlier 2 · Same time 1 · Later 3*.

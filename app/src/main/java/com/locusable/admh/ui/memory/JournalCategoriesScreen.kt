@@ -46,7 +46,7 @@ internal fun CategorySymbol(category: JournalCategory, modifier: Modifier = Modi
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: PaddingValues,
-    detailId: String?, go: (String) -> Unit) {
+    go: (String) -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val revision by JournalStore.changes.collectAsState()
@@ -70,19 +70,6 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
     }
     val categories = catalog.orEmpty()
     val index = categories.indexOfFirst { it.id == selected } + 1
-    if (detailId!=null) {
-        val category=categories.find { it.id==detailId }
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            SettingsPageTitle(category?.name ?: appText(R.string.cat_title))
-            when {
-                failed -> TextButton({ retry++ }) { Text(appText(R.string.cat_retry)) }
-                catalog==null -> JournalProgress(true)
-                category==null -> JournalMeta(appText(R.string.cat_deleted))
-                else -> CategoryEntries(category,zone,false,go,counts[detailId] ?: 0,today)
-            }
-        }
-        return
-    }
     Column(Modifier.fillMaxSize().padding(padding)) {
         SettingsPageTitle(appText(R.string.cat_title),actions = {
             IconButton({ searching = !searching; focus.clearFocus() }) {
@@ -127,7 +114,7 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
 
 @Composable
 private fun CategoryEntries(category: JournalCategory, zone: ZoneId, searching: Boolean, go: (String) -> Unit,
-    count: Int, timeline: LocalDate? = null) {
+    count: Int) {
     val context = LocalContext.current
     val revision by JournalStore.changes.collectAsState()
     var query by rememberSaveable(searching) { mutableStateOf("") }
@@ -157,61 +144,22 @@ private fun CategoryEntries(category: JournalCategory, zone: ZoneId, searching: 
         LaunchedEffect(Unit) { input.requestFocus() }
         AppTextField(query,{ query=it.take(300) },Modifier.fillMaxWidth().padding(top=10.dp).focusRequester(input),
             singleLine=true,placeholder={ Text(appText(R.string.cat_search)) })
-    } else if (timeline==null) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).clickable { go("category/"+category.id) }.heightIn(min=48.dp),
-            verticalAlignment=Alignment.CenterVertically) {
-            CategorySymbol(category)
-            JournalMeta(countText,Modifier.padding(horizontal=8.dp))
-            Icon(painterResource(R.drawable.ic_chevron),appText(R.string.cat_detail),Modifier.size(16.dp))
-        }
+    } else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        CategorySymbol(category)
+        JournalMeta(countText,Modifier.weight(1f).padding(horizontal=8.dp))
         TextButton({ backfill=true }) { Text(appText(R.string.cat_backfill)) }
     }
     val rows = entries
     when {
         failed -> TextButton({ retry++ }) { Text(appText(R.string.cat_retry)) }
         rows == null -> JournalProgress(true)
-        rows.isEmpty() && timeline==null -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+        rows.isEmpty() -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
             AppEmptyState(appText(if (term.isEmpty()) R.string.cat_none_yet else R.string.no_results),
                 CategoryIcons.byKey(category.icon).drawable)
         }
         else -> CompositionLocalProvider(LocalSearchQuery provides term) {
-            val visible = rows.take(limit)
-            val days = remember(visible,zone,timeline) {
-                if (timeline==null) emptyMap() else visible.groupBy { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() }
-            }
             LazyColumn(Modifier.fillMaxSize(),state=list,contentPadding=PaddingValues(bottom=24.dp)) {
-                if (timeline!=null) {
-                    item(key="description") {
-                        Row(Modifier.padding(vertical=12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                            CategorySymbol(category,Modifier.padding(top=3.dp))
-                            Text(category.description,style=MaterialTheme.typography.bodyMedium)
-                        }
-                        HorizontalDivider()
-                        Text(appText(R.string.cat_timeline)+" · "+countText,Modifier.padding(top=20.dp),
-                            style=MaterialTheme.typography.titleMedium)
-                    }
-                    if (visible.isEmpty()) item { JournalMeta(appText(R.string.cat_none_yet),Modifier.padding(top=16.dp)) }
-                    for ((date,entries) in days) {
-                        item(key="day/$date") { JournalDayHeading(date,timeline,false) }
-                        items(entries,key={ it.id }) { entry ->
-                            val detail = remember(entry,pages) { entry.preview(pages) }
-                            val color = MaterialTheme.colorScheme.primary
-                            val line = MaterialTheme.colorScheme.outlineVariant
-                            val first = entry.id==entries.first().id
-                            val last = entry.id==entries.last().id
-                            Box(Modifier.drawBehind {
-                                val x=6.dp.toPx()
-                                val y=21.dp.toPx()
-                                drawLine(line,Offset(x,if (first) y else 0f),
-                                    Offset(x,if (last) y else size.height),1.dp.toPx())
-                                drawCircle(color,3.dp.toPx(),Offset(x,y))
-                            }.padding(start=22.dp)) {
-                                ContentRow(detail.title.text,formatClock(entry.at,zone),detail.body.text,
-                                    entry.parent!=null) { go("block/"+entry.id) }
-                            }
-                        }
-                    }
-                } else items(visible,key={ it.id }) { entry ->
+                items(rows.take(limit),key={ it.id }) { entry ->
                     val detail = remember(entry,pages) { entry.preview(pages) }
                     ContentRow(detail.title.text,formatDayTime(entry.at,true,zone),detail.body.text,
                         entry.parent!=null) { go("block/"+entry.id) }
@@ -221,6 +169,32 @@ private fun CategoryEntries(category: JournalCategory, zone: ZoneId, searching: 
         }
     }
     if (backfill) CategoryBackfill(category) { backfill=false }
+}
+
+@Composable
+internal fun JournalHistoryRow(entry: JournalBlock, pages: Map<String,JournalPage>, zone: ZoneId,
+    today: LocalDate, current: Boolean, first: Boolean, last: Boolean, open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val date = Instant.ofEpochMilli(entry.at).atZone(zone).toLocalDate()
+    val time = formatSelectedDay(date,today) + " · " + formatClock(entry.at,zone)
+    val dot = if (current) colors.primary else colors.outline
+    val action = if (current) Modifier else Modifier.rowClick(onClick=open)
+    Column(action.fillMaxWidth().drawBehind {
+        val x = 7.dp.toPx()
+        val y = 21.dp.toPx()
+        drawLine(colors.outlineVariant,Offset(x,if (first) y else 0f),
+            Offset(x,if (last) y else size.height),1.dp.toPx())
+        drawCircle(dot,(if (current) 4.dp else 3.dp).toPx(),Offset(x,y))
+    }.heightIn(min=48.dp).padding(start=23.dp,top=12.dp,bottom=12.dp),
+        verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        if (current) {
+            Text(time+" · "+appText(R.string.cat_current),style=MaterialTheme.typography.labelLarge,color=colors.primary)
+        } else {
+            JournalMeta(time)
+            val preview = remember(entry,pages) { entry.preview(pages) }
+            Text(preview.body.text.ifBlank { preview.title.text },style=MaterialTheme.typography.bodyMedium)
+        }
+    }
 }
 
 @Composable
@@ -272,18 +246,25 @@ private fun ManageCategories(categories: List<JournalCategory>, close: () -> Uni
 
 @Composable
 internal fun JournalCategoryLinks(block: JournalBlock, categories: List<JournalCategory>,
-    links: Map<String,String>, go: (String) -> Unit) {
+    links: Map<String,String>) {
     if (categories.isEmpty()) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var adjusting by remember(block,links,categories) { mutableStateOf(false) }
     val active = links.filterValues { it!="excluded" }.keys
-    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        for (category in categories) if (category.id in active) {
-            AssistChip(onClick={ go("category/"+category.id) },label={ Text(category.name) },
-                leadingIcon={ CategorySymbol(category) })
+    val label = appText(R.string.cat_assign)
+    if (active.isEmpty()) {
+        IconButton({ adjusting=true }) { AppIcon(R.drawable.ic_cat_tag,label) }
+    } else {
+        FlowRow(Modifier.rowClick(label=label) { adjusting=true }.heightIn(min=48.dp).wrapContentHeight(),
+            horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            for (category in categories) if (category.id in active) {
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                    CategorySymbol(category)
+                    Text(category.name,style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
+                }
+            }
         }
-        IconButton({ adjusting=true }) { AppIcon(R.drawable.ic_cat_tag,appText(R.string.cat_assign)) }
     }
     if (adjusting) {
         var chosen by remember { mutableStateOf(active) }

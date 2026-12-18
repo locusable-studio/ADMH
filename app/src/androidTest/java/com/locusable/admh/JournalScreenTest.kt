@@ -1223,8 +1223,15 @@ class JournalScreenTest {
     @Test fun categoryBadgesOpenDetailsAndTheHeaderStartsOnTasks() {
         captureScreens=false
         val category=JournalCategories.list(RecordingDatabase.get(context).readableDatabase).single()
+        val now=System.currentTimeMillis()
         runBlocking {
-            JournalStore.saveBlock(context,null,System.currentTimeMillis(),
+            JournalStore.saveBlock(context,null,now-3*86_400_000L,
+                EntryDraft("读卡器","书桌右侧",categories=setOf(category.id)),null)
+            JournalStore.saveBlock(context,null,now-2*86_400_000L,
+                EntryDraft("相机","读卡器旁边",categories=setOf(category.id)),null)
+            JournalStore.saveBlock(context,null,now-86_400_000L,
+                EntryDraft("读卡器","相机包侧袋",categories=setOf(category.id)),null)
+            JournalStore.saveBlock(context,null,now,
                 EntryDraft("读卡器","书房第二个抽屉",categories=setOf(category.id)),null)
         }
         start()
@@ -1233,11 +1240,12 @@ class JournalScreenTest {
         ui.onNodeWithText(category.name).assertDoesNotExist()
         ui.onNodeWithContentDescription(category.name).performClick()
         waitFor(appText(R.string.j_detail))
-        waitFor(category.name).performClick()
-        waitFor(category.description).assertIsDisplayed()
+        waitFor(appText(R.string.cat_timeline)).assertIsDisplayed()
+        val newer = waitFor("相机包侧袋").getUnclippedBoundsInRoot()
+        val older = waitFor("书桌右侧").getUnclippedBoundsInRoot()
+        Assert.assertTrue(newer.top < older.top)
+        ui.onNodeWithText("读卡器旁边").assertDoesNotExist()
         ui.onNodeWithText(appText(R.string.j_todo)).assertDoesNotExist()
-        waitFor("读卡器").performClick()
-        waitFor(appText(R.string.j_detail))
         icon(R.string.back)
         categoryButton().performClick()
         waitFor(appText(R.string.j_todo)).assertIsSelected()

@@ -100,7 +100,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
     }
     val go: (String) -> Unit = { next ->
         focus.clearFocus()
-        if ((next.startsWith("block/") || next.startsWith("category/")) && next == stack.dropLast(1).lastOrNull()) {
+        if (next.startsWith("block/") && next == stack.dropLast(1).lastOrNull()) {
             back()
         } else if (next.startsWith("date/")) {
             date = next.substringAfter('/')
@@ -132,8 +132,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                             { go("settings/$it") },{ go("settings/profile:"+it.name) },checkUpdate,chat.busy,
                             { chat.clear(context) })
                     } else if (route == "chat") JournalChat(chat,padding,go,chatReselected,capture)
-                    else if (route == "categories" || route.startsWith("category/"))
-                        JournalCategoriesScreen(today,zone,padding,route.substringAfter('/',"").ifEmpty { null },go)
+                    else if (route == "categories") JournalCategoriesScreen(today,zone,padding,go)
                     else JournalScreen(route,day,today,padding,capture,go,listReselected,tabSnapshots,locateTask) {
                         locateTask = null
                     }
@@ -185,6 +184,7 @@ private data class Snapshot(
     val openTaskCount: Int? = null,
     val categories: List<JournalCategory> = emptyList(),
     val categoryLinks: Map<String, Map<String,String>> = emptyMap(),
+    val history: List<JournalBlock> = emptyList(),
     val markdown: PreparedMarkdown? = null,
     val pagesById: Map<String, JournalPage> = emptyMap(),
 ) {
@@ -265,15 +265,21 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                         DailySummary.parse(it.getString(0).summaryDisplay(pages.filter { page -> page.id in linked }))
                     } else null
                 } else null
-                val related = if (selected == null) emptyList() else JournalStore.linkedEntries(db, id)
+                val showCategories = type == "journal" || type == "block"
+                val categoryLinks = if (showCategories)
+                    JournalCategories.links(db,blocks.map { it.id }+listOfNotNull(selected?.id)) else emptyMap()
+                val history = if (selected!=null && categoryLinks[id]?.values?.any { it!="excluded" }==true)
+                    JournalStore.blocks(db,historyOf=selected,limit=limit+1) else emptyList()
+                val related = if (selected == null) emptyList() else {
+                    val inHistory = history.mapTo(hashSetOf()) { it.id }
+                    JournalStore.linkedEntries(db,id).filterNot { it.id in inHistory }
+                }
                 val linkCounts = if (type == "journal" || type == "block") JournalStore.linkCounts(db, blocks) else emptyMap()
                 val origins = JournalStore.transcriptLinks(db, raw.map { it.id }, pages, id.takeIf { type == "sources" })
-                val showCategories = type == "journal" || type == "block"
                 Snapshot(pages,blocks,selected,raw,messages,summary,related,origins,linkCounts,parentTitle,sourceCount,
                     openTaskCount = if (type == "journal") JournalStore.openTaskCount(db) else null,
                     categories = if (showCategories) JournalCategories.list(db) else emptyList(),
-                    categoryLinks = if (showCategories) JournalCategories.links(db,blocks.map { it.id }+listOfNotNull(selected?.id))
-                        else emptyMap())
+                    categoryLinks = categoryLinks, history = history)
             }
             val content = when (type) {
                 "summary" -> rows.summary?.markdown()
@@ -282,7 +288,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
             }
             val ready = rows.copy(
                 markdown = content?.let { PreparedMarkdown.prepare(it, snapshot?.markdown) },
-                pagesById = if (rows.blocks.isEmpty()) emptyMap() else withContext(Dispatchers.Default) {
+                pagesById = if (rows.blocks.isEmpty() && rows.history.isEmpty()) emptyMap() else withContext(Dispatchers.Default) {
                     rows.pages.associateBy { it.id }
                 },
             )
@@ -439,6 +445,8 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 buildMap<String, String> {
                     if (type in listOf("search","page") && blocks.size > limit)
                         for (i in limit - 4 until limit) put(blocks[i].id, "block")
+                    if (data.history.size > limit)
+                        for (i in limit - 4 until limit) put("history/" + data.history[i].id, "block")
                     if (type == "search" && data.messages.size > chatLimit)
                         for (i in chatLimit - 4 until chatLimit) put("message/" + data.messages[i].id, "chat")
                     if (type in listOf("search","raw") && data.raw.size > rawLimit)
@@ -534,11 +542,18 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     val linkedPages = data.pages.filter { it.id in current.pages }
                     item(key = "entry/$id") {
                         JournalDetail(current, data.parentTitle, linkedPages, go)
-                        JournalCategoryLinks(current,data.categories,data.categoryLinks[id].orEmpty(),go)
+                        JournalCategoryLinks(current,data.categories,data.categoryLinks[id].orEmpty())
                         if (current.kind == "todo") TextButton(onClick = { go("locate/${current.at}/$id") }) {
                             Icon(painterResource(R.drawable.ic_calendar_days), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(appText(R.string.j_task_day))
+                        }
+                    }
+                    if (data.history.isNotEmpty()) {
+                        item(key="timeline/$id") { Caption(appText(R.string.cat_timeline)) }
+                        items(data.history.take(limit),key={ "history/"+it.id }) { entry ->
+                            JournalHistoryRow(entry,pagesById,day.zone,today,entry.id==id,
+                                entry===data.history.first(),entry===data.history.last()) { go("block/"+entry.id) }
                         }
                     }
                     val topics = blocks.count { it.parent == id }

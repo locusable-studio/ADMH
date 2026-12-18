@@ -42,9 +42,8 @@
     <string name="cat_ai_unavailable">Set up your AI provider first</string>
     <string name="cat_prompt_assign">Select any number of categories. Automatic filing respects manual changes.</string>
     <string name="cat_search">Search category entries</string>
-    <string name="cat_detail">Category details</string>
     <string name="cat_timeline">Timeline</string>
-    <string name="cat_deleted">This category has been deleted</string>
+    <string name="cat_current">Current entry</string>
     <plurals name="cat_count">
         <item quantity="one">%1$d entry</item>
         <item quantity="other">%1$d entries</item>

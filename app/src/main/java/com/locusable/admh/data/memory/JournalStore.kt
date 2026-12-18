@@ -270,7 +270,8 @@ internal object JournalStore {
         query: String = "", id: String? = null, parent: String? = null,
         limit: Int = 101, offset: Int = 0, ascending: Boolean = false, recordedOnly: Boolean = false,
         descendantOf: String? = null, kind: String? = null, rootsOnly: Boolean = false,
-        selfOnly: Boolean = false, category: String? = null, unassigned: Boolean = false): List<JournalBlock> {
+        selfOnly: Boolean = false, category: String? = null, unassigned: Boolean = false,
+        historyOf: JournalBlock? = null): List<JournalBlock> {
         val args = mutableListOf(start.toString(),end.toString())
         val filter = buildString {
             if (kind != null) { require(kind in journalKinds); append(" AND b.kind=?"); args.add(kind) }
@@ -278,6 +279,25 @@ internal object JournalStore {
                 if (unassigned) append(" AND NOT EXISTS (SELECT 1 FROM block_category c WHERE c.block_id=b.id AND c.category_id=?)")
                 else append(" AND b.id IN (SELECT block_id FROM block_category WHERE category_id=? AND origin!='excluded')")
                 args.add(category)
+            }
+            if (historyOf != null) {
+                val subject = historyOf.title.plainJournalText().trim()
+                val owner = db.pageIdByName(subject)?.takeIf { it in historyOf.pages }
+                val title = "trim(replace(replace(b.title,'[[',''),']]','')) COLLATE NOCASE"
+                append(""" AND b.id IN (
+                    SELECT peer.block_id FROM block_category current
+                    JOIN block_category peer ON peer.category_id=current.category_id
+                    WHERE current.block_id=? AND current.origin!='excluded' AND peer.origin!='excluded'
+                ) AND ($title=?""")
+                args.add(historyOf.id)
+                args.add(subject)
+                if (owner != null) {
+                    append(""" OR (EXISTS (SELECT 1 FROM block_page l
+                        WHERE l.block_id=b.id AND l.page_id=? AND l.origin!='excluded')
+                        AND $title IN (SELECT name FROM page WHERE id=? UNION ALL SELECT name FROM page_alias WHERE page_id=?))""")
+                    args.addAll(listOf(owner,owner,owner))
+                }
+                append(")")
             }
             if (rootsOnly) append(" AND b.parent_id IS NULL")
             if (selfOnly) append(" AND " + selfSourceFilter)
