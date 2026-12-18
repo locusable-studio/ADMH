@@ -21,7 +21,6 @@
     <string name="cat_keep_entries">仅删除分类及其关联，保留所有日记和原文。</string>
     <string name="cat_order">调整分类顺序</string>
     <string name="cat_assign">调整分类</string>
-    <string name="cat_add_count">将 %2$d 条记录加入「%1$s」</string>
     <string name="cat_management">分类管理</string>
     <string name="cat_fixed">固定在首位</string>
     <string name="cat_up">上移%1$s</string>
@@ -34,22 +33,12 @@
     <string name="cat_required">请填写名称和描述，名称不能与已有分类或待办重复。</string>
     <string name="cat_save">保存</string>
     <string name="cat_cancel">取消</string>
-    <string name="cat_backfill">回溯历史</string>
-    <string name="cat_backfill_info">将已有日记的标题和内容分批发送给已配置的 AI，可能产生费用。预览后选择要加入的记录。</string>
-    <string name="cat_preview">预览匹配记录</string>
-    <string name="cat_none">暂无匹配记录</string>
     <string name="cat_none_yet">暂无记录</string>
     <string name="cat_ai_unavailable">请先配置 AI 服务</string>
     <string name="cat_prompt_assign">可多选。自动整理会保留手动加入和移除的结果。</string>
     <string name="cat_search">搜索分类记录</string>
     <string name="cat_timeline">时间线</string>
     <string name="cat_current">当前记录</string>
-    <plurals name="cat_count">
-        <item quantity="other">%1$d 条记录</item>
-    </plurals>
     <string name="cat_done">完成</string>
     <string name="cat_retry">操作失败，请重新加载后再试</string>
-    <string name="cat_loading">正在匹配历史日记…</string>
-    <string name="cat_check_all">全选</string>
-    <string name="cat_uncheck_all">取消全选</string>
 </resources>

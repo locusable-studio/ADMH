@@ -108,25 +108,6 @@ internal object JournalCategories {
                 arrayOf(block.id,id,if (id in add) "confirmed" else "excluded"))
         }
     }
-
-    suspend fun backfill(context: Context, category: JournalCategory, blocks: List<JournalBlock>): JournalProposal {
-        val ids = blocks.map { it.id }.toSet()
-        require(ids.isNotEmpty() && ids.size==blocks.size)
-        return JournalHistory.propose(context,appText(R.string.cat_add_count,category.name,ids.size),
-            blocks.take(15).joinToString("\n") { it.title },ChangeScope(categoryBlocks=ids),false,{ db ->
-                check(category in list(db))
-                check(links(db,ids).values.none { category.id in it })
-                for (batch in blocks.chunked(500)) {
-                    val versions = db.rawQuery("SELECT id,revision FROM block WHERE id IN (${batch.joinToString(",") { "?" }})",
-                        batch.map { it.id }.toTypedArray()).use { c ->
-                        buildMap { while (c.moveToNext()) put(c.getString(0),c.getInt(1)) }
-                    }
-                    check(batch.all { versions[it.id]==it.revision })
-                }
-            }) {
-            for (id in ids) execSQL("INSERT INTO block_category VALUES(?,?,'confirmed')",arrayOf(id,category.id))
-        }
-    }
 }
 
 internal fun SQLiteDatabase.moveCategories(old: String, keep: String, includeAutomatic: Boolean = true) {

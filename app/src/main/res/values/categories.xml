@@ -21,7 +21,6 @@
     <string name="cat_keep_entries">Only the category and its links will be removed. All journal entries and transcripts will stay.</string>
     <string name="cat_order">Reorder categories</string>
     <string name="cat_assign">Change categories</string>
-    <string name="cat_add_count">Add %2$d entries to “%1$s”</string>
     <string name="cat_management">Manage categories</string>
     <string name="cat_fixed">Always first</string>
     <string name="cat_up">Move %1$s up</string>
@@ -34,23 +33,12 @@
     <string name="cat_required">Enter a name and description. Use a unique name other than Tasks.</string>
     <string name="cat_save">Save</string>
     <string name="cat_cancel">Cancel</string>
-    <string name="cat_backfill">Review past entries</string>
-    <string name="cat_backfill_info">Send existing journal titles and text to your AI provider in batches. Charges may apply. Review the matches before adding them.</string>
-    <string name="cat_preview">Preview matches</string>
-    <string name="cat_none">No matching entries</string>
     <string name="cat_none_yet">No entries yet</string>
     <string name="cat_ai_unavailable">Set up your AI provider first</string>
     <string name="cat_prompt_assign">Select any number of categories. Automatic filing respects manual changes.</string>
     <string name="cat_search">Search category entries</string>
     <string name="cat_timeline">Timeline</string>
     <string name="cat_current">Current entry</string>
-    <plurals name="cat_count">
-        <item quantity="one">%1$d entry</item>
-        <item quantity="other">%1$d entries</item>
-    </plurals>
     <string name="cat_done">Done</string>
     <string name="cat_retry">Could not complete this action. Reload and try again.</string>
-    <string name="cat_loading">Matching previous entries…</string>
-    <string name="cat_check_all">Select all</string>
-    <string name="cat_uncheck_all">Clear selection</string>
 </resources>

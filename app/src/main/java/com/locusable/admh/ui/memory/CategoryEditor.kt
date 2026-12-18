@@ -1,9 +1,6 @@
 package com.locusable.admh.ui.memory
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -12,7 +9,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
@@ -105,74 +101,5 @@ internal fun CategoryEditor(categories: List<JournalCategory>, old: JournalCateg
                 val rows = SessionStore.readSnapshot(context) { JournalCategories.list(it) }
                 saved(rows,rows.firstOrNull { it.name==name.trim() }?.id.orEmpty())
             } },enabled=!busy && name.isNotBlank() && description.isNotBlank()) { Text(appText(R.string.cat_save)) }
-        } })
-}
-
-@Composable
-internal fun CategoryBackfill(category: JournalCategory, close: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    var preview by remember { mutableStateOf<List<JournalBlock>?>(null) }
-    var selected by remember { mutableStateOf(setOf<String>()) }
-    var busy by remember { mutableStateOf(false) }
-    var progress by remember { mutableIntStateOf(0) }
-    var error by remember { mutableIntStateOf(0) }
-    val rows = preview
-    AlertDialog(onDismissRequest=close,title={ Text(appText(R.string.cat_backfill)+" · "+category.name) },
-        text={ Column {
-            if (error!=0) Text(appText(error),color=MaterialTheme.colorScheme.error)
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            when {
-                rows==null && busy -> JournalMeta(appText(R.string.cat_loading)+" "+progress)
-                rows==null -> Text(appText(R.string.cat_backfill_info))
-                rows.isEmpty() -> Text(appText(R.string.cat_none))
-                else -> {
-                    val all = selected.size==rows.size
-                    TextButton({ selected=if (all) emptySet() else rows.mapTo(mutableSetOf()) { it.id } },enabled=!busy) {
-                        Text(appText(if (all) R.string.cat_uncheck_all else R.string.cat_check_all))
-                    }
-                    LazyColumn(Modifier.heightIn(max=360.dp)) {
-                        items(rows,key={ it.id }) { row ->
-                            val checked=row.id in selected
-                            Row(Modifier.fillMaxWidth().clickable(enabled=!busy) {
-                                selected=if (checked) selected-row.id else selected+row.id
-                            }.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                                Checkbox(checked,null)
-                                Column(Modifier.padding(start=12.dp)) {
-                                    JournalMeta(formatDayTime(row.at,true))
-                                    Text(row.title.displayJournalText())
-                                    Text(row.body.displayJournalText(),maxLines=3,overflow=TextOverflow.Ellipsis,
-                                        style=MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } },
-        dismissButton={ TextButton(close) { Text(appText(R.string.cat_cancel)) } },
-        confirmButton={ TextButton({
-            busy=true
-            error=0
-            scope.launch {
-                try {
-                    if (rows==null) {
-                        if (!AiSettings.load(context).verified) error=R.string.cat_ai_unavailable
-                        else {
-                            progress=0
-                            val matches=CategoryAgent.preview(context,category) { progress=it }
-                            selected=matches.mapTo(mutableSetOf()) { it.id }
-                            preview=matches
-                        }
-                    } else {
-                        JournalCategories.backfill(context,category,rows.filter { it.id in selected }).apply(context)
-                        close()
-                    }
-                } catch (e: CancellationException) { throw e }
-                catch (_: Exception) { error=R.string.cat_retry }
-                finally { busy=false }
-            }
-        },enabled=!busy && (rows==null || selected.isNotEmpty())) {
-            Text(if (rows==null) appText(R.string.cat_preview) else appText(R.string.cat_add_count,category.name,selected.size))
         } })
 }

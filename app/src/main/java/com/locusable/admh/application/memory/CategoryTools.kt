@@ -18,8 +18,6 @@ internal val categoryToolDirectory = mapOf(
     "list_category_entries" to "查询分类中的日记",
     "get_entry_categories" to "查看一条日记的分类",
     "set_entry_categories" to "增减一条日记的分类",
-    "list_category_candidates" to "查看可补录的历史日记",
-    "add_category_entries" to "批量补录已核对的日记",
 )
 
 internal fun categoryTools(context: Context, time: ConversationTime, blocks: Map<String,JournalBlock>,
@@ -28,7 +26,6 @@ internal fun categoryTools(context: Context, time: ConversationTime, blocks: Map
 ): Map<String,ToolDefinition<JSONObject>> = buildMap {
     var catalog: List<JournalCategory>? = null
     val inspected = mutableMapOf<String,Pair<JournalBlock,Map<String,String>>>()
-    val candidates = mutableMapOf<Pair<String,String>,JournalBlock>()
     fun categories() = requireNotNull(catalog) { "先用 list_categories 读取分类目录" }
     fun category(args: JSONObject) = requireNotNull(categories().find { it.id == args.getString("category_id") }) {
         "请选择目录中的可编辑分类，待办固定"
@@ -44,7 +41,7 @@ internal fun categoryTools(context: Context, time: ConversationTime, blocks: Map
     put("list_categories",ToolDefinition(JsonSchema.obj(),description("list_categories")) {
         SessionStore.readSnapshot(context) { db ->
             val rows = JournalCategories.list(db)
-            if (catalog != rows) { inspected.clear(); candidates.clear() }
+            if (catalog != rows) inspected.clear()
             catalog = rows
             val counts = JournalCategories.counts(db)
             JSONObject().put("fixed_first","todo").put("categories",JSONArray(rows.map {
@@ -78,27 +75,22 @@ internal fun categoryTools(context: Context, time: ConversationTime, blocks: Map
         description("reorder_categories")+"。提供全部可编辑分类的 ID，不含待办。") { args ->
         JournalCategories.reorder(context,categories(),args.ids("category_ids"))
     })
-    for (candidate in listOf(false,true)) {
-        val tool = if (candidate) "list_category_candidates" else "list_category_entries"
-        put(tool,ToolDefinition(time.schema(JsonSchema.obj("category_id" to id(),"query" to JsonSchema.string(),
-            "offset" to JSONObject().put("type","integer").put("minimum",0),required=listOf("category_id"))),
-            description(tool)+"。先 list_categories，按 next_offset 翻页，截断时 read_journal。") { args ->
-            val id = category(args).id
-            val offset = args.optInt("offset")
-            val (from,until) = time.bounds(args)
-            val rows = SessionStore.readSnapshot(context) { db ->
-                check(categories()==JournalCategories.list(db)) { "请刷新分类目录" }
-                JournalStore.blocks(db,from,until,query=args.optString("query"),category=id,
-                    unassigned=candidate,offset=offset,limit=11)
-            }
-            JSONObject().put("entries",JSONArray(rows.take(10).map { row ->
-                read[row.id] = row
-                if (candidate) candidates[id to row.id] = row
-                JSONObject().put("id",row.id).put("time",time.local(row.at)).put("title",row.title)
-                    .put("parent_id",row.parent).put("body",row.body.take(800)).put("truncated",row.body.length>800)
-            })).put("has_more",rows.size>10).put("next_offset",offset+minOf(10,rows.size))
-        })
-    }
+    put("list_category_entries",ToolDefinition(time.schema(JsonSchema.obj("category_id" to id(),"query" to JsonSchema.string(),
+        "offset" to JSONObject().put("type","integer").put("minimum",0),required=listOf("category_id"))),
+        description("list_category_entries")+"。先 list_categories，按 next_offset 翻页，截断时 read_journal。") { args ->
+        val id = category(args).id
+        val offset = args.optInt("offset")
+        val (from,until) = time.bounds(args)
+        val rows = SessionStore.readSnapshot(context) { db ->
+            check(categories()==JournalCategories.list(db)) { "请刷新分类目录" }
+            JournalStore.blocks(db,from,until,query=args.optString("query"),category=id,offset=offset,limit=11)
+        }
+        JSONObject().put("entries",JSONArray(rows.take(10).map { row ->
+            read[row.id] = row
+            JSONObject().put("id",row.id).put("time",time.local(row.at)).put("title",row.title)
+                .put("parent_id",row.parent).put("body",row.body.take(800)).put("truncated",row.body.length>800)
+        })).put("has_more",rows.size>10).put("next_offset",offset+minOf(10,rows.size))
+    })
     put("get_entry_categories",ToolDefinition(JsonSchema.obj("block_id" to id()),description("get_entry_categories")) { args ->
         val id = args.getString("block_id")
         val row = requireNotNull(read[id] ?: blocks[id]) { "先读取日记" }
@@ -120,13 +112,5 @@ internal fun categoryTools(context: Context, time: ConversationTime, blocks: Map
         val active = links.filterValues { it!="excluded" }.keys
         require(active.containsAll(remove) && add.none { it in active })
         JournalCategories.adjust(context,categories(),row,links,active+add-remove.toSet())
-    })
-    put("add_category_entries",plan(JsonSchema.obj("category_id" to id(),
-        "block_ids" to JsonSchema.array(id()).put("minItems",1).put("maxItems",50)),
-        description("add_category_entries")+"。仅可使用本轮该分类候选中的 ID。") { args ->
-        val target = category(args)
-        JournalCategories.backfill(context,target,args.ids("block_ids").map {
-            requireNotNull(candidates[target.id to it]) { "先用 list_category_candidates 核对候选记录" }
-        })
     })
 }

@@ -20,7 +20,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
@@ -51,7 +50,6 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
     val focus = LocalFocusManager.current
     val revision by JournalStore.changes.collectAsState()
     var catalog by remember { mutableStateOf<List<JournalCategory>?>(null) }
-    var counts by remember { mutableStateOf<Map<String,Int>>(emptyMap()) }
     var selected by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable(selected) { mutableStateOf(false) }
     var managing by rememberSaveable { mutableStateOf(false) }
@@ -61,8 +59,7 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
     LaunchedEffect(revision,retry) {
         failed = false
         try {
-            val (rows,totals) = SessionStore.readSnapshot(context) { JournalCategories.list(it) to JournalCategories.counts(it) }
-            counts = totals
+            val rows = SessionStore.read(context) { JournalCategories.list(it) }
             catalog = rows
             if (rows.none { it.id == selected }) selected = ""
         } catch (e: CancellationException) { throw e }
@@ -94,7 +91,7 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
             }
             key(selected) {
                 if (index==0) JournalTasksScreen(today,zone,searching,go)
-                else CategoryEntries(categories[index-1],zone,searching,go,counts[selected] ?: 0)
+                else CategoryEntries(categories[index-1],zone,searching,go)
             }
         }
     }
@@ -113,8 +110,7 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
 }
 
 @Composable
-private fun CategoryEntries(category: JournalCategory, zone: ZoneId, searching: Boolean, go: (String) -> Unit,
-    count: Int) {
+private fun CategoryEntries(category: JournalCategory, zone: ZoneId, searching: Boolean, go: (String) -> Unit) {
     val context = LocalContext.current
     val revision by JournalStore.changes.collectAsState()
     var query by rememberSaveable(searching) { mutableStateOf("") }
@@ -123,7 +119,6 @@ private fun CategoryEntries(category: JournalCategory, zone: ZoneId, searching: 
     val list = key(term) { rememberLazyListState() }
     var entries by remember(term) { mutableStateOf<List<JournalBlock>?>(null) }
     var pages by remember { mutableStateOf<Map<String,JournalPage>>(emptyMap()) }
-    var backfill by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(revision,term,limit,retry) {
@@ -131,23 +126,18 @@ private fun CategoryEntries(category: JournalCategory, zone: ZoneId, searching: 
         try {
             if (entries==null && term.isNotEmpty()) delay(160)
             val (rows,linked) = SessionStore.readSnapshot(context) { db ->
-                JournalStore.blocks(db,category=category.id,query=term,limit=limit+1) to JournalStore.pages(db)
+                JournalStore.blocks(db,category=category.id,query=term,limit=limit+1,latestPerSubject=true) to JournalStore.pages(db)
             }
             pages=linked.associateBy { it.id }
             entries=rows
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { failed=true }
     }
-    val countText = pluralStringResource(R.plurals.cat_count,count,count)
     if (searching) {
         val input = remember { FocusRequester() }
         LaunchedEffect(Unit) { input.requestFocus() }
         AppTextField(query,{ query=it.take(300) },Modifier.fillMaxWidth().padding(top=10.dp).focusRequester(input),
             singleLine=true,placeholder={ Text(appText(R.string.cat_search)) })
-    } else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-        CategorySymbol(category)
-        JournalMeta(countText,Modifier.weight(1f).padding(horizontal=8.dp))
-        TextButton({ backfill=true }) { Text(appText(R.string.cat_backfill)) }
     }
     val rows = entries
     when {
@@ -168,7 +158,6 @@ private fun CategoryEntries(category: JournalCategory, zone: ZoneId, searching: 
             }
         }
     }
-    if (backfill) CategoryBackfill(category) { backfill=false }
 }
 
 @Composable

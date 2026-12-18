@@ -266,38 +266,34 @@ internal object JournalStore {
         headings.map { it.copy(title = it.title.journalText(names[it.id].orEmpty())) }
     }
 
+    private const val plainTitle = "trim(replace(replace(b.title,'[[',''),']]',''))"
+    private const val categorySubject = """coalesce((
+        SELECT p.name FROM page_alias a JOIN page p ON p.id=a.page_id
+        JOIN block_page l ON l.page_id=a.page_id AND l.block_id=b.id
+        WHERE a.name=$plainTitle COLLATE NOCASE AND l.origin!='excluded'
+    ),$plainTitle) COLLATE NOCASE"""
+
     fun blocks(db: SQLiteDatabase, start: Long = 0, end: Long = Long.MAX_VALUE, page: String? = null,
         query: String = "", id: String? = null, parent: String? = null,
         limit: Int = 101, offset: Int = 0, ascending: Boolean = false, recordedOnly: Boolean = false,
         descendantOf: String? = null, kind: String? = null, rootsOnly: Boolean = false,
-        selfOnly: Boolean = false, category: String? = null, unassigned: Boolean = false,
+        selfOnly: Boolean = false, category: String? = null, latestPerSubject: Boolean = false,
         historyOf: JournalBlock? = null): List<JournalBlock> {
         val args = mutableListOf(start.toString(),end.toString())
         val filter = buildString {
             if (kind != null) { require(kind in journalKinds); append(" AND b.kind=?"); args.add(kind) }
             if (category != null) {
-                if (unassigned) append(" AND NOT EXISTS (SELECT 1 FROM block_category c WHERE c.block_id=b.id AND c.category_id=?)")
-                else append(" AND b.id IN (SELECT block_id FROM block_category WHERE category_id=? AND origin!='excluded')")
+                append(" AND b.id IN (SELECT block_id FROM block_category WHERE category_id=? AND origin!='excluded')")
                 args.add(category)
             }
             if (historyOf != null) {
-                val subject = historyOf.title.plainJournalText().trim()
-                val owner = db.pageIdByName(subject)?.takeIf { it in historyOf.pages }
-                val title = "trim(replace(replace(b.title,'[[',''),']]','')) COLLATE NOCASE"
                 append(""" AND b.id IN (
                     SELECT peer.block_id FROM block_category current
                     JOIN block_category peer ON peer.category_id=current.category_id
                     WHERE current.block_id=? AND current.origin!='excluded' AND peer.origin!='excluded'
-                ) AND ($title=?""")
+                ) AND $categorySubject=(SELECT $categorySubject FROM block b WHERE b.id=?)""")
                 args.add(historyOf.id)
-                args.add(subject)
-                if (owner != null) {
-                    append(""" OR (EXISTS (SELECT 1 FROM block_page l
-                        WHERE l.block_id=b.id AND l.page_id=? AND l.origin!='excluded')
-                        AND $title IN (SELECT name FROM page WHERE id=? UNION ALL SELECT name FROM page_alias WHERE page_id=?))""")
-                    args.addAll(listOf(owner,owner,owner))
-                }
-                append(")")
+                args.add(historyOf.id)
             }
             if (rootsOnly) append(" AND b.parent_id IS NULL")
             if (selfOnly) append(" AND " + selfSourceFilter)
@@ -326,9 +322,18 @@ internal object JournalStore {
             }
         }
         val order = if (ascending) "ASC" else "DESC"
+        val where = "b.occurred_at>=? AND b.occurred_at<? $filter"
+        val selection = if (latestPerSubject) {
+            require(category!=null)
+            """b.id IN (SELECT id FROM (
+                SELECT b.id,row_number() OVER (PARTITION BY $categorySubject
+                    ORDER BY b.occurred_at DESC,b.rowid DESC) AS position
+                FROM block b WHERE $where
+            ) WHERE position=1)"""
+        } else where
         return db.rawQuery("""SELECT b.id,b.occurred_at,b.kind,b.title,b.body,b.parent_id,b.done,b.revision,
             (SELECT group_concat(page_id) FROM block_page WHERE block_id=b.id AND origin!='excluded')
-            FROM block b WHERE occurred_at>=? AND occurred_at<? $filter
+            FROM block b WHERE $selection
             ORDER BY occurred_at $order,b.rowid $order LIMIT $limit OFFSET $offset""",args.toTypedArray()).use { c ->
             buildList {
                 while (c.moveToNext()) add(JournalBlock(c.getString(0),c.getLong(1),c.getString(2),

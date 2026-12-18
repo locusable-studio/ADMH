@@ -85,8 +85,7 @@ class CategoryStoreTest {
         JournalCategories.adjust(context,categories(),old,links(id),emptySet()).apply(context)
         assertTrue(runCatching { pending.apply(context) }.isFailure)
         assertEquals("excluded",links(id)[items.id])
-        assertTrue(JournalStore.blocks(db,category=items.id,unassigned=true).isEmpty())
-        assertTrue(runCatching { JournalCategories.backfill(context,items,listOf(old)) }.isFailure)
+        assertTrue(JournalStore.blocks(db,category=items.id,latestPerSubject=true).isEmpty())
         JournalCategories.adjust(context,categories(),old,links(id),setOf(items.id)).apply(context)
         JournalCategories.delete(context,categories(),items).apply(context)
         assertEquals(old,block(id))
@@ -117,7 +116,7 @@ class CategoryStoreTest {
         assertEquals(listOf("a"),JournalStore.sourceIds(db,note.id))
     }
 
-    @Test fun chatUsesReadThenPlanAndCanEditReorderBackfillAndRemove() = runBlocking {
+    @Test fun chatUsesReadThenPlanAndCanEditReorderAssignAndRemove() = runBlocking {
         val id=JournalStore.saveBlock(context,null,100,EntryDraft("新项目","下周讨论"),null)
         val read=mutableMapOf<String,JournalBlock>()
         val actions=JournalChangeTools(context,"创建并整理工作分类",read,emptyMap()) {}
@@ -150,15 +149,15 @@ class CategoryStoreTest {
         applyPlan("reorder_categories",JSONObject().put("category_ids",JSONArray(categories().map { it.id }.reversed())))
         assertEquals(category.id,categories().first().id)
         call("list_categories")
-        val add=JSONObject(args.toString()).put("block_ids",JSONArray().put(id))
-        assertTrue(runCatching { call("add_category_entries",add) }.isFailure)
-        assertEquals(1,call("list_category_candidates",args).getJSONArray("entries").length())
-        applyPlan("add_category_entries",add)
+        read[id]=block(id)
+        call("get_entry_categories",JSONObject().put("block_id",id))
+        applyPlan("set_entry_categories",JSONObject().put("block_id",id).put("add_ids",JSONArray().put(category.id))
+            .put("remove_ids",JSONArray()))
         assertEquals(1,call("list_category_entries",args).getJSONArray("entries").length())
         call("get_entry_categories",JSONObject().put("block_id",id))
         applyPlan("set_entry_categories",JSONObject().put("block_id",id).put("add_ids",JSONArray())
             .put("remove_ids",JSONArray().put(category.id)))
-        assertEquals(0,call("list_category_candidates",args).getJSONArray("entries").length())
+        assertEquals(0,call("list_category_entries",args).getJSONArray("entries").length())
         applyPlan("delete_category",args)
         assertEquals(1,categories().size)
         assertEquals("新项目",block(id).title)

@@ -5,7 +5,6 @@ import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.application.agent.StructuredResultTool
 import com.locusable.admh.application.agent.runTaskAgent
 import com.locusable.admh.data.memory.*
-import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.prompts.AppPrompts
 import com.locusable.admh.tools.JsonSchema
 import kotlinx.coroutines.Dispatchers
@@ -42,46 +41,5 @@ internal object CategoryAgent {
         }
         val data = JSONObject().put("icons",categoryIconCatalog()).put("description",description)
         runTaskAgent(AiSettings.load(context),input(data),tool).also { check(version==AiSettings.changes.value) }
-    }
-
-    // A preview never writes. Recheck the category, exclusions and revisions when the selection is applied.
-    suspend fun preview(context: Context, category: JournalCategory, progress: (Int) -> Unit): List<JournalBlock> {
-        val version = AiSettings.changes.value
-        val config = AiSettings.load(context)
-        val records = SessionStore.readSnapshot(context) { db ->
-            check(category in JournalCategories.list(db))
-            JournalStore.blocks(db,category=category.id,unassigned=true,limit=Int.MAX_VALUE)
-        }
-        val matches = mutableListOf<JournalBlock>()
-        var start = 0
-        while (start<records.size) {
-            check(AiSettings.changes.value==version)
-            val next = records.subList(start,minOf(start+24,records.size))
-            var chars = 0
-            val slice = next.takeWhile { row ->
-                chars += row.title.length + row.body.length
-                row === next.first() || chars<=12000
-            }
-            processSummaryPrefix(slice.size) { size ->
-                val batch = slice.take(size)
-                val data = JSONObject().put("categories",listOf(category).categoryInput())
-                    .put("entries",JSONArray(batch.map { r ->
-                        JSONObject().put("id",r.id).put("parent",r.parent).put("title",r.title).put("body",r.body)
-                    }))
-                val tool = StructuredResultTool("review_category","选择符合分类描述的日记。",
-                    AppPrompts.Journal.reviewCategory,JsonSchema.obj("ids" to JsonSchema.array(JsonSchema.string()))) { result ->
-                    val arr = result.getJSONArray("ids")
-                    val ids = List(arr.length(),arr::getString).toSet()
-                    require(batch.map { it.id }.containsAll(ids))
-                    batch.filter { it.id in ids }
-                }
-                val found = withContext(Dispatchers.IO) { runTaskAgent(config,input(data),tool) }
-                check(version==AiSettings.changes.value)
-                matches.addAll(found)
-                start += size
-                progress(start)
-            }
-        }
-        return matches
     }
 }
