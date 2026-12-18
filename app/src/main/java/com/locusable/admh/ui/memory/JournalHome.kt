@@ -542,7 +542,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     val linkedPages = data.pages.filter { it.id in current.pages }
                     item(key = "entry/$id") {
                         JournalDetail(current, data.parentTitle, linkedPages, go)
-                        JournalCategoryLinks(current,data.categories,data.categoryLinks[id].orEmpty())
+                        JournalCategoryLabels(data.categoriesFor(id))
                         if (current.kind == "todo") TextButton(onClick = { go("locate/${current.at}/$id") }) {
                             Icon(painterResource(R.drawable.ic_calendar_days), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))

@@ -35,7 +35,6 @@
     <string name="cat_cancel">Cancel</string>
     <string name="cat_none_yet">No entries yet</string>
     <string name="cat_ai_unavailable">Set up your AI provider first</string>
-    <string name="cat_prompt_assign">Select any number of categories. Automatic filing respects manual changes.</string>
     <string name="cat_search">Search category entries</string>
     <string name="cat_timeline">Timeline</string>
     <string name="cat_current">Current entry</string>

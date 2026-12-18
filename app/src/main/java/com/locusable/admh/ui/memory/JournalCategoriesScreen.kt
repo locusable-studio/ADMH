@@ -234,54 +234,15 @@ private fun ManageCategories(categories: List<JournalCategory>, close: () -> Uni
 }
 
 @Composable
-internal fun JournalCategoryLinks(block: JournalBlock, categories: List<JournalCategory>,
-    links: Map<String,String>) {
+internal fun JournalCategoryLabels(categories: List<JournalCategory>) {
     if (categories.isEmpty()) return
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var adjusting by remember(block,links,categories) { mutableStateOf(false) }
-    val active = links.filterValues { it!="excluded" }.keys
-    val label = appText(R.string.cat_assign)
-    if (active.isEmpty()) {
-        IconButton({ adjusting=true }) { AppIcon(R.drawable.ic_cat_tag,label) }
-    } else {
-        FlowRow(Modifier.rowClick(label=label) { adjusting=true }.heightIn(min=48.dp).wrapContentHeight(),
-            horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            for (category in categories) if (category.id in active) {
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                    CategorySymbol(category)
-                    Text(category.name,style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
-                }
+    FlowRow(Modifier.padding(top=8.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),
+        verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        for (category in categories) {
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                CategorySymbol(category)
+                JournalMeta(category.name)
             }
         }
-    }
-    if (adjusting) {
-        var chosen by remember { mutableStateOf(active) }
-        var failed by remember { mutableStateOf(false) }
-        var busy by remember { mutableStateOf(false) }
-        AlertDialog(onDismissRequest={ adjusting=false },title={ Text(appText(R.string.cat_assign)) },
-            text={ Column(Modifier.verticalScroll(rememberScrollState())) {
-                JournalMeta(appText(R.string.cat_prompt_assign))
-                for (category in categories) {
-                    val checked=category.id in chosen
-                    Row(Modifier.fillMaxWidth().clickable {
-                        chosen=if (checked) chosen-category.id else chosen+category.id
-                    }.heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Checkbox(checked,null)
-                        Text(category.name,Modifier.padding(start=12.dp))
-                    }
-                }
-                if (failed) JournalMeta(appText(R.string.cat_retry))
-            } },
-            dismissButton={ TextButton({ adjusting=false }) { Text(appText(R.string.cat_cancel)) } },
-            confirmButton={ TextButton({ scope.launch {
-                busy=true
-                try {
-                    JournalCategories.adjust(context,categories,block,links,chosen).apply(context)
-                    adjusting=false
-                } catch (e: CancellationException) { throw e }
-                catch (_: Exception) { failed=true }
-                finally { busy=false }
-            } },enabled=!busy && active!=chosen) { Text(appText(R.string.cat_save)) } })
     }
 }

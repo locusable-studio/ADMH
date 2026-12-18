@@ -35,7 +35,6 @@
     <string name="cat_cancel">取消</string>
     <string name="cat_none_yet">暂无记录</string>
     <string name="cat_ai_unavailable">请先配置 AI 服务</string>
-    <string name="cat_prompt_assign">可多选。自动整理会保留手动加入和移除的结果。</string>
     <string name="cat_search">搜索分类记录</string>
     <string name="cat_timeline">时间线</string>
     <string name="cat_current">当前记录</string>
