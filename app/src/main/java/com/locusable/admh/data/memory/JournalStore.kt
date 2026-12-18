@@ -80,7 +80,6 @@ internal fun SQLiteDatabase.createJournalRelations() {
     execSQL("""CREATE TABLE block_reference(source TEXT NOT NULL REFERENCES block(id) ON DELETE CASCADE,
         target TEXT NOT NULL REFERENCES block(id) ON DELETE CASCADE,PRIMARY KEY(source,target),CHECK(source<>target))""")
     execSQL("CREATE INDEX block_backlinks ON block_reference(target,source)")
-    createEventReview()
     execSQL("""CREATE TABLE block_page(block_id TEXT NOT NULL REFERENCES block(id) ON DELETE CASCADE,
         page_id TEXT NOT NULL REFERENCES page(id) ON DELETE CASCADE,origin TEXT NOT NULL,PRIMARY KEY(block_id,page_id))""")
     execSQL("CREATE INDEX page_blocks ON block_page(page_id,block_id)")
@@ -143,7 +142,6 @@ internal fun SQLiteDatabase.createSummaryTriggers() {
 }
 
 internal fun SQLiteDatabase.createTaskCheckpoints() {
-    execSQL("CREATE INDEX IF NOT EXISTS event_review_due ON event_review(last_at,first_at,root_id)")
     execSQL("DROP TRIGGER IF EXISTS block_summary_UPDATE")
     execSQL("""CREATE TABLE IF NOT EXISTS journal_checkpoint(
         fingerprint TEXT PRIMARY KEY NOT NULL, created_at INTEGER NOT NULL, result TEXT NOT NULL)""")
@@ -450,15 +448,13 @@ internal object JournalStore {
         .map { it.groupValues[1].trim() }.filter(String::isNotEmpty).distinct()
 
     private fun <T> SQLiteDatabase.recordDrafts(context: Context, affected: Set<String>, drafts: Collection<EntryDraft>,
-        edited: Collection<JournalBlock>, label: String, dangerous: Boolean, save: () -> T): T {
-        val pending = edited.filter { it.kind == "note" }.mapNotNull { pendingReviewRoot(it.id) }.toSet()
+        label: String, dangerous: Boolean, save: () -> T): T {
         // Reserve IDs before taking the undo snapshot. Existing pages and aliases are not owned by this edit.
         val created = drafts.asSequence().flatMap { it.inlineNames() }.distinct()
             .filter { pageIdByName(it) == null }.associateWith { UUID.randomUUID().toString() }
-        val scope = ChangeScope(affected + pending,created.values.toSet())
+        val scope = ChangeScope(affected,created.values.toSet())
         return JournalHistory.record(context,this,scope,label,dangerous) {
             for ((name,id) in created) ensurePage(name,id)
-            for (root in pending) delete("event_review","root_id=?",arrayOf(root))
             save()
         }
     }
@@ -467,7 +463,7 @@ internal object JournalStore {
         historyLabel: String? = null) = write(context) {
         if (historyLabel == null) return@write put(this,old,at,draft,parent)
         val id = old?.id ?: UUID.randomUUID().toString()
-        recordDrafts(context,setOf(id),listOf(draft),listOfNotNull(old),historyLabel,old == null) {
+        recordDrafts(context,setOf(id),listOf(draft),historyLabel,old == null) {
             put(this,old,at,draft,parent,newId=id)
         }
     }
@@ -494,7 +490,7 @@ internal object JournalStore {
         for ((old,title) in changes) if (title == null) {
             blocks(this,parent=old.id,limit=Int.MAX_VALUE).mapTo(affected) { it.id }
         }
-        recordDrafts(context,affected,drafts.values,drafts.keys,label,changes.isDangerous) {
+        recordDrafts(context,affected,drafts.values,label,changes.isDangerous) {
             for ((old,title) in changes) {
                 if (title == null) deleteEntry(old)
                 else put(this,old,old.at,drafts.getValue(old),old.parent)
@@ -622,7 +618,6 @@ internal object JournalStore {
             val latest = evidence.maxOf { it.startedAt }
             for (page in pages) touched[page] = maxOf(touched[page] ?: Long.MIN_VALUE,latest)
             ids.add(blockId)
-            queueReview(blockId, evidence, rows)
         }
         for ((name, description) in pageDescriptions) {
             val text = description.trim()

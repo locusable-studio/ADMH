@@ -6,9 +6,7 @@ import com.locusable.admh.data.memory.migrateJournalCategories
 import com.locusable.admh.data.memory.createBlockLinking
 import com.locusable.admh.data.memory.MAX_AUTO_LINKS
 import com.locusable.admh.data.memory.createJournalAssistant
-import com.locusable.admh.data.memory.createJournalTextEdits
 import com.locusable.admh.data.memory.createTaskCheckpoints
-import com.locusable.admh.data.memory.createEventReview
 import com.locusable.admh.data.memory.createPageAliases
 import com.locusable.admh.data.memory.upgradeDailySummary
 import android.content.Context
@@ -20,6 +18,7 @@ import com.locusable.admh.data.memory.migrateLowInformationTranscripts
 import com.locusable.admh.data.memory.restoreLinkedLowInformation
 import com.locusable.admh.speaker.createSpeakerTables
 import java.io.File
+import org.json.JSONObject
 
 internal class RecordingDatabase private constructor(context: Context, path: String) :
     SQLiteOpenHelper(context, path, null, VERSION) {
@@ -37,14 +36,12 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         db.createTokenUsageTables()
         db.execSQL("CREATE TABLE conversation_memory(id INTEGER PRIMARY KEY, text TEXT NOT NULL, revision INTEGER NOT NULL)")
         db.createJournalAssistant()
-        db.createJournalTextEdits()
         db.createJournalCategories()
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.upgradeDailySummary(java.time.ZonedDateTime.now())
         if (oldVersion < 3) db.createPageAliases()
-        if (oldVersion < 4) db.createEventReview()
         if (oldVersion < 5) db.migrateLowInformationTranscripts()
         if (oldVersion < 6) db.restoreLinkedLowInformation()
         if (oldVersion < 7) db.createTaskCheckpoints()
@@ -53,18 +50,39 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         if (oldVersion == 9) db.execSQL("""INSERT INTO block_link_pending(block_id)
             SELECT source FROM block_reference WHERE automatic=1 GROUP BY source HAVING count(*)>$MAX_AUTO_LINKS
             ON CONFLICT(block_id) DO UPDATE SET historical=0""")
-        if (oldVersion < 10) db.createJournalTextEdits()
+        if (oldVersion < 12) db.removeEventReview()
         if (oldVersion < 11) db.migrateJournalCategories()
     }
 
     companion object {
-        const val VERSION = 11
+        const val VERSION = 12
         private val databases = java.util.concurrent.ConcurrentHashMap<String, RecordingDatabase>()
 
         fun get(context: Context): RecordingDatabase {
             val path = File(AppStorage.directory(context, "memory"), "journal.db").absolutePath
             return databases.computeIfAbsent(path) {
                 RecordingDatabase(context.applicationContext, path).apply { setWriteAheadLoggingEnabled(true) }
+            }
+        }
+    }
+}
+
+private fun SQLiteDatabase.removeEventReview() {
+    execSQL("DROP TABLE IF EXISTS event_review")
+    execSQL("DROP TABLE IF EXISTS journal_text_edit")
+    execSQL("""DELETE FROM journal_checkpoint WHERE result GLOB '{"events":*'""")
+    val ids = rawQuery("""SELECT id FROM journal_change WHERE instr(previous,'"event_review":')>0
+        OR instr(applied,'"event_review":')>0""",null).use { cursor ->
+        buildList { while (cursor.moveToNext()) add(cursor.getLong(0)) }
+    }
+    for (column in listOf("previous","applied")) {
+        compileStatement("SELECT $column FROM journal_change WHERE id=?").use { read ->
+            for (id in ids) {
+                read.bindLong(1,id)
+                val data = try { JSONObject(read.simpleQueryForString()) } catch (_: org.json.JSONException) { continue }
+                if (data.remove("event_review") != null) {
+                    execSQL("UPDATE journal_change SET $column=? WHERE id=?",arrayOf<Any>(data.toString(),id))
+                }
             }
         }
     }

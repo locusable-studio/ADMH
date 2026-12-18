@@ -43,57 +43,6 @@ internal data class ChangeScope(
     }
 }
 
-internal data class EditedText(val title: Boolean, val body: Boolean)
-
-// Index the history entry, not the live block. Deleting and undoing a block must retain prior edits.
-internal fun SQLiteDatabase.createJournalTextEdits() {
-    execSQL("""CREATE TABLE journal_text_edit(
-        block_id TEXT NOT NULL,change_id INTEGER NOT NULL REFERENCES journal_change(id) ON DELETE CASCADE,
-        title INTEGER NOT NULL,body INTEGER NOT NULL,PRIMARY KEY(block_id,change_id)) WITHOUT ROWID""")
-    // A large batch can have two snapshots that together exceed the Android cursor window.
-    compileStatement("SELECT '[' || previous || ',' || applied || ']' FROM journal_change WHERE id=?").use { read ->
-        rawQuery("""SELECT id FROM journal_change WHERE undone_at IS NULL
-            AND instr(previous,'"block":')>0""",null).use { rows ->
-            while (rows.moveToNext()) {
-                val id = rows.getLong(0)
-                read.bindLong(1,id)
-                try {
-                    val snapshots = JSONArray(read.simpleQueryForString())
-                    indexTextEdits(id,snapshots.getJSONObject(0),snapshots.getJSONObject(1))
-                } catch (_: org.json.JSONException) {
-                    // An unreadable legacy undo record must not prevent opening the journal.
-                }
-            }
-        }
-    }
-}
-
-private fun SQLiteDatabase.indexTextEdits(change: Long, before: JSONObject, after: JSONObject) {
-    val original = before.optJSONArray("block") ?: return
-    val updated = after.getJSONArray("block")
-    val byId = List(original.length(),original::getJSONArray).associateBy { it.getString(0) }
-    for (i in 0 until updated.length()) {
-        val row = updated.getJSONArray(i)
-        if (row.getString(2) != "note") continue
-        val id = row.getString(0)
-        val old = byId[id] ?: continue
-        val title = row.getString(3) != old.getString(3)
-        val body = row.getString(4) != old.getString(4)
-        if (title || body) execSQL("INSERT INTO journal_text_edit VALUES(?,?,?,?)",
-            arrayOf<Any>(id,change,if (title) 1 else 0,if (body) 1 else 0))
-    }
-}
-
-internal fun SQLiteDatabase.editedText(ids: List<String>): Map<String,EditedText> = buildMap {
-    for (batch in ids.chunked(500)) {
-        rawQuery("""SELECT e.block_id,max(e.title),max(e.body) FROM journal_text_edit e
-            JOIN journal_change c ON c.id=e.change_id WHERE c.undone_at IS NULL
-            AND e.block_id IN (${batch.joinToString(",") { "?" }}) GROUP BY e.block_id""",batch.toTypedArray()).use { c ->
-            while (c.moveToNext()) put(c.getString(0),EditedText(c.getInt(1) != 0,c.getInt(2) != 0))
-        }
-    }
-}
-
 internal object JournalHistory {
     private data class Rows(val name: String, val columns: String, val filter: String, val args: List<String>) {
         fun batches(): List<Rows> {
@@ -145,7 +94,6 @@ internal object JournalHistory {
             add(Rows("block_source","block_id,memory_id","block_id IN ($b)",blocks))
             // Background links are derived. Recomputing them must not invalidate a pending edit or undo.
             add(Rows("block_reference","source,target","automatic=0 AND (source IN ($b) OR target IN ($b))",blocks + blocks))
-            add(Rows("event_review","root_id,first_at,last_at,from_at,through_at","root_id IN ($b)",blocks))
         }
         val linked = (scope.blocks + scope.linkBlocks).sorted()
         if (pages.isNotEmpty() || linked.isNotEmpty()) {
@@ -206,7 +154,7 @@ internal object JournalHistory {
         val previous = before.toString()
         val applied = after.toString()
         if (previous != applied) {
-            val id = db.insertOrThrow("journal_change",null,ContentValues().apply {
+            db.insertOrThrow("journal_change",null,ContentValues().apply {
                 put("created_at",System.currentTimeMillis())
                 put("label",label)
                 put("scope",scope.encode())
@@ -214,7 +162,6 @@ internal object JournalHistory {
                 put("applied",applied)
                 put("dangerous",if (dangerous) 1 else 0)
             })
-            if (scope.blocks.isNotEmpty()) db.indexTextEdits(id,before,after)
         }
         return result
     }

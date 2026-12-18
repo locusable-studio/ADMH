@@ -15,7 +15,6 @@ internal enum class TokenUsageCategory {
         fun fromPurpose(purpose: String) = when (purpose) {
             "background:answer_journal", "background:report_changes" -> CONVERSATION
             "background:organize_journal" -> MEMORIES
-            "background:review_events" -> EVENT_REVIEW
             "background:link_blocks" -> BLOCK_LINKS
             "background:summarize_journal" -> DAILY_SUMMARY
             else -> OTHER

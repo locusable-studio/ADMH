@@ -76,7 +76,7 @@ You can combine questions and edits in one message. The assistant works through 
 <details>
 <summary><strong>Correct an entry, organize pages, or undo a change</strong></summary>
 
-- **Edit a passage.** Ask to change a title, rewrite the body, or replace just one phrase. Automatic event review preserves your edits. The original transcript stays intact.
+- **Edit a passage.** Ask to change a title, rewrite the body, or replace just one phrase. The original transcript stays intact.
 - **Regroup events.** Ask to merge two entries from the same meeting on the same day, or split unrelated discussions into separate events. Tasks and source passages stay with the relevant event.
 - **Fill in missing links.** Try “Find earlier mentions of Marco and link them to his page.” The assistant checks journal entries and transcripts, then proposes links for matching mentions. It can create a page if needed.
 - **Correct a name.** Rename a page and keep the old name as an alias, add or remove nicknames, or merge duplicate pages. If two people share a name, move just the entries linked to the wrong person. Deleting a page keeps its entries and transcripts.
@@ -116,7 +116,7 @@ Open **Settings** to tailor what ADMH captures and how you read it.
 
 In **Settings → Models**, preload the speech, speaker, or embedding model for faster startup at the cost of extra memory. Open **Embedding model** to enable semantic search, check indexing progress, or rebuild the index.
 
-In **Settings → Token usage**, view trends by day, week, month, year, or all time. Compare requests and tokens used for chat, journal organization, event review, event linking and daily summaries. ADMH counts each model request on the day it runs, including work on earlier recordings. Usage recorded before 2026.12.19 groups event review and linking under journal organization. ADMH shows input and output totals and, when the provider reports it, the number of cached input tokens.
+In **Settings → Token usage**, view trends by day, week, month, year, or all time. Compare requests and tokens used for chat, journal organization, event linking and daily summaries. ADMH counts each model request on the day it runs, including work on earlier recordings. Earlier versions included automatic event review in these totals. ADMH shows input and output totals and, when the provider reports it, the number of cached input tokens.
 
 </details>
 
@@ -177,18 +177,17 @@ flowchart TD
     Raw -->|Eligible transcripts| Queue[("Local processing queue")]
     Queue -->|Batch by date| Organize["AI journal organization"]
     Organize -->|Entries and page links| Journal[("Local SQLite journal")]
-    Journal <-->|Events and subtopics| Review["Review and regroup events"]
     Journal -->|Pages and keywords| Candidates["Find links on device"]
     Candidates --> Links["AI checks for follow-ups"]
     Links -->|Save references| Journal
     Journal -->|Entries before 23:30| Summarize["Save daily summary"]
 ```
 
-Transcription works offline. ADMH keeps transcripts on the device and skips low-information segments when queuing work for the assistant. With a provider connected, background workers organize each batch into entries and subtopics, review related events, and generate daily summaries.
+Transcription works offline. ADMH keeps transcripts on the device and skips low-information segments when queuing work for the assistant. With a provider connected, background workers organize each batch into entries and subtopics and generate daily summaries.
 
 One SQLite transaction saves the entries, their source references, and their page links, then removes the processed batch from the queue. The journal, linked pages, and search results all open the same underlying entry.
 
-After event review, ADMH looks for possible links on the device. A shared page or keyword makes two entries candidates. The configured model checks for a direct follow-up before ADMH saves a reference that you can follow in either direction. Edits and merges trigger another check. After an upgrade, ADMH checks existing entries in batches. These checks use additional model requests.
+After saving entries, ADMH looks for possible links on the device. A shared page or keyword makes two entries candidates. The configured model checks for a direct follow-up before ADMH saves a reference that you can follow in either direction. Edits and merges trigger another check. After an upgrade, ADMH checks existing entries in batches. These checks use additional model requests.
 
 ADMH schedules the daily summary for **23:30 in the device’s time zone**. It uses titles, descriptions, and subtopics from midnight up to that cutoff. Source transcripts and task completion flags stay out of this summary request. Pending work or a network outage can delay the summary.
 
