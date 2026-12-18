@@ -22,7 +22,7 @@
     <string name="cat_order">Reorder categories</string>
     <string name="cat_assign">Change categories</string>
     <string name="cat_management">Manage categories</string>
-    <string name="cat_fixed">Always first</string>
+    <string name="cat_manage">Manage</string>
     <string name="cat_up">Move %1$s up</string>
     <string name="cat_down">Move %1$s down</string>
     <string name="cat_icon">Icon</string>
@@ -40,4 +40,6 @@
     <string name="cat_current">Current entry</string>
     <string name="cat_done">Done</string>
     <string name="cat_retry">Could not complete this action. Reload and try again.</string>
+    <string name="cat_match_time">Matched %1$s</string>
+    <string name="cat_changed">This category changed. Review the updated fields and your draft before saving again.</string>
 </resources>

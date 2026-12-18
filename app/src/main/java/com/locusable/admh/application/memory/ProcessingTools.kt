@@ -15,6 +15,7 @@ internal fun processingTools(context: Context, time: ConversationTime, progress:
     val offsetSchema = JSONObject().put("type", "integer").put("minimum", 0)
     return mapOf(
         "search_sources" to ToolDefinition(SearchWindow.schema(time.schema(JsonSchema.obj("query" to JsonSchema.string().put("maxLength", 300),
+            "include_low_info" to JSONObject().put("type","boolean").put("description","明确查全部原文或简短回应时包含低信息片段"),
             "self_only" to JSONObject().put("type", "boolean").put("description", "仅返回本人声纹明确匹配的发言，不包含仅被提及的片段"),
             "offset" to JSONObject(offsetSchema.toString()).put("maximum", 100_000), required = emptyList()))),
             "按关键词查转写原文，每次最多 10 条。has_more 为真时用 next_offset 继续，截断片段用 read_source 核对。") { args ->
@@ -23,7 +24,7 @@ internal fun processingTools(context: Context, time: ConversationTime, progress:
                 val window = SearchWindow.from(args)
                 val range = time.bounds(args)
                 val rows = MemoryStore.search(db, args.optString("query"), range.first, range.second, window.offset, window.size + 1, ascending = window.ascending,
-                    speaker = if (args.optBoolean("self_only")) "self" else "", endedBy = cutoff)
+                    includeLowInfo = args.optBoolean("include_low_info"), speaker = if (args.optBoolean("self_only")) "self" else "", endedBy = cutoff)
                 JSONObject().put("query_range",time.describe(range)).put("sources", JSONArray(rows.take(window.size).map { it.json(false).put("time",time.local(it.startedAt)) }))
                     .put("has_more", rows.size > window.size).put("next_offset", window.offset + minOf(rows.size, window.size))
             }

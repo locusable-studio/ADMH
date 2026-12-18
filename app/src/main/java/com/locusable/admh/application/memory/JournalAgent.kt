@@ -34,7 +34,8 @@ internal object JournalAgent {
     private fun JSONArray.ids() = List(length()) { getString(it) }.toSet()
 
     internal fun parse(json: JSONObject, rows: List<MemorySegment>, pages: List<JournalPage>,
-        existing: Map<String,JournalBlock> = emptyMap(), categories: List<JournalCategory> = emptyList()): List<EntryDraft> {
+        existing: Map<String,JournalBlock> = emptyMap(), categories: List<JournalCategory> = emptyList(),
+        memberships: Map<String,Map<String,String>> = emptyMap()): List<EntryDraft> {
         val merged = hashSetOf<String>()
         fun target(id: String): JournalBlock? {
             if (id.isBlank()) return null
@@ -65,6 +66,9 @@ internal object JournalAgent {
                 }
                 draft.mergeInto?.let {
                     require(merged.add(it.id)) { "同一 note 只能合并一次" }
+                    if (draft.categories.isNotEmpty() || memberships[it.id].orEmpty().values.any { origin -> origin != "excluded" }) {
+                        require(b.optBoolean("same_occurrence")) { "不同时间的变化请分别建记录，仅同一次事实的补充或纠正可用 same_occurrence=true" }
+                    }
                     draft.forCommit()
                 }
                 require(draft.title.length in 1..300 && draft.body.length <= 4000 && draft.kind in journalKinds)
@@ -220,6 +224,7 @@ internal object JournalAgent {
                     "people" to personNamesSchema(),
                     "entities" to entityDecisionsSchema(),
                     "continue_root" to JsonSchema.string(), "merge_into" to JsonSchema.string(),
+                    "same_occurrence" to JSONObject().put("type","boolean"),
                     "category_ids" to strings(),
                     required=listOf("title","body","kind","parent","pages","sources","people","category_ids"))),
                 "page_descriptions" to JsonSchema.array(JsonSchema.obj(
@@ -229,7 +234,7 @@ internal object JournalAgent {
             )
             var pageDescriptions = emptyMap<String,String>()
             val tool = StructuredResultTool("organize_journal","提交按事件整理的日记记录、来源和页面关联，以及本次涉及页面的最新描述。只提交值得回顾或跟进的内容，整批无记录价值时提交空的 blocks 数组和 page_descriptions 数组。",AppPrompts.Journal.organize,schema) {
-                val drafts = parse(it,rows,lookup.pages,existing,categories)
+                val drafts = parse(it,rows,lookup.pages,existing,categories,memberships)
                 val texts = rows.associate { row -> row.id to row.text }
                 lookup.checkNew(drafts.flatMap { d -> groundedEntities(d.newPages + d.people,d.sources.map(texts::getValue)) },
                     drafts.flatMap { d -> d.entities })
@@ -511,7 +516,8 @@ internal object JournalAgent {
         }
         if (turn.planned) taskStarted(turn.size)
         val planner = turn.planner(::taskStarted)
-        runTaskAgent(config,input(*conversation.toTypedArray()),tool,request=request,maxRequests=16,scope=time::scopeKey,
+        runTaskAgent(config,input(*conversation.toTypedArray()),tool,request=request,maxRequests=16,
+            scope={ "${time.scopeKey()}:${JournalStore.changes.value}:${MemoryStore.changes.value}" },
             tools=catalog.tools + (JournalTurn.PLAN to planner),
             availableTools = { if (turn.planned) catalog.available() else listOf(JournalTurn.PLAN) + catalog.available() },
             requiredTool = { JournalTurn.PLAN.takeIf { turn.needsPlan } })

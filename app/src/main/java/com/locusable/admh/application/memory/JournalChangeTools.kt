@@ -38,12 +38,17 @@ internal class JournalChangeTools(
         }
 
     private fun block(id: String) = requireNotNull(blocks[id]) { "先读取相关日记" }
-    private fun page(id: String) = requireNotNull(pages[id]) { "先查找对应页面" }
+    private fun page(id: String) = requireNotNull(pages[id]) { "先用 search_pages 精确核对主名或别名" }.also { page ->
+        val request = currentRequest()
+        require((page.aliases + page.name).any { mentionsEntity(request,it) } || request.contains(id)) {
+            "本项任务未明确指定该实体，请先让用户明确主名或别名"
+        }
+    }
     private fun namedPage(args: JSONObject): JournalPage {
         val name = args.getString("name").trim()
         return requireNotNull(pages.values.singleOrNull { it.name.equals(name,true) }) {
             "先用 search_pages 精确查找实体名称或别名，使用返回的主名称，不能用描述中的名字"
-        }
+        }.let { page(it.id) }
     }
     private fun JSONObject.ids(key: String): List<String> = optJSONArray(key)?.let { List(it.length(),it::getString) }.orEmpty()
     private fun id() = JsonSchema.string().put("minLength",1)
@@ -132,16 +137,24 @@ internal class JournalChangeTools(
         })
         val entity = JsonSchema.obj("name" to id().put("maxLength",80),
             "description" to JsonSchema.string().put("maxLength",200),required=listOf("name"))
-        put("link_journal_entities",plan(JsonSchema.obj("block_ids" to ids(50).put("minItems",1),
-            "entities" to JsonSchema.array(entity).put("minItems",1).put("maxItems",20)),
-            "仅用于给用户指定的日记补充实体。按名称或别名复用已有页面，没有时新建。只给实体名称时先用 find_entity_mentions 查找，改用 link_entity_mentions。") { args ->
-            val entries = args.ids("block_ids").map(::block)
-            val entities = args.getJSONArray("entities")
-            val names = List(entities.length()) { i ->
-                val item = entities.getJSONObject(i)
-                EntityLink(item.getString("name"),item.optString("description"))
+        val assignment = JsonSchema.obj("block_id" to id(),
+            "entities" to JsonSchema.array(entity).put("minItems",1).put("maxItems",20))
+        put("link_journal_entities",plan(JsonSchema.obj("assignments" to
+            JsonSchema.array(assignment).put("minItems",1).put("maxItems",50)),
+            "逐条指定日记及其实体，每个 block_id 只填一次。复用主名或别名，缺少时新建。只给实体名时改用 find_entity_mentions 和 link_entity_mentions。") { args ->
+            val assignments = args.getJSONArray("assignments")
+            val links = linkedMapOf<JournalBlock,List<EntityLink>>()
+            for (i in 0 until assignments.length()) {
+                val row = assignments.getJSONObject(i)
+                val entry = block(row.getString("block_id"))
+                require(entry !in links) { "同一篇日记的实体须放在一起" }
+                val entities = row.getJSONArray("entities")
+                links[entry] = List(entities.length()) { j ->
+                    val item = entities.getJSONObject(j)
+                    EntityLink(item.getString("name"),item.optString("description"))
+                }
             }
-            JournalEntityLinks.propose(context,entries,names,currentRequest())
+            JournalEntityLinks.propose(context,links,currentRequest())
         })
         put("list_changes",ToolDefinition(JsonSchema.obj(
             "offset" to JSONObject().put("type","integer").put("minimum",0).put("maximum",100000),required=emptyList()),
@@ -196,14 +209,15 @@ internal class JournalChangeTools(
         })
         val max = 12
         val group = JsonSchema.obj("title" to id().put("maxLength",300),"body" to JsonSchema.string().put("maxLength",4000),
-            "child_ids" to ids(200),"source_ids" to ids(500),"page_ids" to ids(200),required=listOf("title","body"))
+            "child_ids" to ids(200),"source_ids" to ids(500),"page_ids" to ids(200),"category_ids" to ids(200),required=listOf("title","body"))
         put("reorganize_events",plan(JsonSchema.obj("root_ids" to ids(max).put("minItems",1),
             "events" to JsonSchema.array(group).put("minItems",1).put("maxItems",max)),
-            "重新归纳同一天的顶层笔记事件。合并为一个时自动保留原文及子记录。拆分须将全部直接子记录 child_ids 与根记录直接原文 source_ids 各分配一次，保留原根页面 page_ids。") { args ->
+            "重新归纳同一天的顶层笔记事件。合并为一个时自动保留原文及子记录。拆分须将全部直接子记录 child_ids 与根记录直接原文 source_ids 各分配一次，按内容分配原根页面 page_ids 和有效分类 category_ids，不得遗漏或新增。") { args ->
             val events = args.getJSONArray("events")
             val groups = List(events.length()) { i ->
                 val e = events.getJSONObject(i)
-                EventGroup(e.getString("title").trim(),e.getString("body").trim(),e.ids("child_ids"),e.ids("source_ids"),e.ids("page_ids").toSet())
+                EventGroup(e.getString("title").trim(),e.getString("body").trim(),e.ids("child_ids"),e.ids("source_ids"),
+                    e.ids("page_ids").toSet(),e.ids("category_ids").toSet())
             }
             JournalOrganization.organize(context,args.ids("root_ids").map(::block),groups)
         })

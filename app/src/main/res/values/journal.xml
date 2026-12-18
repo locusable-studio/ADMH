@@ -15,7 +15,6 @@
     <string name="j_task_search">Search tasks</string>
     <string name="j_task_hint">Search tasks or event titles</string>
     <string name="j_task_close_search">Close search</string>
-    <string name="j_task_date">By entry date</string>
     <string name="j_task_today">Today · %1$s</string>
     <string name="j_task_yesterday">Yesterday · %1$s</string>
     <string name="j_task_empty">No open tasks</string>

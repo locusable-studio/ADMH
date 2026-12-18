@@ -7,7 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import com.locusable.admh.ui.components.*
@@ -315,7 +315,8 @@ internal class JournalChatModel : ViewModel() {
         }
         confirmation = null
         edits = emptyList()
-        val reply = if (findings?.links.isNullOrEmpty()) text else findings.text + "\n\n" + text
+        val explanation = findings?.text?.trim().orEmpty()
+        val reply = if (explanation.isEmpty() || explanation == text) text else explanation + "\n\n" + text
         postReply(context,reply,(findings?.links.orEmpty() + ids).distinct(),queries)
     }
     private suspend fun saveNote(context: Context) {
@@ -363,7 +364,7 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
         answering=model.busy
     }
     val revision by JournalStore.changes.collectAsState()
-    var limit by remember { mutableIntStateOf(CHAT_PAGE_SIZE) }
+    var limit by rememberSaveable { mutableIntStateOf(CHAT_PAGE_SIZE) }
     var input by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(model.unsent) {
         if (model.unsent.isNotBlank()) {
@@ -373,11 +374,10 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
     }
     var liveExpanded by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf<List<Long>>(emptyList()) }
-    var history by remember { mutableStateOf(model.recentHistory?.takeIf { it.revision == revision }) }
+    var history by remember { mutableStateOf(model.recentHistory?.takeIf { it.revision == revision && limit == CHAT_PAGE_SIZE }) }
     val messages = history?.messages.orEmpty()
     val answers = history?.answers.orEmpty()
-    // Index zero is the bottom. Re-enter there even when the tab restores its draft.
-    val scroll = remember { LazyListState() }
+    val scroll = rememberLazyListState()
     val awayFromLatest by remember(scroll) {
         derivedStateOf { scroll.firstVisibleItemIndex > 0 || scroll.firstVisibleItemScrollOffset > 0 }
     }
@@ -529,7 +529,7 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                         if (older == null || !sameLocalDay(message.at, older.at)) {
                             ChatDaySeparator(message.at)
                         }
-                        ChatMessage(message, answers[message.id], message.id in expanded) {
+                        ChatMessage(message, answers[message.id], message.id in expanded, go = go) {
                             expanded = if (message.id in expanded) expanded - message.id else expanded + message.id
                         }
                     }
@@ -614,6 +614,7 @@ internal fun ChatMessage(
     prepared: PreparedMarkdown?,
     expanded: Boolean,
     detail: Boolean = false,
+    go: ((String) -> Unit)? = null,
     toggle: () -> Unit,
 ) {
     val time = if (detail) formatDayTime(message.at, dot = true) else formatClock(message.at)
@@ -627,23 +628,50 @@ internal fun ChatMessage(
         }
     } else {
         AssistantReply(message.text, message.steps, expanded, running = false,
-            prepared = prepared, time = time, toggle = toggle)
+            prepared = prepared, time = time, links = message.links, go = go, toggle = toggle)
     }
 }
 
 @Composable
 internal fun AssistantReply(
     text: String, steps: List<String>, expanded: Boolean, running: Boolean,
-    prepared: PreparedMarkdown? = null, time: String? = null, toggle: () -> Unit,
+    prepared: PreparedMarkdown? = null, time: String? = null, links: List<String> = emptyList(),
+    go: ((String) -> Unit)? = null, toggle: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        if (steps.isNotEmpty() || (running && text.isBlank())) {
-            ExecutionDetails(steps, expanded, running, toggle)
+        val hasLinks = links.isNotEmpty() && go != null
+        if (hasLinks || steps.isNotEmpty() || (running && text.isBlank())) {
+            ExecutionDetails(steps, expanded, running, hasLinks, toggle)
+            if (expanded && go != null && hasLinks) ChatReferences(links,go)
         }
         if (text.isNotBlank()) {
             ConversationMessageText(text, fromUser = false, highlightVocabulary = true,
                 streaming = time == null, prepared = prepared)
             MessageTime(time.orEmpty())
+        }
+    }
+}
+
+@Composable
+private fun ChatReferences(ids: List<String>, go: (String) -> Unit) {
+    val context = LocalContext.current
+    val revision by JournalStore.changes.collectAsState()
+    var entries by remember(ids) { mutableStateOf<List<LinkedEntry>?>(null) }
+    var failed by remember(ids) { mutableStateOf(false) }
+    LaunchedEffect(ids,revision) {
+        failed = false
+        try {
+            entries = SessionStore.readSnapshot(context) { JournalStore.linkedTitles(it,ids) }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { failed = true }
+    }
+    when {
+        failed -> JournalMeta(appText(R.string.j_failed))
+        entries == null -> JournalProgress(true)
+        entries.isNullOrEmpty() -> JournalMeta(appText(R.string.no_results))
+        else -> entries.orEmpty().forEach { entry ->
+            val day = java.time.Instant.ofEpochMilli(entry.at).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            JournalReference(entry.title,formatSelectedDay(day,java.time.LocalDate.now()),formatClock(entry.at)) { go("block/" + entry.id) }
         }
     }
 }
@@ -664,21 +692,22 @@ private fun ChatDaySeparator(at: Long) {
 }
 
 @Composable
-internal fun ExecutionDetails(steps: List<String>, expanded: Boolean, running: Boolean = false, toggle: () -> Unit) {
+internal fun ExecutionDetails(steps: List<String>, expanded: Boolean, running: Boolean = false,
+    hasLinks: Boolean = false, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val description = appText(if (expanded) R.string.j_hide else R.string.j_expand)
     val angle by animateFloatAsState(if (expanded) 180f else 0f, tween(180), label = "stepArrow")
     Column(Modifier.fillMaxWidth().animateContentSize(tween(180))) {
         Row(Modifier.heightIn(min = 48.dp)
-            .then(if (steps.isEmpty()) Modifier else Modifier.semantics { stateDescription = appText(if (expanded) R.string.j_expanded else R.string.j_collapsed) }
+            .then(if (steps.isEmpty() && !hasLinks) Modifier else Modifier.semantics { stateDescription = appText(if (expanded) R.string.j_expanded else R.string.j_collapsed) }
                 .rowClick(role = Role.Button, label = description, onClick = toggle))
             .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             if (running) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
             else Icon(painterResource(R.drawable.ic_check), null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
-            AppSupportingText(if (steps.isEmpty()) appText(R.string.j_working) else appText(R.string.j_process) + " · " + steps.size,
+            AppSupportingText(if (steps.isEmpty()) appText(if (hasLinks) R.string.j_related else R.string.j_working) else appText(R.string.j_process) + " · " + steps.size,
                 Modifier.weight(1f, fill = false))
-            if (steps.isNotEmpty()) Icon(painterResource(R.drawable.ic_expand),
+            if (hasLinks || steps.isNotEmpty()) Icon(painterResource(R.drawable.ic_expand),
                 null, Modifier.size(17.dp).rotate(angle), tint = colors.onSurfaceVariant)
         }
         if (expanded && steps.isNotEmpty()) {

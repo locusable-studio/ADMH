@@ -157,11 +157,14 @@ class JournalScreenTest {
         Assert.assertTrue(title.right - title.left > 200.dp)
     }
 
-    @Test fun journalTimeAndTopicCountShareATextBaseline() {
+    @Test fun journalTimeAlignsWithTopicCountAndCategoryIcon() {
         val block = JournalBlock("meeting", 1000L, "note", "项目周会", "", null, emptySet(), false, 0)
+        val category = JournalCategory("work", "工作", "", "work")
+        val categories = androidx.compose.runtime.mutableStateOf(emptyList<JournalCategory>())
         ui.setContent {
             AdmhTheme {
-                JournalRow(JournalItem(block, children = 12), emptyMap(), {}, collapsed = false, onToggle = {})
+                JournalRow(JournalItem(block, children = 12), emptyMap(), {}, collapsed = false, onToggle = {},
+                    categories = categories.value)
             }
         }
         fun baseline(node: SemanticsNodeInteraction): Float {
@@ -170,6 +173,11 @@ class JournalScreenTest {
         val time = ui.onNodeWithText(com.locusable.admh.ui.memory.formatClock(block.at), useUnmergedTree = true)
         val topics = ui.onNodeWithText("·  ", substring = true, useUnmergedTree = true)
         Assert.assertEquals(baseline(time), baseline(topics), 1f)
+
+        ui.runOnIdle { categories.value = listOf(category) }
+        val icon = ui.onNodeWithContentDescription(category.name, useUnmergedTree = true)
+        fun centerY(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot.center.y
+        Assert.assertEquals(centerY(time), centerY(icon), 1f)
     }
 
     @Test fun onlyJournalArrowTogglesWhileTitleAndBodyOpenDetails() {
@@ -723,7 +731,7 @@ class JournalScreenTest {
         waitFor("确认北门步道是否开放")
         search.performTextReplacement("无匹配的待办")
         waitFor(appText(R.string.no_results))
-        tap(R.string.j_close_search)
+        icon(R.string.j_close_search)
         waitFor(title)
         search.performTextInput("放映会")
         search.performImeAction()
@@ -731,8 +739,9 @@ class JournalScreenTest {
         ui.onNodeWithText(title).assertDoesNotExist()
         waitFor("带投影仪和转接头")
         waitFor(poster).assertTextContains("放映会海报定稿").performClick()
-        waitFor(appText(R.string.j_detail))
         waitFor(appText(R.string.j_task_day))
+        ui.onNodeWithText(appText(R.string.j_todo)).assertIsDisplayed()
+        ui.onNodeWithText(appText(R.string.j_detail)).assertDoesNotExist()
         snap("tasks-detail")
         tap(R.string.j_raw)
         waitFor(original).assertIsDisplayed()
@@ -746,7 +755,7 @@ class JournalScreenTest {
         waitFor(formatSelectedDay(today.minusDays(1), today)).assertIsDisplayed()
         waitFor(poster).assertIsDisplayed()
         ui.onNode(all).assertIsDisplayed()
-        ui.onAllNodesWithContentDescription(appText(R.string.j_todo)).onFirst().performClick()
+        ui.onNodeWithContentDescription(appText(R.string.j_task_mark,poster)).performClick()
         ui.waitUntil(6000) {
             ui.onAllNodes(hasContentDescription(appText(R.string.cat_title)) and hasText("5")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -895,7 +904,7 @@ class JournalScreenTest {
         snap("raw")
         ui.onNodeWithText(appText(R.string.j_open_entry)).assertDoesNotExist()
         waitFor(task).performClick()
-        waitFor(appText(R.string.j_detail))
+        waitFor(appText(R.string.j_todo)).assertIsDisplayed()
         back()
         tap(R.string.j_pages)
         waitFor("林澈")
@@ -1222,35 +1231,88 @@ class JournalScreenTest {
 
     @Test fun categoryBadgesOpenDetailsAndTheHeaderStartsOnTasks() {
         captureScreens=false
-        val category=JournalCategories.list(RecordingDatabase.get(context).readableDatabase).single()
+        val db=RecordingDatabase.get(context).readableDatabase
+        val category=JournalCategories.list(db).single()
+        val extra=runBlocking {
+            JournalCategories.save(context,listOf(category),null,"摄影器材","相机和配件","pin").apply(context)
+            JournalCategories.list(db).last()
+        }
         val now=System.currentTimeMillis()
+        val yesterday=now-86_400_000L
+        val previous=MemorySegment("bag","s",yesterday,yesterday,"读卡器我放在相机包的侧袋里了。")
+        val current=MemorySegment("drawer","s",now,now,"把读卡器收到书房第二个抽屉了。")
         runBlocking {
+            MemoryStore.saveSegments(context,listOf(previous,current))
             JournalStore.saveBlock(context,null,now-3*86_400_000L,
                 EntryDraft("读卡器","书桌右侧",categories=setOf(category.id)),null)
             JournalStore.saveBlock(context,null,now-2*86_400_000L,
                 EntryDraft("相机","读卡器旁边",categories=setOf(category.id)),null)
-            JournalStore.saveBlock(context,null,now-86_400_000L,
-                EntryDraft("读卡器","相机包侧袋",categories=setOf(category.id)),null)
+            JournalStore.saveBlock(context,null,yesterday,
+                EntryDraft("读卡器","相机包侧袋",sources=setOf(previous.id),categories=setOf(category.id)),null)
             JournalStore.saveBlock(context,null,now,
-                EntryDraft("读卡器","书房第二个抽屉",categories=setOf(category.id)),null)
+                EntryDraft("读卡器","书房第二个抽屉",sources=setOf(current.id),categories=setOf(category.id,extra.id)),null)
         }
         start()
         waitFor("读卡器")
         categoryButton().assert(hasText("0").not())
         ui.onNodeWithText(category.name).assertDoesNotExist()
         ui.onNodeWithContentDescription(category.name).performClick()
-        waitFor(appText(R.string.j_detail))
         waitFor(appText(R.string.cat_timeline)).assertIsDisplayed()
+        ui.onNodeWithText(category.name).assertIsDisplayed()
+        ui.onNodeWithText("书房第二个抽屉").assertHasClickAction()
+        ui.onNodeWithContentDescription(category.name).assertDoesNotExist()
+        ui.onNodeWithText(extra.name).assertDoesNotExist()
+        ui.onNodeWithText(appText(R.string.j_detail)).assertDoesNotExist()
         val newer = waitFor("相机包侧袋").getUnclippedBoundsInRoot()
-        val older = waitFor("书桌右侧").getUnclippedBoundsInRoot()
+        val older = waitFor("书桌右侧").assertHasNoClickAction().getUnclippedBoundsInRoot()
         Assert.assertTrue(newer.top < older.top)
         ui.onNodeWithText("读卡器旁边").assertDoesNotExist()
         ui.onNodeWithText(appText(R.string.j_todo)).assertDoesNotExist()
+        ui.onNode(hasText(appText(R.string.j_raw)) or hasContentDescription(appText(R.string.j_raw))).assertDoesNotExist()
+        waitFor("相机包侧袋").performClick()
+        waitFor(previous.text).assertIsDisplayed()
+        ui.onNodeWithText(current.text).assertDoesNotExist()
+        back()
+        waitFor(appText(R.string.cat_timeline))
+        ui.onNodeWithText(appText(R.string.cat_current),substring=true).assertTextContains("书房第二个抽屉").performClick()
+        waitFor(current.text).assertIsDisplayed()
+        ui.onNodeWithText(previous.text).assertDoesNotExist()
+        back()
+        waitFor(appText(R.string.cat_timeline))
         icon(R.string.back)
         categoryButton().performClick()
         waitFor(appText(R.string.j_todo)).assertIsSelected()
         waitFor(category.name).assertIsNotSelected()
         waitFor(appText(R.string.j_task_empty))
+        waitFor(extra.name).performClick()
+        waitFor("读卡器").assertTextContains("书房第二个抽屉")
+        icon(R.string.cat_search)
+        val search = ui.onNode(hasSetTextAction())
+        search.performTextInput("抽屉")
+        search.performImeAction()
+        waitFor("读卡器").performClick()
+        waitFor(appText(R.string.cat_timeline))
+        ui.onNodeWithText(extra.name).assertIsDisplayed().assertHasNoClickAction()
+        ui.onNodeWithText("相机包侧袋").assertDoesNotExist()
+        ui.onNodeWithText("书桌右侧").assertDoesNotExist()
+        ui.onNodeWithText(category.name).assertDoesNotExist()
+        ui.onNodeWithContentDescription(extra.name).assertDoesNotExist()
+        back()
+        waitFor("读卡器")
+        search.assertTextContains("抽屉")
+        icon(R.string.j_task_close_search)
+        waitFor(extra.name).assertIsSelected()
+        tap(R.string.cat_manage)
+        waitFor(appText(R.string.cat_management))
+        waitFor(extra.description).assertTextContains(extra.name).performClick()
+        waitFor(appText(R.string.cat_edit))
+        tap(R.string.cat_cancel)
+        waitFor(appText(R.string.cat_management))
+        tap(R.string.cat_done)
+        icon(R.string.cat_create)
+        ui.waitUntil(6000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 2 }
+        tap(R.string.cat_cancel)
+        waitFor(extra.name).assertIsSelected()
     }
 
     @Test fun categorizedEntriesRemainSearchable() {

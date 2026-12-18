@@ -34,9 +34,11 @@ private val locationQuestion = Regex(
     RegexOption.IGNORE_CASE,
 )
 private val recordingContext = Regex(
-    """录音|录制|录的|录下|录了|录过|录到|当时我|我(?:昨天|今天|前天|当时|那天)?在哪|手机|\b(?:record(?:ed|ings?)?|phone|where was I)\b""",
+    """当时我|我(?:昨天|今天|前天|当时|那天)?在哪|\bwhere was I\b""",
     RegexOption.IGNORE_CASE,
 )
+private val recordingSubject = Regex("""录音|录制|录的|录下|录了|录过|录到|\brecord(?:ed|ings?)?\b""", RegexOption.IGNORE_CASE)
+private val objectSearch = Regex("""放在|放到|放哪|收在|落在|找手机|手机在哪|\b(?:put|left|lost|find)\b""",RegexOption.IGNORE_CASE)
 private val localFilter = Regex("""在|位于|身处|附近|当地|期间|所在地|\b(?:in|at|near|around|from)\b""",RegexOption.IGNORE_CASE)
 
 internal fun checkRecordingPlaceRequest(request: String, city: String, place: String) {
@@ -47,7 +49,8 @@ internal fun checkRecordingPlaceRequest(request: String, city: String, place: St
     require(place.isEmpty() || (place.length >= 2 && mentioned(place))) {
         "只能按用户在当前请求中指定的区县、街道、道路或场所查询。"
     }
-    val recording = recordingContext.containsMatchIn(request)
+    val recording = recordingSubject.containsMatchIn(request) || recordingContext.containsMatchIn(request)
+    require(!objectSearch.containsMatchIn(request) || recordingSubject.containsMatchIn(request)) { "找物品请查分类或日记" }
     if (city.isNotEmpty() || place.isNotEmpty()) {
         require(recording || localFilter.containsMatchIn(request)) { "按录音所在地查询需要用户明确指定地点。查提及请用日记或原文搜索。" }
     } else {

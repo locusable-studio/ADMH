@@ -81,6 +81,23 @@ internal object EventReview {
                 },e.mentions(allowed),e.entityDecisions(allowed,texts,pages),e.categoryIds(snapshot.categories))
             }
             require(used.size == roots.size) { "每条初稿都必须归入一个事件" }
+            if (through == snapshot.rows.size) {
+                for (event in output) {
+                    val tracked = snapshot.blocks.filter { owners[it.id] in event.roots && it.kind == "note" }.flatMap { block ->
+                        snapshot.categoryLinks[block.id].orEmpty().filterValues { it != "excluded" }.keys.map {
+                            (it to block.title.trim()) to snapshot.sources.getValue(block.id)
+                        }
+                    }.groupBy({ it.first },{ it.second })
+                    for ((key,sets) in tracked) {
+                        val distinct = sets.filter { it.isNotEmpty() }.distinct()
+                        if (distinct.size < 2 || distinct.flatten().toSet().size != distinct.sumOf { it.size }) continue
+                        val topicsForSubject = event.topics.filter { key.first in it.categories }
+                        require(distinct.all { ids -> topicsForSubject.any { topic ->
+                            topic.sources.any(ids::contains) && distinct.none { other -> other != ids && topic.sources.any(other::contains) }
+                        } }) { "同一分类的多次独立记录须保留各自的来源和时间，请拆为独立事件或议题：${key.second}" }
+                    }
+                }
+            }
             lookup?.checkNew(mentions,output.flatMap { it.entities + it.topics.flatMap { t -> t.entities } })
             output
         }
