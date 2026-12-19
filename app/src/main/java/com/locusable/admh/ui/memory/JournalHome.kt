@@ -715,7 +715,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 }
                 if (type == "message") items(data.messages) { message ->
                     var open by rememberSaveable(message.id) { mutableStateOf(false) }
-                    ChatMessage(message, data.markdown, open, detail = true, go = go) { open = !open }
+                    ChatMessage(message, data.markdown, open, detail = true) { open = !open }
                 }
             }
             }

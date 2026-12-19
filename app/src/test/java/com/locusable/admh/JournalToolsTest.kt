@@ -23,7 +23,7 @@ class JournalToolsTest {
         assertTrue(listOf(rename, JournalChange(second, null)).isDangerous)
     }
 
-    private val answer = JournalAgent.Answer("准备修改", emptyList(), "", null, emptyList(), emptyList())
+    private val answer = JournalAgent.Answer("准备修改", emptyList(), "", null, emptyList(), emptyList(), autoApplyAllowed = true)
 
     @Test fun oneSwitchCoversFullAndPartialJournalEditsAtSendAndExecution() {
         val entry = JournalBlock("first", 1L, "note", "初稿", "请小林确认", null, emptySet(), false, 0)
@@ -47,6 +47,13 @@ class JournalToolsTest {
         assertFalse(answer.shouldAutoApply(true, true))
         assertFalse(answer.copy(choices = listOf("周一", "周二")).shouldAutoApply(true, true))
         assertFalse(answer.copy(autoApplyAllowed = false, proposal = "修改", target = entry).shouldAutoApply(true, true))
+    }
+
+    @Test fun onlyVerifiedNewNotesCanSkipTheSwitch() {
+        val note = answer.copy(proposal = "钥匙在书房")
+        assertTrue(note.shouldAutoApply(false, false))
+        assertFalse(note.copy(autoApplyAllowed = false).shouldAutoApply(true, true))
+        assertFalse(note.copy(choices = listOf("书房", "客厅")).shouldAutoApply(true, true))
     }
 
     @Test fun preparedChangesNeedBothPermissionAndAnAuthorizedPlan() {
@@ -97,7 +104,6 @@ class JournalToolsTest {
         assertTrue(excerpt.length < 150)
         assertNull(mentionExcerpt("小\n林",listOf("小林")))
         assertNull(mentionExcerpt("和Annie核实",listOf("Ann")))
-        assertFalse(com.locusable.admh.application.memory.directNoteRequest("我们增加 小林 的实体和关联"))
     }
 
     @Test fun lexicalAndSemanticEvidenceCombineWithoutDuplicatingHits() {

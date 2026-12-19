@@ -40,7 +40,7 @@ class JournalTurnTest {
                     if (step == 2) assertTrue(request.toString().contains("task_number"))
                     if (step == 3) {
                         assertTrue(request.toString().contains("昨天开了周会"))
-                        assertTrue(turn.canAddNote())
+                        assertEquals("帮我记下护照在书房", turn.current)
                     }
                     val args = if (step == 0) parts("查昨天的日记", "帮我记下护照在书房")
                         else JSONObject().put("task_number", if (step == 2) 1 else 2)
@@ -92,31 +92,9 @@ class JournalTurnTest {
         tool.execute(parts("先查日记", "不要记下地址"))
         assertTrue(runCatching { tool.execute(parts("先查日记", "不要记下地址")) }.isFailure)
         turn.complete(Outcome("answered", "ok"))
-        assertFalse(turn.canAddNote())
-        val quoted = JournalTurn("查今天，举例，帮我记下地址")
-        quoted.planner {}.execute(parts("查今天，举例", "帮我记下地址"))
-        quoted.complete(Outcome("answered", "ok"))
-        assertFalse(quoted.canAddNote())
+        assertEquals("不要记下地址", turn.current)
         val negative = JournalTurn("先查日记，不要再记下地址")
         assertTrue(runCatching { negative.planner {}.execute(parts("先查日记，不要", "再记下地址")) }.isFailure)
-    }
-
-    @Test fun separateQuestionsDoNotAuthorizeOrBlockANoteInAnotherSentence() = runBlocking {
-        suspend fun allowed(first: String, separator: String, second: String): Boolean {
-            val turn = JournalTurn(first + separator + second)
-            turn.planner {}.execute(parts(first, second))
-            turn.complete(Outcome("answered","ok"))
-            return turn.canAddNote()
-        }
-        assertTrue(allowed("查他说过什么", "；", "帮我记下钥匙在书房"))
-        assertTrue(allowed("查他说过什么", "，然后", "帮我记下钥匙在书房"))
-        assertTrue(allowed("Find what she said", "; ", "and add a note about the keys"))
-        assertTrue(allowed("查日记", "，", "并帮我记下钥匙在书房"))
-        assertFalse(allowed("如果下雨", "，", "帮我记下取消行程"))
-        assertFalse(allowed("查今天，举例", "：\n", "帮我记下取消行程"))
-        assertFalse(allowed("他说", "，", "帮我记下地址"))
-        assertFalse(allowed("查他说过什么", "；", "如果下雨请记下取消行程"))
-        assertFalse(allowed("查今天", "；", "不要记下地址"))
     }
 
     @Test fun explicitListsCannotCollapseToOneButPlainQuestionsNeedNoPlanningRound() = runBlocking {
@@ -128,7 +106,7 @@ class JournalTurnTest {
         val inline = JournalTurn("1. 查询原文 2. 帮我记下护照在书房")
         inline.planner {}.execute(parts("1. 查询原文", "2. 帮我记下护照在书房"))
         inline.complete(Outcome("answered", "ok"))
-        assertTrue(inline.canAddNote())
+        assertEquals("2. 帮我记下护照在书房", inline.current)
         val single = JournalTurn("小康昨天说了什么？")
         assertFalse(single.needsPlan)
         single.validateAnswer(JSONObject())

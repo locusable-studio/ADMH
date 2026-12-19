@@ -22,7 +22,9 @@ import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.tools.ToolDefinition
 import java.time.ZonedDateTime
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -492,7 +494,9 @@ internal object JournalAgent {
 
     data class Answer(val text: String, val links: List<String>, val proposal: String,
         val target: JournalBlock?, val choices: List<String>, val changes: List<JournalChange>,
-        val confirmation: JournalProposal? = null, val autoApplyAllowed: Boolean = true, val deletion: Boolean = false)
+        val confirmation: JournalProposal? = null, val autoApplyAllowed: Boolean = false, val deletion: Boolean = false) {
+        val newNote get() = target == null && proposal.isNotBlank() && confirmation == null && changes.isEmpty()
+    }
 
     internal fun parseChanges(edits: JSONArray, read: Map<String,JournalBlock>): List<JournalChange> =
         List(edits.length(), edits::getJSONObject).groupBy { it.getString("id") }.map { (id, group) ->
@@ -513,6 +517,31 @@ internal object JournalAgent {
                 JournalChange(original,if (delete) null else title)
             }
         }
+
+    // The isolated reviewer has only a verdict tool and never receives the conversation history.
+    internal suspend fun checkWrite(config: AiConfig, data: JSONObject,
+        request: suspend (AiConfig, AiProfile, JSONObject) -> String): Boolean {
+        val check = StructuredResultTool("check_journal_write", "独立核对当前请求与待执行的更改。",
+            AppPrompts.Journal.checkJournalWrite, JsonSchema.obj(
+                "task_number" to JSONObject().put("type", "integer"),
+                "operation" to JsonSchema.string(data.getJSONObject("change").getString("operation")),
+                "decision" to JsonSchema.string("explicit", "unclear", "not_requested"),
+            )) { result ->
+            require(result.getInt("task_number") == data.getInt("task_number"))
+            result.getString("decision")
+        }
+        val decision = try {
+            withTimeoutOrNull(15_000) {
+                runTaskAgent(config, input(data), check, request = request, maxRequests = 1)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null // Verification unavailable. Leave the proposal for manual review.
+        }
+        require(decision != "not_requested") { "当前请求未授权这项修改，请按原话回答，不提交这项方案。" }
+        return decision == "explicit"
+    }
 
     suspend fun ask(context: Context, question: String, config: AiConfig,
         preview: (String) -> Unit = {},
@@ -552,9 +581,6 @@ internal object JournalAgent {
             val proposal = it.getString("proposal").trim()
             val choices = it.optJSONArray("choices")?.ids().orEmpty().filter { choice -> choice.length in 1..100 }.take(4)
             require(proposal.length<=4000 && (target==null || proposal.isNotEmpty()))
-            if (proposal.isNotEmpty() && target == null) {
-                require(turn.canAddNote()) { "当前任务没有明确新增笔记的指令，proposal 留空，必要时询问用户。" }
-            }
             require(choices.isEmpty() || proposal.isEmpty())
             val edits=it.optJSONArray("changes") ?: JSONArray()
             require(edits.length()==0 || (proposal.isEmpty() && choices.isEmpty()))
@@ -562,9 +588,8 @@ internal object JournalAgent {
             val id = it.optString("confirmation_id")
             require(id.isBlank() || (changes.isEmpty() && choices.isEmpty() && proposal.isEmpty() && target == null))
             val confirmation = actions.select(id,clarifying=choices.isNotEmpty())
-            val decision = policy.review(id, target, proposal, changes)
-            Answer(it.getString("answer"),links.toList(),proposal,target,choices,changes,confirmation,
-                decision.automatic,decision.deletion)
+            val answer = Answer(it.getString("answer"),links.toList(),proposal,target,choices,changes,confirmation)
+            policy.review(id, answer) { data -> checkWrite(config, data, request) }
         }
         val recent = turn.history ?: SessionStore.read(context) { JournalStore.messages(it,limit=11) }.also { turn.history = it }
         val current = recent.firstOrNull()?.takeIf { it.user && it.text == question }

@@ -1662,6 +1662,34 @@ class JournalScreenTest {
         ui.onNodeWithContentDescription(appText(R.string.back)).assertDoesNotExist()
     }
 
+    @Test fun chatAndMessageDetailKeepReferencesOutOfRepliesAndActivity() {
+        val title = "周会原始记录"
+        val reply = "原型周五交付"
+        val step = "核对周会原文"
+        runBlocking {
+            val id = JournalStore.saveBlock(context, null, System.currentTimeMillis(), EntryDraft(title), null)
+            JournalStore.message(context, false, "已保存安排", links = listOf(id))
+            JournalStore.message(context, false, reply, links = listOf(id), steps = listOf(step))
+        }
+        fun checkActivity() {
+            waitFor(reply).assertIsDisplayed()
+            ui.onNodeWithText(appText(R.string.j_related)).assertDoesNotExist()
+            ui.onNodeWithText(appText(R.string.j_process), substring = true).performClick()
+            waitFor(step).assertIsDisplayed()
+            ui.onNodeWithText(title).assertDoesNotExist()
+        }
+        start()
+        tap(R.string.j_chat)
+        waitFor("已保存安排").assertIsDisplayed()
+        checkActivity()
+        icon(R.string.j_search)
+        ui.onNode(hasSetTextAction()).performTextInput("周五")
+        ui.onNode(hasSetTextAction()).performImeAction()
+        waitFor(reply).performClick()
+        waitFor(appText(R.string.j_message))
+        checkActivity()
+    }
+
     @Test fun chatReviewAndSteps() {
         runBlocking {
             JournalStore.message(context,true,"ADMH 首页为什么改成日记？")

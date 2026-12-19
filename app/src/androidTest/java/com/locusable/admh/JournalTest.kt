@@ -372,7 +372,7 @@ class JournalTest {
         val answer = JournalAgent.Answer("答复", emptyList(), "", null, emptyList(), emptyList())
         model.handleAnswer(context, answer)
         assertTrue(JournalStore.blocks(db).isEmpty())
-        model.handleAnswer(context, answer.copy(proposal = "护照放在书房"))
+        model.handleAnswer(context, answer.copy(proposal = "护照放在书房", autoApplyAllowed = true))
         val saved = JournalStore.blocks(db).single()
         assertEquals("护照放在书房", saved.title)
         assertTrue(model.proposal.isEmpty())
@@ -392,7 +392,7 @@ class JournalTest {
         val delete=listOf(JournalChange(old,null))
         try {
             val model = JournalChatModel()
-            val answer = JournalAgent.Answer("删除日记",emptyList(),"",null,emptyList(),delete)
+            val answer = JournalAgent.Answer("删除日记",emptyList(),"",null,emptyList(),delete,autoApplyAllowed=true)
             assertFalse(permissions.autoApplyDangerous(isolated))
             isolated.getSharedPreferences("journal-actions",Context.MODE_PRIVATE).edit().putBoolean("destructive",true).apply()
             assertFalse(permissions.autoApplyDangerous(isolated))

@@ -149,7 +149,7 @@ class CategoryStoreTest {
         }
         suspend fun applyPlan(name: String, args: JSONObject) {
             val plan = requireNotNull(actions.select(call(name,args).getString("confirmation_id")))
-            val answer = JournalAgent.Answer(name,emptyList(),"",null,emptyList(),emptyList(),plan)
+            val answer = JournalAgent.Answer(name,emptyList(),"",null,emptyList(),emptyList(),plan,autoApplyAllowed=true)
             assertTrue(answer.shouldAutoApply(true,true))
             assertFalse(answer.shouldAutoApply(false,false))
             plan.apply(context)
@@ -162,7 +162,7 @@ class CategoryStoreTest {
         assertTrue(runCatching { call("delete_category",JSONObject().put("category_id","todo")) }.isFailure)
         assertEquals("work",call("list_category_icons",create).getString("suggested"))
         val pending=actions.select(call("create_category",create).getString("confirmation_id"))!!
-        assertTrue(JournalAgent.Answer("创建分类",emptyList(),"",null,emptyList(),emptyList(),pending)
+        assertTrue(JournalAgent.Answer("创建分类",emptyList(),"",null,emptyList(),emptyList(),pending,autoApplyAllowed=true)
             .shouldAutoApply(true,true))
         assertEquals(1,categories().size)
         pending.apply(context)

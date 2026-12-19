@@ -13,7 +13,6 @@ import java.time.ZonedDateTime
 internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = false) {
     val sources = ChatSources()
     private var tasks = listOf(question)
-    private var starts = listOf(0)
     private var actions = listOf("")
     private val outcomes = mutableListOf<Outcome>()
     var history: List<JournalMessage>? = null
@@ -37,30 +36,12 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
         }
     }
 
-    fun canAddNote(): Boolean {
-        if (size == 1) return directNoteRequest(question)
-        val preceding = question.substring(0, starts[index])
-        val context = preceding.substring(preceding.indexOfLast { it in "；;。！？!?\n" } + 1)
-        val request = current.replaceFirst(prefix, "").trim()
-        if (indirect.containsMatchIn(context) || introduction.containsMatchIn(preceding) ||
-            openQuote.containsMatchIn(preceding)) return false
-        return directNoteRequest(request)
-    }
-
     var clarification: String? = null
         private set
 
     fun clarify(text: String) {
         require(!finished && text.isNotBlank())
         clarification = text
-    }
-
-    fun writeRequest(): String {
-        val preceding = question.substring(0,starts[index])
-        if (indirect.containsMatchIn(preceding) || openQuote.containsMatchIn(preceding) ||
-            introduction.containsMatchIn(preceding)) return ""
-        val part = current.replaceFirst(prefix, "").trim()
-        return if (index > 0 && deletionCount(question) == size && !operation.containsMatchIn(part)) "删除$part" else part
     }
 
     fun state(): JSONObject? {
@@ -91,7 +72,6 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
             require(names.length() == entries.size) { "actions 和 tasks 需要逐项对应" }
             List(names.length()) { names.getString(it).trim() }
         } ?: List(entries.size) { "" }
-        val positions = mutableListOf<Int>()
         var end = 0
         for ((number, part) in entries.withIndex()) {
             val start = source.indexOf(part, end)
@@ -106,7 +86,6 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
                     adjacentNames.matches(source.substring(end - 1, start + 1)) ||
                     connective.containsMatchIn(part)) { "不能在一句话内部任意切分，请保留完整动作和限制条件。" }
             }
-            positions.add(starts[index] + start)
             end = start + part.length
         }
         require(separator.matches(source.substring(end))) { "还有未列出的请求，请保留到最后一项。" }
@@ -116,7 +95,6 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
         require(entries.size >= deletionCount(source)) { "删除多个独立对象时，逐个列出，不能把多个名称放在同一项。" }
         fun <T> List<T>.refine(values: List<T>) = take(index) + values + drop(index + 1)
         tasks = tasks.refine(entries)
-        starts = starts.refine(positions)
         actions = actions.refine(labels)
         planned = true
         started(size)
@@ -165,13 +143,6 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
             val parts = conjunction.split(objects).map(String::trim)
             return if (parts.all(simpleName::matches)) parts.size else 1
         }
-        private val prefix = Regex("""^\s*(?:\d+[、.．)）]|[一二三四五六七八九十]+、|然后|另外|还有|并且|并|以及|同时|and then\b|and\b|also\b)?[\s，,]*""", RegexOption.IGNORE_CASE)
-        private val indirect = Regex("""如果|假如|比如|例如|举例|假设|\b(?:if|example)\b""", RegexOption.IGNORE_CASE)
-        private val openQuote = Regex("""[「“『][^」”』]*$""")
-        private val introduction = Regex(
-            """(?:他说|她说|比如|例如|举例|\b(?:example|said)\b|[「“『"])[\s，,：:]*(?:然后|再|并且|and then)?\s*$""",
-            RegexOption.IGNORE_CASE,
-        )
         private val boundary = Regex("""[，,。；;！!？?、.\n]|然后|另外|并且|顺便|再|和|与|并|以及|同时|\b(?:and|then|also)\b""", RegexOption.IGNORE_CASE)
         private val unfinishedNegation = Regex("""(?:不要|不用|无需|别|禁止|不必|\bnot)\s*$""", RegexOption.IGNORE_CASE)
         private val connective = Regex("""^(?:\d+[、.．)）]|[，,。；;！!？?、.]|然后|另外|并且|顺便|再|还有|并|以及|同时|(?:and|then|also)\b)""", RegexOption.IGNORE_CASE)

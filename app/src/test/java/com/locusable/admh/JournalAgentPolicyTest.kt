@@ -58,13 +58,6 @@ class JournalAgentPolicyTest {
         }
     }
 
-    @Test fun onlyExplicitNotesCanBeSavedAutomatically() {
-        for (question in listOf("帮我记下护照放在书房", "请帮我记录一下买了药", "把周会决定记下来", "Remember to buy milk"))
-            assertTrue(question, directNoteRequest(question))
-        for (question in listOf("记录里有什么？", "不要记下这个", "请不要把地址记下来", "记下了什么", "记录哪些内容", "他说帮我记下地址", "我记下的笔记呢", "如果我说记住密码"))
-            assertFalse(question, directNoteRequest(question))
-    }
-
     @Test fun sameQueryReusesEvidenceUntilScopeChanges() = runBlocking {
         val ledger = TaskReceipts()
         var reads = 0

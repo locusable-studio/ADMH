@@ -93,9 +93,9 @@
     <string name="j_open_entry">View linked entries</string>
     <string name="j_auto_apply">Auto-apply all changes from chat</string>
     <string name="j_auto_apply_confirm">Apply changes from chat automatically?</string>
-    <string name="j_auto_apply_warning">The assistant can apply explicit requests to change your journal, entities, categories, preferences and vocabulary without asking again. This includes deletion, merging, splitting, batch edits and undo. You may still be asked to confirm the target or scope.</string>
+    <string name="j_auto_apply_warning">The assistant can apply explicit requests to change your journal, entities, categories, preferences and vocabulary without asking again. This includes deletion, merging, splitting, batch edits and undo. Before each automatic change, the app sends your request and the proposed change to your model for a separate check. If the model cannot verify the request, the app asks you to review the change.</string>
     <string name="j_auto_apply_enable">Enable</string>
-    <string name="j_auto_apply_info">Apply explicit requests automatically. Review changes when the target or scope is unclear.</string>
+    <string name="j_auto_apply_info">Apply changes automatically after the model checks that they match your request.</string>
     <string name="j_confirm_changes">Apply these changes?</string>
     <string name="j_remove_entry">Delete entry</string>
     <string name="j_usage_hint">Chat and journal organization send relevant text to your provider. Audio stays on your device.</string>

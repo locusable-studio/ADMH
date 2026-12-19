@@ -11,7 +11,7 @@ On Monday, Nina suggests starting Sunday’s film at 6 PM. On Thursday, the club
 | **Journal** | What happened on Thursday? | The club agreed to start at 7 PM. Keep Monday’s suggestion available as context. |
 | **Transcripts** | What did people actually say? | The timestamped passages from each conversation, so the reader can compare the proposal with the decision. |
 | **Pages** | How did the plan change? | The film club’s page connects both entries. Nina’s page links to her Monday suggestion. Only link her to Thursday’s decision if there is evidence she took part. |
-| **Chat** | What time is the film, and why did it move? | “The club settled on 7 PM on Thursday.” Let the reader check the source. |
+| **Chat** | What time is the film, and why did it move? | “The club settled on 7 PM on Thursday. The transcript gives no reason for the change.” |
 
 All four tabs draw on the same records. A correction to the screening time should carry through wherever that entry appears. The transcript should still show what people said.
 
@@ -27,7 +27,7 @@ The assistant should group conversations, name pages, classify entries, and prep
 
 ### Link what helps people remember
 
-Prioritize links between a proposal, a decision, and its follow-up. A passing mention can stay in the transcript. Show the outcome first, then let readers follow references and backlinks, check the source, or expand the assistant’s activity when they need more context.
+Prioritize links between a proposal, a decision, and its follow-up. A passing mention can stay in the transcript. In Journal, let readers follow references and backlinks and check the original transcript. In Chat, show the answer first. Keep source links out of replies and show only the steps the assistant took when readers expand Activity.
 
 ### Keep people in control
 

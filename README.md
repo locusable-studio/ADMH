@@ -126,7 +126,9 @@ In **Settings → Token usage**, view trends by day, week, month, year, or all t
 
 ### Changes made through chat
 
-When you explicitly ask the assistant to save a new note, it adds the note directly to your journal. By default, it asks for confirmation before applying other changes. Turn on **Settings → Chat settings → Danger zone → Auto-apply all changes from chat** to apply explicit requests automatically. If the app cannot match a proposed action to the requested target and scope, it still asks for confirmation. Automatic changes can include changes to entries, entities, categories, preferences and vocabulary, as well as deletions, merges, splits, bulk edits and undo.
+Chat saves a new note directly when you ask it to. Other changes require confirmation by default. To let Chat apply explicit requests automatically, turn on **Settings → Chat settings → Danger zone → Auto-apply all changes from chat**. This setting covers entries, entities, categories, preferences and vocabulary, including deletions, merges, splits, bulk edits and undo. It must be on both when you send the request and when the app applies the change.
+
+Before each automatic write, including a new note, ADMH makes a separate request to your configured model. It sends your message, the current task, any clarification and the proposed change. The model checks whether the action, target and scope match your request. For example, you can describe what a new category should track and let Chat suggest a name. If the check is inconclusive or unavailable, you can review the change before saving it.
 
 When you ask for several changes together, Chat works through them in order and checks the result of each change. ADMH saves a local receipt with each completed change. When all changes succeed, the configured model can summarize them. If a change fails or the model is unavailable, Chat shows the local results. Reopening the app does not repeat actions or approve pending changes.
 
@@ -205,6 +207,7 @@ flowchart TD
     Linked --> Records
     Semantic --> Vectors[("On-device vector index")]
     Agent -->|Proposed edits| Checks["Validate changes"]
+    Checks <-->|Check intent before automatic writes| Provider
     Checks -->|Confirm if required| Records
 ```
 

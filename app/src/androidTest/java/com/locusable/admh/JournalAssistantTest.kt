@@ -35,6 +35,19 @@ class JournalAssistantTest {
     private fun page(id: String) = JournalStore.pages(db,true).single { it.id==id }
     private suspend fun undo() = JournalHistory.undo(JournalHistory.list(db,0).first { !it.undone },"undo").apply(context)
 
+    private fun explicitWrite(body: JSONObject, task: Int): String? {
+        val tools = body.getJSONArray("tools")
+        if (tools.length() != 1 || tools.getJSONObject(0).getString("name") != "check_journal_write") return null
+        val input = body.getJSONArray("input")
+        val data = JSONObject(input.getJSONObject(input.length()-1).getString("content"))
+        assertEquals(task, data.getInt("task_number"))
+        val args = JSONObject().put("task_number",task).put("decision","explicit")
+            .put("operation",data.getJSONObject("change").getString("operation"))
+        val call = JSONObject().put("type","function_call").put("name","check_journal_write")
+            .put("call_id","check-$task").put("arguments",args.toString())
+        return JSONObject().put("status","completed").put("output",JSONArray().put(call)).toString()
+    }
+
     @After fun clean() {
         RecordingDatabase.get(context).close()
         app.deleteSharedPreferences(root.name)
@@ -158,7 +171,7 @@ class JournalAssistantTest {
         val linkPlan = requireNotNull(action.select(plan.getString("confirmation_id")))
         val model = JournalChatModel()
         JournalPermissions.setAutoApplyDangerous(context,true)
-        model.handleAnswer(context,JournalAgent.Answer("准备关联",emptyList(),"",null,emptyList(),emptyList(),linkPlan))
+        model.handleAnswer(context,JournalAgent.Answer("准备关联",emptyList(),"",null,emptyList(),emptyList(),linkPlan,autoApplyAllowed=true))
         assertNull(model.confirmation)
         assertNull(model.error)
         assertEquals(setOf("原型","小林"),block(id).pages.map { page(it).name }.toSet())
@@ -297,7 +310,7 @@ class JournalAssistantTest {
             return requireNotNull(answer.confirmation)
         }
         val model = JournalChatModel()
-        fun change(plan: JournalProposal) = JournalAgent.Answer("准备修改",emptyList(),"",null,emptyList(),emptyList(),plan)
+        fun change(plan: JournalProposal) = JournalAgent.Answer("准备修改",emptyList(),"",null,emptyList(),emptyList(),plan,autoApplyAllowed=true)
         val add = ask("给林澈增加别名小林","add_page_alias")
         model.handleAnswer(context,change(add))
         assertSame(add,model.confirmation)
@@ -357,7 +370,7 @@ class JournalAssistantTest {
         val id = JournalStore.saveBlock(context,null,1000,EntryDraft("初稿","保留正文"),null)
         val model = JournalChatModel()
         val original = block(id)
-        val answer = JournalAgent.Answer("请确认修改",emptyList(),"终稿",original,emptyList(),emptyList())
+        val answer = JournalAgent.Answer("请确认修改",emptyList(),"终稿",original,emptyList(),emptyList(),autoApplyAllowed=true)
         JournalPermissions.setAutoApplyDangerous(context,true)
         model.handleAnswer(context,answer)
         assertNull(model.target)
@@ -417,7 +430,8 @@ class JournalAssistantTest {
         turn.runPending { active ->
             val name = names[active.index]
             var step = if (active.index == 0) 0 else 2
-            val answer = JournalAgent.ask(context,question,config,turn=active,request={ _,_,body ->
+            val answer = JournalAgent.ask(context,question,config,turn=active,request=reply@{ _,_,body ->
+                explicitWrite(body,active.index+1)?.let { return@reply it }
                 val input = body.getJSONArray("input")
                 fun last() = JSONObject(input.getJSONObject(input.length()-1).getString("output"))
                 val (tool,args) = when (step++) {
@@ -477,7 +491,8 @@ class JournalAssistantTest {
         var call = 0
         turn.runPending { active ->
             val answer = JournalAgent.ask(context, question, com.locusable.admh.ai.AiConfig(model = "replay"),
-                turn = active, request = { _, _, body ->
+                turn = active, request = reply@{ _, _, body ->
+                    explicitWrite(body,active.index+1)?.let { return@reply it }
                     val input = body.getJSONArray("input")
                     fun last() = JSONObject(input.getJSONObject(input.length() - 1).getString("output"))
                     val (name, args) = when (++call) {
@@ -525,7 +540,9 @@ class JournalAssistantTest {
             JournalPermissions.setAutoApplyDangerous(context,enabled)
             var turn = 0
             val answer = JournalAgent.ask(context,"将林澈加入自定义词汇",com.locusable.admh.ai.AiConfig(model="replay"),
-                request = { _,_,body ->
+                turn = JournalTurn("将林澈加入自定义词汇", enabled),
+                request = reply@{ _,_,body ->
+                    explicitWrite(body,1)?.let { assertTrue(enabled); return@reply it }
                     val tools = body.getJSONArray("tools")
                     val names = List(tools.length()) { tools.getJSONObject(it).getString("name") }
                     assertEquals(names.size,names.toSet().size)
@@ -582,7 +599,7 @@ class JournalAssistantTest {
         assertEquals("",ConversationMemory.read(context).text)
         val model = JournalChatModel()
         val plan = requireNotNull(actions.select(proposal.getString("confirmation_id")))
-        val answer = JournalAgent.Answer("更新偏好",emptyList(),"",null,emptyList(),emptyList(),plan)
+        val answer = JournalAgent.Answer("更新偏好",emptyList(),"",null,emptyList(),emptyList(),plan,autoApplyAllowed=true)
         model.handleAnswer(context,answer)
         assertSame(plan,model.confirmation)
         assertEquals("",ConversationMemory.read(context).text)
@@ -632,7 +649,7 @@ class JournalAssistantTest {
         JournalPermissions.setAutoApplyDangerous(context,true)
         val model = JournalChatModel()
         suspend fun submit(plan: JournalProposal) {
-            model.handleAnswer(context,JournalAgent.Answer("准备整理",emptyList(),"",null,emptyList(),emptyList(),plan))
+            model.handleAnswer(context,JournalAgent.Answer("准备整理",emptyList(),"",null,emptyList(),emptyList(),plan,autoApplyAllowed=true))
             assertNull(model.error)
             assertNull(model.confirmation)
         }

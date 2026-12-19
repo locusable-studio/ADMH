@@ -92,9 +92,9 @@
     <string name="j_open_entry">查看关联记录</string>
     <string name="j_auto_apply">自动执行对话中的所有修改</string>
     <string name="j_auto_apply_confirm">自动执行对话中的修改？</string>
-    <string name="j_auto_apply_warning">助手会直接执行你明确要求的修改，包括日记、实体、分类、整理偏好和词库的删除、合并、拆分、批量修改及撤销。对象或范围不明确时仍需确认。</string>
+    <string name="j_auto_apply_warning">助手会直接执行你明确要求的修改，包括日记、实体、分类、整理偏好和词库的删除、合并、拆分、批量修改及撤销。每次自动执行前，应用会将你的请求和修改方案单独发给模型核对。核对不清或失败时，仍需你确认。</string>
     <string name="j_auto_apply_enable">确认开启</string>
-    <string name="j_auto_apply_info">自动执行你明确要求的修改。对象或范围不明确时仍需确认。</string>
+    <string name="j_auto_apply_info">模型核对修改方案符合你的要求后，应用会自动执行。</string>
     <string name="j_confirm_changes">确认以下修改？</string>
     <string name="j_remove_entry">删除记录</string>
     <string name="j_usage_hint">问答和自动整理会向服务商发送相关文本，录音留在本机。</string>

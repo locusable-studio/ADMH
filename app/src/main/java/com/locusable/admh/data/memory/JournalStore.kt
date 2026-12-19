@@ -564,22 +564,6 @@ internal object JournalStore {
         }
     }
 
-    fun linkedTitles(db: SQLiteDatabase, ids: List<String>): List<LinkedEntry> {
-        val rows = mutableMapOf<String,LinkedEntry>()
-        val unique = ids.distinct()
-        for (batch in unique.chunked(500)) {
-            db.rawQuery("SELECT id,title,occurred_at FROM block WHERE id IN (${batch.joinToString(",") { "?" }})",
-                batch.toTypedArray()).use { c ->
-                while (c.moveToNext()) {
-                    val id = c.getString(0)
-                    rows[id] = LinkedEntry(id,c.getString(1),c.getLong(2))
-                }
-            }
-        }
-        val pages = db.namesForBlocks(rows.keys)
-        return unique.mapNotNull { id -> rows[id]?.let { it.copy(title=it.title.journalText(pages[id].orEmpty())) } }
-    }
-
     fun linkedEntries(db: SQLiteDatabase, id: String): List<LinkedEntry> =
         db.rawQuery("""SELECT id,title,occurred_at FROM block WHERE id IN (
             SELECT target FROM block_reference WHERE source=?
