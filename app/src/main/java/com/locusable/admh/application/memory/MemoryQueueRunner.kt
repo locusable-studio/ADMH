@@ -14,28 +14,21 @@ internal fun Exception.isMemorySizeLimit() =
 internal fun Exception.canReduceMemoryBatch() =
     this is AgentRequestLimitException || isMemorySizeLimit()
 
-internal suspend fun processSummaryPrefix(count: Int, process: suspend (Int) -> Unit) {
+internal suspend fun processSummaryPrefix(
+    count: Int,
+    onSingleLimit: suspend (Exception) -> Unit = { throw it },
+    process: suspend (Int) -> Unit,
+) {
+    require(count > 0)
     var size = count
     while (true) {
         try {
             process(size)
             return
         } catch (error: Exception) {
-            if (!error.canReduceMemoryBatch() || size <= 1) throw error
+            if (!error.canReduceMemoryBatch()) throw error
+            if (size == 1) return onSingleLimit(error)
             size /= 2
-        }
-    }
-}
-
-internal suspend fun drainJournalBatches(organize: suspend (Int) -> Boolean): Boolean {
-    var deferred = 0
-    return drainMemoryBatches {
-        try {
-            organize(deferred)
-        } catch (_: OutputLimitException) {
-            // Prefix reduction already tried one segment. Leave it pending for the next periodic run.
-            deferred++
-            false
         }
     }
 }

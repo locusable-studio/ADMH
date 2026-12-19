@@ -20,8 +20,7 @@ internal object AppLanguage {
 
     fun initialize(app: Application) {
         application = app
-        if (!com.locusable.admh.data.AppStorage.available()) return
-        if (Build.VERSION.SDK_INT < 33) {
+        if (Build.VERSION.SDK_INT < 33 && com.locusable.admh.data.AppStorage.available()) {
             AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(
                 com.locusable.admh.data.settings.StoragePreferences.get(app, "language").getString("tags", "") ?: ""))
         }

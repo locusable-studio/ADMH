@@ -18,7 +18,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters) : Corou
         try {
             runMemoryAgentWork(context,"Journal", { enqueue(context,ExistingWorkPolicy.APPEND_OR_REPLACE) }) { config, check ->
                 val cutoff = AmbientChunk.transcriptionCutoff(context,System.currentTimeMillis())
-                drainJournalBatches { offset -> JournalAgent.organize(context,cutoff,config,check,pendingOffset=offset) }
+                drainMemoryBatches { JournalAgent.organize(context,cutoff,config,check) }
             }
         } finally {
             BlockLinkWorker.enqueue(context)
@@ -69,11 +69,10 @@ class JournalSummaryWorker(context: Context, params: WorkerParameters) : Corouti
                 data = workDataOf("summary_from" to from), network = true)
         }) { _, check ->
             val now = ZonedDateTime.now()
-            val boundary = MemoryDay(now.toLocalDate(), now.zone).summaryTime
-            val due = if (now < boundary) boundary.minusDays(1) else boundary
-            val cutoff = AmbientChunk.transcriptionCutoff(context, System.currentTimeMillis())
-            if (cutoff < due.toInstant().toEpochMilli()) return@runMemoryAgentWork true
-            JournalAgent.finishDueDays(context, check, now, from, resumeAt = { from = it })
+            val cutoff = AmbientChunk.transcriptionCutoff(context, now.toInstant().toEpochMilli())
+            // Earlier days can be complete even when the latest day still has untranscribed audio.
+            val readyThrough = java.time.Instant.ofEpochMilli(cutoff).atZone(now.zone)
+            JournalAgent.finishDueDays(context, check, readyThrough, from, resumeAt = { from = it })
         }
     }
 }

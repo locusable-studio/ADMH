@@ -133,6 +133,17 @@ internal fun SQLiteDatabase.restoreLinkedLowInformation() {
     execSQL("UPDATE ambient_memory SET low_info=0 WHERE id IN (SELECT memory_id FROM block_source)")
 }
 
+internal fun SQLiteDatabase.createJournalRecovery(legacySummaries: Boolean = false) {
+    // Versions 11 and 12 no longer have the removed entries or their dates. Keep the local
+    // snapshots, but don't supply them to chat as current evidence or silently bill for a full rebuild.
+    execSQL("""CREATE TABLE journal_snapshot(day_start INTEGER PRIMARY KEY
+        REFERENCES journal_summary(day_start) ON DELETE CASCADE)""")
+    if (legacySummaries) execSQL("INSERT INTO journal_snapshot SELECT day_start FROM journal_summary")
+    execSQL("""CREATE TABLE journal_retry(
+        memory_id TEXT PRIMARY KEY NOT NULL REFERENCES journal_pending(memory_id) ON DELETE CASCADE,
+        retry_at INTEGER NOT NULL, reason TEXT NOT NULL)""")
+}
+
 internal fun SQLiteDatabase.createSummaryTriggers() {
     execSQL("""CREATE TRIGGER block_summary_INSERT AFTER INSERT ON block
         WHEN NOT EXISTS (SELECT 1 FROM journal_summary WHERE day_start<=NEW.occurred_at AND day_end>NEW.occurred_at)
@@ -163,6 +174,19 @@ internal enum class CalendarMarker { CONTENT, SUMMARY }
 internal object JournalStore {
     val changes = MutableStateFlow(0L)
     private val reference = Regex("""\[\[([^\[\]\n]{1,80})]]""")
+
+    // Search results are paginated and may omit another entry with the same title.
+    fun hasUniqueTitle(db: SQLiteDatabase, row: JournalBlock): Boolean =
+        // SQLite NOCASE is ASCII-only. Compare like the request matcher, including accented titles.
+        db.rawQuery("SELECT id,title FROM block WHERE length(title)=length(?)", arrayOf(row.title)).use { rows ->
+            var found = false
+            while (rows.moveToNext()) {
+                if (!rows.getString(1).equals(row.title, ignoreCase = true)) continue
+                if (rows.getString(0) != row.id) return@use false
+                found = true
+            }
+            found
+        }
 
     fun markedDays(db: SQLiteDatabase, start: java.time.LocalDate, end: java.time.LocalDate, zone: ZoneId): Map<java.time.LocalDate, CalendarMarker> {
         val from = start.atStartOfDay(zone).toInstant().toEpochMilli().toString()
@@ -377,10 +401,21 @@ internal object JournalStore {
     fun sources(db: SQLiteDatabase, block: String): List<MemorySegment> =
         sourceIds(db,block).mapNotNull { MemoryStore.read(db,it) }
 
-    fun pending(db: SQLiteDatabase, cutoff: Long, limit: Int, offset: Int = 0): List<MemorySegment> = db.rawQuery("""
+    // Keep the source pending for its daily summary. Deleting the pending row clears the retry, too.
+    suspend fun deferSegment(context: Context, id: String, reason: String, now: Long = System.currentTimeMillis()) {
+        SessionStore.locked(context) { db ->
+            db.execSQL("""INSERT OR REPLACE INTO journal_retry(memory_id,retry_at,reason)
+                SELECT memory_id,?,? FROM journal_pending WHERE memory_id=?""",
+                arrayOf<Any>(now + java.util.concurrent.TimeUnit.MINUTES.toMillis(15), reason, id))
+        }
+    }
+
+    fun pending(db: SQLiteDatabase, cutoff: Long, limit: Int, now: Long = System.currentTimeMillis()): List<MemorySegment> = db.rawQuery("""
         SELECT p.memory_id FROM journal_pending p JOIN ambient_memory m ON m.id=p.memory_id
-        WHERE p.started_at<=? AND m.ended_at<=? AND m.low_info=0 ORDER BY p.started_at,p.memory_id LIMIT ? OFFSET ?""",
-        arrayOf(cutoff.toString(),cutoff.toString(),limit.toString(),offset.toString())).use {
+        LEFT JOIN journal_retry r ON r.memory_id=p.memory_id
+        WHERE p.started_at<=? AND m.ended_at<=? AND m.low_info=0 AND (r.retry_at IS NULL OR r.retry_at<=?)
+        ORDER BY p.started_at,p.memory_id LIMIT ?""",
+        arrayOf(cutoff.toString(),cutoff.toString(),now.toString(),limit.toString())).use {
         val zone = ZoneId.systemDefault()
         buildList<MemorySegment> {
             var size = 0
@@ -666,6 +701,11 @@ internal object JournalStore {
         values.put("user",if (user) 1 else 0)
         values.put("created_at",System.currentTimeMillis())
         return db.insertOrThrow("journal_chat",null,values)
+    }
+
+    suspend fun requestSummaryRefresh(context: Context, day: MemoryDay) = write(context, index = false) {
+        execSQL("""INSERT OR IGNORE INTO journal_dirty
+            SELECT day_start FROM journal_snapshot WHERE day_start=?""", arrayOf(day.start))
     }
 
     suspend fun summary(context: Context, day: MemoryDay, snapshot: List<JournalBlock>, text: String) = write(context) {

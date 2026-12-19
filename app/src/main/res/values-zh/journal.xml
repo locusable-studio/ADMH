@@ -192,6 +192,10 @@
     <string name="j_entity_rename_case">仅调整大小写，原有关联不变。</string>
     <string name="j_raw_short">原文</string>
     <string name="j_summary_until">截至 %1$s</string>
+    <string name="j_snapshot">历史每日总结</string>
+    <string name="j_snapshot_info">此总结可能包含先前升级时移除的记录。聊天会查阅当前日记。重新生成会将当天的日记条目发送给已配置的模型。</string>
+    <string name="j_snapshot_refresh">根据当前日记重新生成</string>
+    <string name="j_snapshot_queued">已加入队列，模型可用时会重新生成。</string>
     <plurals name="j_delete_entries">
         <item quantity="other">删除 %1$d 条日记</item>
     </plurals>

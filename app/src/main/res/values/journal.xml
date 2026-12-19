@@ -195,6 +195,10 @@
     <string name="j_entity_rename_case">Only the capitalization will change. Linked entries will stay connected.</string>
     <string name="j_raw_short">Speech</string>
     <string name="j_summary_until">Before %1$s</string>
+    <string name="j_snapshot">Archived daily summary</string>
+    <string name="j_snapshot_info">This summary may include entries removed during an earlier update. Chat uses the current journal instead. Regenerating sends the day’s entries to your configured model.</string>
+    <string name="j_snapshot_refresh">Regenerate from current entries</string>
+    <string name="j_snapshot_queued">Queued for regeneration when the model is available.</string>
     <plurals name="j_delete_entries">
         <item quantity="one">Delete</item>
         <item quantity="other">Delete %1$d entries</item>

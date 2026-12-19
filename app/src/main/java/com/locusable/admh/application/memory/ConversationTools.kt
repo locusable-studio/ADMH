@@ -62,7 +62,10 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
             val start = args.optInt("offset")
             progress(appText(R.string.j_daily_summaries))
             val summaries = SessionStore.read(context) { db ->
-                db.rawQuery("SELECT day_start,content FROM journal_summary WHERE day_start>=? AND day_start<? ORDER BY day_start DESC LIMIT 4 OFFSET ?",
+                db.rawQuery("""SELECT day_start,content FROM journal_summary s WHERE day_start>=? AND day_start<?
+                    AND NOT EXISTS (SELECT 1 FROM journal_snapshot WHERE day_start=s.day_start)
+                    AND NOT EXISTS (SELECT 1 FROM journal_dirty WHERE occurred_at=s.day_start)
+                    ORDER BY day_start DESC LIMIT 4 OFFSET ?""",
                     arrayOf(range.first.toString(), range.second.toString(), start.toString())).use { cursor ->
                     buildList {
                         while (cursor.moveToNext()) add(JSONObject().put("day_start", time.local(cursor.getLong(0)))

@@ -6,6 +6,12 @@ import org.json.JSONObject
 
 // Run once in SQLiteOpenHelper's upgrade transaction. Keep foreign keys enabled throughout.
 internal fun SQLiteDatabase.migrateJournalCategories() {
+    // Capture the affected days while the old values and their timestamps still exist.
+    execSQL("""INSERT OR IGNORE INTO journal_dirty
+        SELECT occurred_at FROM block WHERE kind IN ('ledger','measurement','item')""")
+    execSQL("""DELETE FROM journal_summary WHERE EXISTS (
+        SELECT 1 FROM block WHERE occurred_at >= day_start AND occurred_at < day_end
+        AND kind IN ('ledger','measurement','item'))""")
     execSQL("DELETE FROM block WHERE kind IN ('ledger','measurement')")
     execSQL("CREATE TEMP TABLE item_ids AS SELECT id FROM block WHERE kind='item'")
     execSQL("""UPDATE block SET kind='note',body=CASE WHEN trim(body)='' THEN value

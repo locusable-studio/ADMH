@@ -55,6 +55,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import com.locusable.admh.application.memory.MemoryProcessingWorker
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 
@@ -208,6 +210,8 @@ private data class Snapshot(
     val categoryLinks: Map<String, Map<String,String>> = emptyMap(),
     val history: List<JournalBlock> = emptyList(),
     val activeCategory: JournalCategory? = null,
+    val archived: Boolean = false,
+    val refreshPending: Boolean = false,
     val markdown: PreparedMarkdown? = null,
     val pagesById: Map<String, JournalPage> = emptyMap(),
 ) {
@@ -284,9 +288,17 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     else -> emptyList()
                 }
                 val messages = if (type=="message") JournalStore.messages(db,id=id.toLong()) else if (type=="search" && q.isNotBlank()) JournalStore.messages(db,q,chatLimit+1) else emptyList()
+                var archived = false
+                var refreshPending = false
                 val summary = if (type=="journal" || type=="summary") db.rawQuery(
-                    "SELECT content FROM journal_summary WHERE day_start=? AND NOT EXISTS (SELECT 1 FROM journal_dirty WHERE occurred_at=day_start)",arrayOf(day.start.toString())).use {
+                    """SELECT content, a.day_start, d.occurred_at FROM journal_summary s
+                        LEFT JOIN journal_snapshot a ON a.day_start=s.day_start
+                        LEFT JOIN journal_dirty d ON d.occurred_at=s.day_start
+                        WHERE s.day_start=? AND (a.day_start IS NOT NULL OR d.occurred_at IS NULL)""",
+                    arrayOf(day.start.toString())).use {
                     if (it.moveToFirst()) {
+                        archived = !it.isNull(1)
+                        refreshPending = !it.isNull(2)
                         val linked = blocks.flatMapTo(hashSetOf()) { block -> block.pages }
                         DailySummary.parse(it.getString(0).summaryDisplay(pages.filter { page -> page.id in linked }))
                     } else null
@@ -307,6 +319,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 val linkCounts = if (type == "journal" || type == "block") JournalStore.linkCounts(db, blocks) else emptyMap()
                 val origins = JournalStore.transcriptLinks(db, raw.map { it.id }, pages, id.takeIf { type == "sources" })
                 Snapshot(pages,blocks,selected,raw,messages,summary,related,origins,linkCounts,parentTitle,
+                    archived = archived, refreshPending = refreshPending,
                     sourceCounts = JournalStore.sourceCounts(db, history.ifEmpty { listOfNotNull(selected) }),
                     openTaskCount = if (type == "journal") JournalStore.openTaskCount(db) else null,
                     categories = categories, activeCategory = active, categoryLinks = categoryLinks, history = history)
@@ -535,7 +548,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 when (type) {
                     "journal" -> {
                         if (data.summary != null) item(key = "summary:${day.start}") {
-                            JournalSummaryRow(data.summary) { go("summary") }
+                            JournalSummaryRow(data.summary, data.archived) { go("summary") }
                         }
                         if (blocks.isEmpty() && data.summary == null) item {
                             AppEmptyState(appText(R.string.j_noentries), R.drawable.ic_notebook_text)
@@ -543,6 +556,21 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     }
                     "summary" -> item {
                         JournalMeta(formatSummaryDate(day.date) + " · " + appText(R.string.j_summary_until, formatClock(day.summaryTime.toInstant().toEpochMilli(), day.zone)), Modifier.padding(bottom = 8.dp))
+                        if (data.archived) {
+                            JournalMeta(appText(R.string.j_snapshot_info))
+                            val scope = rememberCoroutineScope()
+                            val cutoff = day.summaryTime.toInstant().toEpochMilli()
+                            if (data.refreshPending) JournalMeta(appText(R.string.j_snapshot_queued))
+                            else if (blocks.any { it.at < cutoff }) TextButton(onClick = {
+                                scope.launch {
+                                    try {
+                                        JournalStore.requestSummaryRefresh(context, day)
+                                        MemoryProcessingWorker.recover(context)
+                                    } catch (e: CancellationException) { throw e }
+                                    catch (_: Exception) { error = R.string.j_failed }
+                                }
+                            }) { Text(appText(R.string.j_snapshot_refresh)) }
+                        }
                         data.markdown?.let { SummaryMarkdown(it) }
                         if (visible.isNotEmpty()) Caption(appText(R.string.j_related))
                     }

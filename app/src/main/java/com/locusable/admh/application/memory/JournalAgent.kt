@@ -13,6 +13,7 @@ import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.application.agent.StructuredResultTool
 import com.locusable.admh.application.agent.runTaskAgent
 import com.locusable.admh.application.agent.TaskCheckpoint
+import com.locusable.admh.data.RecordingDatabase
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.data.session.SessionStore
@@ -198,9 +199,8 @@ internal object JournalAgent {
     }
 
     suspend fun organize(context: Context, cutoff: Long, config: AiConfig, checkConfig: suspend () -> Unit,
-        pendingOffset: Int = 0,
         request: suspend (AiConfig,AiProfile,JSONObject) -> String = ResponsesClient::request): Boolean {
-        val available = SessionStore.read(context) { JournalStore.pending(it,cutoff,90,pendingOffset) }
+        val available = SessionStore.read(context) { JournalStore.pending(it,cutoff,90) }
         val pending = if (available.size > 60 && (available.sumOf { it.text.length } > 3000 ||
             available.any { it.sessionId != available.first().sessionId })) available.take(60) else available
         if (pending.isEmpty()) return true
@@ -211,7 +211,10 @@ internal object JournalAgent {
         val recorded = SessionStore.read(context) { db ->
             JournalStore.blocks(db,day.start,firstAt + 1,limit=Int.MAX_VALUE,recordedOnly=true)
         }
-        processSummaryPrefix(pending.size) { size ->
+        processSummaryPrefix(pending.size, onSingleLimit = { error ->
+            checkConfig()
+            JournalStore.deferSegment(context, pending.first().id, error.javaClass.simpleName)
+        }) { size ->
             val rows = pending.take(size)
             val transcript = rows.joinToString("\n") { entityText(it.text) }
             val terms = com.locusable.admh.data.ContentIndex.terms(transcript)
@@ -221,12 +224,15 @@ internal object JournalAgent {
             // Select by relevance first. Recency and transcript mentions must not reorder an unchanged catalog.
             val byId = recorded.associateBy { it.id }
             val existing = linkedMapOf<String, JournalBlock>()
-            val related = recorded.sortedByDescending { block ->
-                com.locusable.admh.data.ContentIndex.terms(block.title + " " + block.body.takeLast(240))
-                    .count { it in terms } + block.pages.count { id -> direct.any { it.id == id } } * 3
-            }
             val budget = if (size == pending.size) 64 else 24
-            for (block in recorded.take(budget / 2) + related.take(budget / 2)) {
+            val directIds = direct.mapTo(hashSetOf()) { it.id }
+            // Score each entry once. The stable sort retains recency for ties.
+            val related = recorded.map { block ->
+                val matches = com.locusable.admh.data.ContentIndex.terms(block.title + " " + block.body.takeLast(240))
+                    .count { it in terms }
+                block to (matches + block.pages.count { it in directIds } * 3)
+            }.sortedByDescending { it.second }.take(budget / 2).map { it.first }
+            for (block in recorded.take(budget / 2) + related) {
                 var current: JournalBlock? = block
                 while (current != null && current.id !in existing) {
                     existing[current.id] = current
@@ -305,7 +311,7 @@ internal object JournalAgent {
     suspend fun finishDay(context: Context, checkConfig: suspend () -> Unit,
         now: ZonedDateTime = ZonedDateTime.now(),
         from: Long = Long.MIN_VALUE,
-        onOverflow: ((MemoryDay) -> Unit)? = null,
+        onDeferred: ((MemoryDay) -> Unit)? = null,
         generate: (suspend (Context, List<JournalBlock>) -> String)? = null): Boolean {
         val today = MemoryDay(now.toLocalDate(), now.zone)
         val until = if (now < today.summaryTime) today.start else today.end
@@ -322,7 +328,12 @@ internal object JournalAgent {
                 arrayOf(day.start.toString(), boundary.toString())).use { it.moveToFirst() }
             if (pending) return@readSnapshot null
             JournalStore.blocks(db,day.start,boundary,ascending=true,limit=Int.MAX_VALUE)
-        } ?: return true
+        } ?: run {
+            // A blocked day is still dirty. Advance only this pass, including time-sliced continuations.
+            if (onDeferred == null) return true
+            onDeferred(day)
+            return false
+        }
         if (blocks.isEmpty()) {
             SessionStore.locked(context) { db ->
                 db.execSQL("""DELETE FROM journal_dirty WHERE occurred_at>=? AND occurred_at<?
@@ -335,8 +346,8 @@ internal object JournalAgent {
         val summary = try {
             generate?.invoke(context,blocks) ?: summarize(context,blocks,day,checkpoint,checkConfig)
         } catch (error: Exception) {
-            if (onOverflow == null || !error.canReduceMemoryBatch()) throw error
-            onOverflow(day)
+            if (onDeferred == null || !error.canReduceMemoryBatch()) throw error
+            onDeferred(day)
             return false
         }
         checkConfig()
@@ -518,7 +529,9 @@ internal object JournalAgent {
         val read = mutableMapOf<String,JournalBlock>()
         val knownPages = mutableMapOf<String,JournalPage>()
         val details = mutableMapOf<String, JournalBlock>()
-        val policy = JournalWritePolicy(turn,read,details)
+        val policy = JournalWritePolicy(turn,read,details) { row ->
+            JournalStore.hasUniqueTitle(RecordingDatabase.get(context).readableDatabase, row)
+        }
         val schema = JsonSchema.obj("answer" to JsonSchema.string(),"links" to strings(),"proposal" to JsonSchema.string(),
             "task_number" to JSONObject().put("type","integer").put("description","有任务清单时填当前 in_progress 项的 number"),
             "confirmation_id" to JsonSchema.string().put("description","当前任务准备好的修改方案编号"),

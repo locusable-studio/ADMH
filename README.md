@@ -88,6 +88,10 @@ You can combine questions and edits in one message. The assistant works through 
 
 ADMH requires an ARM64 device running Android 11 or later. Download the APK from the **Assets** section of the latest release and open it. Android may ask you to allow installation from the app that opened the file.
 
+**Upgrading an older journal?** Save any income, expense, and measurement entries you still need before upgrading from 2026.12.17 or 2026.12.18. The upgrade removes these entries, moves item records to **Item locations**, and queues affected days for new summaries. Original transcripts stay on your device.
+
+If your journal already went through that change, ADMH cannot tell which days lost entries. Existing summaries from those database versions appear as **Archived daily summary**. You can still read them locally. Chat uses the current entries. Open an archived summary and select **Regenerate from current entries** to replace it using the configured model when eligible entries remain.
+
 **Upgrading from the previous memory system?** The journal starts empty. ADMH does not import earlier cards, topics, or chats. Earlier transcripts remain in the original database and do not appear in the new journal.
 
 1. Grant microphone access and **All files access**, and allow unrestricted battery use. Notifications and location are optional. Allowing location during setup turns on location recording. Choose precise location for street and venue matching. You can change permissions later in **Settings → Permissions**.

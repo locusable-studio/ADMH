@@ -30,13 +30,13 @@ In your [feature request](https://github.com/locusable-studio/ADMH/issues/new), 
 
 ## Build and test
 
-Follow [Build from source](README.md#build-from-source) to set up the Android toolchain. Run this command from the repository root to build the debug APK.
+Follow [Build from source](README.md#build-from-source) to set up the Android toolchain. From the repository root, run the JVM and Robolectric tests, then build both debug APKs.
 
 ```sh
-./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
 ```
 
-Use a dedicated ARM64 device or emulator with fictional data. Install the debug APK, grant **All files access**, and check the behavior you changed.
+To run instrumentation tests, use `./gradlew :app:connectedDebugAndroidTest` on a dedicated ARM64 device or emulator with fictional data. Install the debug APK, grant **All files access**, and check the behavior you changed.
 
 - **UI and translations** — Keep [English](app/src/main/res/values) and [Simplified Chinese](app/src/main/res/values-zh) strings in sync. Check both languages on a narrow screen with larger text.
 - **Journal and Chat** — Follow a correction across the affected tabs and verify that the original transcript stays intact.

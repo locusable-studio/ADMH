@@ -193,7 +193,7 @@ private fun highlightedPreview(text: AnnotatedString): AnnotatedString {
 }
 
 @Composable
-internal fun JournalSummaryRow(summary: DailySummary, onClick: () -> Unit) {
+internal fun JournalSummaryRow(summary: DailySummary, archived: Boolean = false, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val title = remember(summary.title) { summaryPreview(summary.title) }
     val excerpt = remember(summary) {
@@ -210,7 +210,7 @@ internal fun JournalSummaryRow(summary: DailySummary, onClick: () -> Unit) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Icon(painterResource(R.drawable.ic_ai), null, Modifier.size(16.dp), tint = colors.primary)
-            Text(appText(R.string.memory_daily_summary), Modifier.weight(1f), color = colors.primary,
+            Text(appText(if (archived) R.string.j_snapshot else R.string.memory_daily_summary), Modifier.weight(1f), color = colors.primary,
                 style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
             Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp), tint = colors.primary)
         }

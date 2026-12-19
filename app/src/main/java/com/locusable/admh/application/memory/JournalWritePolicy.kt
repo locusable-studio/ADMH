@@ -2,6 +2,8 @@ package com.locusable.admh.application.memory
 
 import com.locusable.admh.data.memory.JournalBlock
 import com.locusable.admh.data.memory.JournalChange
+import com.locusable.admh.data.memory.entityBoundary
+import com.locusable.admh.data.memory.mentionsEntity
 import com.locusable.admh.tools.ToolDefinition
 import org.json.JSONObject
 
@@ -10,6 +12,7 @@ internal class JournalWritePolicy(
     private val turn: JournalTurn,
     private val read: Map<String,JournalBlock>,
     private val details: Map<String,JournalBlock>,
+    private val uniqueTitle: (JournalBlock) -> Boolean,
 ) {
     data class Decision(val automatic: Boolean, val deletion: Boolean = false)
     private val plans = mutableMapOf<String,Decision>()
@@ -45,13 +48,45 @@ internal class JournalWritePolicy(
             kind.replace(remove.replace(surrounding," ")," ").matches(deletionContext)
     }
 
+    // Match the entire target slot, never a word inside the replacement or a longer title.
+    private fun matchesEdit(request: String, name: String, change: JournalChange): Boolean {
+        if (name.isBlank()) return false
+        val start = request.indexOf(name, ignoreCase = true)
+        if (start < 0 || !request.take(start).matches(targetPrefix)) return false
+        if (!entityBoundary(request, name, start)) return false
+        val rest = request.substring(start + name.length)
+        if (change.replacements.size > 1) return false
+        val edit = change.replacements.singleOrNull()
+        val after = edit?.after ?: change.newTitle ?: return false
+        val at = if (edit == null) 0 else rest.indexOf(edit.before)
+        if (at < 0) return false
+        val field = rest.take(at)
+        if (!field.matches(fieldContext)) return false
+        if (edit != null) {
+            val explicitTitle = title.containsMatchIn(field)
+            val explicitBody = body.containsMatchIn(field)
+            if (explicitTitle && edit.field != "title" || explicitBody && edit.field != "body") return false
+            val other = if (edit.field == "title") change.original.body else change.original.title
+            if (!explicitTitle && !explicitBody && edit.before in other) return false
+            if (edit.all && !all.containsMatchIn(field)) return false
+        }
+        val tail = rest.substring(at + (edit?.before?.length ?: 0))
+        if (after.isEmpty()) return remove.containsMatchIn(field) && tail.matches(end)
+        val next = tail.lastIndexOf(after)
+        return next >= 0 && tail.take(next).matches(transition) && tail.substring(next + after.length).matches(end)
+    }
+
     private fun authorize(name: String, args: JSONObject): Decision {
         val request = turn.writeRequest()
         val instruction = quoted.replace(request," ")
         fun matches(pattern: Regex) = pattern.containsMatchIn(instruction)
-        fun named(value: String?) = !value.isNullOrBlank() && request.contains(value,ignoreCase = true)
+        fun named(value: String?) = !value.isNullOrBlank() &&
+            mentionsEntity(request, value)
         fun argument(key: String) = named(args.optString(key))
-        fun namedBlock(id: String) = named(read[id]?.title) || named(id)
+        fun namedBlock(id: String): Boolean {
+            val row = read[id] ?: return false
+            return exactMention(request, id) || (exactMention(request, row.title) && uniqueTitle(row))
+        }
         fun targets(key: String, matches: (String) -> Boolean): Boolean {
             val ids = args.getJSONArray(key)
             return (0 until ids.length()).all { matches(ids.getString(it)) }
@@ -105,27 +140,32 @@ internal class JournalWritePolicy(
         }
         val automatic = turn.clarification == null && !indirect.containsMatchIn(instruction) && edits.all { change ->
             val row = change.original
-            val named = request.contains(row.title,ignoreCase=true) || request.contains(row.id)
-            when {
+            fun matchesTarget(name: String): Boolean = when {
                 change.newTitle == null -> details[row.id] == row && remove.containsMatchIn(instruction) &&
-                    (deletesWhole(request,row.id,entry) || (deletesWhole(request,row.title,entry) &&
-                        read.values.count { it.title.equals(row.title,true) } == 1))
-                change.replacements.isEmpty() -> named && edit.containsMatchIn(instruction) &&
-                    !page.containsMatchIn(instruction) && !body.containsMatchIn(instruction) && request.contains(change.newTitle)
-                else -> (named || read.size == 1) && change.replacements.all {
-                    val explicitField = title.containsMatchIn(instruction) || body.containsMatchIn(instruction)
-                    val correctField = if (it.field == "title") title else body
-                    (!explicitField || correctField.containsMatchIn(instruction)) &&
-                        request.contains(it.before) && (if (it.after.isBlank()) remove.containsMatchIn(instruction)
-                        else edit.containsMatchIn(instruction) && request.contains(it.after)) && (!it.all || all.containsMatchIn(instruction))
-                }
+                    deletesWhole(request, name, entry)
+                change.replacements.isEmpty() -> edit.containsMatchIn(instruction) &&
+                    !page.containsMatchIn(instruction) && !body.containsMatchIn(instruction) &&
+                    matchesEdit(request, name, change)
+                else -> (edit.containsMatchIn(instruction) || remove.containsMatchIn(instruction)) &&
+                    matchesEdit(request, name, change)
             }
+            read[row.id] == row && (matchesTarget(row.id) || (matchesTarget(row.title) && uniqueTitle(row)))
         }
         return Decision(automatic, edits.any { it.newTitle == null })
     }
 
     private companion object {
         fun keyword(pattern: String) = Regex(pattern,RegexOption.IGNORE_CASE)
+        fun exactMention(request: String, value: String): Boolean {
+            if (value.isBlank()) return false
+            return keyword("""(?<![\p{L}\p{N}_-])${Regex.escape(value)}(?![\p{L}\p{N}_-])""").containsMatchIn(request)
+        }
+        // The old name, original phrase and replacement are matched literally in order.
+        // The surrounding text must consist only of instructions, field names and punctuation.
+        val targetPrefix = keyword("""(?:请|帮我|麻烦|把|将|在|修改|更改|重命名|日记|笔记|记录|标题|名为|的|\b(?:please|rename|change|edit|update|correct|in|the|title|of|journal|note|entry|named)\b|[\s「『“"'])*""")
+        val fieldContext = keyword("""(?:里|中|的|把|将|日记|笔记|记录|标题|正文|全部|所有|替换|修改|删除|删掉|移除|去掉|\b(?:entry|journal|note|title|body|replace|change|edit|update|correct|remove|delete|all|every|in|the|of)\b|[\s,，:：「」『』“”"'])*""")
+        val transition = keyword("""[\s」』”"']*(?:(?:的)?标题|entry|note)?\s*(?:改为|改成|改名为|重命名为|替换为|替换成|换成|to|with)[\s「『“"']*""")
+        val end = keyword("""[\s」』”"'.。!！]*""")
         val quoted = Regex("""「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"|'[^']*'""")
         val entry = keyword("""日记|笔记|记录|\b(?:journal|note|entry)\b""")
         val page = keyword("""页面|实体|\b(?:page|entity)\b""")

@@ -90,7 +90,7 @@ internal object AmbientRecorder {
         val current = state.value
         return id != null && current.blockedTileStart == id && mutableState.compareAndSet(current, CaptureState())
     }
-    fun recover(context: Context) {
+    suspend fun recover(context: Context) {
         try {
             val error = try {
                 if (prefs(context).getBoolean("active", false)) {
@@ -101,7 +101,11 @@ internal object AmbientRecorder {
                 appText(R.string.capture_interrupted)
             }
             mutableState.update { if (it.engaged || it.blockedTileStart != null) it else CaptureState(error = error) }
-            AmbientChunk.finishInterruptedSessions(context)
+            try {
+                AmbientChunk.finishInterruptedSessions(context)
+            } catch (failure: java.io.IOException) {
+                Log.w("AmbientTranscription", "Cannot finish recording recovery, files retained", failure)
+            }
         } finally { recoveryCompleted.complete(Unit) }
     }
     suspend fun observeTranscriptionModel(context: Context) {

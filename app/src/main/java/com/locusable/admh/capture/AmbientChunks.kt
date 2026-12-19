@@ -13,6 +13,7 @@ import androidx.work.*
 import com.locusable.admh.speech.*
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
@@ -139,23 +140,26 @@ internal class AmbientChunk private constructor(private val folder: File, val id
             }.sumOf { it.length() }
         }
 
+        private fun checkedTail(state: JSONObject, session: String): JSONObject = chunkData {
+            require(session.isNotBlank() && state.getString("session") == session)
+            if (state.has("pcm")) {
+                val pcm = android.util.Base64.decode(state.getString("pcm"), android.util.Base64.NO_WRAP)
+                require(pcm.size <= MAX_SAMPLES * 2 && pcm.size % 2 == 0)
+                require(state.getLong("started_at") >= 0)
+                require(state.getInt("skip_samples") in 0..pcm.size / 2)
+            }
+            state
+        }
+
+        private fun tailName(session: String) = "aligned-${UUID.nameUUIDFromBytes(session.toByteArray())}.state"
+
         // A missing/corrupt chunk is a timeline gap: never join the old tail across it.
         // Keep the tail's original PCM in an archive before replacing its state.
         private fun readTail(folder: File, id: String, session: String, tailFile: AtomicFile): JSONObject {
             if (!tailFile.baseFile.exists()) return JSONObject()
             val bytes = tailFile.readFully() // IO failures must remain retryable.
             val tail = try {
-                chunkData {
-                    JSONObject(String(bytes)).also { state ->
-                        require(state.getString("session") == session)
-                        if (state.has("pcm")) {
-                            val pcm = android.util.Base64.decode(state.getString("pcm"), android.util.Base64.NO_WRAP)
-                            require(pcm.size <= MAX_SAMPLES * 2 && pcm.size % 2 == 0)
-                            require(state.getLong("started_at") >= 0)
-                            require(state.getInt("skip_samples") in 0..pcm.size / 2)
-                        }
-                    }
-                }
+                checkedTail(chunkData { JSONObject(String(bytes)) }, session)
             } catch (_: InvalidAmbientChunk) { null }
             val gap = tail?.has("pcm") == true && folder.listFiles().orEmpty().any { file ->
                 if (file.extension != "failed") false
@@ -179,23 +183,38 @@ internal class AmbientChunk private constructor(private val folder: File, val id
             val folder = directory(context)
             val files = folder.listFiles() ?: return@withLock 0L
             val chunkStarts = active.asSequence().plus(files.asSequence()
-                .filter { it.extension == "json" || it.name.endsWith(".json.bak") || it.name.endsWith(".json.new") }
+                // Active writers already participate above. An uncommitted first write has no queue item.
+                .filter { it.extension == "json" || it.name.endsWith(".json.bak") ||
+                    (it.name.endsWith(".json.new") && File(folder, it.name.removeSuffix(".json.new") + ".pcm").exists()) }
                 .map { it.name.substringBefore(".json") }
                 .filter { !File(folder, "$it.failed").exists() })
                 .mapNotNull { it.substringBefore('-').toLongOrNull() }
             val tailStarts = files.asSequence().filter { it.name.startsWith("aligned-") && it.extension == "state" }
                 .map { file ->
-                    runCatching {
-                        val state = JSONObject(String(AtomicFile(file).readFully()))
-                        if (state.has("pcm")) state.getLong("started_at") else cutoff
-                    }.getOrDefault(0L)
+                    try {
+                        val bytes = AtomicFile(file).readFully()
+                        chunkData {
+                            val state = JSONObject(String(bytes))
+                            require(file.name == tailName(state.getString("session")))
+                            if (state.has("pcm")) state.getLong("started_at").also { require(it >= 0) } else cutoff
+                        }
+                    } catch (_: InvalidAmbientChunk) {
+                        isolate(file)
+                        cutoff
+                    } catch (_: IOException) {
+                        // Unknown I/O errors are retryable. Never skip audio that may still be readable.
+                        0L
+                    }
                 }
             (chunkStarts + tailStarts).fold(cutoff) { boundary, startedAt -> minOf(boundary, startedAt) }
         }
         fun create(context: Context, session: String, startedAt: Long): AmbientChunk {
             val chunk = AmbientChunk(directory(context), "$startedAt-${UUID.randomUUID()}")
             active.add(chunk.id)
-            val file = chunk.metadata.startWrite()
+            val file = try { chunk.metadata.startWrite() } catch (error: Throwable) {
+                active.remove(chunk.id)
+                throw error
+            }
             try {
                 file.write(JSONObject().put("session", session).put("started_at", startedAt)
                     .put("retain_audio",com.locusable.admh.data.settings.AssistantPreferences.load(context).retainAudio)
@@ -204,19 +223,59 @@ internal class AmbientChunk private constructor(private val folder: File, val id
             } catch (error: Throwable) { active.remove(chunk.id); chunk.metadata.failWrite(file); throw error }
             return chunk
         }
-        fun finishInterruptedSessions(context: Context) {
+        // Startup runs before capture resumes. Serialize with any transcription worker restored by Android.
+        suspend fun finishInterruptedSessions(context: Context) = processing.withLock {
+            val folder = directory(context)
             val sessions = linkedSetOf<String>()
-            directory(context).listFiles().orEmpty().filter {
-                it.extension == "state" || (it.extension == "json" && !File(it.parentFile, "${it.nameWithoutExtension}.failed").exists())
-            }.forEach { file ->
-                val meta = runCatching { JSONObject(String(AtomicFile(file).readFully(), Charsets.UTF_8)) }.getOrNull()
-                if (meta != null && meta.optString("session").isNotBlank()) sessions.add(meta.getString("session"))
+            val files = folder.listFiles() ?: throw IOException("Cannot list recordings")
+            for (file in files) {
+                if (!file.name.endsWith(".json.new") && !file.name.endsWith(".json.bak") &&
+                    !(file.name.startsWith("aligned-") && file.name.endsWith(".state.bak"))) continue
+                val base = File(folder, file.nameWithoutExtension)
+                val id = base.nameWithoutExtension
+                if (id in active || File(folder, "$id.failed").exists()) continue
+                if (file.extension == "bak") {
+                    // AtomicFile restores a legacy backup even when the base file is missing.
+                    if (file.exists()) AtomicFile(base).openRead().close()
+                } else if (!base.exists() && !File(folder, "$id.json.bak").exists() && file.exists()) {
+                    // No audio can be appended until create() commits the initial metadata.
+                    // Preserve unexpected audio and let normal validation handle its metadata.
+                    if (File(folder, "$id.pcm").exists()) {
+                        if (!file.renameTo(base)) throw IOException("Cannot restore recording metadata")
+                    } else isolate(file)
+                }
+            }
+            for (file in folder.listFiles() ?: throw IOException("Cannot list recordings")) {
+                val tail = file.name.startsWith("aligned-") && file.extension == "state"
+                if (!tail && (file.extension != "json" || file.nameWithoutExtension in active ||
+                        File(folder, "${file.nameWithoutExtension}.failed").exists())) continue
+                try {
+                    val bytes = AtomicFile(file).readFully()
+                    val meta = chunkData { JSONObject(String(bytes)) }
+                    val session = chunkData { meta.getString("session").also { require(it.isNotBlank()) } }
+                    if (tail) {
+                        chunkData { require(file.name == tailName(session)) }
+                        checkedTail(meta, session)
+                    }
+                    sessions.add(session)
+                } catch (_: InvalidAmbientChunk) {
+                    // Bad chunk metadata is quarantined by processAligned. A lone tail has no such worker.
+                    if (tail) isolate(file)
+                } catch (error: IOException) {
+                    android.util.Log.w("AmbientTranscription", "Recording state unavailable, retained for retry", error)
+                }
             }
             sessions.forEach { session ->
                 val end = create(context, session, System.currentTimeMillis())
                 end.close()
             }
         }
+        private fun isolate(file: File) {
+            val archive = File(file.parentFile, "${file.name}.${UUID.randomUUID()}.failed-state")
+            if (!file.renameTo(archive)) throw IOException("Cannot isolate interrupted recording state")
+            android.util.Log.w("AmbientTranscription", "Isolated invalid recording state, original bytes retained")
+        }
+
         fun enqueue(context: Context, id: String) {
             WorkQueue.enqueue<AmbientTranscriptionWorker>(context, "ambient-$id", data = workDataOf("chunk" to id))
         }
@@ -252,7 +311,7 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                     if (pending(context).any { earlier -> earlier<id && runCatching {
                         JSONObject(String(AtomicFile(File(directory(context),"$earlier.json")).readFully())).optString("session")==session
                     }.getOrDefault(true) }) return@withLock false
-                    val tailFile=AtomicFile(File(directory(context),"aligned-${UUID.nameUUIDFromBytes(session.toByteArray())}.state"))
+                    val tailFile=AtomicFile(File(chunk.folder, tailName(session)))
                     var prepared=meta.optJSONObject("aligned_prepared")
                     if (prepared==null) {
                         chunkData { require(chunk.pcm.length() <= MAX_SAMPLES * 2 && chunk.pcm.length() % 2 == 0L) }
@@ -350,15 +409,7 @@ internal class AmbientChunk private constructor(private val folder: File, val id
                     } else null
                     val preparedAudioStart = chunkData { prepared.getLong("audio_start").also { require(it >= 0) } }
                     val next = chunkData {
-                        prepared.getJSONObject("tail").also { tail ->
-                            require(tail.getString("session") == session)
-                            if (tail.has("pcm")) {
-                                val pcm = android.util.Base64.decode(tail.getString("pcm"), android.util.Base64.NO_WRAP)
-                                require(pcm.size <= MAX_SAMPLES * 2 && pcm.size % 2 == 0)
-                                require(tail.getLong("started_at") >= 0)
-                                require(tail.getInt("skip_samples") in 0..pcm.size / 2)
-                            }
-                        }
+                        checkedTail(prepared.getJSONObject("tail"), session)
                     }
                     val recognitionStillEnabled = preparedEnabledSince >= 0 && preparedEnabledSince ==
                         com.locusable.admh.data.settings.SpeakerRecognitionPreferences.enabledSince(context)

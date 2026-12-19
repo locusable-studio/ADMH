@@ -58,7 +58,7 @@ jobs:
             exit 1
           fi
           printf 'RELEASE_VERSION=%s\nRELEASE_CODE=%s\n' "$version" "$code" >> "$GITHUB_ENV"
-      - name: Build the release APK
+      - name: Run regression tests and build the release APK
         run: |
           export JAVA_HOME="${JAVA_HOME_17_X64:?JDK 17 is required}"
           export PATH="$JAVA_HOME/bin:$PATH"
@@ -71,7 +71,7 @@ jobs:
             exit 1
           fi
           "$sdkmanager" --sdk_root="$ANDROID_HOME" --install 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
-          ADMH_SIGNING_DIR="$RUNNER_TEMP/admh-unsigned" ./gradlew --no-daemon :app:assembleRelease
+          ADMH_SIGNING_DIR="$RUNNER_TEMP/admh-unsigned" ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
       - name: Sign and verify the release APK
         env:
           ADMH_RELEASE_KEYSTORE: ${{ secrets.ADMH_RELEASE_KEYSTORE }}
