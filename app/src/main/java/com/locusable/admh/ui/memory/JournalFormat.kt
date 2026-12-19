@@ -24,15 +24,16 @@ internal fun formatClock(at: Long, zone: ZoneId = ZoneId.systemDefault()): Strin
 
 internal fun formatTranscriptTime(at: Long, includeDate: Boolean, zone: ZoneId = ZoneId.systemDefault()): String {
     val locale = AppLanguage.locale()
-    val pattern = if (includeDate) datePattern(locale, "M月d日 · HH:mm:ss", "MMM d · HH:mm:ss") else "HH:mm:ss"
-    return Instant.ofEpochMilli(at).atZone(zone).format(formatter(pattern, locale))
+    val moment = Instant.ofEpochMilli(at).atZone(zone)
+    val clock = moment.format(formatter("HH:mm:ss",locale))
+    return if (includeDate) formatSelectedDay(moment.toLocalDate(), LocalDate.now(zone), locale) + " · " + clock else clock
 }
 
 internal fun formatDayTime(at: Long, dot: Boolean = false, zone: ZoneId = ZoneId.systemDefault()): String {
     val locale = AppLanguage.locale()
-    val pattern = datePattern(locale, if (dot) "M月d日 · HH:mm" else "M月d日 HH:mm",
-        if (dot) "MMM d · HH:mm" else "MMM d, HH:mm")
-    return Instant.ofEpochMilli(at).atZone(zone).format(formatter(pattern, locale))
+    val date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    val separator = if (dot) " · " else datePattern(locale," ",", ")
+    return formatSelectedDay(date, LocalDate.now(zone), locale) + separator + formatClock(at,zone)
 }
 
 internal fun formatSelectedDay(date: LocalDate, today: LocalDate, locale: Locale = AppLanguage.locale()): String {

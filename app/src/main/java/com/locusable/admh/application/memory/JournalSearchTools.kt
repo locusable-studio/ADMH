@@ -104,6 +104,7 @@ internal fun journalSearchTools(context: Context, time: ConversationTime, read: 
                     put("blocks",JSONArray(batch.map {
                         read[it.id] = it
                         JSONObject().put("id",it.id).put("title",it.title).put("body",it.body.take(1500))
+                            .put("truncated",it.body.length > 1500)
                             .put("parent_id",it.parent).put("source_ids",JSONArray(JournalStore.sourceIds(db,it.id)))
                             .put("page_ids",JSONArray(it.pages))
                             .put("kind",it.kind).put("done",it.done).put("time",time.local(it.at))

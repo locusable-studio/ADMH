@@ -11,6 +11,7 @@ import java.time.ZonedDateTime
 
 /** One user message. Only the application advances a task after its actual outcome is known. */
 internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = false) {
+    val sources = ChatSources()
     private var tasks = listOf(question)
     private var starts = listOf(0)
     private var actions = listOf("")
@@ -46,12 +47,29 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
         return directNoteRequest(request)
     }
 
+    var clarification: String? = null
+        private set
+
+    fun clarify(text: String) {
+        require(!finished && text.isNotBlank())
+        clarification = text
+    }
+
+    fun writeRequest(): String {
+        val preceding = question.substring(0,starts[index])
+        if (indirect.containsMatchIn(preceding) || openQuote.containsMatchIn(preceding) ||
+            introduction.containsMatchIn(preceding)) return ""
+        val part = current.replaceFirst(prefix, "").trim()
+        return if (index > 0 && deletionCount(question) == size && !operation.containsMatchIn(part)) "删除$part" else part
+    }
+
     fun state(): JSONObject? {
-        if (!planned && outcomes.isEmpty()) return null
+        if (!planned && outcomes.isEmpty() && clarification == null) return null
         return JSONObject().put("tasks", JSONArray(tasks.mapIndexed { i, text ->
             val result = outcomes.getOrNull(i)
             JSONObject().put("number", i + 1).put("request", text)
                 .put("action", actions[i].takeIf(String::isNotBlank))
+                .put("clarification",clarification?.takeIf { i == index })
                 .put("status", result?.status ?: if (i == index) "in_progress" else "pending")
                 .put("result", result?.result)
         }))
@@ -92,7 +110,7 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
             end = start + part.length
         }
         require(separator.matches(source.substring(end))) { "还有未列出的请求，请保留到最后一项。" }
-        require(entries.size > 1 || !(planned || mustSplit() || numbered.containsMatchIn(source))) {
+        require(entries.size > 1 || !(planned || mustSplit() || numbered.containsMatchIn(source) || separateActions.containsMatchIn(source))) {
             "还有多个独立操作，请逐项拆分当前请求。"
         }
         require(entries.size >= deletionCount(source)) { "删除多个独立对象时，逐个列出，不能把多个名称放在同一项。" }
@@ -109,6 +127,7 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
 
     fun complete(outcome: Outcome) {
         check(!finished)
+        clarification = null
         outcomes.add(outcome.copy(result = outcome.result.take(800)))
     }
 
@@ -160,6 +179,11 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
             """[；;\n]|[。？！?!，,]\s*(?:再|还|并|接着|最后|也|帮我|请|把|给|查|记)""" +
                 """|然后|并且|另外|顺便|还有一|同时|两件事|先.+再|(?:并|再|以及|和)(?:帮|加|添|增|记|查|删|改|找|给|把|合并)""" +
                 """|[2二][、.．)）](?!\d)|\b(?:and then|also|and (?:find|show|add|rename|delete|save|check|tell|update|list))\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val separateActions = Regex(
+            """(?:查|找|搜|读|改|删|记下|添加|新增).+?(?:然后|另外|顺便|再|并且|[；;])\s*(?:帮我|请|再|先)?(?:查|找|搜|读|改|删|记下|添加|新增|把)""" +
+                """|\b(?:find|show|read|list|change|delete|save|add)\b.+?\band (?:then )?(?:find|show|read|list|change|delete|save|add)\b""",
             RegexOption.IGNORE_CASE,
         )
         private val numbered = Regex("""(?:^|\s|[：:])1[、.．)）]\D[\s\S]*?(?:\s|[，,；;。])2[、.．)）]\D""")

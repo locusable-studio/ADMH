@@ -9,10 +9,14 @@ import com.locusable.admh.data.memory.JournalStore.invalidateSummary
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.settings.CustomVocabulary
 import com.locusable.admh.data.settings.HighlightVocabulary
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class JournalProposal(val title: String, val detail: String, val apply: suspend (Context) -> Unit)
+internal class JournalProposal(val title: String, val detail: String,
+    private val commit: suspend (Context, SQLiteDatabase.() -> Unit) -> Unit) {
+    suspend fun apply(context: Context, onCommit: SQLiteDatabase.() -> Unit = {}) = commit(context,onCommit)
+}
 internal data class ChangeRecord(val id: Long, val at: Long, val label: String, val undone: Boolean,
     val dangerous: Boolean, val scope: ChangeScope)
 
@@ -172,11 +176,12 @@ internal object JournalHistory {
             verify(it)
             snapshot(context,it,scope).toString()
         }
-        return JournalProposal(title,detail) { app ->
+        return JournalProposal(title,detail) { app, onCommit ->
             write(app,scope) {
                 check(snapshot(app,this,scope).toString() == expected) { "内容已变化，请重新核对" }
                 verify(this)
                 record(app,this,scope,title,dangerous) { change(app) }
+                onCommit()
             }
         }
     }
@@ -196,6 +201,7 @@ internal object JournalHistory {
                 }
             }
         }
+        JournalStore.changes.update { it + 1 }
     }
 
     fun list(db: SQLiteDatabase, offset: Int): List<ChangeRecord> = db.rawQuery(
@@ -205,7 +211,7 @@ internal object JournalHistory {
             c.getInt(4)!=0,ChangeScope.decode(c.getString(5)))) }
     }
 
-    fun undo(record: ChangeRecord, title: String) = JournalProposal(title,record.label) { context ->
+    fun undo(record: ChangeRecord, title: String) = JournalProposal(title,record.label) { context, onCommit ->
         write(context,record.scope) {
             rawQuery("SELECT scope,previous,applied,dangerous FROM journal_change WHERE id=? AND undone_at IS NULL",
                 arrayOf(record.id.toString())).use { c ->
@@ -215,6 +221,7 @@ internal object JournalHistory {
                 check(scope == record.scope && snapshot(context,this,scope).toString() == c.getString(2)) { "已有后续更改，无法直接撤销" }
                 restore(context,this,scope,JSONObject(c.getString(1)))
                 execSQL("UPDATE journal_change SET undone_at=? WHERE id=?",arrayOf(System.currentTimeMillis(),record.id))
+                onCommit()
             }
         }
     }

@@ -52,24 +52,25 @@ internal fun ConversationMemoryPage(padding: PaddingValues) {
         val revision = draftRevision ?: return
         saving = true
         saveFailed = false
-        scope.launch {
-            try {
-                val latest = withContext(Dispatchers.IO) {
+        scope.launch(Dispatchers.Main.immediate) {
+            val latest = try {
+                withContext(Dispatchers.IO) {
                     if (ConversationMemory.replace(context, revision, text)) null else ConversationMemory.read(context)
-                }
-                if (latest == null) {
-                    back()
-                } else {
-                    saved = latest
-                    draftRevision = latest.revision
-                    conflict = latest.text != text
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 saveFailed = true
+                return@launch
             } finally {
                 saving = false
+            }
+            if (latest == null) {
+                back()
+            } else {
+                saved = latest
+                draftRevision = latest.revision
+                conflict = latest.text != text
             }
         }
     }

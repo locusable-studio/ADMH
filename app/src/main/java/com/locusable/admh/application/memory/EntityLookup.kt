@@ -59,7 +59,7 @@ internal fun JSONObject.entityDecisions(sources: Set<String>, texts: Map<String,
     }
 }
 
-private fun JournalPage.json() = JSONObject().put("id",id).put("name",name)
+private fun JournalPage.json(code: String) = JSONObject().put("id",code).put("name",name)
     .put("description",description.take(160)).put("aliases",JSONArray(aliases))
 
 /** One read-only catalog per task. Only IDs actually shown to the model can be selected. */
@@ -67,9 +67,8 @@ internal class EntityLookup(val catalog: EntityCatalog, initial: List<JournalPag
     private val visible = initial.associateByTo(linkedMapOf()) { it.id }
     private val asked = hashSetOf<String>()
     val pages get() = visible.values.toList()
-    fun json() = JSONArray(pages.sortedBy { it.id }.map { it.json() })
 
-    fun tool(context: Context) = "lookup_entities" to ToolDefinition(
+    fun tool(context: Context, code: (String) -> String = { it }) = "lookup_entities" to ToolDefinition(
         JsonSchema.obj("names" to JsonSchema.array(JsonSchema.string().put("minLength",1).put("maxLength",80))
             .put("minItems",1).put("maxItems",30)),
         "批量查全库主名、别名、近似写法、简称、描述和近期关联标题。一次提交所有待判断的称呼与可能的正确写法。"
@@ -82,13 +81,13 @@ internal class EntityLookup(val catalog: EntityCatalog, initial: List<JournalPag
                 val titles = db.rawQuery("""SELECT b.title FROM block_page l JOIN block b ON b.id=l.block_id
                     WHERE l.page_id=? AND l.origin!='excluded' ORDER BY b.occurred_at DESC,b.id LIMIT 2""",
                     arrayOf(page.id)).use { c -> buildList { while (c.moveToNext()) add(c.getString(0).take(80)) } }
-                page.json().put("recent_titles",JSONArray(titles))
+                page.json(code(page.id)).put("recent_titles",JSONArray(titles))
             }
         }
         candidates.forEach { visible[it.id] = it }
         JSONObject().put("matches",JSONArray(matches.map { (name,found) ->
-            JSONObject().put("mention",name).put("page_ids",JSONArray(found.map { it.id }))
-                .put("exact_id",catalog.exact(name)?.id.orEmpty())
+            JSONObject().put("mention",name).put("page_ids",JSONArray(found.map { code(it.id) }))
+                .put("exact_id",catalog.exact(name)?.id?.let(code).orEmpty())
         })).put("pages",JSONArray(data))
     }
 

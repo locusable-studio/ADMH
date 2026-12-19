@@ -57,7 +57,7 @@ internal object MemoryVectors {
         }
     }
     suspend fun search(context: Context, query: String, after: Long = 0, before: Long = Long.MAX_VALUE,
-        offset: Int = 0, limit: Int = 20, speaker: String = "",
+        offset: Int = 0, limit: Int = 20, speaker: String = "", endedBy: Long = Long.MAX_VALUE,
         embed: suspend (String) -> FloatArray? = { SymbolMatcher.embedContent(context, it) }): List<MemorySegment> = withContext(Dispatchers.IO) {
         require(query.length <= 300 && after >= 0 && before >= after && offset in 0..100_000 && limit in 1..101)
         val vector = if (query.isBlank() || !enabled(context)) null else try { embed(query) }
@@ -65,13 +65,13 @@ internal object MemoryVectors {
             catch (_: Exception) { null }
             catch (_: LinkageError) { null }
         SessionStore.locked(context) { db ->
-            if (query.isBlank()) return@locked MemoryStore.search(db, "", after, before, offset, limit, speaker)
+            if (query.isBlank()) return@locked MemoryStore.search(db, "", after, before, offset, limit, speaker, endedBy)
             val names = JournalStore.searchNames(db,query.trim())
             val terms = names.flatMapTo(mutableSetOf(),ContentIndex::terms)
             val lexical = mutableListOf<Pair<MemorySegment, Int>>()
             val semantic = mutableListOf<Pair<MemorySegment, Double>>()
-            db.rawQuery("SELECT m.id,m.session_id,m.started_at,m.ended_at,m.text,v.embedding,m.speaker_id,m.speaker_status,m.speaker_score,p.name,m.is_self,m.audio_tags,m.speaker_self_coverage FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id=m.speaker_id AND p.id='${SpeakerStore.SELF_ID}' AND p.model_version='${SpeakerModelStore.VERSION}' LEFT JOIN memory_vector v ON v.memory_id=m.id AND v.version=? WHERE m.started_at>=? AND m.started_at<? AND m.low_info=0 AND (?='' OR (p.id IS NOT NULL AND (?='self' OR p.id=? OR p.name=?))) ORDER BY m.started_at DESC,m.id DESC",
-                arrayOf(VERSION, after.toString(), before.toString(), speaker, speaker, speaker, speaker)).use { cursor ->
+            db.rawQuery("SELECT m.id,m.session_id,m.started_at,m.ended_at,m.text,v.embedding,m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self,m.audio_tags,m.speaker_self_coverage FROM ambient_memory m LEFT JOIN speaker_profile p ON p.id=m.speaker_id AND p.id='${SpeakerStore.SELF_ID}' AND p.model_version='${SpeakerModelStore.VERSION}' LEFT JOIN memory_vector v ON v.memory_id=m.id AND v.version=? WHERE m.started_at>=? AND m.started_at<? AND m.ended_at<=? AND m.low_info=0 AND (?='' OR (p.is_self=1 AND m.speaker_status='matched' AND (?='self' OR p.id=? OR p.name=?))) ORDER BY m.started_at DESC,m.id DESC",
+                arrayOf(VERSION, after.toString(), before.toString(), endedBy.toString(), speaker, speaker, speaker, speaker)).use { cursor ->
                 while (cursor.moveToNext()) {
                     val status = cursor.getString(7).let { if(it == "matched" && cursor.isNull(9)) "unidentified" else it }
                     val row = MemorySegment(cursor.getString(0), cursor.getString(1), cursor.getLong(2), cursor.getLong(3), cursor.getString(4),

@@ -37,11 +37,6 @@ internal suspend fun runMemoryAgentWork(
         Result.retry()
     } catch (error: CancellationException) {
         throw error
-    } catch (error: com.locusable.admh.ai.AiTransportException) {
-        Log.w(tag, "Waiting for AI service: " + error.cause?.javaClass?.simpleName)
-        com.locusable.admh.ai.ResponsesClient.awaitRecovery(error)
-        enqueueContinuation()
-        Result.success()
     } catch (error: AgentRequestLimitException) {
         Log.w(tag, error.message.orEmpty())
         Result.retry()

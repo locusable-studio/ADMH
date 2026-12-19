@@ -18,7 +18,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters) : Corou
         try {
             runMemoryAgentWork(context,"Journal", { enqueue(context,ExistingWorkPolicy.APPEND_OR_REPLACE) }) { config, check ->
                 val cutoff = AmbientChunk.transcriptionCutoff(context,System.currentTimeMillis())
-                drainMemoryBatches { JournalAgent.organize(context,cutoff,config,check) }
+                drainJournalBatches { offset -> JournalAgent.organize(context,cutoff,config,check,pendingOffset=offset) }
             }
         } finally {
             BlockLinkWorker.enqueue(context)

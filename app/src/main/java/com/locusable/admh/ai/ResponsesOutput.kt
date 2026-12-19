@@ -1,15 +1,19 @@
 package com.locusable.admh.ai
 
+import com.locusable.admh.agent.ModelCallException
 import com.locusable.admh.tools.ToolBatch
 import com.locusable.admh.tools.ToolCall
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal class OutputLimitException : ModelCallException("模型达到输出上限")
 
 internal object ResponsesOutput {
     data class Turn(val items: JSONArray, val calls: List<ToolCall>)
 
     fun readTurn(body: String): Turn {
         val response = JSONObject(body)
+        if (reachedOutputLimit(response)) throw OutputLimitException()
         require(response.optString("status") == "completed") { "模型输出未完成，不能执行截断的工具参数" }
         val items = response.getJSONArray("output")
         val calls = buildList {

@@ -9,6 +9,7 @@ import com.locusable.admh.application.memory.MemoryProcessingWorker
 import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.capture.MemoryVectorWorker
 import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.settings.AssistantOptions
 import com.locusable.admh.data.settings.AssistantPreferences
 import com.locusable.admh.speech.*
 import com.locusable.admh.speech.ModelState
@@ -103,9 +104,16 @@ class AdmhApplication : Application() {
                     recovering = false
                 }
         }
+        fun warmModels(select: (AssistantOptions) -> Boolean): Boolean = try {
+            select(AssistantPreferences.load(this))
+        } catch (_: IllegalStateException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
         scope.launch {
             combine(AssistantPreferences.revisions, SpeechModelStore.get(this@AdmhApplication).state) { _, model ->
-                AssistantPreferences.load(this@AdmhApplication).warmSpeech && model == ModelState.Ready
+                warmModels { it.warmSpeech } && model == ModelState.Ready
             }.distinctUntilChanged().collect { enabled ->
                 try { SenseVoiceEngine.setWarmModels(if (enabled) SpeechModelStore.get(this@AdmhApplication) else null) }
                 catch (error: CancellationException) { throw error }
@@ -115,7 +123,7 @@ class AdmhApplication : Application() {
         }
         scope.launch {
             combine(AssistantPreferences.revisions, com.locusable.admh.speaker.SpeakerModelStore.get(this@AdmhApplication).state) { _, model ->
-                AssistantPreferences.load(this@AdmhApplication).warmSpeaker && model == com.locusable.admh.speaker.SpeakerModelState.Ready
+                warmModels { it.warmSpeaker } && model == com.locusable.admh.speaker.SpeakerModelState.Ready
             }.distinctUntilChanged().collect { enabled ->
                 try { com.locusable.admh.speaker.SpeakerEngine.setWarm(this@AdmhApplication, enabled) }
                 catch (error: CancellationException) { throw error }
@@ -125,7 +133,7 @@ class AdmhApplication : Application() {
         }
         scope.launch {
             combine(AssistantPreferences.revisions, EmbeddingModelStore.get(this@AdmhApplication).state) { _, model ->
-                AssistantPreferences.load(this@AdmhApplication).warmEmbedding && model == EmbeddingModelState.Ready
+                warmModels { it.warmEmbedding } && model == EmbeddingModelState.Ready
             }.distinctUntilChanged().collect { enabled ->
                 try { SymbolMatcher.setWarm(this@AdmhApplication, enabled) }
                 catch (error: CancellationException) { throw error }

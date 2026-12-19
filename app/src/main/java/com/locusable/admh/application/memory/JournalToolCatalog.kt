@@ -18,7 +18,14 @@ internal class JournalToolCatalog(
             directory.entries.joinToString("\n") { (name, summary) -> "$name $summary" },
     ) { args ->
         val names = args.getJSONArray("names")
-        val loaded = activate(List(names.length(), names::getString))
+        val requested = List(names.length(), names::getString)
+        for (name in requested) {
+            if (name !in active && name in writeTools) {
+                val skill = JournalSkills.requiredFor(name)
+                throw IllegalArgumentException("先调用 skill 加载 $skill 的规则和工具")
+            }
+        }
+        val loaded = activate(requested)
         progress(R.string.j_load_tools)
         JSONObject().put("available", JSONArray(loaded))
     }
@@ -35,6 +42,11 @@ internal class JournalToolCatalog(
     }
 
     companion object {
+        val writeTools = setOf("rename_page","add_page_alias","remove_page_alias","delete_page",
+            "merge_pages","correct_page_links","reorganize_events","remember_preference","change_vocabulary",
+            "undo_changes","link_journal_entities","link_entity_mentions","create_category","update_category",
+            "delete_category","reorder_categories","set_entry_categories")
+
         val directory = mapOf(
             "memory_overview" to "统计日记、原文和最近转写时间",
             "read_daily_summaries" to "读取全天总结",

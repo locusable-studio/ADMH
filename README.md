@@ -122,9 +122,9 @@ In **Settings → Token usage**, view trends by day, week, month, year, or all t
 
 ### Changes made through chat
 
-When you explicitly ask the assistant to save a new note, it adds the note directly to your journal. By default, it asks for confirmation before applying other changes. Turn on **Settings → Chat settings → Danger zone → Auto-apply all changes from chat** to apply everything you request in chat without further confirmation. This includes changes to entries, entities, categories, preferences and vocabulary, as well as deletions, merges, splits, bulk edits and undo.
+When you explicitly ask the assistant to save a new note, it adds the note directly to your journal. By default, it asks for confirmation before applying other changes. Turn on **Settings → Chat settings → Danger zone → Auto-apply all changes from chat** to apply explicit requests automatically. If the app cannot match a proposed action to the requested target and scope, it still asks for confirmation. Automatic changes can include changes to entries, entities, categories, preferences and vocabulary, as well as deletions, merges, splits, bulk edits and undo.
 
-When you ask for several changes together, Chat works through them in order and checks the result of each change. The configured model receives the outcomes to summarize what changed. If the model is unavailable, the app shows the local results.
+When you ask for several changes together, Chat works through them in order and checks the result of each change. ADMH saves a local receipt with each completed change. When all changes succeed, the configured model can summarize them. If a change fails or the model is unavailable, Chat shows the local results. Reopening the app does not repeat actions or approve pending changes.
 
 ### Updates
 
@@ -152,11 +152,7 @@ The release workflow launches Gradle with JDK 17. The Gradle daemon uses JDK 25,
 ./gradlew :app:assembleDebug
 ```
 
-The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. To run the Android instrumentation tests, install the debug APK on an ARM64 test device or emulator and grant it **All files access**. Connect only that device and run the following command.
-
-```sh
-./gradlew :app:connectedDebugAndroidTest
-```
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 Debug builds use a different signing key from official releases. They cannot overwrite an official installation or use its in-app updater.
 
