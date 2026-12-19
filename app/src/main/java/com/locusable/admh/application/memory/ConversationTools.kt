@@ -49,6 +49,7 @@ internal class ConversationTime(val now: ZonedDateTime) {
 }
 
 internal fun conversationTools(context: Context, time: ConversationTime, read: MutableMap<String,JournalBlock>,
+    details: MutableMap<String, JournalBlock> = mutableMapOf(),
     progress: (String) -> Unit): Map<String,ToolDefinition<JSONObject>> {
     fun number() = JSONObject().put("type","integer").put("minimum",-1000000).put("maximum",1000000)
     fun query() = JsonSchema.string().put("maxLength",300)
@@ -65,6 +66,8 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
                     arrayOf(range.first.toString(), range.second.toString(), start.toString())).use { cursor ->
                     buildList {
                         while (cursor.moveToNext()) add(JSONObject().put("day_start", time.local(cursor.getLong(0)))
+                            .put("until_exclusive", MemoryDay(Instant.ofEpochMilli(cursor.getLong(0))
+                                .atZone(time.now.zone).toLocalDate(),time.now.zone).summaryTime.toOffsetDateTime().toString())
                             .put("content", cursor.getString(1)))
                     }
                 }
@@ -120,6 +123,7 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
             SessionStore.readSnapshot(context) { db ->
                 val block = requireNotNull(JournalStore.blocks(db,id=args.getString("id")).singleOrNull()) { "记录不存在" }
                 read[block.id] = block
+                details[block.id] = block
                 val start = args.optInt("offset")
                 val children = JournalStore.blocks(db,parent=block.id,ascending=true,limit=11,offset=start)
                 val references = JournalStore.related(db,block.id,false,limit=11,offset=start)
@@ -144,18 +148,20 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
                     })).put("has_more",size>10).put("next_offset",start+minOf(10,size))
             }
         },
-        "recall_conversation" to ToolDefinition(time.schema(JsonSchema.obj("query" to query(),"offset" to offset(),required=emptyList())),
-            "按关键词和时间查之前的对话，包含原始发言时间。用日记或原文核对历史回答中的事实。") { args ->
+        "recall_conversation" to ToolDefinition(time.schema(JsonSchema.obj("query" to query(),"offset" to offset(),
+            "message_id" to JSONObject().put("type","integer").put("minimum",1),required=emptyList())),
+            "按关键词和时间查之前的对话，截断时用 message_id 读取完整消息。用日记或原文核对历史回答中的事实。") { args ->
             progress(appText(R.string.j_recall))
             val range = time.bounds(args)
             val start = args.optInt("offset")
             val rows = SessionStore.read(context) { db ->
-                JournalStore.messages(db,args.optString("query"),11,start=range.first,
+                JournalStore.messages(db,args.optString("query"),11,id=if (args.has("message_id")) args.getLong("message_id") else null,start=range.first,
                     end=minOf(range.second,time.now.toInstant().toEpochMilli()),offset=start)
             }
-            JSONObject().put("messages",JSONArray(rows.take(10).map {
+            JSONObject().put("query_range",time.describe(range)).put("messages",JSONArray(rows.take(10).map {
                 JSONObject().put("message_id",it.id).put("time",time.local(it.at))
-                    .put("role",if (it.user) "user" else "assistant").put("text",it.text.take(1500))
+                    .put("role",if (it.user) "user" else "assistant").put("text",if (args.has("message_id")) it.text else it.text.take(1500))
+                    .put("truncated",!args.has("message_id") && it.text.length > 1500)
             })).put("has_more",rows.size>10).put("next_offset",start+minOf(10,rows.size))
         },
         "read_long_term_memory" to ToolDefinition(JsonSchema.obj(),"查看用户设置的整理偏好。事实查原文，操作授权以本轮用户请求为准。") {

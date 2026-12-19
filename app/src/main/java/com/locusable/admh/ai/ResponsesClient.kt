@@ -9,7 +9,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
@@ -25,29 +24,19 @@ internal class BackgroundNetwork(val connectivity: android.net.ConnectivityManag
     companion object Key : kotlin.coroutines.CoroutineContext.Key<BackgroundNetwork>
 }
 
-internal class AiTransportException(cause: java.io.IOException, val endpoint: String, val started: Long) :
-    java.io.IOException(cause.message, cause)
-
 object ResponsesClient {
-    private val successfulRequest = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, Long>?>(null)
-
-    internal suspend fun awaitRecovery(error: AiTransportException) {
-        kotlinx.coroutines.withTimeoutOrNull(60_000L) {
-            successfulRequest.first { it != null && it.first == error.endpoint && it.second >= error.started }
-        }
-    }
-
     internal fun testRequest(config: AiConfig): JSONObject = JSONObject()
         .put("_usage_purpose", "connection_test")
         .put("model", config.model.trim()).put("store", false)
         .put("input", JSONArray().put(JSONObject().put("role", "user")
-            .put("content", "Call connection_test with ok=true. After receiving its result, reply with a short confirmation.")))
+            .put("content", "Call connection_test with ok=true. After receiving its result, call connection_test once more with ok=true.")))
         .put("tools", JSONArray().put(JSONObject().put("type", "function").put("name", "connection_test")
             .put("description", "Confirm tool calling support by submitting ok=true. No user data is needed.")
             .put("parameters", JsonSchema.obj("ok" to JSONObject().put("type", "boolean")))
             .put("strict", false)))
         .put("tool_choice", "required").put("parallel_tool_calls", false)
-        .put("max_output_tokens", 8192)
+        .put("include", config.reasoningInclude())
+        .put("max_output_tokens", ContextTokens.DEFAULT_TASK_OUTPUT_TOKENS)
 
     private fun validatedTestCall(body: String): JSONObject {
         val response = JSONObject(body)
@@ -62,28 +51,27 @@ object ResponsesClient {
         return call
     }
 
-    internal fun testContinuation(request: JSONObject, body: String): JSONObject {
-        val call = validatedTestCall(body)
-        val callId = call.getString("call_id")
-        return JSONObject(request.toString()).put("tool_choice", "none").apply {
-            getJSONArray("input").put(call)
-                .put(JSONObject().put("type", "function_call_output").put("call_id", callId).put("output", "{\"ok\":true}"))
+    internal fun testContinuation(config: AiConfig, request: JSONObject, body: String): JSONObject {
+        val callId = validatedTestCall(body).getString("call_id")
+        val replay = ResponsesCompatibility(config).replay(JSONObject(body).getJSONArray("output"))
+        return JSONObject(request.toString()).apply {
+            val input = getJSONArray("input")
+            for (i in 0 until replay.length()) input.put(replay.get(i))
+            input.put(JSONObject().put("type", "function_call_output").put("call_id", callId).put("output", "{\"ok\":true}"))
         }
     }
 
-    suspend fun testConnection(config: AiConfig) {
+    suspend fun testConnection(config: AiConfig,
+        send: suspend (JSONObject, Boolean) -> String = { body, stream ->
+            if (stream) requestToolStream(config,AiProfile.GENERAL,body) { _,_ -> }
+            else request(config,AiProfile.GENERAL,body)
+        }) {
         val probe = testRequest(config)
-        val response = request(config, AiProfile.GENERAL, probe)
-        if (config.provider != AiProvider.CUSTOM) {
-            validatedTestCall(response)
-            return
+        val next = testContinuation(config,probe,send(probe,false))
+        val previous = next.getJSONArray("input").let { it.getJSONObject(it.length()-1).getString("call_id") }
+        check(validatedTestCall(send(next,true)).getString("call_id") != previous) {
+            "工具结果回传后重复使用了调用标识"
         }
-        var sawText = false
-        val completed = requestStreaming(config, AiProfile.GENERAL, testContinuation(probe, response), onReasoning = null) {
-            if (it.isNotBlank()) sawText = true
-        }
-        check(sawText) { "服务未返回流式文本" }
-        ResponsesOutput.outputText(completed)
     }
 
     internal fun serializeRequest(request: JSONObject, streaming: Boolean, window: Int): String {
@@ -103,24 +91,17 @@ object ResponsesClient {
         config: AiConfig, profile: AiProfile, request: JSONObject, onToolDelta: (String, String) -> Unit,
     ): String = coroutineScope { exchange(config, profile, request, onToolDelta = onToolDelta) }
 
-    private suspend fun requestStreaming(
-        config: AiConfig, profile: AiProfile, request: JSONObject,
-        onReasoning: ((JSONObject) -> Unit)?, window: Int = ContextTokens.CONTEXT_WINDOW, onText: (String) -> Unit,
-    ): String = coroutineScope { exchange(config, profile, request, onText, onReasoning, window) }
-
     private suspend fun CoroutineScope.exchange(
-        config: AiConfig, profile: AiProfile, request: JSONObject, onText: ((String) -> Unit)? = null,
-        onReasoning: ((JSONObject) -> Unit)? = null, window: Int = ContextTokens.CONTEXT_WINDOW,
+        config: AiConfig, profile: AiProfile, request: JSONObject,
         onToolDelta: ((String, String) -> Unit)? = null,
     ): String = suspendCancellableCoroutine { continuation ->
-        val streaming = onText != null || onToolDelta != null
+        val streaming = onToolDelta != null
         val background = continuation.context[BackgroundNetwork]
         if (background != null && background.connectivity.activeNetwork == null) {
             throw java.net.UnknownHostException("设备离线")
         }
         config.validate(profile)
         val endpoint = config.endpoint(profile)
-        val started = android.os.SystemClock.elapsedRealtimeNanos()
         val connection = URL(endpoint).openConnection() as HttpURLConnection
         continuation.invokeOnCancellation {
             Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable { connection.disconnect() })
@@ -137,7 +118,7 @@ object ResponsesClient {
                 connection.setRequestProperty("Authorization", "Bearer ${bearerToken(config.apiKey)}")
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.setRequestProperty("Accept", if (!streaming) "application/json" else "text/event-stream")
-                val bytes = serializeRequest(request, streaming = streaming, window = window).toByteArray(Charsets.UTF_8)
+                val bytes = serializeRequest(request, streaming = streaming, window = ContextTokens.CONTEXT_WINDOW).toByteArray(Charsets.UTF_8)
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
                 continuation.context.ensureActive()
@@ -167,9 +148,8 @@ object ResponsesClient {
                     if (streaming) {
                         val sse = connection.contentType?.substringBefore(';')?.trim()
                             .equals("text/event-stream", ignoreCase = true)
-                        if (sse) return@use ResponsesStream.read(input, { continuation.context.ensureActive() }, onText ?: {},
-                            onFailedResponse = { response = it }, onReasoning = onReasoning, onToolDelta = onToolDelta)
-                        check(onToolDelta != null) { "服务未返回流式响应" }
+                        if (sse) return@use ResponsesStream.read(input, { continuation.context.ensureActive() }, {},
+                            onFailedResponse = { response = it }, onToolDelta = onToolDelta)
                     }
                     val output = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(8192)
@@ -187,15 +167,11 @@ object ResponsesClient {
                 response = runCatching { JSONObject(result) }.getOrNull()
                 val failureCode = response?.optJSONObject("error")?.optString("code")
                 if (failureCode == "context_length_exceeded") throw AiHttpException(400, "模型上下文超出限制", failureCode)
-                successfulRequest.value = endpoint to android.os.SystemClock.elapsedRealtimeNanos()
                 ResponseUsage.record(request, response)
                 continuation.resumeWith(Result.success(result))
             } catch (error: Throwable) {
                 if (error !is RequestContextLimitException) ResponseUsage.record(request, response, error)
-                val failure = if (error is java.io.IOException && continuation.context[BackgroundNetwork] != null) {
-                    AiTransportException(error, endpoint, started)
-                } else error
-                continuation.resumeWith(Result.failure(failure))
+                continuation.resumeWith(Result.failure(error))
             } finally { connection.disconnect() }
         }
     }

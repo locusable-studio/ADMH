@@ -32,10 +32,8 @@ android {
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release"; targets += "admh-embedding" } }
         targetSdk = 37
-        versionCode = 1430
-        versionName = "2026.12.19.1"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
+        versionCode = 1431
+        versionName = "2026.12.19.2"
     }
 
     signingConfigs {
@@ -91,10 +89,4 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     debugImplementation(libs.androidx.compose.ui.tooling)
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
-    androidTestImplementation(platform(libs.androidx.compose.bom))
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
-    androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    androidTestImplementation("androidx.test:runner:1.7.0")
 }

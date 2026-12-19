@@ -11,12 +11,12 @@ import org.json.JSONObject
 internal class TaskCheckpoint(private val context: Context) {
     private val keys = mutableSetOf<String>()
 
-    suspend fun <T : Any> run(config: AiConfig, input: JSONArray, tool: StructuredResultTool<T>,
+    suspend fun <T : Any> run(config: AiConfig, input: JSONArray, tool: StructuredResultTool<T>, binding: String = "",
         execute: suspend (StructuredResultTool<T>) -> T): T {
         val material = JSONArray().put(config.baseUrl).put(config.model).put(tool.id)
             .put(com.locusable.admh.AppLanguage.generationInstructions()).put(tool.instructions)
             .put(com.locusable.admh.application.memory.JournalSkills.instructions(tool.id))
-            .put(tool.schema).put(input).toString()
+            .put(tool.description).put(tool.schema).put(input).put(binding).toString()
         val key = MessageDigest.getInstance("SHA-256").digest(material.toByteArray())
             .joinToString("") { "%02x".format(it) }
         keys.add(key)

@@ -93,9 +93,9 @@
     <string name="j_open_entry">View linked entries</string>
     <string name="j_auto_apply">Auto-apply all changes from chat</string>
     <string name="j_auto_apply_confirm">Apply changes from chat automatically?</string>
-    <string name="j_auto_apply_warning">The assistant will apply all changes you request in chat to your journal, entities, categories, preferences and vocabulary. Deletions, merges, splits, bulk edits and undo actions will also run without further confirmation.</string>
+    <string name="j_auto_apply_warning">The assistant can apply explicit requests to change your journal, entities, categories, preferences and vocabulary without asking again. This includes deletion, merging, splitting, batch edits and undo. You may still be asked to confirm the target or scope.</string>
     <string name="j_auto_apply_enable">Enable</string>
-    <string name="j_auto_apply_info">Add, edit, delete or undo changes in chat without confirmation, including changes to preferences and vocabulary.</string>
+    <string name="j_auto_apply_info">Apply explicit requests automatically. Review changes when the target or scope is unclear.</string>
     <string name="j_confirm_changes">Apply these changes?</string>
     <string name="j_remove_entry">Delete entry</string>
     <string name="j_usage_hint">Chat and journal organization send relevant text to your provider. Audio stays on your device.</string>
@@ -193,4 +193,15 @@
     <string name="j_entity_rename">Rename “%1$s” to “%2$s”</string>
     <string name="j_entity_rename_detail">“%1$s” will remain an alias. Linked entries will stay connected.</string>
     <string name="j_entity_rename_case">Only the capitalization will change. Linked entries will stay connected.</string>
+    <string name="j_raw_short">Speech</string>
+    <string name="j_summary_until">Before %1$s</string>
+    <plurals name="j_delete_entries">
+        <item quantity="one">Delete</item>
+        <item quantity="other">Delete %1$d entries</item>
+    </plurals>
+    <plurals name="j_confirm_with_deletions">
+        <item quantity="one">Apply changes including one deletion?</item>
+        <item quantity="other">Apply changes including %1$d deletions?</item>
+    </plurals>
+    <string name="j_local_read_failed">Could not read local records. Try again.</string>
 </resources>

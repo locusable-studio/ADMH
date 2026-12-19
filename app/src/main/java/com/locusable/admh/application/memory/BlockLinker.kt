@@ -80,7 +80,7 @@ internal object BlockLinker {
 
     suspend fun run(context: Context, config: AiConfig, checkConfig: suspend () -> Unit,
         request: suspend (AiConfig,AiProfile,JSONObject) -> String = ResponsesClient::request): Boolean {
-        val batch = SessionStore.readSnapshot(context) { BlockLinks.next(it) } ?: return true
+        val batch = SessionStore.readSnapshot(context) { BlockLinks.next(it,batchSize) } ?: return true
         val checkpoint = TaskCheckpoint(context)
         val groups = batch.candidates.groupBy({ it.source },{ it.target }).entries.toList()
         val selected = mutableSetOf<BlockLink>()
@@ -89,10 +89,13 @@ internal object BlockLinker {
             processSummaryPrefix(minOf(batchSize,groups.size-start)) { count ->
                 checkConfig()
                 val candidates = groups.subList(start,start+count).associate { it.toPair() }
-                val ids = (candidates.keys + candidates.values.flatten()).toList()
+                val ids = (candidates.keys + candidates.values.flatten()).sortedWith(
+                    compareBy<String> { batch.blocks.getValue(it).at }.thenBy { it })
                 val numbers = ids.withIndex().associate { it.value to it.index }
-                val input = JSONObject().put("blocks",JSONArray(ids.mapIndexed { i,id ->
-                    entry(i,batch.blocks.getValue(id),false)
+                val columns = listOf("id","time","kind","title","body","done")
+                val input = JSONObject().put("columns",JSONArray(columns)).put("blocks",JSONArray(ids.mapIndexed { i,id ->
+                    val record = entry(i,batch.blocks.getValue(id),false)
+                    JSONArray(columns.map(record::get))
                 })).put("candidates",JSONArray(candidates.map { (source,targets) ->
                     JSONObject().put("source",numbers.getValue(source)).put("targets",JSONArray(targets.map(numbers::getValue)))
                 }))
@@ -102,7 +105,7 @@ internal object BlockLinker {
                     val id = requireNotNull(ids.getOrNull(index)) { "请输入本次 blocks 中的编号" }
                     entry(index,batch.blocks.getValue(id),true)
                 }
-                selected += checkpoint.run(config,payload,tool(ids,candidates)) { checked ->
+                selected += checkpoint.run(config,payload,tool(ids,candidates),JSONArray(ids).toString()) { checked ->
                     runTaskAgent(config,payload,checked,request=request,tools=mapOf("read_journal" to read))
                 }
                 start += count

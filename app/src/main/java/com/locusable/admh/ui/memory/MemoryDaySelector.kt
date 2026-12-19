@@ -1,12 +1,6 @@
 package com.locusable.admh.ui.memory
 
 import android.graphics.Paint
-import android.graphics.drawable.GradientDrawable
-import android.os.Looper
-import android.os.MessageQueue
-import android.view.View
-import android.view.ViewGroup
-import android.widget.PopupWindow
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -25,13 +19,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ComposeViewContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
@@ -39,8 +29,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.StrokeCap
 import com.locusable.admh.AppLanguage
 import com.locusable.admh.R
 import com.locusable.admh.appText
@@ -134,7 +129,7 @@ internal fun MemoryDaySelector(
             }
         }
         CalendarPopup(expanded, menuWidth, { expanded = false }) {
-            Column(Modifier.fillMaxWidth().testTag("journal_month").semantics { popup() }
+            Column(Modifier.fillMaxWidth().testTag("journal_month")
                 .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(formatCalendarMonth(month, locale), Modifier.weight(1f).padding(start = 8.dp)
@@ -171,69 +166,18 @@ internal fun MemoryDaySelector(
 private fun BoxScope.CalendarPopup(
     expanded: Boolean, width: Dp, onDismiss: () -> Unit, content: @Composable () -> Unit,
 ) {
-    val host = LocalView.current
-    val parent = rememberCompositionContext()
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val density = LocalDensity.current
-    val background = MaterialTheme.colorScheme.surfaceContainerLow
-    val currentContent by rememberUpdatedState(content)
-    val dismiss by rememberUpdatedState(onDismiss)
-    val anchor = remember(host) {
-        View(host.context).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-    }
-    AndroidView(factory = { anchor }, modifier = Modifier.align(Alignment.BottomStart).size(0.dp))
-    val panel = remember(host, parent, lifecycle) {
-        ComposeView(host.context).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnLifecycleDestroyed(lifecycle))
-            setContent { currentContent() }
-            clipToOutline = true
-        }
-    }
-    val window = remember(panel) {
-        PopupWindow(panel, 0, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
-            isOutsideTouchable = true
-            inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
-            setOnDismissListener { dismiss() }
-        }
-    }
-    val widthPx = with(density) { width.roundToPx() }
-    val context = remember(host, parent) { ComposeViewContext(host, parent) }
-    LaunchedEffect(window, background, density) {
-        window.elevation = with(density) { 8.dp.toPx() }
-        panel.background = GradientDrawable().apply {
-            setColor(background.toArgb())
-            cornerRadius = with(density) { 24.dp.toPx() }
-        }
-    }
-    DisposableEffect(window) {
-        val queue = Looper.myQueue()
-        val prepare = MessageQueue.IdleHandler {
-            if (host.isAttachedToWindow && !window.isShowing) {
-                panel.createComposition(context)
-                panel.measure(View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(host.height, View.MeasureSpec.AT_MOST))
-            }
-            false
-        }
-        queue.addIdleHandler(prepare)
-        onDispose {
-            queue.removeIdleHandler(prepare)
-            window.setOnDismissListener(null)
-            window.dismiss()
-            panel.setViewCompositionStrategy(ViewCompositionStrategy.Default)
-            panel.disposeComposition()
-        }
-    }
-    LaunchedEffect(window, expanded, widthPx) {
-        when {
-            !expanded -> window.dismiss()
-            window.isShowing -> window.update(widthPx, ViewGroup.LayoutParams.WRAP_CONTENT)
-            anchor.isAttachedToWindow -> {
-                if (!panel.hasComposition) panel.createComposition(context)
-                window.width = widthPx
-                window.showAsDropDown(anchor)
-            }
-            else -> dismiss()
+    val height = LocalWindowInfo.current.containerSize.height
+    var top by remember { mutableIntStateOf(0) }
+    Box(Modifier.align(Alignment.BottomStart).onGloballyPositioned { top = it.positionInWindow().y.toInt() }) {
+        if (expanded) Popup(onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
+            val available = with(density) { (height - top).coerceAtLeast(0).toDp() }
+            Surface(
+                Modifier.width(width).heightIn(max = (available - 16.dp).coerceAtLeast(144.dp)),
+                shape = RoundedCornerShape(24.dp), shadowElevation = 8.dp,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                content = content,
+            )
         }
     }
 }
@@ -274,8 +218,11 @@ private fun RowScope.CalendarDay(
                 val baseline = origin.y - (numbers.ascent() + numbers.descent()) / 2
                 drawContext.canvas.nativeCanvas.drawText(number, origin.x, baseline, numbers)
                 markers.value?.get(date)?.let {
-                    val dot = if (it == CalendarMarker.SUMMARY) colors.tertiary else colors.primary
-                    drawCircle(dot, 2.dp.toPx(), Offset(center.x, center.y + radius))
+                    val at = Offset(center.x, center.y + radius)
+                    if (it == CalendarMarker.SUMMARY) {
+                        val half = Offset(3.dp.toPx(), 0f)
+                        drawLine(colors.tertiary, at - half, at + half, 3.dp.toPx(), StrokeCap.Round)
+                    } else drawCircle(colors.primary, 2.dp.toPx(), at)
                 }
             }
     )

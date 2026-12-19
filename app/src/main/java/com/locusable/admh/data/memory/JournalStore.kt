@@ -43,7 +43,7 @@ internal data class EntryDraft(
     fun forCommit(): EntryDraft {
         val old = mergeInto ?: return this
         require(old.kind == "note" && kind == "note" && body.isNotBlank() &&
-            existingRoot == null && parentIndex == -1) { "合并 note 时 parent 填 -1，body 写新增信息" }
+            existingRoot == null && parentIndex == -1) { "merge_into 只能补充已有 note，body 写新增信息" }
         val combined = if (old.body.isBlank()) body else old.body + "\n" + body
         require(combined.length <= 4000) { "合并超过4000字，请改为子记录" }
         return copy(title = old.title, body = combined)
@@ -377,10 +377,10 @@ internal object JournalStore {
     fun sources(db: SQLiteDatabase, block: String): List<MemorySegment> =
         sourceIds(db,block).mapNotNull { MemoryStore.read(db,it) }
 
-    fun pending(db: SQLiteDatabase, cutoff: Long, limit: Int): List<MemorySegment> = db.rawQuery("""
+    fun pending(db: SQLiteDatabase, cutoff: Long, limit: Int, offset: Int = 0): List<MemorySegment> = db.rawQuery("""
         SELECT p.memory_id FROM journal_pending p JOIN ambient_memory m ON m.id=p.memory_id
-        WHERE p.started_at<=? AND m.ended_at<=? AND m.low_info=0 ORDER BY p.started_at,p.memory_id LIMIT ?""",
-        arrayOf(cutoff.toString(),cutoff.toString(),limit.toString())).use {
+        WHERE p.started_at<=? AND m.ended_at<=? AND m.low_info=0 ORDER BY p.started_at,p.memory_id LIMIT ? OFFSET ?""",
+        arrayOf(cutoff.toString(),cutoff.toString(),limit.toString(),offset.toString())).use {
         val zone = ZoneId.systemDefault()
         buildList<MemorySegment> {
             var size = 0
@@ -460,12 +460,12 @@ internal object JournalStore {
     }
 
     suspend fun saveBlock(context: Context, old: JournalBlock?, at: Long, draft: EntryDraft, parent: String?,
-        historyLabel: String? = null) = write(context) {
-        if (historyLabel == null) return@write put(this,old,at,draft,parent)
+        historyLabel: String? = null, onCommit: SQLiteDatabase.(String) -> Unit = {}) = write(context) {
+        if (historyLabel == null) return@write put(this,old,at,draft,parent).also { onCommit(it) }
         val id = old?.id ?: UUID.randomUUID().toString()
         recordDrafts(context,setOf(id),listOf(draft),historyLabel,old == null) {
             put(this,old,at,draft,parent,newId=id)
-        }
+        }.also { onCommit(it) }
     }
 
     private fun SQLiteDatabase.deleteEntry(old: JournalBlock) {
@@ -478,7 +478,8 @@ internal object JournalStore {
         execSQL("INSERT OR IGNORE INTO journal_dirty VALUES(?)", arrayOf(at))
     }
 
-    suspend fun applyChanges(context: Context, changes: List<JournalChange>, label: String = changes.joinToString { it.original.title }) = write(context) {
+    suspend fun applyChanges(context: Context, changes: List<JournalChange>, label: String = changes.joinToString { it.original.title },
+        onCommit: SQLiteDatabase.(List<String>) -> Unit = {}) = write(context) {
         require(changes.isNotEmpty() && changes.map { it.original.id }.distinct().size==changes.size)
         val affected = changes.mapTo(mutableSetOf()) { it.original.id }
         val drafts = changes.mapNotNull { (old,title,body) ->
@@ -496,7 +497,7 @@ internal object JournalStore {
                 else put(this,old,old.at,drafts.getValue(old),old.parent)
             }
             changes.filter { it.newTitle!=null }.map { it.original.id }
-        }
+        }.also { onCommit(it) }
     }
 
     suspend fun complete(context: Context, block: JournalBlock) =
@@ -645,9 +646,26 @@ internal object JournalStore {
 
     suspend fun message(context: Context, user: Boolean, text: String, links: List<String> = emptyList(),
         steps: List<String> = emptyList()) = write(context, index = false) {
-        execSQL("INSERT INTO journal_chat(user,content,links,steps,created_at) VALUES(?,?,?,?,?)",
-            arrayOf<Any>(if (user) 1 else 0,text,links.joinToString(","),
-                steps.joinToString("\n") { it.replace('\n',' ') },System.currentTimeMillis()))
+        saveMessage(this,user,text,links,steps)
+        Unit
+    }
+
+    // A committed chat action and its local receipt must survive process death together.
+    internal fun saveMessage(db: SQLiteDatabase, user: Boolean, text: String, links: List<String>,
+        steps: List<String>, replyId: Long? = null): Long {
+        check(db.inTransaction())
+        val values = android.content.ContentValues().apply {
+            put("content",text)
+            put("links",links.joinToString(","))
+            put("steps",steps.joinToString("\n") { it.replace('\n',' ') })
+        }
+        if (replyId != null) {
+            check(!user && db.update("journal_chat",values,"id=? AND user=0",arrayOf(replyId.toString())) == 1)
+            return replyId
+        }
+        values.put("user",if (user) 1 else 0)
+        values.put("created_at",System.currentTimeMillis())
+        return db.insertOrThrow("journal_chat",null,values)
     }
 
     suspend fun summary(context: Context, day: MemoryDay, snapshot: List<JournalBlock>, text: String) = write(context) {

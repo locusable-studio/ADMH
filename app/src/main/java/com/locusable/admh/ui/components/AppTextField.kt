@@ -35,7 +35,7 @@ internal fun AppTextField(
         !enabled -> MaterialTheme.colorScheme.outlineVariant
         isError -> MaterialTheme.colorScheme.error
         focused -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.outlineVariant
+        else -> MaterialTheme.colorScheme.outline
     }
     TextField(
         value = value, onValueChange = onValueChange, modifier = modifier.border(1.dp, borderColor, AppShapes.control),

@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
@@ -142,26 +143,46 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
             }
             if (showTabs) {
                 val palette = MaterialTheme.colorScheme
-                NavigationBar(containerColor = palette.surfaceContainerLow) {
-                    tabs.forEachIndexed { index, (title, icon) ->
-                        NavigationBarItem(
-                            selected = root == index,
-                            onClick = {
-                                focus.clearFocus()
-                                if (index == root) {
-                                    if (route == "chat") chatReselected++
-                                    else listReselected.tryEmit(Unit)
-                                }
-                                root = index
-                            },
-                            icon = { Icon(painterResource(icon), null, Modifier.size(22.dp)) },
-                            label = { Text(appText(title), fontSize = 12.sp, lineHeight = 18.sp) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = palette.primary,
-                                selectedTextColor = palette.primary,
-                                indicatorColor = palette.primaryContainer,
-                            ),
-                        )
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val width = with(LocalDensity.current) { (maxWidth / tabs.size - 16.dp).roundToPx() }
+                    val style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, lineHeight = 18.sp)
+                    val measurer = rememberTextMeasurer()
+                    val compactRaw = measurer.measure(appText(R.string.j_raw),style,softWrap=false).size.width > width
+                    val labels = tabs.map { (title, _) ->
+                        appText(if (compactRaw && title == R.string.j_raw) R.string.j_raw_short else title)
+                    }
+                    val navStyle = (24 downTo 18).firstNotNullOfOrNull { halfSp ->
+                        style.copy(fontSize = (halfSp / 2f).sp).takeIf { candidate ->
+                            labels.all { measurer.measure(it,candidate,softWrap=false).size.width < width }
+                        }
+                    } ?: style.copy(fontSize = 9.sp)
+                    NavigationBar(containerColor = palette.surfaceContainerLow) {
+                        tabs.forEachIndexed { index, (title, icon) ->
+                            NavigationBarItem(
+                                selected = root == index,
+                                onClick = {
+                                    focus.clearFocus()
+                                    if (index == root) {
+                                        if (route == "chat") chatReselected++
+                                        else listReselected.tryEmit(Unit)
+                                    }
+                                    root = index
+                                },
+                                icon = { Icon(painterResource(icon), null, Modifier.size(22.dp)) },
+                                label = {
+                                    val compact = title == R.string.j_raw && compactRaw
+                                    Text(labels[index],
+                                        modifier = Modifier.fillMaxWidth().then(if (compact)
+                                            Modifier.semantics { contentDescription = appText(title) } else Modifier),
+                                        style = navStyle, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = palette.primary,
+                                    selectedTextColor = palette.primary,
+                                    indicatorColor = palette.primaryContainer,
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -221,6 +242,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
             rememberLazyListState(cacheWindow = window)
         } else rememberLazyListState()
     }
+    var followHead by remember(state) { mutableStateOf(false) }
     var collapsed by rememberSaveable(route, day.date.toString()) { mutableStateOf(arrayListOf<String>()) }
     val revision by JournalStore.changes.collectAsState()
     val rawRevision = if (type == "journal") null else MemoryStore.changes.collectAsState().value
@@ -310,7 +332,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     if (index == 0 && offset == 0) {
                         if (previous.raw.firstOrNull()?.id != ready.raw.firstOrNull()?.id ||
                             previous.blocks != ready.blocks || previous.summary != ready.summary) {
-                            state.requestScrollToItem(0)
+                            followHead = true
                         }
                     } else if (type == "raw") {
                         val anchor = previous.raw.getOrNull(index)
@@ -321,7 +343,8 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                                 rawLimit += 80
                                 return@LaunchedEffect
                             }
-                            if (next >= 0) state.requestScrollToItem(next, offset)
+                            // While mounted, LazyColumn already keeps the visible key when new transcripts arrive.
+                            if (snapshot == null && next >= 0) state.requestScrollToItem(next, offset)
                         }
                     } else if (snapshot == null) {
                         // On tab re-entry LazyListState restores an index, not the previously visible key.
@@ -341,6 +364,10 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = R.string.j_failed }
         finally { loading = false }
+    }
+    if (followHead) LaunchedEffect(state) {
+        followHead = false
+        state.scrollToItem(0)
     }
     val data = snapshot
     val page = data?.pages?.find { it.id==id }
@@ -515,7 +542,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                         }
                     }
                     "summary" -> item {
-                        JournalMeta(formatSummaryDate(day.date), Modifier.padding(bottom = 8.dp))
+                        JournalMeta(formatSummaryDate(day.date) + " · " + appText(R.string.j_summary_until, formatClock(day.summaryTime.toInstant().toEpochMilli(), day.zone)), Modifier.padding(bottom = 8.dp))
                         data.markdown?.let { SummaryMarkdown(it) }
                         if (visible.isNotEmpty()) Caption(appText(R.string.j_related))
                     }
@@ -751,7 +778,11 @@ internal fun CaptureStatusPill(cap: CaptureState, capture: (Boolean) -> Unit, co
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            else Icon(painterResource(if (cap.engaged) R.drawable.ic_pause else R.drawable.ic_mic),
+            else Icon(painterResource(when {
+                cap.phase == CapturePhase.Waiting -> R.drawable.ic_wait_for_mic
+                cap.engaged -> R.drawable.ic_pause
+                else -> R.drawable.ic_mic
+            }),
                 appText(if (cap.engaged) R.string.j_stop_record else R.string.start_recording),
                 Modifier.size(16.dp))
             if (!compact) Text(appText(label), style = MaterialTheme.typography.bodySmall, maxLines = 1,

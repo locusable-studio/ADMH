@@ -17,6 +17,9 @@ internal object AppStorage {
     }
 
     fun directory(context: Context, category: String): File = path(context, category).apply {
-        check(isDirectory || mkdirs()) { "无法访问 ADMH 数据目录，请授予所有文件访问权限" }
+        if (!isDirectory && !mkdirs()) {
+            check(!isFile) { "ADMH 数据目录与同名文件冲突" }
+            check(isDirectory) { "无法访问 ADMH 数据目录，请检查存储权限和可用空间" }
+        }
     }
 }

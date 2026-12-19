@@ -92,9 +92,9 @@
     <string name="j_open_entry">查看关联记录</string>
     <string name="j_auto_apply">自动执行对话中的所有修改</string>
     <string name="j_auto_apply_confirm">自动执行对话中的修改？</string>
-    <string name="j_auto_apply_warning">助手会直接执行你在对话中要求的所有更改，涉及日记、实体、分类、整理偏好和词库。删除、合并、拆分、批量修改和撤销也不会再次询问。</string>
+    <string name="j_auto_apply_warning">助手会直接执行你明确要求的修改，包括日记、实体、分类、整理偏好和词库的删除、合并、拆分、批量修改及撤销。对象或范围不明确时仍需确认。</string>
     <string name="j_auto_apply_enable">确认开启</string>
-    <string name="j_auto_apply_info">开启后，在对话中新增、修改、删除或撤销都无需确认，包括整理偏好和词库。</string>
+    <string name="j_auto_apply_info">自动执行你明确要求的修改。对象或范围不明确时仍需确认。</string>
     <string name="j_confirm_changes">确认以下修改？</string>
     <string name="j_remove_entry">删除记录</string>
     <string name="j_usage_hint">问答和自动整理会向服务商发送相关文本，录音留在本机。</string>
@@ -190,4 +190,13 @@
     <string name="j_entity_rename">将「%1$s」改名为「%2$s」</string>
     <string name="j_entity_rename_detail">「%1$s」将保留为别名，原有关联不变。</string>
     <string name="j_entity_rename_case">仅调整大小写，原有关联不变。</string>
+    <string name="j_raw_short">原文</string>
+    <string name="j_summary_until">截至 %1$s</string>
+    <plurals name="j_delete_entries">
+        <item quantity="other">删除 %1$d 条日记</item>
+    </plurals>
+    <plurals name="j_confirm_with_deletions">
+        <item quantity="other">确认修改并删除 %1$d 条日记？</item>
+    </plurals>
+    <string name="j_local_read_failed">无法读取本地记录，请重试。</string>
 </resources>

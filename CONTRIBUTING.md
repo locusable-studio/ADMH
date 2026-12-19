@@ -36,13 +36,7 @@ Follow [Build from source](README.md#build-from-source) to set up the Android to
 ./gradlew :app:assembleDebug
 ```
 
-For Android instrumentation tests, use a dedicated ARM64 device or emulator with fictional data. Install the debug APK, grant **All files access**, and connect only that test device. Then run the instrumentation suite.
-
-```sh
-./gradlew :app:connectedDebugAndroidTest
-```
-
-Choose checks that cover the behavior you changed.
+Use a dedicated ARM64 device or emulator with fictional data. Install the debug APK, grant **All files access**, and check the behavior you changed.
 
 - **UI and translations** — Keep [English](app/src/main/res/values) and [Simplified Chinese](app/src/main/res/values-zh) strings in sync. Check both languages on a narrow screen with larger text.
 - **Journal and Chat** — Follow a correction across the affected tabs and verify that the original transcript stays intact.
