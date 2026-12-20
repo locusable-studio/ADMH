@@ -415,27 +415,33 @@ internal object JournalStore {
     // Keep the source pending for its daily summary. Deleting the pending row clears the retry, too.
     suspend fun deferSegment(context: Context, id: String, reason: String, now: Long = System.currentTimeMillis()) {
         SessionStore.locked(context) { db ->
-            db.execSQL("""INSERT OR REPLACE INTO journal_retry(memory_id,retry_at,reason)
-                SELECT memory_id,?,? FROM journal_pending WHERE memory_id=?""",
-                arrayOf<Any>(now + java.util.concurrent.TimeUnit.MINUTES.toMillis(15), reason, id))
+            db.inTransaction {
+                val retryAt = JournalWork.fail(this,"source/$id",now)
+                execSQL("""INSERT OR REPLACE INTO journal_retry(memory_id,retry_at,reason)
+                    SELECT memory_id,?,? FROM journal_pending WHERE memory_id=?""",
+                    arrayOf<Any>(retryAt, reason, id))
+            }
         }
     }
 
     fun pending(db: SQLiteDatabase, cutoff: Long, limit: Int, now: Long = System.currentTimeMillis()): List<MemorySegment> = db.rawQuery("""
-        SELECT p.memory_id FROM journal_pending p JOIN ambient_memory m ON m.id=p.memory_id
+        SELECT p.memory_id,r.retry_at,m.ended_at FROM journal_pending p JOIN ambient_memory m ON m.id=p.memory_id
         LEFT JOIN journal_retry r ON r.memory_id=p.memory_id
-        WHERE p.started_at<=? AND m.ended_at<=? AND m.low_info=0 AND (r.retry_at IS NULL OR r.retry_at<=?)
-        ORDER BY p.started_at,p.memory_id LIMIT ?""",
-        arrayOf(cutoff.toString(),cutoff.toString(),now.toString(),limit.toString())).use {
+        WHERE p.started_at<=? ORDER BY p.started_at,p.memory_id LIMIT ?""",
+        arrayOf(cutoff.toString(),limit.toString())).use {
         val zone = ZoneId.systemDefault()
         buildList<MemorySegment> {
             var size = 0
             while (it.moveToNext()) {
-                val row = MemoryStore.read(db,it.getString(0)) ?: continue
+                // A blocked row ends the ready prefix. Never filter it out before ordering.
+                val retry = !it.isNull(1)
+                if (it.getLong(2) > cutoff || (retry && (isNotEmpty() || it.getLong(1) > now))) break
+                val row = MemoryStore.read(db,it.getString(0)) ?: break
                 if (isNotEmpty() && (size + row.text.length > 12000 ||
                     Instant.ofEpochMilli(first().startedAt).atZone(zone).toLocalDate() !=
                     Instant.ofEpochMilli(row.startedAt).atZone(zone).toLocalDate())) break
                 add(row)
+                if (retry) break
                 size += row.text.length
             }
         }
@@ -621,9 +627,22 @@ internal object JournalStore {
             arrayOf(id,id)).use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0)) } }
     }
 
+    internal fun SQLiteDatabase.inheritPages(parent: String) {
+        execSQL("""INSERT OR IGNORE INTO block_page(block_id,page_id,origin)
+                SELECT ?,l.page_id,'agent' FROM block b JOIN block_page l ON l.block_id=b.id
+                WHERE b.parent_id=? GROUP BY l.page_id HAVING max(l.origin='excluded')=0""",arrayOf(parent,parent))
+    }
+
     suspend fun commit(context: Context, rows: List<MemorySegment>, drafts: List<EntryDraft>,
         pageDescriptions: Map<String, String> = emptyMap(), expected: EntityCatalog? = null,
-        categories: List<JournalCategory>? = null) = write(context) {
+        categories: List<JournalCategory>? = null, skipped: Set<String> = emptySet(),
+        review: Boolean? = null) = write(context) {
+        // A late insertion while the model was running invalidates this prefix.
+        val head = rawQuery("SELECT memory_id FROM journal_pending ORDER BY started_at,memory_id LIMIT ?",
+            arrayOf(rows.size.toString())).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+        check(head == rows.map { it.id }) { "Journal input changed" }
+        JournalWork.success(this,JournalWork.ORGANIZE)
+        for (id in skipped) execSQL("INSERT OR IGNORE INTO journal_skipped VALUES(?)", arrayOf(id))
         if (categories != null) check(JournalCategories.list(this) == categories)
         val sources = rows.associateBy { it.id }
         for (row in rows) {
@@ -632,11 +651,16 @@ internal object JournalStore {
                 current.speaker.id == row.speaker.id && current.speakerIsSelf == row.speakerIsSelf)
             check(delete("journal_pending","memory_id=?",arrayOf(row.id)) == 1)
         }
+        // A delayed transcript can arrive after a daily summary was saved. Only
+        // invalidate a current summary whose actual input window changed. Archived
+        // snapshots still require the user's explicit regeneration request.
+        val zone = ZoneId.systemDefault()
+        drafts.flatMap { it.sources }.minOfOrNull { sources.getValue(it).startedAt }
+            ?.let { invalidateCurrentSummary(it) }
         val continued = drafts.mapNotNull { it.existingRoot }.distinctBy { it.id }
         val prior = drafts.flatMap { it.priorTopics }
         if (prior.isNotEmpty() || continued.isNotEmpty()) {
             val start = rows.minOf { it.startedAt }
-            val zone = ZoneId.systemDefault()
             val day = MemoryDay(Instant.ofEpochMilli(start).atZone(zone).toLocalDate(),zone)
             val grouped = childTitles(this,day.start,start + 1)
             check(continued.all { it.id in grouped } && prior.none { it.id in grouped })
@@ -672,10 +696,9 @@ internal object JournalStore {
             for (old in drafts[index].priorTopics) {
                 execSQL("UPDATE block SET parent_id=?,revision=revision+1 WHERE id=?",arrayOf(parent,old.id))
             }
-            execSQL("""INSERT OR IGNORE INTO block_page(block_id,page_id,origin)
-                SELECT ?,l.page_id,'agent' FROM block b JOIN block_page l ON l.block_id=b.id
-                WHERE b.parent_id=? GROUP BY l.page_id HAVING max(l.origin='excluded')=0""",arrayOf(parent,parent))
+            inheritPages(parent)
         }
+        recordReviewEvidence(ids,drafts,sources,review)
         for ((name, description) in pageDescriptions) {
             val text = description.trim()
             if (text.isNotEmpty()) {
@@ -731,11 +754,15 @@ internal object JournalStore {
 
     suspend fun summary(context: Context, day: MemoryDay, snapshot: List<JournalBlock>, text: String) = write(context) {
         val boundary = day.summaryTime.toInstant().toEpochMilli()
-        if (rawQuery("SELECT 1 FROM journal_pending WHERE started_at>=? AND started_at<? LIMIT 1",
-                arrayOf(day.start.toString(),boundary.toString())).use { it.moveToFirst() }) return@write false
+        if (rawQuery("SELECT 1 FROM journal_pending WHERE started_at<? LIMIT 1",
+                arrayOf(boundary.toString())).use { it.moveToFirst() }) return@write false
+        if (rawQuery("SELECT 1 FROM journal_dirty WHERE occurred_at<? LIMIT 1",
+                arrayOf(day.start.toString())).use { it.moveToFirst() }) return@write false
         val current = blocks(this,day.start,boundary,limit=Int.MAX_VALUE,ascending=true)
         val revisions = current.associate { it.id to it.revision }
         if (current.size != snapshot.size || snapshot.any { revisions[it.id] != it.revision }) return@write false
+        JournalWork.success(this,"day/${day.start}")
+        JournalWork.success(this,JournalWork.SUMMARY)
         execSQL("INSERT OR REPLACE INTO journal_summary VALUES(?,?,?)",arrayOf<Any>(day.start,day.end,text))
         execSQL("DELETE FROM journal_dirty WHERE occurred_at>=? AND occurred_at<?",arrayOf(day.start,day.end))
         true

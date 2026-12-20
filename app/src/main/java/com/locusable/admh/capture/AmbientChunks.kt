@@ -40,19 +40,18 @@ internal suspend fun drainAmbientChunks(
     onFailure: (String, Exception) -> Unit = { _, _ -> },
     through: String? = null,
 ): Boolean {
-    var done = true
     for (id in ids) {
         if (through != null && id > through) break // Pending IDs are in chronological order.
         try {
-            if (!process(id)) done = false
+            if (!process(id)) return false
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            done = false
             onFailure(id, error)
+            return false
         }
     }
-    return done
+    return true
 }
 
 internal fun shouldRetryAmbientTranscription(attempt: Int, previouslyCapped: Boolean): Boolean =

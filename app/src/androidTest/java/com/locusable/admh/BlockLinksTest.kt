@@ -195,9 +195,14 @@ class BlockLinksTest {
         }
         assertEquals(RecordingDatabase.VERSION,db.version)
         assertEquals(3,BlockLinks.next(db)!!.pending.size)
+        val earlier = BlockLinks.next(db,limit=2)!!
+        assertEquals(listOf("b0","b1"),earlier.pending)
+        assertTrue(earlier.candidates.isEmpty())
+        assertTrue(BlockLinks.commit(context,earlier,emptySet()))
         val newest = BlockLinks.next(db,limit=1)!!
-        BlockLinks.commit(context,newest,setOf(BlockLink("b2","b1")))
-        assertFalse(BlockLinker.run(context,config,{}) { _,_,_ -> error("repeated historical pair") })
+        assertEquals(listOf("b2"),newest.pending)
+        assertTrue(BlockLinks.commit(context,newest,setOf(BlockLink("b2","b1"))))
+        assertTrue(BlockLinker.run(context,config,{}) { _,_,_ -> error("repeated historical pair") })
         assertEquals(setOf("b0"),outgoing("b1"))
         assertEquals(setOf("b1"),outgoing("b2"))
         JournalStore.applyChanges(context,listOf(JournalChange(block("b1"),"去超市")))

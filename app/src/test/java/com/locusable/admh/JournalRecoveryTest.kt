@@ -170,19 +170,20 @@ class JournalRecoveryTest {
             VALUES(?,'session',?,?,'First day still pending')""", arrayOf<Any>(id, time, time + 1000))
     }
 
-    @Test fun aDeferredSegmentSurvivesReopeningAndDoesNotHideNewWork() = runBlocking {
+    @Test fun aDeferredHeadSurvivesReopeningAndStaysFirst() = runBlocking {
         insertPending("a", at)
         insertPending("b", at + 2000)
         JournalStore.deferSegment(context, "a", "context_length_exceeded", at)
         RecordingDatabase.get(context).close()
         fun ids(now: Long) = JournalStore.pending(db, Long.MAX_VALUE, 10, now).map { it.id }
-        assertEquals(listOf("b"), ids(at + 90000))
-        assertEquals(listOf("a", "b"), ids(at + 900000))
+        assertTrue(ids(at + 90000).isEmpty())
+        assertEquals(listOf("a"), ids(at + 900000))
         db.delete("journal_pending", "memory_id=?", arrayOf("a"))
+        assertEquals(listOf("b"), ids(at + 900000))
         assertEquals(0L, db.compileStatement("SELECT count(*) FROM journal_retry").simpleQueryForLong())
     }
 
-    @Test fun organizerDefersOnlyTheFailedPrefixAndCommitsTheNextSegment() = runBlocking {
+    @Test fun organizerResumesAtTheSamePassageBeforeAdvancing() = runBlocking {
         insertPending("a", at)
         insertPending("b", at + 2000)
         val config = AiConfig(model = "replay-only")
@@ -192,15 +193,21 @@ class JournalRecoveryTest {
             throw RequestContextLimitException()
         })
         assertEquals(2, requests)
-        assertEquals(listOf("b"), JournalStore.pending(db, Long.MAX_VALUE, 10).map { it.id })
-        assertFalse(JournalAgent.organize(context, Long.MAX_VALUE, config, {}) { _, _, _ ->
+        assertTrue(JournalStore.pending(db,Long.MAX_VALUE,10).isEmpty())
+        assertTrue(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,_ -> error("Cannot overtake") })
+        db.execSQL("UPDATE journal_retry SET retry_at=0")
+        assertFalse(JournalAgent.organize(context, Long.MAX_VALUE, config, {}) { _, _, body ->
             val args = JSONObject().put("events", JSONArray()).put("page_descriptions", JSONArray())
+                .put("skip_reason","重复内容，无新增事实")
+                .put("skipped_sources", JSONArray().put(body.getJSONArray("input").let {
+                    JSONObject(it.getJSONObject(it.length()-1).getString("content")).getJSONArray("segments").getJSONObject(0).getString("id")
+                }))
             val call = JSONObject().put("type", "function_call").put("name", "organize_journal")
                 .put("call_id", "skip").put("arguments", args.toString())
             JSONObject().put("status", "completed").put("output", JSONArray().put(call)).toString()
         })
-        assertTrue(JournalStore.pending(db, Long.MAX_VALUE, 10).isEmpty())
-        assertEquals("a", db.compileStatement("SELECT group_concat(memory_id) FROM journal_pending").simpleQueryForString())
+        assertEquals("b",JournalStore.pending(db,Long.MAX_VALUE,10).single().id)
+        assertEquals("b", db.compileStatement("SELECT group_concat(memory_id) FROM journal_pending").simpleQueryForString())
         assertEquals(2L, db.compileStatement("SELECT count(*) FROM ambient_memory").simpleQueryForLong())
     }
 
@@ -211,7 +218,7 @@ class JournalRecoveryTest {
             var deferred: Exception? = null
             processSummaryPrefix(4, onSingleLimit = { deferred = it }) { sizes.add(it); throw error }
             assertSame(error, deferred)
-            assertEquals(listOf(4, 2, 1), sizes)
+            assertEquals(if (error is AgentRequestLimitException) listOf(4,1) else listOf(4,2,1), sizes)
         }
         val network = IOException("offline")
         val failure = runCatching {
@@ -220,22 +227,31 @@ class JournalRecoveryTest {
         assertSame(network, failure.exceptionOrNull())
     }
 
-    @Test fun nextDayIsSummarizedWhileAnEarlierDayIsBlockedAndResumedOnlyOnce() = runBlocking {
-        repeat(2) { JournalStore.saveBlock(context, null, at + it * 86400000L, EntryDraft("day $it"), null) }
-        insertPending("a", at)
+    @Test fun summariesWaitForEarlierUnfinishedDays() = runBlocking {
+        repeat(2) { JournalStore.saveBlock(context,null,at + it * 86400000L,EntryDraft("day $it"),null) }
+        insertPending("a",at)
         val titles = mutableListOf<String>()
-        var cursor = Long.MIN_VALUE
-        suspend fun run(from: Long = Long.MIN_VALUE) = JournalAgent.finishDueDays(
-            context, {}, day.plusDays(2), from, resumeAt = { cursor = it }
-        ) { _, blocks -> blocks.single().title.also(titles::add) }
+        suspend fun run() = JournalAgent.finishDueDays(context,{},day.plusDays(2)) { _,blocks ->
+            blocks.single().title.also(titles::add)
+        }
         assertTrue(run())
-        assertEquals(listOf("day 1"), titles)
-        assertEquals(MemoryDay(day.toLocalDate(), day.zone).end, cursor)
-        db.delete("journal_pending", "memory_id=?", arrayOf("a"))
-        assertTrue(run(cursor))
+        assertTrue(titles.isEmpty())
+        db.delete("journal_pending","memory_id=?",arrayOf("a"))
         assertTrue(run())
         assertTrue(run())
-        assertEquals(listOf("day 1", "day 0"), titles)
+        assertEquals(listOf("day 0","day 1"),titles)
+    }
+
+    @Test fun audioProcessingStopsAtFirstUnfinishedChunk() = runBlocking {
+        for (throws in listOf(false,true)) {
+            val seen = mutableListOf<String>()
+            assertFalse(com.locusable.admh.capture.drainAmbientChunks(listOf("a","b","c"),process = {
+                seen.add(it)
+                if (it=="b" && throws) throw IOException("busy")
+                it!="b"
+            }))
+            assertEquals(listOf("a","b"),seen)
+        }
     }
 
     @Test fun titleUniquenessIsIndependentOfSearchPagination() = runBlocking {

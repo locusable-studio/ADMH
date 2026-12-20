@@ -170,7 +170,7 @@ class JournalTest {
         assertTrue(tool.description.isNotBlank())
     }
 
-    @Test fun aDayOverTheContextLimitDoesNotBlockTheNextDayOrLoseItsRetry() = runBlocking {
+    @Test fun anUnfinishedSummaryRetainsItsPlace() = runBlocking {
         val now = java.time.ZonedDateTime.parse("2026-12-16T23:31:00+08:00[Asia/Shanghai]")
         val day = com.locusable.admh.domain.memory.MemoryDay(now.toLocalDate(), now.zone)
         val earlier = day.copy(date = day.date.minusDays(1))
@@ -179,20 +179,16 @@ class JournalTest {
         JournalStore.saveBlock(context, null, earlier.start + 1000, EntryDraft("Long"), null)
         JournalStore.saveBlock(context, null, day.start + 1000, EntryDraft("Today"), null)
         val seen = mutableListOf<String>()
-        var resume = Long.MIN_VALUE
-        assertTrue(JournalAgent.finishDueDays(context, {}, now, resumeAt = { resume = it }) { _, rows ->
-            val title = rows.single().title
-            seen.add(title)
-            if (title == "Invalid") throw com.locusable.admh.agent.AgentRequestLimitException(6)
-            if (title == "Long") throw com.locusable.admh.ai.RequestContextLimitException()
-            title
+        assertTrue(JournalAgent.finishDueDays(context,{},now) { _,rows ->
+            seen.add(rows.single().title)
+            throw com.locusable.admh.agent.AgentRequestLimitException(6)
         })
-        assertEquals(listOf("Invalid", "Long", "Today"), seen)
-        assertEquals(day.start, resume)
-        assertTrue(JournalAgent.finishDueDays(context, {}, now, resume) { _, _ -> error("Skipped day") })
+        assertEquals(listOf("Invalid"),seen)
+        assertTrue(JournalAgent.finishDueDays(context,{},now) { _,_ -> error("Still cooling down") })
+        RecordingDatabase.get(context).writableDatabase.execSQL("UPDATE journal_backoff SET retry_at=0")
         seen.clear()
-        assertTrue(JournalAgent.finishDueDays(context, {}, now) { _, rows -> rows.single().title.also { seen.add(it) } })
-        assertEquals(listOf("Invalid", "Long"), seen)
+        assertTrue(JournalAgent.finishDueDays(context,{},now) { _,rows -> rows.single().title.also { seen.add(it) } })
+        assertEquals(listOf("Invalid","Long","Today"),seen)
         assertTrue(JournalAgent.finishDay(context, {}, now) { _, _ -> error("Duplicate summary") })
     }
 
@@ -519,17 +515,18 @@ class JournalTest {
         assertEquals("completed", JSONObject(result).getString("status"))
     }
 
-    @Test fun extractionGetsShortRepliesAsContextOnly() = runBlocking {
+    @Test fun extractionCanCiteShortRepliesInTheSameSession() = runBlocking {
         val rows = listOf(MemorySegment("plan","s",1000,1500,"明天下午三点发布可以吗"),
             MemorySegment("response","s",2000,2200,"可以"), MemorySegment("other","t",2100,2300,"好"))
         MemoryStore.saveSegments(context, rows)
         JournalAgent.organize(context,3000,com.locusable.admh.ai.AiConfig(model="test"),{}) { _,_,request ->
             val batch = request.payload("segments")
-            assertEquals(1,batch.getJSONArray("segments").length())
-            val replies = batch.getJSONArray("context_replies")
-            assertEquals(1,replies.length())
-            assertEquals("可以",replies.getJSONObject(0).getString("text"))
-            resultResponse("organize_journal",JSONObject("""{"events":[],"page_descriptions":[]}"""))
+            val parts = batch.getJSONArray("segments")
+            assertEquals(2,parts.length())
+            assertEquals("可以",parts.getJSONObject(1).getString("text"))
+            resultResponse("organize_journal",JSONObject("""{"events":[],"page_descriptions":[]}""")
+                .put("skipped_sources",JSONArray(List(2) { parts.getJSONObject(it).getString("id") }))
+                .put("skip_reason","No additional information"))
         }
         Unit
     }
@@ -591,8 +588,10 @@ class JournalTest {
         val db = RecordingDatabase.get(context).readableDatabase
         val row = MemorySegment("small-talk", "session", 1000L, 1100L, "嗯，好的")
         MemoryStore.save(context, row)
-        JournalAgent.organize(context, 2000, config, {}) { _, _, _ ->
+        JournalAgent.organize(context, 2000, config, {}) { _, _, request ->
+            val id = request.payload("segments").getJSONArray("segments").getJSONObject(0).getString("id")
             resultResponse("organize_journal", JSONObject().put("events", JSONArray())
+                .put("skipped_sources",JSONArray().put(id)).put("skip_reason","Only an acknowledgement")
                 .put("page_descriptions", JSONArray()))
         }
         assertEquals(row.text, MemoryStore.read(db, row.id)?.text)

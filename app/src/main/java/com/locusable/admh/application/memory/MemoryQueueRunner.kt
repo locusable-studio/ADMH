@@ -17,6 +17,8 @@ internal fun Exception.canReduceMemoryBatch() =
 internal suspend fun processSummaryPrefix(
     count: Int,
     onSingleLimit: suspend (Exception) -> Unit = { throw it },
+    onReduce: suspend (Int) -> Unit = {},
+    onInvalid: suspend (Int) -> Unit = {},
     process: suspend (Int) -> Unit,
 ) {
     require(count > 0)
@@ -28,7 +30,15 @@ internal suspend fun processSummaryPrefix(
         } catch (error: Exception) {
             if (!error.canReduceMemoryBatch()) throw error
             if (size == 1) return onSingleLimit(error)
-            size /= 2
+            if (error.isMemorySizeLimit()) {
+                size /= 2
+                onReduce(size)
+            } else {
+                // A protocol failure does not establish a capacity limit. Isolate the
+                // head once instead of replaying every intermediate prefix.
+                onInvalid(size)
+                size = 1
+            }
         }
     }
 }

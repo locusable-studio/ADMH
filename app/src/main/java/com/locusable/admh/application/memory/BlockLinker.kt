@@ -11,6 +11,8 @@ import com.locusable.admh.application.agent.StructuredResultTool
 import com.locusable.admh.application.agent.TaskCheckpoint
 import com.locusable.admh.application.agent.runTaskAgent
 import com.locusable.admh.data.memory.BlockLink
+import com.locusable.admh.data.memory.JournalWork
+import com.locusable.admh.data.inTransaction
 import com.locusable.admh.data.memory.BlockLinks
 import com.locusable.admh.data.memory.JournalBlock
 import com.locusable.admh.data.memory.MAX_AUTO_LINKS
@@ -85,8 +87,18 @@ internal object BlockLinker {
         val groups = batch.candidates.groupBy({ it.source },{ it.target }).entries.toList()
         val selected = mutableSetOf<BlockLink>()
         var start = 0
+        var limit = batchSize
         while (start < groups.size) {
-            processSummaryPrefix(minOf(batchSize,groups.size-start)) { count ->
+            var blocked = false
+            processSummaryPrefix(minOf(limit,groups.size-start), onSingleLimit = {
+                checkConfig()
+                SessionStore.locked(context) { db -> db.inTransaction {
+                    val now = System.currentTimeMillis()
+                    for (id in batch.pending) JournalWork.fail(this,"link/$id",now)
+                    JournalWork.fail(this,JournalWork.LINKS,now,queue=true)
+                } }
+                blocked = true
+            }, onReduce = { limit = it }, onInvalid = { limit = it / 2 }) { count ->
                 checkConfig()
                 val candidates = groups.subList(start,start+count).associate { it.toPair() }
                 val ids = (candidates.keys + candidates.values.flatten()).sortedWith(
@@ -106,13 +118,14 @@ internal object BlockLinker {
                     entry(index,batch.blocks.getValue(id),true)
                 }
                 selected += checkpoint.run(config,payload,tool(ids,candidates),JSONArray(ids).toString()) { checked ->
-                    runTaskAgent(config,payload,checked,request=request,tools=mapOf("read_journal" to read))
+                    runTaskAgent(config,payload,checked,request=request,tools=mapOf("read_journal" to read),background=true)
                 }
                 start += count
             }
+            if (blocked) return false
         }
         checkConfig()
-        BlockLinks.commit(context,batch,selected)
+        if (!BlockLinks.commit(context,batch,selected)) return true
         checkpoint.clear()
         return false
     }

@@ -45,8 +45,9 @@ class JournalWidgetLayoutTest {
                         assertEquals(size.name, (indent * density).roundToInt(), margins.sumOf { it.getLeadingMargin(first) })
                     }
                     assertTrue(size.name, title.textSize < parentSize)
-                    assertEquals(size.name, context.getColor(R.color.widget_secondary), title.currentTextColor)
-                    assertEquals(size.name, title.currentTextColor, time.currentTextColor)
+                    val themed = android.os.Build.VERSION.SDK_INT >= 31
+                    assertEquals(size.name, context.getColor(if (themed) R.color.widget_secondary else R.color.widget_foreground), title.currentTextColor)
+                    assertEquals(size.name, context.getColor(if (themed) R.color.widget_secondary else R.color.widget_accent), time.currentTextColor)
                     assertTrue(size.name, title.layout.getEllipsisStart(0) > 0 || title.lineCount > 1)
                     if (size.inlineTime) {
                         assertEquals(size.name, title.top + title.baseline, time.top + time.baseline)

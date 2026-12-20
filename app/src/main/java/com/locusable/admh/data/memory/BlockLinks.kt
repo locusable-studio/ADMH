@@ -90,17 +90,26 @@ internal object BlockLinks {
         }
     }
 
-    fun next(db: SQLiteDatabase, limit: Int = 10): BlockLinkBatch? {
-        val historical = hashSetOf<String>()
-        val pending = db.rawQuery("SELECT block_id,historical FROM block_link_pending ORDER BY rowid DESC",null).use { c ->
+    private fun readyPrefix(db: SQLiteDatabase, limit: Int, historical: MutableSet<String>): List<String> {
+        val now = System.currentTimeMillis()
+        if (!JournalWork.ready(db,JournalWork.LINKS,now) || !JournalWork.ready(db,JournalWork.PROVIDER,now)) return emptyList()
+        return db.rawQuery("""SELECT p.block_id,p.historical,r.retry_at FROM block_link_pending p
+            JOIN block b ON b.id=p.block_id LEFT JOIN journal_backoff r ON r.job='link/' || p.block_id
+            ORDER BY b.occurred_at,p.block_id LIMIT ?""",arrayOf(limit.toString())).use { c ->
             buildList {
-                while (size < limit && c.moveToNext()) {
+                while (c.moveToNext()) {
+                    if (!c.isNull(2) && c.getLong(2)>now) break
                     val id = c.getString(0)
                     add(id)
                     if (c.getInt(1) == 1) historical.add(id)
                 }
             }
         }
+    }
+
+    fun next(db: SQLiteDatabase, limit: Int = 10): BlockLinkBatch? {
+        val historical = hashSetOf<String>()
+        val pending = readyPrefix(db,limit,historical)
         if (pending.isEmpty()) return null
         val touched = existing(db,pending,true,historical)
         val fixed = existing(db,pending,false)
@@ -153,14 +162,17 @@ internal object BlockLinks {
         return BlockLinkBatch(pending,ids.associateWith(::block),links,previous,fixed,historical)
     }
 
-    suspend fun commit(context: Context, batch: BlockLinkBatch, selected: Set<BlockLink>) {
+    suspend fun commit(context: Context, batch: BlockLinkBatch, selected: Set<BlockLink>): Boolean {
         require(batch.candidates.containsAll(selected))
         require(selected.groupingBy { it.source }.eachCount().values.all { it <= MAX_AUTO_LINKS })
         val changed = SessionStore.locked(context) { db -> db.inTransaction {
+            val historical = hashSetOf<String>()
+            if (readyPrefix(this,batch.pending.size,historical) != batch.pending || historical != batch.historical)
+                return@inTransaction null
             if (batch.blocks.any { (id,b) -> JournalStore.blocks(this,id=id).singleOrNull() != b })
-                return@inTransaction false
+                return@inTransaction null
             val current = existing(this,batch.pending,true,batch.historical) + outgoing(this,batch.sources)
-            if (current != batch.previous || existing(this,batch.pending,false) != batch.fixed) return@inTransaction false
+            if (current != batch.previous || existing(this,batch.pending,false) != batch.fixed) return@inTransaction null
             for (link in current - selected) {
                 delete("block_reference","source=? AND target=? AND automatic=1",arrayOf(link.source,link.target))
             }
@@ -169,8 +181,10 @@ internal object BlockLinks {
                     arrayOf(link.source,link.target))
             }
             for (id in batch.pending) delete("block_link_pending","block_id=?",arrayOf(id))
+            if (batch.candidates.isNotEmpty()) JournalWork.success(this,JournalWork.LINKS)
             current != selected
-        } }
+        } } ?: return false
         if (changed) JournalStore.changes.update { it + 1 }
+        return true
     }
 }

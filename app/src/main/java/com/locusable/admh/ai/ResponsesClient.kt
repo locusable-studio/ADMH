@@ -14,7 +14,18 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class AiHttpException(val status: Int, message: String, val code: String = "") : ModelCallException(message)
+internal class AiHttpException(val status: Int, message: String, val code: String = "",
+    val retryAfterMillis: Long = 0L) : ModelCallException(message)
+
+internal fun retryAfterMillis(header: String?, now: Long = System.currentTimeMillis()): Long {
+    val value = header?.trim() ?: return 0
+    val seconds = value.toLongOrNull()
+    if (seconds != null) return seconds.coerceIn(0,86400) * 1000
+    return try {
+        val at = java.time.ZonedDateTime.parse(value,java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+        (at.toInstant().toEpochMilli()-now).coerceIn(0,86_400_000)
+    } catch (_: java.time.DateTimeException) { 0L }
+}
 
 internal class RequestContextLimitException(window: Int = ContextTokens.CONTEXT_WINDOW) :
     ModelCallException("请求超过本地上下文预算（$window tokens）")
@@ -142,7 +153,8 @@ object ResponsesClient {
                             }
                             JSONObject(String(chars, 0, size)).optJSONObject("error")?.optString("code")
                         }.orEmpty()
-                    }.getOrDefault("") else ""
+                    }.getOrDefault("") else "",
+                    retryAfterMillis(connection.getHeaderField("Retry-After"))
                 )
                 val result = connection.inputStream.use { input ->
                     if (streaming) {

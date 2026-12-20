@@ -28,6 +28,8 @@ internal suspend fun <T : Any> runTaskAgent(
     tools: Map<String, ToolDefinition<JSONObject>> = emptyMap(),
     availableTools: () -> List<String> = { tools.keys.sorted() },
     requiredTool: () -> String? = { null },
+    background: Boolean = false,
+    outputTokens: Int = ContextTokens.DEFAULT_TASK_OUTPUT_TOKENS,
 ): T {
     val compatibility = ResponsesCompatibility(config)
     val instructions = """
@@ -50,6 +52,7 @@ internal suspend fun <T : Any> runTaskAgent(
     val receipts = TaskReceipts()
     val turns = ArrayDeque<JSONArray>()
     var requests = 0
+    var invalidSubmissions = 0
     while (requests < maxRequests) {
         currentCoroutineContext().ensureActive()
         val finishing = requests == maxRequests - 1 && tools.isNotEmpty()
@@ -70,7 +73,7 @@ internal suspend fun <T : Any> runTaskAgent(
         for (turn in turns) for (i in 0 until turn.length()) messages.put(turn.getJSONObject(i))
         val body = JSONObject().put("_usage_purpose","background:${result.id}")
             .put("model",config.model.trim()).put("store",false)
-            .put("max_output_tokens",ContextTokens.DEFAULT_TASK_OUTPUT_TOKENS)
+            .put("max_output_tokens",outputTokens)
             .put("input",messages).put("tools",if (fullTools) stableTools else active)
             .put("parallel_tool_calls",false).put("tool_choice","required")
             .put("include",config.reasoningInclude())
@@ -82,6 +85,7 @@ internal suspend fun <T : Any> runTaskAgent(
                 .put("tools",JSONArray(allowed.map { JSONObject().put("type","function").put("name",it) })))
         }
         if (!stablePrefix) body.put("instructions", instructions)
+        if (background) requests++
         val response = try {
             request(config,AiProfile.GENERAL,body)
         } catch (error: Exception) {
@@ -101,7 +105,7 @@ internal suspend fun <T : Any> runTaskAgent(
             receipts.retain(turns.removeFirst())
             continue
         }
-        requests++
+        if (!background) requests++
         val (items,calls) = ResponsesOutput.readTurn(response)
         require(calls.isNotEmpty()) { "缺少工具调用" }
         val turn = compatibility.replay(items)
@@ -123,6 +127,9 @@ internal suspend fun <T : Any> runTaskAgent(
             } catch (_: org.json.JSONException) {
                 JSONObject().put("error","请检查必填字段与参数类型")
             }
+            // Give a rejected submission one correction. Changing an invalid ID is not progress.
+            if (background && call.name == result.id && ++invalidSubmissions >= 2)
+                throw AgentRequestLimitException(requests)
             turn.put(JSONObject().put("type","function_call_output").put("call_id",call.id)
                 .put("output",output.toString()))
         }

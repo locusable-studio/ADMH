@@ -80,7 +80,10 @@ class AdmhApplication : Application() {
         scope.launch {
             AiSettings.changes.collect {
                 val ready = AiSettings.ready(this@AdmhApplication)
-                if (ready) MemoryProcessingWorker.recover(this@AdmhApplication)
+                if (ready) {
+                    if (it > 0) com.locusable.admh.data.memory.JournalWork.configurationChanged(this@AdmhApplication)
+                    MemoryProcessingWorker.recover(this@AdmhApplication)
+                }
             }
         }
         scope.launch {

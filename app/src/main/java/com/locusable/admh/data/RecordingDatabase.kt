@@ -1,6 +1,8 @@
 package com.locusable.admh.data
 
 import com.locusable.admh.data.memory.createJournal
+import com.locusable.admh.data.memory.createJournalWork
+import com.locusable.admh.data.memory.createJournalReview
 import com.locusable.admh.data.memory.createJournalRecovery
 import com.locusable.admh.data.memory.createJournalCategories
 import com.locusable.admh.data.memory.migrateJournalCategories
@@ -35,6 +37,8 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         db.createJournal()
         db.createJournalRecovery()
         db.createBlockLinking()
+        db.createJournalWork()
+        db.createJournalReview()
         db.createTokenUsageTables()
         db.execSQL("CREATE TABLE conversation_memory(id INTEGER PRIMARY KEY, text TEXT NOT NULL, revision INTEGER NOT NULL)")
         db.createJournalAssistant()
@@ -55,10 +59,12 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         if (oldVersion < 12) db.removeEventReview()
         if (oldVersion < 11) db.migrateJournalCategories()
         if (oldVersion < 13) db.createJournalRecovery(legacySummaries = oldVersion in 11..12)
+        if (oldVersion < 14) db.createJournalWork()
+        if (oldVersion < 15) db.createJournalReview()
     }
 
     companion object {
-        const val VERSION = 13
+        const val VERSION = 15
         private val databases = java.util.concurrent.ConcurrentHashMap<String, RecordingDatabase>()
 
         fun get(context: Context): RecordingDatabase {

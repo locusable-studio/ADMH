@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.data.inTransaction
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.MemorySegment
+import com.locusable.admh.domain.memory.journalInterval
 import com.locusable.admh.domain.text.hasTranscriptContent
 import com.locusable.admh.domain.text.isLowInformationTranscript
 import com.locusable.admh.speaker.SpeakerStore
@@ -36,12 +37,34 @@ internal object MemoryStore {
                 execSQL("INSERT OR IGNORE INTO ambient_memory(id, session_id, started_at, ended_at, text, speaker_id, speaker_status, speaker_score, audio_tags, speaker_self_coverage, low_info) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     arrayOf<Any?>(segment.id, segment.sessionId, segment.startedAt, segment.endedAt, segment.text, speakerId,
                         segment.speaker.status, segment.speaker.score, segment.audioTags?.json()?.toString(), segment.speaker.selfCoverage, lowInfo))
+                if (android.database.DatabaseUtils.longForQuery(db, "SELECT changes()", null) == 1L)
+                    queueReplies(db, segment, lowInfo == 1)
             }
             android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null) > before
         } }
         if (changed) changes.update { it + 1 }
         return changed
     }
+    // An isolated filler stays searchable. A nearby reply can supply direct evidence,
+    // even if its question has already been filed or the two arrived in reverse order.
+    private fun queueReplies(db: SQLiteDatabase, row: MemorySegment, short: Boolean) {
+        val (start,end) = journalInterval(row.startedAt)
+        if (short) {
+            db.execSQL("""INSERT OR IGNORE INTO journal_pending(memory_id,started_at)
+                SELECT ?,? WHERE EXISTS (SELECT 1 FROM ambient_memory WHERE session_id=? AND low_info=0
+                AND started_at BETWEEN ? AND ? AND ended_at BETWEEN ? AND ?)""",
+                arrayOf<Any>(row.id,row.startedAt,row.sessionId,maxOf(start,row.startedAt-120000),
+                    row.startedAt,row.startedAt-15000,row.startedAt))
+        } else {
+            db.execSQL("""INSERT OR IGNORE INTO journal_pending(memory_id,started_at)
+                SELECT id,started_at FROM ambient_memory m WHERE session_id=? AND low_info=1
+                AND started_at BETWEEN ? AND ?
+                AND NOT EXISTS (SELECT 1 FROM journal_skipped WHERE memory_id=m.id)
+                AND NOT EXISTS (SELECT 1 FROM block_source WHERE memory_id=m.id)""",
+                arrayOf<Any>(row.sessionId,row.endedAt,minOf(end-1,row.endedAt+15000)))
+        }
+    }
+
     private fun MemorySegment.withSpeakerColumns(cursor: Cursor, offset: Int): MemorySegment {
         val name = cursor.getString(offset + 3)
         val status = cursor.getString(offset + 1).let { if (it == "matched" && name == null) "unidentified" else it }
@@ -68,7 +91,7 @@ internal object MemoryStore {
             val op = if (before) "<" else ">"
             val order = if (before) "DESC" else "ASC"
             return db.rawQuery("""
-                SELECT id FROM ambient_memory WHERE session_id=? AND started_at BETWEEN ? AND ? AND ended_at<=? AND low_info=0
+                SELECT id FROM ambient_memory WHERE session_id=? AND started_at BETWEEN ? AND ? AND ended_at<=?
                 AND (started_at $op ? OR (started_at=? AND id $op ?))
                 ORDER BY started_at $order, id $order LIMIT 3
             """, arrayOf(center.sessionId, (center.startedAt - 120_000).toString(), (center.endedAt + 120_000).toString(),

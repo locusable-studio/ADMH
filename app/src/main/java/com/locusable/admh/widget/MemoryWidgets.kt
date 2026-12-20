@@ -142,32 +142,37 @@ internal fun journalWidgetRows(headings: List<JournalHeading>, zone: ZoneId): Li
     }
 }
 
-private fun WidgetRow.displayTitle(size: WidgetSize, density: Float, color: Int): CharSequence {
+private fun WidgetRow.displayTitle(size: WidgetSize, density: Float): CharSequence {
     if (depth == 0 || title.isEmpty()) return title
     val compact = size == WidgetSize.COMPACT
     val indent = if (compact) 4 + 4 * depth else 14 * depth
-    val radius = ((if (compact) 1.5f else 2f) * density).roundToInt()
     val gap = ((if (compact) 3 else 6) * density).roundToInt()
-    val inset = (indent * density).roundToInt() - 2 * radius - gap
+    // Inherit the TextView paint so a cached bullet follows the launcher theme too.
+    val bullet = BulletSpan(gap)
+    val inset = (indent * density).roundToInt() - bullet.getLeadingMargin(true)
     return SpannableString(title).apply {
         setSpan(LeadingMarginSpan.Standard(inset), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        setSpan(BulletSpan(gap, color, radius), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(bullet, 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 }
 
 internal fun journalWidgetRow(context: Context, size: WidgetSize, row: WidgetRow): RemoteViews {
     val layout = if (size.inlineTime) R.layout.memory_widget_row else R.layout.memory_widget_row_stacked
     val density = context.resources.displayMetrics.density
-    val secondary = context.getColor(R.color.widget_secondary)
     val child = row.depth > 0
     val titleSize = if (size.inlineTime) 15f else 14f
     return RemoteViews(context.packageName, layout).apply {
-        setTextViewText(R.id.widget_item_title, row.displayTitle(size, density, secondary))
+        setTextViewText(R.id.widget_item_title, row.displayTitle(size, density))
         setTextViewTextSize(R.id.widget_item_title, TypedValue.COMPLEX_UNIT_SP, if (child) titleSize - 1 else titleSize)
-        setTextColor(R.id.widget_item_title, if (child) secondary else context.getColor(R.color.widget_foreground))
+        // The launcher can reapply an old RemoteViews after a theme change. Resolve
+        // resource IDs in the host, including when recycling a child as a parent.
+        // Android 11 uses the XML day/night colors for both levels.
+        if (Build.VERSION.SDK_INT >= 31) {
+            setColor(R.id.widget_item_title, "setTextColor", if (child) R.color.widget_secondary else R.color.widget_foreground)
+            setColor(R.id.widget_item_date, "setTextColor", if (child) R.color.widget_secondary else R.color.widget_accent)
+        }
         setInt(R.id.widget_item_title, "setMaxLines", if (size == WidgetSize.EXPANDED) 2 else 1)
         setTextViewText(R.id.widget_item_date, row.time)
-        setTextColor(R.id.widget_item_date, if (child) secondary else context.getColor(R.color.widget_accent))
         setViewVisibility(R.id.widget_item_date, if (size == WidgetSize.COMPACT) View.GONE else View.VISIBLE)
         if (!size.singleRow) {
             val inset = context.resources.getDimensionPixelSize(R.dimen.widget_column_inset)

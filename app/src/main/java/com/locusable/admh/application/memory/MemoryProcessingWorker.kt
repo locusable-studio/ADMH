@@ -63,16 +63,15 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters) : Corou
 class JournalSummaryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context,params) {
     override suspend fun doWork(): Result {
         val context = applicationContext
-        var from = inputData.getLong("summary_from", Long.MIN_VALUE)
         return runMemoryAgentWork(context,"JournalSummary", {
             WorkQueue.enqueue<JournalSummaryWorker>(context,"journal-daily",ExistingWorkPolicy.APPEND_OR_REPLACE,
-                data = workDataOf("summary_from" to from), network = true)
+                network = true)
         }) { _, check ->
             val now = ZonedDateTime.now()
             val cutoff = AmbientChunk.transcriptionCutoff(context, now.toInstant().toEpochMilli())
             // Earlier days can be complete even when the latest day still has untranscribed audio.
             val readyThrough = java.time.Instant.ofEpochMilli(cutoff).atZone(now.zone)
-            JournalAgent.finishDueDays(context, check, readyThrough, from, resumeAt = { from = it })
+            JournalAgent.finishDueDays(context, check, readyThrough)
         }
     }
 }

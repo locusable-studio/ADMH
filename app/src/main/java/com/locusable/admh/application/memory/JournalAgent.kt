@@ -10,6 +10,7 @@ import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.ai.AiProfile
 import com.locusable.admh.ai.ResponsesClient
 import com.locusable.admh.domain.memory.MemoryDay
+import com.locusable.admh.domain.memory.journalInterval
 import com.locusable.admh.application.agent.StructuredResultTool
 import com.locusable.admh.application.agent.runTaskAgent
 import com.locusable.admh.application.agent.TaskCheckpoint
@@ -53,23 +54,25 @@ internal object JournalAgent {
             "group_with" to strings().put("maxItems",59)
                 .put("description","本批出现同一具体话题的另一个独立方面时，填要与之并列的已有独立笔记 B 编号。与 continue_root 互斥"),
             "topics" to JsonSchema.array(topic).put("minItems",1).put("maxItems",60)
-                .put("description","默认一项。仅同一具体话题中能独立回看的不同方面分项。"),
+                .put("description","同一次事件中能独立回看的不同议题分项，简单事实合写。"),
             "title" to JsonSchema.string(), "body" to JsonSchema.string(),
             required = listOf("topics"))
         return JsonSchema.obj(
             "events" to JsonSchema.array(event).put("maxItems",60),
+            "skipped_sources" to strings().put("description","逐项确认不值得记录的 S 编号。所有 S 编号必须被引用或明确跳过，不能两者兼有。"),
+            "skip_reason" to JsonSchema.string().put("maxLength",160).put("description","整批跳过时，简述为何没有值得记录的新信息。"),
+            "review_grouping" to JSONObject().put("type","boolean").put("description","有分散议题、改口或结论不清需要复核时为 true，已完整则 false。"),
             "page_descriptions" to JsonSchema.array(JsonSchema.obj(
                 "id" to JsonSchema.string(), "name" to JsonSchema.string(),
                 "description" to JsonSchema.string().put("minLength", 1).put("maxLength", 200),
-            )))
+            )), required = listOf("events","page_descriptions"))
     }
 
     internal fun parse(json: JSONObject, rows: List<MemorySegment>, pages: List<JournalPage>,
         existing: Map<String,JournalBlock> = emptyMap(), categories: List<JournalCategory> = emptyList(),
         memberships: Map<String,Map<String,String>> = emptyMap(),
         childTitles: Map<String,List<String>> = existing.values.filter { it.parent != null }
-            .groupBy({ it.parent!! },{ it.title }),
-        lastSources: Map<String,MemorySegment?> = emptyMap()): List<EntryDraft> {
+            .groupBy({ it.parent!! },{ it.title })): List<EntryDraft> {
         val merged = hashSetOf<String>()
         fun target(id: String): JournalBlock? {
             if (id.isBlank()) return null
@@ -148,11 +151,9 @@ internal object JournalAgent {
                     val aspects = known.mapTo(hashSetOf(),::normalizedName)
                     val distinct = (root != null || aspects.size == known.size) &&
                         additions.all { aspects.add(normalizedName(it.title)) }
-                    val onePassage = root == null && prior.isEmpty() && additions.flatMap { it.sources }.toSet().size == 1
-                    val related = onePassage || sharesSubject(root?.title ?: title,prior,additions,texts,lastSources)
-                    if (!distinct || !related) {
-                        // Preserve new facts without moving earlier notes or asking the model to review again.
-                        addAll(drafts.map { it.copy(existingRoot=null,mergeInto=if (related) it.mergeInto else null) })
+                    if (!distinct) {
+                        // Duplicate headings should not move existing notes. Preserve each new fact.
+                        addAll(drafts.map { it.copy(existingRoot=null) })
                         require(size <= 60)
                         continue
                     }
@@ -174,23 +175,18 @@ internal object JournalAgent {
 
     private fun normalizedName(name: String) = name.trim().lowercase(Locale.ROOT)
 
-    private fun sharesSubject(title: String, prior: List<JournalBlock>, additions: List<EntryDraft>,
-        texts: Map<String,String>, lastSources: Map<String,MemorySegment?>): Boolean {
-        val terms = ContentIndex.terms(title).filterTo(mutableSetOf()) { term ->
-            term.length >= 2 && term.any(Char::isLetter) && term !in genericSubjects
+    internal fun coverage(restored: JSONObject, rows: List<MemorySegment>, drafts: List<EntryDraft>): Set<String> {
+        val skipped = restored.optJSONArray("skipped_sources")?.ids().orEmpty()
+        require(drafts.isNotEmpty() || restored.optString("skip_reason").isNotBlank()) {
+            "整批忽略前请复核具体事实、问答、安排和更正。确实无新信息时填写 skip_reason 和全部 skipped_sources"
         }
-        for (note in prior) {
-            terms.retainAll(ContentIndex.terms(note.title + " " + note.body + " " + lastSources[note.id]?.text.orEmpty()))
+        val used = drafts.flatMapTo(hashSetOf()) { it.sources }
+        require(skipped.none { it in used }) { "已引用的来源不能列入 skipped_sources" }
+        require(used + skipped == rows.map { it.id }.toSet()) {
+            "核对全部 segments。遗漏的事实请补入议题，确实无需记录的 S 编号列入 skipped_sources"
         }
-        for (topic in additions) {
-            terms.retainAll(ContentIndex.terms(topic.sources.joinToString(" ",transform=texts::getValue)))
-            for (person in topic.people) terms.removeAll(ContentIndex.terms(person))
-        }
-        return terms.isNotEmpty()
+        return skipped
     }
-
-    private val genericSubjects = setOf("项目","会议","讨论","方案","安排","工作","计划","进展",
-        "the","and","for","of","to","in","on","meeting","project")
 
     internal fun parsePageDescriptions(
         json: JSONObject, sources: List<MemorySegment>, drafts: List<EntryDraft>, pages: List<JournalPage>,
@@ -255,28 +251,40 @@ internal object JournalAgent {
 
     suspend fun organize(context: Context, cutoff: Long, config: AiConfig, checkConfig: suspend () -> Unit,
         request: suspend (AiConfig,AiProfile,JSONObject) -> String = ResponsesClient::request): Boolean {
-        val queued = SessionStore.read(context) { JournalStore.pending(it,cutoff,90) }
-        val firstAt = queued.firstOrNull()?.startedAt ?: return true
+        val (queued,limit) = SessionStore.read(context) { db ->
+            if (!JournalWork.ready(db,JournalWork.ORGANIZE) || !JournalWork.ready(db,JournalWork.PROVIDER))
+                return@read null
+            val rows = JournalStore.pending(db,cutoff,90)
+            val first = rows.firstOrNull() ?: return@read null
+            rows to JournalWork.batchSize(db,first.id,rows.size)
+        } ?: return !DraftReview.run(context,cutoff,config,checkConfig,request)
+        val firstAt = queued.first().startedAt
         val zone = java.time.ZoneId.systemDefault()
-        val day = MemoryDay(java.time.Instant.ofEpochMilli(firstAt).atZone(zone).toLocalDate(),zone)
-        val boundary = day.summaryTime.toInstant().toEpochMilli()
-        // A parent or merged note must never carry later facts into a delayed daily summary.
-        val start = if (firstAt < boundary) day.start else boundary
-        val end = if (firstAt < boundary) boundary else day.end
+        val (start,end) = journalInterval(firstAt,zone)
         val available = queued.takeWhile { it.startedAt < end }
         val pending = if (available.size > 60 && (available.sumOf { it.text.length } > 3000 ||
             available.any { it.sessionId != available.first().sessionId })) available.take(60) else available
-        if (com.locusable.admh.speaker.MemorySpeakerJobs.awaitingMatches(context, pending)) throw SpeakerBatchPending()
+        val count = minOf(limit,pending.size)
+        if (com.locusable.admh.speaker.MemorySpeakerJobs.awaitingMatches(context, pending.take(count))) throw SpeakerBatchPending()
         val (recorded, preceding, childTitles) = SessionStore.readSnapshot(context) { db ->
             val first = pending.first()
             val previous = MemoryStore.neighbors(db,first,cutoff).takeWhile { it.id != first.id }
-                .filter { it.startedAt >= day.start && it.text.length <= 500 }
+                .filter { it.startedAt >= start && it.text.length <= 500 }
             val notes = JournalStore.blocks(db,start,firstAt + 1,limit=Int.MAX_VALUE,recordedOnly=true)
             Triple(notes,previous,JournalStore.childTitles(db,start,firstAt + 1))
         }
-        processSummaryPrefix(pending.size, onSingleLimit = { error ->
+        val window = pending.map { it.id }
+        processSummaryPrefix(count, onSingleLimit = { error ->
             checkConfig()
+            JournalWork.rememberSize(context,window.take(minOf(2,count)),1)
             JournalStore.deferSegment(context, pending.first().id, error.javaClass.simpleName)
+        }, onReduce = { size ->
+            JournalWork.rememberSize(context,window,size)
+        }, onInvalid = { size ->
+            // Carry the failed range forward across unrelated successes. The next
+            // untouched part gets a smaller trial, without retrying the same input.
+            JournalWork.rememberSize(context,window.drop(1),size/2)
+            JournalWork.rememberSize(context,window.take(1),1)
         }) { size ->
             val rows = pending.take(size)
             val transcript = rows.joinToString("\n") { entityText(it.text) }
@@ -307,21 +315,6 @@ internal object JournalAgent {
                 Triple(ids,ids.mapValues { (_, list) -> list.lastOrNull()?.let { MemoryStore.read(db,it) } },
                     JournalCategories.links(db,existing.keys))
             }
-            val contextReplies = SessionStore.read(context) { db ->
-                db.rawQuery("""SELECT id, session_id, started_at FROM ambient_memory
-                    WHERE low_info=1 AND started_at BETWEEN ? AND ? AND ended_at<=? ORDER BY started_at,id""",
-                    arrayOf(maxOf(day.start, firstAt-15000).toString(),
-                        minOf(end-1,rows.last().endedAt+15000).toString(),cutoff.toString())).use { cursor ->
-                    buildList {
-                        while (this.size < 40 && cursor.moveToNext()) {
-                            val at = cursor.getLong(2)
-                            if (rows.any { it.sessionId == cursor.getString(1) && at in it.startedAt-15000..it.endedAt+15000 }) {
-                                MemoryStore.read(db,cursor.getString(0))?.let { add(it) }
-                            }
-                        }
-                    }
-                }
-            }
             val refs = JournalInput(rows,existing,evidence,all.pages,categories,zone)
             val prior = eventRows(existing.values.sortedBy { it.at }) {
                 refs.prior(it,lastSources[it.id]?.endedAt,memberships[it.id].orEmpty()).apply {
@@ -332,15 +325,19 @@ internal object JournalAgent {
                 add(refs.settings(ConversationMemory.read(context).text))
                 prior.chunked(8).forEach { add(JSONObject().put("existing_blocks",JSONArray(it))) }
                 add(refs.catalog(lookup.pages))
-                add(refs.transcripts(contextReplies,preceding))
+                add(refs.transcripts(preceding))
             }
 
             var pageDescriptions = emptyMap<String,String>()
+            var skipped = emptySet<String>()
+            var reviewGrouping: Boolean? = null
             val tool = StructuredResultTool("organize_journal",
-                "按具体话题提交记录、直接来源和页面关联。默认单条，只有可独立回看的不同方面才分组并写共同标题和概述。逐段核对后整批都没有可记录的信息才提交空数组。",
+                "按完整事件提交记录、直接来源和页面关联。核对所有 S 编号，未采用的列入 skipped_sources。",
                 AppPrompts.Journal.organize,organizationSchema()) {
                 val restored = refs.restore(it)
-                val drafts = parse(restored,rows,lookup.pages,existing,categories,memberships,childTitles,lastSources)
+                val drafts = parse(restored,rows,lookup.pages,existing,categories,memberships,childTitles)
+                skipped = coverage(restored,rows,drafts)
+                reviewGrouping = restored.opt("review_grouping") as? Boolean
                 val texts = rows.associate { row -> row.id to row.text }
                 lookup.checkNew(drafts.flatMap { d -> groundedEntities(d.newPages + d.people,d.sources.map(texts::getValue)) },
                     drafts.flatMap { d -> d.entities })
@@ -351,54 +348,43 @@ internal object JournalAgent {
             val payload = input(*parts.toTypedArray())
             val result = checkpoint.run(config,payload,tool,refs.binding()) { checked ->
                 val tools = evidenceTools(context,refs,cutoff) + lookup.tool(context,refs.pages::code)
-                runTaskAgent(config,payload,checked,request=request,tools=tools)
+                runTaskAgent(config,payload,checked,request=request,tools=tools,background=true)
             }
             checkConfig()
-            JournalStore.commit(context,rows,result,pageDescriptions,all,categories)
+            JournalStore.commit(context,rows,result,pageDescriptions,all,categories,skipped,reviewGrouping)
             checkpoint.clear()
         }
+        // Review owns its own checkpoint. Failure cannot split or replay a saved batch.
+        DraftReview.run(context,cutoff,config,checkConfig,request)
         return false
     }
 
     suspend fun finishDueDays(context: Context, checkConfig: suspend () -> Unit, now: ZonedDateTime,
-        start: Long = Long.MIN_VALUE, resumeAt: (Long) -> Unit = {},
-        generate: (suspend (Context, List<JournalBlock>) -> String)? = null): Boolean {
-        var from = start
-        return drainMemoryBatches {
-            finishDay(context, checkConfig, now, from, { day ->
-                // Keep this day dirty for the next scheduled run. A time-sliced continuation must advance too.
-                from = day.end
-                resumeAt(from)
-            }, generate)
-        }
-    }
+        generate: (suspend (Context, List<JournalBlock>) -> String)? = null): Boolean =
+        drainMemoryBatches { finishDay(context,checkConfig,now,generate) }
 
     suspend fun finishDay(context: Context, checkConfig: suspend () -> Unit,
         now: ZonedDateTime = ZonedDateTime.now(),
-        from: Long = Long.MIN_VALUE,
-        onDeferred: ((MemoryDay) -> Unit)? = null,
         generate: (suspend (Context, List<JournalBlock>) -> String)? = null): Boolean {
         val today = MemoryDay(now.toLocalDate(), now.zone)
         val until = if (now < today.summaryTime) today.start else today.end
         val day = SessionStore.read(context) { db ->
-            db.rawQuery("SELECT occurred_at FROM journal_dirty WHERE occurred_at>=? AND occurred_at<? ORDER BY occurred_at LIMIT 1",
-                arrayOf(from.toString(), until.toString())).use {
+            if (!JournalWork.ready(db,JournalWork.SUMMARY) || !JournalWork.ready(db,JournalWork.PROVIDER)) return@read null
+            db.rawQuery("SELECT occurred_at FROM journal_dirty WHERE occurred_at<? ORDER BY occurred_at LIMIT 1",
+                arrayOf(until.toString())).use {
                 if (!it.moveToFirst()) null else MemoryDay(java.time.Instant.ofEpochMilli(it.getLong(0))
                     .atZone(now.zone).toLocalDate(),now.zone)
             }
         } ?: return true
         val boundary = day.summaryTime.toInstant().toEpochMilli()
+        val job = "day/${day.start}"
         val blocks = SessionStore.readSnapshot(context) { db ->
-            val pending = db.rawQuery("SELECT 1 FROM journal_pending WHERE started_at>=? AND started_at<? LIMIT 1",
-                arrayOf(day.start.toString(), boundary.toString())).use { it.moveToFirst() }
+            if (!JournalWork.ready(db,job)) return@readSnapshot null
+            val pending = db.rawQuery("SELECT 1 FROM journal_pending WHERE started_at<? LIMIT 1",
+                arrayOf(boundary.toString())).use { it.moveToFirst() }
             if (pending) return@readSnapshot null
             JournalStore.blocks(db,day.start,boundary,ascending=true,limit=Int.MAX_VALUE)
-        } ?: run {
-            // A blocked day is still dirty. Advance only this pass, including time-sliced continuations.
-            if (onDeferred == null) return true
-            onDeferred(day)
-            return false
-        }
+        } ?: return true
         if (blocks.isEmpty()) {
             SessionStore.locked(context) { db ->
                 db.execSQL("""DELETE FROM journal_dirty WHERE occurred_at>=? AND occurred_at<?
@@ -411,12 +397,16 @@ internal object JournalAgent {
         val summary = try {
             generate?.invoke(context,blocks) ?: summarize(context,blocks,day,checkpoint,checkConfig)
         } catch (error: Exception) {
-            if (onDeferred == null || !error.canReduceMemoryBatch()) throw error
-            onDeferred(day)
-            return false
+            if (!error.canReduceMemoryBatch()) throw error
+            SessionStore.locked(context) { db ->
+                val at = System.currentTimeMillis()
+                JournalWork.fail(db,job,at)
+                JournalWork.fail(db,JournalWork.SUMMARY,at,queue=true)
+            }
+            return true
         }
         checkConfig()
-        JournalStore.summary(context,day,blocks,summary)
+        if (!JournalStore.summary(context,day,blocks,summary)) return true
         checkpoint.clear()
         return false
     }
@@ -522,12 +512,29 @@ internal object JournalAgent {
         }
         suspend fun reduce(rows: List<JSONObject>): String {
             val minimum = minimumBodyParagraphs(rows)
+            val entries = rows.map(::summaryEntry)
             try {
-                return submit("journal", rows.map(::summaryEntry), minimum)
+                return submit("journal", entries, minimum)
             } catch (error: Exception) {
                 if (!error.isMemorySizeLimit()) throw error
-                val (left, right) = splitSummary(rows) ?: throw error
-                return merge(listOf(reduce(left), reduce(right)), minimum)
+                val (left,right) = splitSummary(rows) ?: throw error
+                // An output ceiling on a small input does not justify one model call
+                // per record. Reuse the complete notes as local drafts, without truncation.
+                if (error is com.locusable.admh.ai.OutputLimitException &&
+                    entries.sumOf { it.toString().length } <= 12_000) {
+                    val drafts = listOf(left,right).map { part ->
+                        part.joinToString("\n") { summaryEntry(it).toString() }
+                    }
+                    try {
+                        return submit("partial_summaries",drafts,minimum)
+                    } catch (fallback: Exception) {
+                        // Repeated output failure leaves the whole day pending. Only an
+                        // actual input-size error warrants further splitting here.
+                        if (!fallback.isMemorySizeLimit() || fallback is com.locusable.admh.ai.OutputLimitException)
+                            throw fallback
+                    }
+                }
+                return merge(listOf(reduce(left),reduce(right)),minimum)
             }
         }
         val canCompact = blocks.any { maxOf(it.title.length, it.body.length) > compactDescriptionLength }
@@ -549,7 +556,7 @@ internal object JournalAgent {
         suspend fun write(payload: JSONArray, tool: StructuredResultTool<String>): String {
             checkConfig()
             return checkpoint.run(config, payload, tool) { checked ->
-                runTaskAgent(config, payload, checked)
+                runTaskAgent(config, payload, checked, background=true)
             }
         }
         writeSummary(day, blocks, ::write)

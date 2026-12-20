@@ -1,5 +1,6 @@
 package com.locusable.admh.domain.memory
 
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -9,6 +10,13 @@ internal data class MemoryDay(val date: LocalDate, val zone: ZoneId) {
     val end: Long get() = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
     val summaryTime get() = date.atTime(23, 30).atZone(zone)
     fun contains(at: Long) = at >= start && at < end
+}
+
+// Organization, short replies and reviews must all use the same [start, end) interval.
+internal fun journalInterval(at: Long, zone: ZoneId = ZoneId.systemDefault()): Pair<Long, Long> {
+    val day = MemoryDay(Instant.ofEpochMilli(at).atZone(zone).toLocalDate(),zone)
+    val boundary = day.summaryTime.toInstant().toEpochMilli()
+    return if (at < boundary) day.start to boundary else boundary to day.end
 }
 
 internal fun journalDateRange(date: String, endDate: String, zone: ZoneId): Pair<Long, Long> {
