@@ -47,6 +47,7 @@ import com.locusable.admh.ui.memory.JournalHeader
 import com.locusable.admh.ui.memory.MemoryDaySelector
 import com.locusable.admh.ui.memory.formatCalendarMonth
 import com.locusable.admh.ui.memory.formatSelectedDay
+import com.locusable.admh.ui.memory.formatTranscriptTime
 import com.locusable.admh.ui.memory.PageRow
 import com.locusable.admh.ui.memory.TranscriptEntities
 import com.locusable.admh.ui.memory.TranscriptRow
@@ -761,7 +762,8 @@ class JournalScreenTest {
         }
         icon(R.string.cat_title)
         waitFor(appText(R.string.j_task_open) + "  5")
-        ui.onNodeWithText("复现锁屏后录音中断的问题").assertDoesNotExist()
+        ui.onNodeWithText(poster).assertDoesNotExist()
+        waitFor("复现锁屏后录音中断的问题").assertTextContains("录音稳定性测试")
     }
 
     @Test fun allTasksPaginateAndLocateAChildOfACollapsedEvent() {
@@ -892,8 +894,8 @@ class JournalScreenTest {
         waitFor(appText(R.string.j_detail))
         snap("block")
         tap(R.string.j_raw)
-        waitFor("09:30:00  " + appText(R.string.speaker_me)).assertIsDisplayed()
-        waitFor("09:31:00").assertIsDisplayed()
+        waitFor(formatTranscriptTime(at(9,30),true) + "  " + appText(R.string.speaker_me)).assertIsDisplayed()
+        waitFor(formatTranscriptTime(at(9,31),true)).assertIsDisplayed()
         ui.onNodeWithText("今天午饭我付了，六十八。").assertDoesNotExist()
         snap("related-raw")
         back()

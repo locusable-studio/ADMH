@@ -97,28 +97,25 @@ internal class JournalInput(
             JSONArray().put(pages.code(it.id)).put(it.name).put(JSONArray(it.aliases.sorted())).put(it.description.take(160))
         }))
 
-    fun transcripts(replies: List<MemorySegment>): JSONObject {
+    fun transcripts(replies: List<MemorySegment>, preceding: List<MemorySegment>): JSONObject {
         val date = Instant.ofEpochMilli(rows.first().startedAt).atZone(zone).toLocalDate()
         val tags = linkedMapOf<AudioTags,Int>()
-        fun row(item: MemorySegment, id: String): JSONArray {
+        fun row(item: MemorySegment, id: String): JSONObject {
             val at = Instant.ofEpochMilli(item.startedAt).atZone(zone)
             val time = if (at.toLocalDate() == date) at.toOffsetDateTime().toOffsetTime().toString()
                 else at.toOffsetDateTime().toString()
-            return JSONArray().put(id).put(sessions.code(item.sessionId)).put(time)
-                .put(item.endedAt - item.startedAt).put(item.text)
-                .put(item.speaker.status).put(item.speakerIsSelf)
-                .put(item.speaker.id?.let(speakers::code) ?: JSONObject.NULL)
-                .put(item.speakerName ?: JSONObject.NULL).put(item.speaker.score as Any)
-                .put(item.speaker.selfCoverage ?: JSONObject.NULL)
-                .put(item.audioTags?.let { tags.getOrPut(it) { tags.size } } ?: JSONObject.NULL)
+            return JSONObject().put("id",id).put("text",item.text)
+                .put("session",sessions.code(item.sessionId)).put("local_time",time)
+                .put("speaker_status",item.speaker.status).put("is_self",item.speakerIsSelf)
+                .put("speaker_id",item.speaker.id?.let(speakers::code)).put("speaker_name",item.speakerName)
+                .put("audio_tag_index",item.audioTags?.let { tags.getOrPut(it) { tags.size } })
         }
         val segments = JSONArray(rows.map { row(it,sources.code(it.id)) })
+        val previous = JSONArray(preceding.map { row(it,context.code(it.id)) })
         val repliesJson = JSONArray(replies.map { row(it,context.code(it.id)) })
         return JSONObject().put("date",date.toString()).put("zone",zone.id)
-            .put("columns",JSONArray(listOf("id","session","local_time","duration_ms","text","speaker_status",
-                "is_self","speaker_id","speaker_name","score","self_coverage","audio_tag_index")))
             .put("audio_tags",JSONArray(tags.keys.map { it.json() }))
-            .put("context_replies",repliesJson).put("segments",segments)
+            .put("context_replies",repliesJson).put("preceding_context",previous).put("segments",segments)
     }
 
     fun source(item: MemorySegment, full: Boolean) = item.json(full).apply {
@@ -143,6 +140,7 @@ internal class JournalInput(
         return JSONObject(result.toString()).apply {
             each("events") {
                 ref("continue_root",blocks)
+                if (has("group_with")) refs("group_with",blocks)
                 each("topics") {
                     ref("merge_into",blocks)
                     refs("pages",pages)

@@ -26,7 +26,7 @@ ADMH links direct replies, corrections, changes of plan, and task outcomes. If n
 
 ### From a conversation to a journal
 
-- In **Journal**, a meeting stays together across short pauses, speaker changes, and transcription batches. Expand the event to see its topics. Each topic brings together the problem, the decision, and any next steps, even when people return to it later in the meeting.
+- In **Journal**, progress on one issue stays in a single entry. If a later conversation that day covers another aspect of the same decision, ADMH can group the original entry and the new one under a shared heading. For example, a release plan may have separate topics for rollout and rollback. Unrelated decisions from the same meeting stay separate.
 - In **Transcripts**, choose a date to read timestamped passages or jump to the entries they support. Use **Search** to find transcripts across days.
 - In **Pages**, follow a person, project, place, or film across days. The assistant checks nicknames and alternate spellings against past entries to match the right person, even when names overlap. Tap a linked name in the journal or transcript to open its page.
 - In **Chat**, ask how a plan changed. The assistant can follow links and check the surrounding conversation. Expand **Activity** to see what it looked up.
@@ -191,7 +191,7 @@ One SQLite transaction saves the entries, their source references, and their pag
 
 After saving entries, ADMH looks for possible links on the device. A shared page or keyword makes two entries candidates. The configured model checks for a direct follow-up before ADMH saves a reference that you can follow in either direction. Edits and merges trigger another check. After an upgrade, ADMH checks existing entries in batches. These checks use additional model requests.
 
-ADMH schedules the daily summary for **23:30 in the device’s time zone**. It uses titles, descriptions, and subtopics from midnight up to that cutoff. Source transcripts and task completion flags stay out of this summary request. Pending work or a network outage can delay the summary.
+ADMH schedules the daily summary for **23:30 in the device’s time zone**. It uses titles, descriptions, and subtopics from midnight up to that cutoff. ADMH processes later passages separately so they stay out of the summary even if pending work or a network outage delays it. Source transcripts and task completion flags stay out of this summary request.
 
 ### Chat and retrieval
 

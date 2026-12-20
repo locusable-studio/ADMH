@@ -528,21 +528,21 @@ class JournalTest {
             assertEquals(1,batch.getJSONArray("segments").length())
             val replies = batch.getJSONArray("context_replies")
             assertEquals(1,replies.length())
-            assertEquals("可以",replies.getJSONArray(0).getString(4))
+            assertEquals("可以",replies.getJSONObject(0).getString("text"))
             resultResponse("organize_journal",JSONObject("""{"events":[],"page_descriptions":[]}"""))
         }
         Unit
     }
 
-    @Test fun meetingContinuesAcrossBatchesWithoutDuplicatingRoots() = runBlocking {
+    @Test fun newAspectGroupsTheOriginalNoteWithoutDuplicatingIt() = runBlocking {
         val config = com.locusable.admh.ai.AiConfig(model = "replay-only")
         val db = RecordingDatabase.get(context).readableDatabase
-        val first = MemorySegment("meeting-start","session",1000,1100,"开项目周会，先讨论上线")
+        val first = MemorySegment("meeting-start","session",1000,1100,"新版发布先给内部账号开放")
         MemoryStore.save(context,first)
-        JournalStore.commit(context,listOf(first),listOf(EntryDraft("项目周会","讨论上线",sources=setOf(first.id))))
+        JournalStore.commit(context,listOf(first),listOf(EntryDraft("灰度范围","先给内部账号开放",sources=setOf(first.id))))
         val root = JournalStore.blocks(db).single()
         JournalStore.saveBlock(context,null,1200,EntryDraft("私人笔记"),null)
-        val next = MemorySegment("meeting-next","session",2000,2100,"周五上线。问卷月底截止")
+        val next = MemorySegment("meeting-next","session",2000,2100,"周五扩大到一成用户。新版崩溃率超过百分之一就回滚")
         MemoryStore.save(context,next)
         fun entry(title: String, body: String) = JSONObject().put("title",title).put("body",body)
             .put("category_ids",JSONArray()).put("kind","note").put("parent",-1).put("pages",JSONArray()).put("people",JSONArray()).put("sources",JSONArray().put(next.id))
@@ -550,17 +550,24 @@ class JournalTest {
             val existing = request.payload("existing_blocks").getJSONArray("existing_blocks")
             assertEquals(1,existing.length())
             val code = existing.getJSONObject(0).getString("id")
-            val source = request.payload("segments").getJSONArray("segments").getJSONArray(0).getString(0)
-            val update = entry(root.title,"周五上线").put("merge_into",code)
-            val topic = entry("问卷","月底截止")
+            val source = request.payload("segments").getJSONArray("segments").getJSONObject(0).getString("id")
+            val update = entry(root.title,"周五扩大到一成用户").put("merge_into",code)
+            val topic = entry("回滚条件","崩溃率超过百分之一")
             for (item in listOf(update,topic)) item.remove("parent")
             for (item in listOf(update,topic)) item.put("sources",JSONArray().put(source))
-            resultResponse("organize_journal", eventOutput(update, topic, root = code))
+            val output = eventOutput(update,topic)
+            output.getJSONArray("events").getJSONObject(0).put("group_with",JSONArray().put(code))
+                .put("title","新版发布").put("body","确定灰度范围和回滚条件")
+            resultResponse("organize_journal",output)
         }
         val blocks = JournalStore.blocks(db,recordedOnly=true)
-        assertEquals(2,blocks.size)
-        assertEquals("讨论上线\n周五上线",blocks.single { it.parent == null }.body)
-        assertEquals(root.id,blocks.single { it.title == "问卷" }.parent)
+        assertEquals(3,blocks.size)
+        val parent = blocks.single { it.parent == null }
+        assertEquals(first.startedAt,parent.at)
+        assertEquals("先给内部账号开放\n周五扩大到一成用户",blocks.single { it.id == root.id }.body)
+        assertEquals(parent.id,blocks.single { it.id == root.id }.parent)
+        assertEquals(parent.id,blocks.single { it.title == "回滚条件" }.parent)
+        assertEquals(listOf(first.id,next.id),JournalStore.sourceIds(db,parent.id))
         assertEquals(listOf(first.id,next.id),JournalStore.sourceIds(db,root.id))
         assertTrue(JournalStore.pending(db,3000,10).isEmpty())
         fun invalid(item: JSONObject) = runCatching {
