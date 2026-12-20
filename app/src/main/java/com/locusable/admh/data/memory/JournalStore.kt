@@ -39,13 +39,14 @@ internal data class EntryDraft(
     val people: Set<String> = emptySet(),
     val entities: List<EntityDecision> = emptyList(),
     val categories: Set<String> = emptySet(),
+    val priorTopics: List<JournalBlock> = emptyList(),
 ) {
     fun forCommit(): EntryDraft {
         val old = mergeInto ?: return this
         require(old.kind == "note" && kind == "note" && body.isNotBlank() &&
             existingRoot == null && parentIndex == -1) { "merge_into 只能补充已有 note，body 写新增信息" }
         val combined = if (old.body.isBlank()) body else old.body + "\n" + body
-        require(combined.length <= 4000) { "合并超过4000字，请改为子记录" }
+        require(combined.length <= 4000) { "合并超过4000字，请精简新增内容或单独记录" }
         return copy(title = old.title, body = combined)
     }
 }
@@ -382,6 +383,16 @@ internal object JournalStore {
         }
     }
 
+    // A child may fall outside the agent's selection of recent and relevant records.
+    fun childTitles(db: SQLiteDatabase, start: Long, end: Long): Map<String,List<String>> = db.rawQuery("""
+        SELECT b.id,c.title FROM block b JOIN block c ON c.parent_id=b.id
+        WHERE b.occurred_at>=? AND b.occurred_at<? AND b.parent_id IS NULL""",
+        arrayOf(start.toString(),end.toString())).use { rows ->
+        val titles = mutableMapOf<String,MutableList<String>>()
+        while (rows.moveToNext()) titles.getOrPut(rows.getString(0)) { mutableListOf() }.add(rows.getString(1))
+        titles
+    }
+
     fun sourceCounts(db: SQLiteDatabase, blocks: List<JournalBlock>): Map<String, Int> = buildMap {
         for (batch in blocks.chunked(500)) {
             val marks = batch.joinToString(",") { "?" }
@@ -621,8 +632,22 @@ internal object JournalStore {
                 current.speaker.id == row.speaker.id && current.speakerIsSelf == row.speakerIsSelf)
             check(delete("journal_pending","memory_id=?",arrayOf(row.id)) == 1)
         }
-        for (root in drafts.mapNotNull { it.existingRoot }.distinctBy { it.id }) {
-            check(blocks(this, id = root.id).singleOrNull() == root)
+        val continued = drafts.mapNotNull { it.existingRoot }.distinctBy { it.id }
+        val prior = drafts.flatMap { it.priorTopics }
+        if (prior.isNotEmpty() || continued.isNotEmpty()) {
+            val start = rows.minOf { it.startedAt }
+            val zone = ZoneId.systemDefault()
+            val day = MemoryDay(Instant.ofEpochMilli(start).atZone(zone).toLocalDate(),zone)
+            val grouped = childTitles(this,day.start,start + 1)
+            check(continued.all { it.id in grouped } && prior.none { it.id in grouped })
+            for (draft in drafts) draft.existingRoot?.let { root ->
+                check(grouped.getValue(root.id).none { it.trim().equals(draft.title.trim(),ignoreCase=true) })
+            }
+            check(prior.distinctBy { it.id }.size == prior.size)
+            for (old in prior + continued) {
+                check(old.kind == "note" && old.parent == null &&
+                    blocks(this,day.start,start + 1,id=old.id,recordedOnly=true).singleOrNull() == old)
+            }
         }
         val entities = EntityBatch(context,this,rows,expected,drafts.flatMap { it.entities },
             drafts.flatMap { it.newPages + it.people })
@@ -630,14 +655,26 @@ internal object JournalStore {
         val touched = mutableMapOf<String,Long>()
         for (draft in drafts) {
             val evidence = draft.sources.map { sources.getValue(it) }
-            val at = evidence.minOf { it.startedAt }
+            val at = minOf(evidence.minOf { it.startedAt },draft.priorTopics.minOfOrNull { it.at } ?: Long.MAX_VALUE)
             val parent = if (draft.parentIndex < 0) draft.existingRoot?.id else ids[draft.parentIndex]
             val pages = entities.resolve(draft.sources,draft.people,draft.entities,draft.pages,
                 draft.mergeInto?.id,newPages=draft.newPages)
-            val blockId = put(this, draft.mergeInto, at, draft.forCommit().copy(pages=pages), parent, true)
+            val entry = draft.forCommit().copy(pages=pages,
+                sources=draft.sources + draft.priorTopics.flatMap { sourceIds(this,it.id) })
+            val blockId = put(this, draft.mergeInto, at, entry, parent, true)
             val latest = evidence.maxOf { it.startedAt }
             for (page in pages) touched[page] = maxOf(touched[page] ?: Long.MIN_VALUE,latest)
             ids.add(blockId)
+        }
+        // A shared parent must not undo a child's explicit exclusion on the original transcript.
+        for (index in drafts.map { it.parentIndex }.filter { it >= 0 }.distinct()) {
+            val parent = ids[index]
+            for (old in drafts[index].priorTopics) {
+                execSQL("UPDATE block SET parent_id=?,revision=revision+1 WHERE id=?",arrayOf(parent,old.id))
+            }
+            execSQL("""INSERT OR IGNORE INTO block_page(block_id,page_id,origin)
+                SELECT ?,l.page_id,'agent' FROM block b JOIN block_page l ON l.block_id=b.id
+                WHERE b.parent_id=? GROUP BY l.page_id HAVING max(l.origin='excluded')=0""",arrayOf(parent,parent))
         }
         for ((name, description) in pageDescriptions) {
             val text = description.trim()

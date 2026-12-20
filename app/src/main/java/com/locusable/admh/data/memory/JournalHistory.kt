@@ -218,12 +218,36 @@ internal object JournalHistory {
                 check(c.moveToFirst())
                 val scope = ChangeScope.decode(c.getString(0))
                 check((c.getInt(3) != 0) == record.dangerous)
-                check(scope == record.scope && snapshot(context,this,scope).toString() == c.getString(2)) { "已有后续更改，无法直接撤销" }
-                restore(context,this,scope,JSONObject(c.getString(1)))
+                val previous = JSONObject(c.getString(1))
+                val applied = c.getString(2)
+                val current = snapshot(context,this,scope).toString()
+                check(scope == record.scope && (current == applied ||
+                    keepNewParent(scope,previous,JSONObject(applied),current))) { "已有后续更改，无法直接撤销" }
+                restore(context,this,scope,previous)
                 execSQL("UPDATE journal_change SET undone_at=? WHERE id=?",arrayOf(System.currentTimeMillis(),record.id))
                 onCommit()
             }
         }
+    }
+
+    // A standalone note may have gained a parent after a text edit. All other snapshot fields must still match.
+    private fun keepNewParent(scope: ChangeScope, previous: JSONObject, applied: JSONObject, current: String): Boolean {
+        if (scope.blocks.size != 1 || scope != ChangeScope(blocks=scope.blocks)) return false
+        val before = previous.optJSONArray("block")?.optJSONArray(0) ?: return false
+        val after = applied.optJSONArray("block")?.optJSONArray(0) ?: return false
+        val row = JSONObject(current).optJSONArray("block")?.optJSONArray(0) ?: return false
+        val fields = blockColumns.split(',')
+        val parent = fields.indexOf("parent_id")
+        val revision = fields.indexOf("revision")
+        if (before.getString(fields.indexOf("kind")) != "note" || !before.isNull(parent) ||
+            !after.isNull(parent) || row.isNull(parent)) return false
+        if (before.getString(fields.indexOf("title")) == after.getString(fields.indexOf("title")) &&
+            before.getString(fields.indexOf("body")) == after.getString(fields.indexOf("body"))) return false
+        for (item in listOf(before,after)) {
+            item.put(parent,row.getString(parent))
+            item.put(revision,item.getLong(revision) + 1)
+        }
+        return applied.toString() == current
     }
 
     private fun restore(context: Context, db: SQLiteDatabase, scope: ChangeScope, previous: JSONObject) = with(db) {
