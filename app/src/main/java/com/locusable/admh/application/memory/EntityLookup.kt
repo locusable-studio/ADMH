@@ -67,6 +67,7 @@ internal class EntityLookup(val catalog: EntityCatalog, initial: List<JournalPag
     private val visible = initial.associateByTo(linkedMapOf()) { it.id }
     private val asked = hashSetOf<String>()
     val pages get() = visible.values.toList()
+    fun json() = JSONArray(pages.sortedBy { it.id }.map { it.json(it.id) })
 
     fun tool(context: Context, code: (String) -> String = { it }) = "lookup_entities" to ToolDefinition(
         JsonSchema.obj("names" to JsonSchema.array(JsonSchema.string().put("minLength",1).put("maxLength",80))

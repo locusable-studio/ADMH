@@ -456,6 +456,7 @@ internal object JournalStore {
     internal fun put(db: SQLiteDatabase, old: JournalBlock?, at: Long, draft: EntryDraft, parent: String?,
         automatic: Boolean = false, newId: String? = null): String = with(db) {
         require(draft.title.isNotBlank() && draft.kind in journalKinds)
+        if (!automatic) protectReview(old?.parent ?: parent ?: old?.id)
         val title = draft.title
         val body = draft.body
         val id = old?.id ?: newId ?: UUID.randomUUID().toString()
@@ -521,6 +522,7 @@ internal object JournalStore {
     }
 
     private fun SQLiteDatabase.deleteEntry(old: JournalBlock) {
+        protectReview(old.parent)
         check(delete("block","id=? AND revision=?",arrayOf(old.id,old.revision.toString()))==1)
         invalidateSummary(old.at)
     }
@@ -635,14 +637,15 @@ internal object JournalStore {
 
     suspend fun commit(context: Context, rows: List<MemorySegment>, drafts: List<EntryDraft>,
         pageDescriptions: Map<String, String> = emptyMap(), expected: EntityCatalog? = null,
-        categories: List<JournalCategory>? = null, skipped: Set<String> = emptySet(),
-        review: Boolean? = null) = write(context) {
+        categories: List<JournalCategory>? = null) = write(context) {
         // A late insertion while the model was running invalidates this prefix.
         val head = rawQuery("SELECT memory_id FROM journal_pending ORDER BY started_at,memory_id LIMIT ?",
             arrayOf(rows.size.toString())).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
         check(head == rows.map { it.id }) { "Journal input changed" }
         JournalWork.success(this,JournalWork.ORGANIZE)
-        for (id in skipped) execSQL("INSERT OR IGNORE INTO journal_skipped VALUES(?)", arrayOf(id))
+        val used = drafts.flatMapTo(hashSetOf()) { it.sources }
+        for (row in rows) if (row.id !in used)
+            execSQL("INSERT OR IGNORE INTO journal_skipped VALUES(?)", arrayOf(row.id))
         if (categories != null) check(JournalCategories.list(this) == categories)
         val sources = rows.associateBy { it.id }
         for (row in rows) {
@@ -698,7 +701,7 @@ internal object JournalStore {
             }
             inheritPages(parent)
         }
-        recordReviewEvidence(ids,drafts,sources,review)
+        recordReviewEvidence(ids,drafts,sources)
         for ((name, description) in pageDescriptions) {
             val text = description.trim()
             if (text.isNotEmpty()) {
@@ -758,6 +761,7 @@ internal object JournalStore {
                 arrayOf(boundary.toString())).use { it.moveToFirst() }) return@write false
         if (rawQuery("SELECT 1 FROM journal_dirty WHERE occurred_at<? LIMIT 1",
                 arrayOf(day.start.toString())).use { it.moveToFirst() }) return@write false
+        if (JournalReview.pendingBefore(this,boundary)) return@write false
         val current = blocks(this,day.start,boundary,limit=Int.MAX_VALUE,ascending=true)
         val revisions = current.associate { it.id to it.revision }
         if (current.size != snapshot.size || snapshot.any { revisions[it.id] != it.revision }) return@write false

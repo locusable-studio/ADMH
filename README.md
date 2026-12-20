@@ -179,7 +179,7 @@ flowchart TD
     Raw -->|Eligible transcripts| Queue[("Local processing queue")]
     Queue -->|Oldest first| Organize["AI journal organization"]
     Organize -->|Entries and page links| Journal[("Local SQLite journal")]
-    Journal -.->|New evidence needs review| Review["Check grouping and decisions"]
+    Journal -.->|New evidence needs review| Review["Consolidate related notes"]
     Review -->|Save once per evidence revision| Journal
     Journal -->|Pages and keywords| Candidates["Find links on device"]
     Candidates --> Links["AI checks for follow-ups"]
@@ -187,11 +187,11 @@ flowchart TD
     Journal -->|Entries before 23:30| Summarize["Save daily summary"]
 ```
 
-Transcription works offline. ADMH stores timestamped passages on the device. A short reply to a nearby question can be cited alongside it. Isolated fillers stay in the transcript.
+Transcription works offline. ADMH keeps timestamped passages on the device. Short replies help interpret nearby speech in the same recording.
 
-With a provider connected, ADMH processes passages in recording order. Each passage must be cited or explicitly skipped. Skipping a whole batch requires a reason. A single SQLite transaction saves entries, source references, page links and review status before removing the processed passages from the queue. If the earliest passage fails, later passages wait while ADMH retries automatically. Provider rate limits apply across background requests.
+With a provider connected, ADMH processes passages in recording order. It keeps events, decisions and details worth revisiting. A brief change of plans can matter, while a conversation with no new information can produce no entry at all. A single SQLite transaction saves the entries, source references, page links and review status before advancing the queue. If the earliest passage fails, later passages wait while ADMH retries automatically. Provider rate limits apply across background requests.
 
-The first pass is available immediately after it is saved. When an event needs clarification, a single review can refine its title and description or group related notes without losing their sources. ADMH remembers which evidence it checked, even if no changes were needed. A restart, a new day or an edit alone does not trigger another review. If the provider is temporarily unavailable, the saved entries remain available and review resumes automatically.
+The first draft is available immediately. After five minutes without new evidence for an event, ADMH reviews the original passages in batches of up to 12 events. For long recordings, it reads the passages in order and saves the revised journal only after the last part. It can combine scattered updates into one account, keep independent topics separate and retain the source references and tasks. The daily summary waits for review. ADMH remembers each completed review even when nothing changed. A restart, a new day or an edit alone does not trigger another review. If the provider is unavailable, saved drafts remain available and review resumes automatically.
 
 After saving entries, ADMH looks for possible links on the device. A shared page or keyword makes two entries candidates. The configured model checks for a direct follow-up before ADMH saves a reference that you can follow in either direction. Edits and merges trigger another check. After an upgrade, ADMH checks existing entries in batches. These checks use additional model requests.
 

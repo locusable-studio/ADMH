@@ -5,6 +5,7 @@ import com.locusable.admh.data.memory.*
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.memory.resolveJournalTime
+import com.locusable.admh.domain.memory.journalInterval
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.tools.ToolDefinition
 import java.time.Instant
@@ -38,7 +39,9 @@ internal fun evidenceTools(
         put("read_source_context", ToolDefinition(JsonSchema.obj("id" to id()),
             "查看同次录音邻近发言，帮助理解指代。不要把上下文片段填入本批 sources。") { args ->
             val center = source(args.getString("id"))
+            val (start,end) = journalInterval(center.startedAt,zone)
             val rows = SessionStore.read(context) { MemoryStore.neighbors(it,center,cutoff) }
+                .filter { it.startedAt in start until end }
             JSONObject().put("context", JSONArray(rows.map { input.source(it,full=false) }))
         })
         if (input.existing.isNotEmpty()) put("read_journal", ToolDefinition(JsonSchema.obj("id" to id()),

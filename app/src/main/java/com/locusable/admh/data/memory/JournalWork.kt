@@ -36,7 +36,7 @@ internal object JournalWork {
 
     fun success(db: SQLiteDatabase, job: String) {
         db.delete("journal_backoff","job=?",arrayOf(job))
-        if (job == ORGANIZE || job == SUMMARY || job == LINKS) {
+        if (job == ORGANIZE || job == REVIEW || job == SUMMARY || job == LINKS) {
             db.delete("journal_backoff","job=? AND retry_at<=?",arrayOf(PROVIDER,System.currentTimeMillis().toString()))
         }
     }

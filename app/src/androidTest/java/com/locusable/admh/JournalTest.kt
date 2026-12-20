@@ -24,6 +24,14 @@ import org.junit.Assert.*
 import org.junit.runner.RunWith
 import java.nio.file.Files
 
+internal suspend fun finishFixtureReviews(context: Context) {
+    val db = RecordingDatabase.get(context).writableDatabase
+    while (JournalReview.pendingBefore(db,Long.MAX_VALUE)) {
+        val snapshot = checkNotNull(JournalReview.next(db,Long.MAX_VALUE))
+        check(JournalReview.commit(context,snapshot,emptyList(),JournalStore.entityCatalog(db),Long.MAX_VALUE))
+    }
+}
+
 internal fun fixturePage(context: Context, name: String, description: String): String {
     val id = java.util.UUID.randomUUID().toString()
     RecordingDatabase.get(context).writableDatabase.execSQL("INSERT INTO page VALUES(?,?,?,?)",
@@ -284,6 +292,7 @@ class JournalTest {
         JournalStore.commit(context,listOf(first),listOf(
             EntryDraft("星河项目","星河项目的结论",pages=setOf(id),sources=setOf(first.id))))
         val day = com.locusable.admh.domain.memory.MemoryDay(java.time.LocalDate.ofEpochDay(0),java.time.ZoneOffset.UTC)
+        finishFixtureReviews(context)
         assertTrue(JournalStore.summary(context,day,JournalStore.blocks(db),"星河项目摘要"))
         val page = JournalStore.pages(db).single()
         val plan = JournalOrganization.alias(context,page,"银河计划",remove=false)
@@ -515,18 +524,18 @@ class JournalTest {
         assertEquals("completed", JSONObject(result).getString("status"))
     }
 
-    @Test fun extractionCanCiteShortRepliesInTheSameSession() = runBlocking {
+    @Test fun extractionUsesShortRepliesOnlyAsContextInTheSameSession() = runBlocking {
         val rows = listOf(MemorySegment("plan","s",1000,1500,"明天下午三点发布可以吗"),
             MemorySegment("response","s",2000,2200,"可以"), MemorySegment("other","t",2100,2300,"好"))
         MemoryStore.saveSegments(context, rows)
         JournalAgent.organize(context,3000,com.locusable.admh.ai.AiConfig(model="test"),{}) { _,_,request ->
             val batch = request.payload("segments")
             val parts = batch.getJSONArray("segments")
-            assertEquals(2,parts.length())
-            assertEquals("可以",parts.getJSONObject(1).getString("text"))
-            resultResponse("organize_journal",JSONObject("""{"events":[],"page_descriptions":[]}""")
-                .put("skipped_sources",JSONArray(List(2) { parts.getJSONObject(it).getString("id") }))
-                .put("skip_reason","No additional information"))
+            assertEquals(1,parts.length())
+            val replies = batch.getJSONArray("context_replies")
+            assertEquals(1,replies.length())
+            assertEquals("可以",replies.getJSONObject(0).getString("text"))
+            resultResponse("organize_journal",JSONObject("""{"events":[],"page_descriptions":[]}"""))
         }
         Unit
     }
@@ -588,10 +597,8 @@ class JournalTest {
         val db = RecordingDatabase.get(context).readableDatabase
         val row = MemorySegment("small-talk", "session", 1000L, 1100L, "嗯，好的")
         MemoryStore.save(context, row)
-        JournalAgent.organize(context, 2000, config, {}) { _, _, request ->
-            val id = request.payload("segments").getJSONArray("segments").getJSONObject(0).getString("id")
+        JournalAgent.organize(context, 2000, config, {}) { _, _, _ ->
             resultResponse("organize_journal", JSONObject().put("events", JSONArray())
-                .put("skipped_sources",JSONArray().put(id)).put("skip_reason","Only an acknowledgement")
                 .put("page_descriptions", JSONArray()))
         }
         assertEquals(row.text, MemoryStore.read(db, row.id)?.text)
@@ -721,6 +728,7 @@ class JournalTest {
         assertEquals("note",linked.kind)
         assertEquals("原型设计与交付进度", JournalStore.pages(db).single { it.id == p }.description)
         val day = com.locusable.admh.domain.memory.MemoryDay(java.time.LocalDate.ofEpochDay(0),java.time.ZoneOffset.UTC)
+        finishFixtureReviews(context)
         assertTrue(JournalStore.summary(context,day,listOf(linked),"Summary"))
         JournalStore.saveBlock(context,linked,linked.at,EntryDraft("Updated prototype"),null)
         assertFalse(JournalStore.summary(context,day,listOf(linked),"Stale"))

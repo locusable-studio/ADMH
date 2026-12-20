@@ -59,9 +59,6 @@ internal object JournalAgent {
             required = listOf("topics"))
         return JsonSchema.obj(
             "events" to JsonSchema.array(event).put("maxItems",60),
-            "skipped_sources" to strings().put("description","逐项确认不值得记录的 S 编号。所有 S 编号必须被引用或明确跳过，不能两者兼有。"),
-            "skip_reason" to JsonSchema.string().put("maxLength",160).put("description","整批跳过时，简述为何没有值得记录的新信息。"),
-            "review_grouping" to JSONObject().put("type","boolean").put("description","有分散议题、改口或结论不清需要复核时为 true，已完整则 false。"),
             "page_descriptions" to JsonSchema.array(JsonSchema.obj(
                 "id" to JsonSchema.string(), "name" to JsonSchema.string(),
                 "description" to JsonSchema.string().put("minLength", 1).put("maxLength", 200),
@@ -151,12 +148,7 @@ internal object JournalAgent {
                     val aspects = known.mapTo(hashSetOf(),::normalizedName)
                     val distinct = (root != null || aspects.size == known.size) &&
                         additions.all { aspects.add(normalizedName(it.title)) }
-                    if (!distinct) {
-                        // Duplicate headings should not move existing notes. Preserve each new fact.
-                        addAll(drafts.map { it.copy(existingRoot=null) })
-                        require(size <= 60)
-                        continue
-                    }
+                    require(distinct) { "同一议题只写一条，合并其正文与来源，后续补充用 merge_into。不同议题请用能区分的标题。" }
                 }
                 val grouped = root == null && (prior.isNotEmpty() || additions.size > 1)
                 require(size + drafts.size + (if (grouped) 1 else 0) <= 60) { "每批事件和子记录合计最多 60 条" }
@@ -174,19 +166,6 @@ internal object JournalAgent {
     }
 
     private fun normalizedName(name: String) = name.trim().lowercase(Locale.ROOT)
-
-    internal fun coverage(restored: JSONObject, rows: List<MemorySegment>, drafts: List<EntryDraft>): Set<String> {
-        val skipped = restored.optJSONArray("skipped_sources")?.ids().orEmpty()
-        require(drafts.isNotEmpty() || restored.optString("skip_reason").isNotBlank()) {
-            "整批忽略前请复核具体事实、问答、安排和更正。确实无新信息时填写 skip_reason 和全部 skipped_sources"
-        }
-        val used = drafts.flatMapTo(hashSetOf()) { it.sources }
-        require(skipped.none { it in used }) { "已引用的来源不能列入 skipped_sources" }
-        require(used + skipped == rows.map { it.id }.toSet()) {
-            "核对全部 segments。遗漏的事实请补入议题，确实无需记录的 S 编号列入 skipped_sources"
-        }
-        return skipped
-    }
 
     internal fun parsePageDescriptions(
         json: JSONObject, sources: List<MemorySegment>, drafts: List<EntryDraft>, pages: List<JournalPage>,
@@ -251,13 +230,15 @@ internal object JournalAgent {
 
     suspend fun organize(context: Context, cutoff: Long, config: AiConfig, checkConfig: suspend () -> Unit,
         request: suspend (AiConfig,AiProfile,JSONObject) -> String = ResponsesClient::request): Boolean {
+        // Drain an earlier settled conversation before organizing later material.
+        DraftReview.run(context,cutoff,config,checkConfig,request)?.let { return !it }
         val (queued,limit) = SessionStore.read(context) { db ->
             if (!JournalWork.ready(db,JournalWork.ORGANIZE) || !JournalWork.ready(db,JournalWork.PROVIDER))
                 return@read null
             val rows = JournalStore.pending(db,cutoff,90)
             val first = rows.firstOrNull() ?: return@read null
             rows to JournalWork.batchSize(db,first.id,rows.size)
-        } ?: return !DraftReview.run(context,cutoff,config,checkConfig,request)
+        } ?: return true
         val firstAt = queued.first().startedAt
         val zone = java.time.ZoneId.systemDefault()
         val (start,end) = journalInterval(firstAt,zone)
@@ -325,19 +306,17 @@ internal object JournalAgent {
                 add(refs.settings(ConversationMemory.read(context).text))
                 prior.chunked(8).forEach { add(JSONObject().put("existing_blocks",JSONArray(it))) }
                 add(refs.catalog(lookup.pages))
-                add(refs.transcripts(preceding))
+                val replies = SessionStore.read(context) { MemoryStore.replies(it,rows,cutoff) }
+                add(refs.transcripts(preceding,replies))
             }
 
             var pageDescriptions = emptyMap<String,String>()
-            var skipped = emptySet<String>()
-            var reviewGrouping: Boolean? = null
             val tool = StructuredResultTool("organize_journal",
-                "按完整事件提交记录、直接来源和页面关联。核对所有 S 编号，未采用的列入 skipped_sources。",
+                "只提交值得回顾、查找或跟进的完整事件。没有新信息时 events 和 page_descriptions 都填 []。",
                 AppPrompts.Journal.organize,organizationSchema()) {
                 val restored = refs.restore(it)
                 val drafts = parse(restored,rows,lookup.pages,existing,categories,memberships,childTitles)
-                skipped = coverage(restored,rows,drafts)
-                reviewGrouping = restored.opt("review_grouping") as? Boolean
+                if (drafts.isEmpty()) require(restored.getJSONArray("page_descriptions").length()==0)
                 val texts = rows.associate { row -> row.id to row.text }
                 lookup.checkNew(drafts.flatMap { d -> groundedEntities(d.newPages + d.people,d.sources.map(texts::getValue)) },
                     drafts.flatMap { d -> d.entities })
@@ -351,11 +330,9 @@ internal object JournalAgent {
                 runTaskAgent(config,payload,checked,request=request,tools=tools,background=true)
             }
             checkConfig()
-            JournalStore.commit(context,rows,result,pageDescriptions,all,categories,skipped,reviewGrouping)
+            JournalStore.commit(context,rows,result,pageDescriptions,all,categories)
             checkpoint.clear()
         }
-        // Review owns its own checkpoint. Failure cannot split or replay a saved batch.
-        DraftReview.run(context,cutoff,config,checkConfig,request)
         return false
     }
 
@@ -382,7 +359,7 @@ internal object JournalAgent {
             if (!JournalWork.ready(db,job)) return@readSnapshot null
             val pending = db.rawQuery("SELECT 1 FROM journal_pending WHERE started_at<? LIMIT 1",
                 arrayOf(boundary.toString())).use { it.moveToFirst() }
-            if (pending) return@readSnapshot null
+            if (pending || JournalReview.pendingBefore(db,boundary)) return@readSnapshot null
             JournalStore.blocks(db,day.start,boundary,ascending=true,limit=Int.MAX_VALUE)
         } ?: return true
         if (blocks.isEmpty()) {

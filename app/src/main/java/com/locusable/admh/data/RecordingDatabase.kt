@@ -61,10 +61,18 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         if (oldVersion < 13) db.createJournalRecovery(legacySummaries = oldVersion in 11..12)
         if (oldVersion < 14) db.createJournalWork()
         if (oldVersion < 15) db.createJournalReview()
+        // v15 enqueued nearby fillers as standalone evidence. Keep the transcripts for context.
+        if (oldVersion == 15) {
+            db.execSQL("""DELETE FROM journal_pending WHERE memory_id IN
+                (SELECT id FROM ambient_memory WHERE low_info=1)""")
+            // Earlier versions did not track edits to children on the review root.
+            db.execSQL("""UPDATE journal_review SET auto_revision=-1,needs_review=0 WHERE root_id IN
+                (SELECT parent_id FROM block WHERE parent_id IS NOT NULL AND revision>0)""")
+        }
     }
 
     companion object {
-        const val VERSION = 15
+        const val VERSION = 16
         private val databases = java.util.concurrent.ConcurrentHashMap<String, RecordingDatabase>()
 
         fun get(context: Context): RecordingDatabase {

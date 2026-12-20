@@ -196,12 +196,8 @@ class JournalRecoveryTest {
         assertTrue(JournalStore.pending(db,Long.MAX_VALUE,10).isEmpty())
         assertTrue(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,_ -> error("Cannot overtake") })
         db.execSQL("UPDATE journal_retry SET retry_at=0")
-        assertFalse(JournalAgent.organize(context, Long.MAX_VALUE, config, {}) { _, _, body ->
+        assertFalse(JournalAgent.organize(context, Long.MAX_VALUE, config, {}) { _, _, _ ->
             val args = JSONObject().put("events", JSONArray()).put("page_descriptions", JSONArray())
-                .put("skip_reason","重复内容，无新增事实")
-                .put("skipped_sources", JSONArray().put(body.getJSONArray("input").let {
-                    JSONObject(it.getJSONObject(it.length()-1).getString("content")).getJSONArray("segments").getJSONObject(0).getString("id")
-                }))
             val call = JSONObject().put("type", "function_call").put("name", "organize_journal")
                 .put("call_id", "skip").put("arguments", args.toString())
             JSONObject().put("status", "completed").put("output", JSONArray().put(call)).toString()

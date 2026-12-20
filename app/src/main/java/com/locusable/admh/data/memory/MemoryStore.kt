@@ -37,31 +37,30 @@ internal object MemoryStore {
                 execSQL("INSERT OR IGNORE INTO ambient_memory(id, session_id, started_at, ended_at, text, speaker_id, speaker_status, speaker_score, audio_tags, speaker_self_coverage, low_info) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     arrayOf<Any?>(segment.id, segment.sessionId, segment.startedAt, segment.endedAt, segment.text, speakerId,
                         segment.speaker.status, segment.speaker.score, segment.audioTags?.json()?.toString(), segment.speaker.selfCoverage, lowInfo))
-                if (android.database.DatabaseUtils.longForQuery(db, "SELECT changes()", null) == 1L)
-                    queueReplies(db, segment, lowInfo == 1)
             }
             android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null) > before
         } }
         if (changed) changes.update { it + 1 }
         return changed
     }
-    // An isolated filler stays searchable. A nearby reply can supply direct evidence,
-    // even if its question has already been filed or the two arrived in reverse order.
-    private fun queueReplies(db: SQLiteDatabase, row: MemorySegment, short: Boolean) {
-        val (start,end) = journalInterval(row.startedAt)
-        if (short) {
-            db.execSQL("""INSERT OR IGNORE INTO journal_pending(memory_id,started_at)
-                SELECT ?,? WHERE EXISTS (SELECT 1 FROM ambient_memory WHERE session_id=? AND low_info=0
-                AND started_at BETWEEN ? AND ? AND ended_at BETWEEN ? AND ?)""",
-                arrayOf<Any>(row.id,row.startedAt,row.sessionId,maxOf(start,row.startedAt-120000),
-                    row.startedAt,row.startedAt-15000,row.startedAt))
-        } else {
-            db.execSQL("""INSERT OR IGNORE INTO journal_pending(memory_id,started_at)
-                SELECT id,started_at FROM ambient_memory m WHERE session_id=? AND low_info=1
-                AND started_at BETWEEN ? AND ?
-                AND NOT EXISTS (SELECT 1 FROM journal_skipped WHERE memory_id=m.id)
-                AND NOT EXISTS (SELECT 1 FROM block_source WHERE memory_id=m.id)""",
-                arrayOf<Any>(row.sessionId,row.endedAt,minOf(end-1,row.endedAt+15000)))
+
+    // Review also gets nearby uncited speech as context, never as independent evidence.
+    fun replies(db: SQLiteDatabase, rows: List<MemorySegment>, cutoff: Long,
+        review: Boolean = false): List<MemorySegment> {
+        val radius = if (review) 90_000L else 15_000L
+        val nearby = if (review) "OR id IN (SELECT memory_id FROM journal_skipped)" else ""
+        val (start,end) = journalInterval(rows.first().startedAt)
+        return db.rawQuery("""SELECT id,session_id,started_at FROM ambient_memory
+            WHERE (low_info=1 $nearby) AND started_at BETWEEN ? AND ? AND ended_at<=?
+            ORDER BY started_at,id""",arrayOf(maxOf(start,rows.first().startedAt-radius).toString(),
+                minOf(end-1,rows.maxOf { it.endedAt }+radius).toString(),cutoff.toString())).use { cursor ->
+            buildList {
+                while (size < 40 && cursor.moveToNext()) {
+                    val at = cursor.getLong(2)
+                    if (rows.any { it.sessionId == cursor.getString(1) && at in it.startedAt-radius..it.endedAt+radius })
+                        read(db,cursor.getString(0))?.let { add(it) }
+                }
+            }
         }
     }
 

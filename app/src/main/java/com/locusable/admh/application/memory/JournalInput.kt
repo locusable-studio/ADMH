@@ -97,7 +97,7 @@ internal class JournalInput(
             JSONArray().put(pages.code(it.id)).put(it.name).put(JSONArray(it.aliases.sorted())).put(it.description.take(160))
         }))
 
-    fun transcripts(preceding: List<MemorySegment>): JSONObject {
+    fun transcripts(preceding: List<MemorySegment>, replies: List<MemorySegment>): JSONObject {
         val date = Instant.ofEpochMilli(rows.first().startedAt).atZone(zone).toLocalDate()
         val tags = linkedMapOf<AudioTags,Int>()
         fun row(item: MemorySegment, id: String): JSONObject {
@@ -111,10 +111,11 @@ internal class JournalInput(
                 .put("audio_tag_index",item.audioTags?.let { tags.getOrPut(it) { tags.size } })
         }
         val segments = JSONArray(rows.map { row(it,sources.code(it.id)) })
-        val previous = JSONArray(preceding.map { row(it,context.code(it.id)) })
+        val previous = JSONArray(preceding.filterNot { it in replies }.map { row(it,context.code(it.id)) })
+        val short = JSONArray(replies.map { row(it,context.code(it.id)) })
         return JSONObject().put("date",date.toString()).put("zone",zone.id)
             .put("audio_tags",JSONArray(tags.keys.map { it.json() }))
-            .put("preceding_context",previous).put("segments",segments)
+            .put("preceding_context",previous).put("context_replies",short).put("segments",segments)
     }
 
     fun source(item: MemorySegment, full: Boolean) = item.json(full).apply {
@@ -137,7 +138,6 @@ internal class JournalInput(
             for (i in 0 until array.length()) array.getJSONObject(i).visit()
         }
         return JSONObject(result.toString()).apply {
-            if (has("skipped_sources")) refs("skipped_sources",sources)
             each("events") {
                 ref("continue_root",blocks)
                 if (has("group_with")) refs("group_with",blocks)

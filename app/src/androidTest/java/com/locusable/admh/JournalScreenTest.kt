@@ -851,6 +851,7 @@ class JournalScreenTest {
             JournalStore.saveBlock(context,null,at(11,30,2),EntryDraft("试用 Logseq 的日记功能","准备在 ADMH 里尝试按日期查看记录。"),null)
             val db=RecordingDatabase.get(context).readableDatabase
             val blocks=JournalStore.blocks(db,day.start,day.end,ascending=true)
+            finishFixtureReviews(context)
             check(JournalStore.summary(context,day,blocks,"标题：定下日记首页的布局\n摘要：$summary\n正文：## 首页设计\n\n打开 ADMH 就能看到当天记录，按时间浏览。\n\n## 随身物品\n\n护照放在书房右侧第二个抽屉。"))
             JournalStore.message(context,true,"ADMH 首页为什么改成日记？")
             JournalStore.message(context,false,"你想打开应用就能顺着时间看今天的事，省去先选分类的步骤。今天和林澈讨论时，你们还决定让同一条记录能从多个页面打开。",
