@@ -68,8 +68,8 @@ class JournalToolsTest {
     @Test fun namedRequestIsAMentionEvenWithoutAPageDescriptionOrSpeakerMatch() {
         val rows = listOf(MemorySegment("s","room",1000,1200,"小 林，帮忙看下原型"),
             MemorySegment("other","room",2100,2400,"明天找老王"))
-        val result = JSONObject("""{"events":[{"topics":[{"title":"原型检查","body":"请小林检查原型","kind":"note",
-            "pages":[],"sources":["s"],"category_ids":[],"people":["小林","老王","同事"]}]}],"page_descriptions":[]}""")
+        val result = JSONObject("""{"blocks":[{"parent":-1,"title":"原型检查","body":"请小林检查原型","kind":"note",
+            "pages":[],"sources":["s"],"category_ids":[],"people":["小林","老王","同事"]}],"page_descriptions":[]}""")
         val drafts = JournalAgent.parse(result,rows,emptyList())
         assertEquals("note",drafts.single().kind)
         assertEquals(setOf("小林"),groundedEntities(drafts.single().people,listOf(rows.first().text)))

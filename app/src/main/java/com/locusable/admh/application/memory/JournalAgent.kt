@@ -38,158 +38,68 @@ internal object JournalAgent {
     private fun strings() = JsonSchema.array(JsonSchema.string())
     private fun JSONArray.ids() = List(length()) { getString(it) }.toSet()
 
-    internal fun organizationSchema(): JSONObject {
-        val topic = JsonSchema.obj(
-            "title" to JsonSchema.string(), "body" to JsonSchema.string(),
-            "kind" to JsonSchema.string(*journalKinds.toTypedArray()), "self_commitment" to JsonSchema.string(),
-            "pages" to strings(), "new_pages" to strings(), "sources" to strings().put("minItems",1),
-            "source_quote" to JsonSchema.string().put("maxLength",32)
-                .put("description","可省略。如填写，须逐字摘自首条来源"),
-            "people" to personNamesSchema(), "entities" to entityDecisionsSchema(),
-            "merge_into" to JsonSchema.string().put("description","同一方面的补充或更正，只填已有 note 或子项的 B 编号"),
-            "same_occurrence" to JSONObject().put("type","boolean"), "category_ids" to strings(),
-            required = listOf("title","body","kind","pages","sources","people","category_ids"))
-        val event = JsonSchema.obj(
-            "continue_root" to JsonSchema.string().put("description","同一具体事项新增独立方面时，填原笔记或事件的 B 编号"),
-            "topics" to JsonSchema.array(topic).put("minItems",1).put("maxItems",60)
-                .put("description","同一具体事项的不同实质方面各一项。相同方面合写正文和全部直接来源。"),
-            "title" to JsonSchema.string(), "body" to JsonSchema.string(),
-            required = listOf("topics"))
-        return JsonSchema.obj(
-            "events" to JsonSchema.array(event).put("maxItems",60),
-            "page_descriptions" to JsonSchema.array(JsonSchema.obj(
-                "id" to JsonSchema.string(), "name" to JsonSchema.string(),
-                "description" to JsonSchema.string().put("minLength", 1).put("maxLength", 200),
-            )), required = listOf("events","page_descriptions"))
-    }
+    internal fun organizationSchema() = JsonSchema.obj(
+        "blocks" to JsonSchema.array(JsonSchema.obj(
+            "title" to JsonSchema.string(),"body" to JsonSchema.string(),"kind" to JsonSchema.string(*journalKinds.toTypedArray()),
+            "self_commitment" to JsonSchema.string(), "parent" to JSONObject().put("type","integer"),"pages" to strings(),"new_pages" to strings(),"sources" to strings(),
+            "people" to personNamesSchema(),
+            "continue_root" to JsonSchema.string(), "merge_into" to JsonSchema.string(),
+            "entities" to entityDecisionsSchema(), "category_ids" to strings(),
+            "same_occurrence" to JSONObject().put("type","boolean"),
+            required=listOf("title","body","kind","parent","pages","sources","people"))),
+        "page_descriptions" to JsonSchema.array(JsonSchema.obj(
+            "id" to JsonSchema.string(), "name" to JsonSchema.string(),
+            "description" to JsonSchema.string().put("minLength", 1).put("maxLength", 200),
+        )),
+    )
 
     internal fun parse(json: JSONObject, rows: List<MemorySegment>, pages: List<JournalPage>,
         existing: Map<String,JournalBlock> = emptyMap(), categories: List<JournalCategory> = emptyList(),
-        memberships: Map<String,Map<String,String>> = emptyMap(),
-        childTitles: Map<String,List<String>> = existing.values.filter { it.parent != null }
-            .groupBy({ it.parent!! },{ it.title })): List<EntryDraft> {
+        memberships: Map<String,Map<String,String>> = emptyMap()): List<EntryDraft> {
         val merged = hashSetOf<String>()
         fun target(id: String): JournalBlock? {
             if (id.isBlank()) return null
             return requireNotNull(existing[id]?.takeIf { it.kind == "note" }) { "只能使用 existing_blocks 中的 note ID" }
         }
         val allowed = pages.associateBy { it.id }
-        val sources = rows.associateBy { it.id }
         val texts = rows.associate { it.id to it.text }
-        fun owner(block: JournalBlock): JournalBlock =
-            generateSequence(block) { existing[it.parent] }.take(existing.size).firstOrNull { it.parent == null }
-                ?: throw IllegalArgumentException("已有议题缺少所属事件")
-        fun topic(b: JSONObject, root: JournalBlock?): EntryDraft {
-            val old = target(b.optString("merge_into"))
-            val ids = b.getJSONArray("sources").ids()
-            require(ids.isNotEmpty() && sources.keys.containsAll(ids)) { "每个议题只能引用本批 segments 中直接支持它的原文 ID" }
-            val draft = EntryDraft(b.getString("title").trim(),b.getString("body").trim(),b.getString("kind"),
-                b.getJSONArray("pages").ids(),ids,
-                categories = b.categoryIds(categories),
-                newPages = b.optJSONArray("new_pages")?.ids().orEmpty(),
-                people = b.optJSONArray("people")?.ids().orEmpty(),
-                entities = b.entityDecisions(ids,texts,allowed),
-                existingRoot = if (old == null) root else null, mergeInto = old)
-            if (old != null) {
-                require(merged.add(old.id)) { "同一 note 只能合并一次" }
-                if (draft.categories.isNotEmpty() || memberships[old.id].orEmpty().values.any { it != "excluded" }) {
-                    require(b.optBoolean("same_occurrence")) { "不同时间的变化请分别建记录，仅同一次事实的补充或纠正可用 same_occurrence=true" }
-                }
-                draft.forCommit()
-            }
-            require(draft.title.length in 1..300 && draft.body.length <= 4000 && draft.kind in journalKinds)
-            require(allowed.keys.containsAll(draft.pages))
-            val commitment = b.optString("self_commitment").trim()
-            val unsupportedTask = draft.kind == "todo" && (commitment.isBlank() || ids.none { id ->
-                val source = sources.getValue(id)
-                source.speakerIsSelf && source.speaker.status == "matched" && source.text.contains(commitment)
-            })
-            return if (unsupportedTask) draft.copy(kind = "note") else draft
-        }
-
-        // Some providers return one event per utterance even for a single named subject.
-        fun combine(first: EntryDraft, next: EntryDraft): EntryDraft? {
-            if (first.kind != "note" || next.kind != "note" || first.mergeInto != null || next.mergeInto != null ||
-                first.categories.isNotEmpty() || next.categories.isNotEmpty() ||
-                normalizedName(first.title) != normalizedName(next.title)) return null
-            val shared = first.sources.any { it in next.sources }
-            if (!shared) {
-                val earlier = first.sources.map(sources::getValue)
-                val later = next.sources.map(sources::getValue)
-                val gap = later.minOf { it.startedAt } - earlier.maxOf { it.endedAt }
-                if (gap !in 0..120_000L || (earlier + later).any { it.sessionId != earlier.first().sessionId } ||
-                    first.pages != next.pages || first.newPages != next.newPages ||
-                    first.body != next.body && (first.title.length < 4 ||
-                        (earlier + later).none { it.text.contains(first.title,ignoreCase=true) })) return null
-            }
-            val body = listOf(first.body,next.body).filter(String::isNotBlank).distinct().joinToString("\n")
-            if (body.length > 4000) return null
-            return first.copy(body=body,sources=first.sources + next.sources,pages=first.pages + next.pages,
-                newPages=first.newPages + next.newPages,people=first.people + next.people,
-                entities=(first.entities + next.entities).distinct())
-        }
-
-        val events = json.getJSONArray("events")
-        val continued = hashSetOf<String>()
+        val sources = rows.associateBy { it.id }
+        val blocks = json.getJSONArray("blocks")
+        require(blocks.length() <= 60)
         return buildList<EntryDraft> {
-            var standalone = false
-            for (i in 0 until events.length()) {
-                val event = events.getJSONObject(i)
-                val topics = event.getJSONArray("topics")
-                require(topics.length() in 1..60) { "每个事件至少一项，最多 60 项" }
-                val targets = (0 until topics.length()).mapNotNull { index ->
-                    target(topics.getJSONObject(index).optString("merge_into"))
-                }
-                val roots = (targets + listOfNotNull(target(event.optString("continue_root"))))
-                    .map(::owner).distinctBy { it.id }
-                require(roots.size <= 1) { "不同事件的补充请分别提交" }
-                val root = roots.singleOrNull()
-                if (root != null) {
-                    require(root.kind == "note" && continued.add(root.id)) { "同一事件的所有议题请放入同一组 topics" }
-                }
-                val drafts = mutableListOf<EntryDraft>()
-                for (index in 0 until topics.length()) {
-                    val draft = topic(topics.getJSONObject(index),root)
-                    if (draft in drafts) continue
-                    val same = drafts.indexOfFirst { normalizedName(it.title) == normalizedName(draft.title) }
-                    val joined = if (same < 0) null else combine(drafts[same],draft)
-                    if (joined == null) drafts.add(draft) else drafts[same] = joined
-                }
-                val single = root == null && drafts.size == 1
-                if (single && standalone) {
-                    val joined = combine(last(),drafts.single())
-                    if (joined != null) {
-                        this[lastIndex] = joined
-                        continue
+            for (i in 0 until blocks.length()) {
+                val b = blocks.getJSONObject(i)
+                val ids = b.getJSONArray("sources").ids()
+                require(ids.isNotEmpty() && sources.keys.containsAll(ids)) { "sources 只能引用直接支持该记录的本批原文 ID" }
+                val draft = EntryDraft(b.getString("title").trim(),b.getString("body").trim(),b.getString("kind"),
+                    b.getJSONArray("pages").ids(),ids,b.getInt("parent"),
+                    categories = if (b.has("category_ids")) b.categoryIds(categories) else emptySet(),
+                    entities = b.entityDecisions(ids,texts,allowed),
+                    newPages = b.optJSONArray("new_pages")?.ids().orEmpty(),
+                    people = b.optJSONArray("people")?.ids().orEmpty(),
+                    existingRoot = target(b.optString("continue_root")),
+                    mergeInto = target(b.optString("merge_into")))
+                draft.existingRoot?.let {
+                    require(it.parent == null && draft.parentIndex == -1 && draft.mergeInto == null) {
+                        "continue_root 只能指向根记录，parent 填 -1，不能同时使用 merge_into"
                     }
                 }
-                standalone = single
-                val additions = drafts.filter { it.mergeInto == null }
-                val title = event.optString("title").trim()
-                val body = event.optString("body").trim()
-                val known = root?.let { childTitles[it.id] ?: listOf(it.title) }.orEmpty()
-                val aspects = known.mapTo(hashSetOf(),::normalizedName)
-                require(additions.all { aspects.add(normalizedName(it.title)) }) {
-                    "同一议题只写一条，合并其正文与来源，后续补充用 merge_into。不同议题请用能区分的标题。"
-                }
-                val promote = root != null && root.id !in childTitles && additions.isNotEmpty() &&
-                    title.isNotEmpty() && body.isNotEmpty() && normalizedName(title) !in aspects
-                val grouped = if (root == null) additions.size > 1 else promote
-                require(size + drafts.size + (if (grouped) 1 else 0) <= 60) { "每批事件和子记录合计最多 60 条" }
-                if (!grouped) {
-                    if (root != null && root.id in childTitles && root.id !in merged && body.isNotBlank() &&
-                        body !in root.body && root.body.length + 1 + body.length <= 4000 &&
-                        memberships[root.id].orEmpty().values.none { it != "excluded" }) {
-                        add(EntryDraft(root.title,body,mergeInto=root,sources=drafts.flatMapTo(linkedSetOf()) { it.sources }))
+                draft.mergeInto?.let {
+                    require(merged.add(it.id)) { "同一 note 只能合并一次" }
+                    if (draft.categories.isNotEmpty() || memberships[it.id].orEmpty().values.any { state -> state != "excluded" }) {
+                        require(b.optBoolean("same_occurrence")) { "分类记录仅合并同一次事实的补充或纠正，填 same_occurrence=true" }
                     }
-                    addAll(drafts)
-                    continue
+                    draft.forCommit()
                 }
-                require(title.length in 1..300 && body.length in 1..4000) { "新事件含多个议题时，请填写事件的 title 和概括主要结论的 body" }
-                val prior = listOfNotNull(root)
-                val parent = size
-                add(EntryDraft(title,body,priorTopics=prior,sources=drafts.flatMapTo(linkedSetOf()) { it.sources }))
-                drafts.forEach { add(if (it.mergeInto == null) it.copy(parentIndex = parent,existingRoot = null) else it) }
+                require(draft.title.length in 1..300 && draft.body.length <= 4000 && draft.kind in journalKinds)
+                require(draft.parentIndex in -1 until i) { "parent 只能填 -1 或前面父记录的数组下标" }
+                require(allowed.keys.containsAll(draft.pages))
+                val commitment = b.optString("self_commitment").trim()
+                val unsupportedTask = draft.kind == "todo" && (commitment.isBlank() || draft.sources.none { id ->
+                    val source = sources.getValue(id)
+                    source.speakerIsSelf && source.speaker.status == "matched" && source.text.contains(commitment)
+                })
+                add(if (unsupportedTask) draft.copy(kind = "note") else draft)
             }
         }
     }
@@ -271,27 +181,22 @@ internal object JournalAgent {
         val zone = java.time.ZoneId.systemDefault()
         val (start,end) = journalInterval(firstAt,zone)
         val available = queued.takeWhile { it.startedAt < end }
-        val boundary = (1 until available.size).firstOrNull { i ->
-            val previous = available[i - 1]
-            val next = available[i]
-            previous.sessionId != next.sessionId || next.startedAt - previous.endedAt >= 5 * 60_000L
-        } ?: available.size
-        val windowEnd = available[boundary - 1].startedAt
+        val windowEnd = available.last().startedAt
         // During replay start a new batch at an existing event, so its sources can be matched
         // without showing later events to earlier batches.
         val nextEvent = if (windowEnd <= firstAt) null else SessionStore.read(context) { db ->
             JournalStore.blocks(db,firstAt + 1,windowEnd + 1,limit=1,ascending=true,recordedOnly=true)
                 .firstOrNull()?.at
         }
-        val pending = available.take(boundary).takeWhile { nextEvent == null || it.startedAt < nextEvent }
+        val pending = available.takeWhile { nextEvent == null || it.startedAt < nextEvent }
         val count = minOf(limit,pending.size)
         if (com.locusable.admh.speaker.MemorySpeakerJobs.awaitingMatches(context, pending.take(count))) throw SpeakerBatchPending()
-        val (recorded, preceding, childTitles) = SessionStore.readSnapshot(context) { db ->
+        val (recorded, preceding) = SessionStore.readSnapshot(context) { db ->
             val first = pending.first()
             val previous = MemoryStore.neighbors(db,first,cutoff).takeWhile { it.id != first.id }
                 .filter { it.startedAt >= start && it.text.length <= 500 }
             val notes = JournalStore.blocks(db,start,firstAt + 1,limit=Int.MAX_VALUE,recordedOnly=true)
-            Triple(notes,previous,JournalStore.childTitles(db,start,firstAt + 1))
+            notes to previous
         }
         val window = pending.map { it.id }
         processSummaryPrefix(count, onSingleLimit = { error ->
@@ -329,44 +234,32 @@ internal object JournalAgent {
                     current = byId[current.parent]
                 }
             }
-            // A matching parent alone cannot tell the model which existing aspect to update.
-            val roots = existing.keys.toSet()
-            for (block in recorded) {
-                if (existing.size >= budget) break
-                if (block.parent in roots) existing.putIfAbsent(block.id,block)
-            }
             val (evidence, lastSources, memberships) = SessionStore.readSnapshot(context) { db ->
                 val ids = existing.mapValues { JournalStore.sourceIds(db, it.key) }
                 Triple(ids,ids.mapValues { (_, list) -> list.lastOrNull()?.let { MemoryStore.read(db,it) } },
                     JournalCategories.links(db,existing.keys))
             }
             val refs = JournalInput(rows,existing,evidence,all.pages,categories,zone)
-            val prior = eventRows(existing.values.sortedBy { it.at }) {
-                refs.prior(it,lastSources[it.id],memberships[it.id].orEmpty()).apply {
-                    if (it.id in childTitles) put("has_topics",true)
-                }
+            val prior = existing.values.map {
+                refs.prior(it,lastSources[it.id],memberships[it.id].orEmpty())
             }
-            val parts = buildList {
-                add(refs.settings(ConversationMemory.read(context).text))
-                prior.chunked(8).forEach { add(JSONObject().put("existing_blocks",JSONArray(it))) }
-                add(refs.catalog(lookup.pages))
-                val replies = SessionStore.read(context) { MemoryStore.replies(it,rows,cutoff) }
-                add(refs.transcripts(preceding,replies))
-            }
+            val replies = SessionStore.read(context) { MemoryStore.replies(it,rows,cutoff) }
+            val batch = refs.transcripts(prior,preceding,replies)
+            val payload = input(refs.settings(ConversationMemory.read(context).text),refs.catalog(lookup.pages),batch)
 
             var pageDescriptions = emptyMap<String,String>()
-            var submittedEvents = false
+            var submittedBlocks = false
             val tool = StructuredResultTool("organize_journal",
-                "只提交值得回看、查找或跟进的新信息，合并同一方面的原文，延续相关议题。没有值得记录的内容时提交空数组。",
+                "提交按事件整理的日记记录、来源和页面关联，以及本次涉及页面的最新描述。只提交值得回顾或跟进的内容，整批无记录价值时提交空的 blocks 数组和 page_descriptions 数组。",
                 AppPrompts.Journal.organize,organizationSchema(),onSubmission = { args ->
-                    val events = args.optJSONArray("events")
-                    if (events != null) {
-                        check(!submittedEvents || events.length() > 0) { "Empty correction after a non-empty journal submission" }
-                        submittedEvents = events.length() > 0
+                    val blocks = args.optJSONArray("blocks")
+                    if (blocks != null) {
+                        check(!submittedBlocks || blocks.length() > 0) { "Empty correction after a non-empty journal submission" }
+                        submittedBlocks = blocks.length() > 0
                     }
                 }) {
                 val restored = refs.restore(it)
-                val drafts = parse(restored,rows,lookup.pages,existing,categories,memberships,childTitles)
+                val drafts = parse(restored,rows,lookup.pages,existing,categories,memberships)
                 if (drafts.isEmpty()) require(restored.getJSONArray("page_descriptions").length()==0)
                 val texts = rows.associate { row -> row.id to row.text }
                 lookup.checkNew(drafts.flatMap { d -> groundedEntities(d.newPages + d.people,d.sources.map(texts::getValue)) },
@@ -375,7 +268,6 @@ internal object JournalAgent {
                 drafts
             }
             val checkpoint = TaskCheckpoint(context)
-            val payload = input(*parts.toTypedArray())
             val result = checkpoint.run(config,payload,tool,refs.binding()) { checked ->
                 val tools = evidenceTools(context,refs,cutoff) + lookup.tool(context,refs.pages::code)
                 runTaskAgent(config,payload,checked,request=request,tools=tools,background=true)

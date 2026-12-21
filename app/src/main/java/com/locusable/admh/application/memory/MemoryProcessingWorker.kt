@@ -5,7 +5,6 @@ import androidx.work.*
 import com.locusable.admh.capture.AmbientChunk
 import com.locusable.admh.work.WorkQueue
 import com.locusable.admh.data.memory.JournalWork
-import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.MemoryDay
 import java.time.Duration
@@ -21,10 +20,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters) : Corou
         try {
             runMemoryAgentWork(context,"Journal", { enqueue(context,ExistingWorkPolicy.APPEND_OR_REPLACE) }) { config, check ->
                 val cutoff = AmbientChunk.transcriptionCutoff(context,System.currentTimeMillis())
-                drainMemoryBatches {
-                    // A periodic wake or a running backlog can reach fresh speech before its timer.
-                    if (batchReady(context)) JournalAgent.organize(context,cutoff,config,check) else true
-                }
+                drainMemoryBatches { JournalAgent.organize(context,cutoff,config,check) }
             }
         } finally {
             BlockLinkWorker.enqueue(context)
@@ -34,27 +30,6 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters) : Corou
 
     companion object {
         private val lock = Mutex()
-        internal suspend fun transcriptsChanged(context: Context) {
-            val ready = try {
-                batchReady(context)
-            } catch (_: android.database.sqlite.SQLiteException) {
-                // Keep the observer alive and let the worker retry storage access.
-                true
-            }
-            if (ready) recover(context)
-        }
-
-        private suspend fun batchReady(context: Context): Boolean {
-            val delay = SessionStore.read(context) {
-                JournalWork.batchDelay(it,System.currentTimeMillis(),MemoryStore.lastTranscriptAt.value)
-            } ?: return false
-            if (delay == 0L) return true
-            // Only replace the wake-up, never cancel an in-flight extraction.
-            WorkQueue.enqueue<JournalRetryWorker>(context,"journal-transcripts",ExistingWorkPolicy.REPLACE,
-                network=true,delaySeconds=(delay+999)/1000)
-            return false
-        }
-
         suspend fun recover(context: Context, reconnected: Boolean = false) {
             enqueue(context,if (reconnected) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP)
         }
@@ -78,6 +53,7 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters) : Corou
             scheduleSummary(context)
             val work = WorkManager.getInstance(context)
             work.cancelUniqueWork("memory-card-extraction-periodic")
+            work.cancelUniqueWork("journal-transcripts")
             work.cancelAllWorkByTag("com.locusable.admh.application.memory.JournalReviewWorker")
             work.enqueueUniquePeriodicWork("memory-processing-queue",ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<MemoryProcessingWorker>(15,TimeUnit.MINUTES)

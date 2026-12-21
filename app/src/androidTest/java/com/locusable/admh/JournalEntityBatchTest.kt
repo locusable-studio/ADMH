@@ -46,7 +46,7 @@ class JournalEntityBatchTest {
         val second = page("林澈")
         val row = segment("r",1000,"欧盟委员会主席彭德莱恩发表讲话，林彻提到了这场讲话")
         MemoryStore.save(context,row)
-        val payload = eventOutput(JSONObject("""{"title":"欧盟委员会主席的讲话","body":"林澈提到冯德莱恩",
+        val payload = blockOutput(JSONObject("""{"title":"欧盟委员会主席的讲话","body":"林澈提到冯德莱恩",
             "kind":"note","sources":["${LocalIds("S").code(row.id)}"],"pages":[],"category_ids":[],"people":["彭德莱恩","林彻"]}"""))
         var calls = 0
         var schema = ""
@@ -75,7 +75,7 @@ class JournalEntityBatchTest {
                     val results = response.getJSONArray("matches")
                     assertEquals(LocalIds("P").code(id),results.getJSONObject(0).getJSONArray("page_ids").getString(0))
                     assertEquals(LocalIds("P").code(second),results.getJSONObject(1).getJSONArray("page_ids").getString(0))
-                    payload.getJSONArray("events").getJSONObject(0).getJSONArray("topics").getJSONObject(0).put("entities",JSONArray()
+                    payload.getJSONArray("blocks").getJSONObject(0).put("entities",JSONArray()
                         .put(EntityDecision("彭德莱恩","冯德莱恩",LocalIds("P").code(id),setOf(LocalIds("S").code(row.id)),true).json())
                         .put(EntityDecision("林彻","林澈",LocalIds("P").code(second),setOf(LocalIds("S").code(row.id)),true).json()))
                     call(calls,"organize_journal",payload)
@@ -112,7 +112,7 @@ class JournalEntityBatchTest {
         val decision = EntityDecision("卡雅卡拉斯","卡娅·卡拉斯",id,setOf("m"),false)
         val item = JSONObject("""{"title":"发言","body":"","kind":"note","pages":[],"sources":["m"],
             "category_ids":[],"people":["卡雅卡拉斯"],"parent":-1}""").put("entities",JSONArray().put(decision.json()))
-        val output = eventOutput(item)
+        val output = blockOutput(item)
         assertTrue(runCatching { JournalAgent.parse(output,listOf(source),lookup.pages) }.isFailure)
         val result = lookup.tool(context).second.execute(JSONObject("""{"names":["卡雅卡拉斯","卡拉斯"]}"""))
         assertEquals(1,result.getJSONArray("pages").length())
@@ -148,9 +148,9 @@ class JournalEntityBatchTest {
         page("保罗·范霍文","导演")
         val row = segment("a",1000,"保罗谈到迪克森堡又名迪克森保的由来，小林负责记录")
         MemoryStore.save(context,row)
-        val output = eventOutput(JSONObject("""{"title":"地名由来","body":"小林负责记录","kind":"note",
+        val output = blockOutput(JSONObject("""{"title":"地名由来","body":"小林负责记录","kind":"note",
             "pages":[],"sources":["${LocalIds("S").code(row.id)}"],"category_ids":[],"people":["保罗","小林"]}"""))
-        output.getJSONArray("events").getJSONObject(0).getJSONArray("topics").getJSONObject(0).put("entities",JSONArray()
+        output.getJSONArray("blocks").getJSONObject(0).put("entities",JSONArray()
             .put(EntityDecision("迪克森保","迪克森堡","",setOf(LocalIds("S").code(row.id)),true).json()))
         var calls = 0
         JournalAgent.organize(context,3000,config,{}) { _,_,_ -> call(++calls,"organize_journal",output) }

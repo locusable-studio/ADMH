@@ -22,26 +22,6 @@ internal object JournalWork {
     const val PROVIDER = "provider"
     const val RETRY_MILLIS = 30_000L
 
-    private const val QUIET_MILLIS = 45_000L
-    private const val MAX_WAIT_MILLIS = 180_000L
-
-    // Look at the two ends of the ordered queue. Speaker updates don't reset the silence timer.
-    fun batchDelay(db: SQLiteDatabase, now: Long, lastTranscriptAt: Long): Long? = db.rawQuery("""
-        SELECT first.ended_at, last.ended_at, first.id=last.id, r.retry_at
-        FROM journal_pending p
-        JOIN ambient_memory first ON first.id=p.memory_id
-        JOIN ambient_memory last ON last.id=(
-            SELECT memory_id FROM journal_pending ORDER BY started_at DESC,memory_id DESC LIMIT 1)
-        LEFT JOIN journal_retry r ON r.memory_id=p.memory_id
-        ORDER BY p.started_at,p.memory_id LIMIT 1""", null).use { row ->
-        if (!row.moveToFirst()) return@use null
-        if (!row.isNull(3)) return@use (row.getLong(3) - now).coerceAtLeast(0L)
-        val deadline = row.getLong(0) + MAX_WAIT_MILLIS
-        val quiet = maxOf(row.getLong(1),lastTranscriptAt) + QUIET_MILLIS
-        val due = if (row.getInt(2) != 0) deadline else minOf(quiet,deadline)
-        (due - now).coerceIn(0L,MAX_WAIT_MILLIS)
-    }
-
     fun ready(db: SQLiteDatabase, job: String, now: Long = System.currentTimeMillis()): Boolean =
         db.rawQuery("SELECT retry_at FROM journal_backoff WHERE job=?",arrayOf(job)).use {
             !it.moveToFirst() || it.getLong(0) <= now

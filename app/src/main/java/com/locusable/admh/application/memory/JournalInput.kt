@@ -78,7 +78,7 @@ internal class JournalInput(
         put("title",block.title)
         put("body",block.body.takeLast(320))
         put("revision",block.revision)
-        block.parent?.let { put("parent_id", blocks.code(it)) }
+        put("parent_id",block.parent?.let(blocks::code) ?: JSONObject.NULL)
         if (block.pages.isNotEmpty()) put("page_ids",JSONArray(block.pages.sorted().map(pages::code)))
         val (excluded,active) = memberships.keys.sorted().partition { memberships[it] == "excluded" }
         if (active.isNotEmpty()) put("category_ids",JSONArray(active.map(types::code)))
@@ -102,7 +102,7 @@ internal class JournalInput(
             JSONArray().put(pages.code(it.id)).put(it.name).put(JSONArray(it.aliases.sorted())).put(it.description.take(160))
         }))
 
-    fun transcripts(preceding: List<MemorySegment>, replies: List<MemorySegment>): JSONObject {
+    fun transcripts(prior: List<JSONObject>, preceding: List<MemorySegment>, replies: List<MemorySegment>): JSONObject {
         val date = Instant.ofEpochMilli(rows.first().startedAt).atZone(zone).toLocalDate()
         val tags = linkedMapOf<AudioTags,Int>()
         fun row(item: MemorySegment, id: String): JSONObject {
@@ -118,7 +118,8 @@ internal class JournalInput(
         val segments = JSONArray(rows.map { row(it,sources.code(it.id)) })
         val previous = JSONArray(preceding.filterNot { it in replies }.map { row(it,context.code(it.id)) })
         val short = JSONArray(replies.filterNot { it.id in textById }.map { row(it,context.code(it.id)) })
-        return JSONObject().put("date",date.toString()).put("zone",zone.id)
+        return JSONObject().put("existing_blocks",JSONArray(prior))
+            .put("date",date.toString()).put("zone",zone.id)
             .put("audio_tags",JSONArray(tags.keys.map { it.json() }))
             .put("preceding_context",previous).put("context_replies",short).put("segments",segments)
     }
@@ -143,23 +144,15 @@ internal class JournalInput(
             for (i in 0 until array.length()) array.getJSONObject(i).visit()
         }
         return JSONObject(result.toString()).apply {
-            each("events") {
+            each("blocks") {
                 ref("continue_root",blocks)
-                each("topics") {
-                    ref("merge_into",blocks)
-                    refs("pages",pages)
-                    refs("category_ids",types)
-                    val primary = getJSONArray("sources").getString(0)
+                ref("merge_into",blocks)
+                refs("pages",pages)
+                if (has("category_ids")) refs("category_ids",types)
+                refs("sources",sources)
+                each("entities") {
+                    ref("page_id",pages)
                     refs("sources",sources)
-                    val quote = optString("source_quote").trim()
-                    if (quote.isNotEmpty()) {
-                        val text = textById.getValue(getJSONArray("sources").getString(0))
-                        require(text.contains(quote)) { "source_quote 必须逐字来自首条来源 $primary" }
-                    }
-                    each("entities") {
-                        ref("page_id",pages)
-                        refs("sources",sources)
-                    }
                 }
             }
             each("page_descriptions") { ref("id",pages) }

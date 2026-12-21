@@ -67,10 +67,10 @@ class JournalProcessingTest {
     private fun topic(row: JSONObject, title: String) = JSONObject().put("title",title)
         .put("body",row.getString("text")).put("kind","note").put("pages",JSONArray())
         .put("people",JSONArray()).put("category_ids",JSONArray())
-        .put("source_quote",row.getString("text").take(5))
+        .put("parent",-1)
         .put("sources",JSONArray().put(row.getString("id")))
 
-    private fun result(events: JSONArray = JSONArray()) = JSONObject().put("events",events)
+    private fun result(blocks: JSONArray = JSONArray()) = JSONObject().put("blocks",blocks)
         .put("page_descriptions",JSONArray())
 
     private suspend fun organize(maxWorking: Int) = JournalAgent.organize(context,at+120000,config,{}) { _,_,body ->
@@ -80,43 +80,9 @@ class JournalProcessingTest {
         if (rows.length() <= maxWorking) {
             val item = topic(rows.getJSONObject(0),"发布安排")
             for (i in 1 until rows.length()) item.getJSONArray("sources").put(rows.getJSONObject(i).getString("id"))
-            args.getJSONArray("events").put(JSONObject().put("topics",JSONArray().put(item)))
-        } else args.remove("events")
+            args.getJSONArray("blocks").put(item)
+        } else args.remove("blocks")
         response("organize_journal",args)
-    }
-
-    @Test fun newSpeechWaitsForContextAndThenForFortyFiveSecondsOfSilence() = runBlocking {
-        assertNull(JournalWork.batchDelay(db,at,0L))
-        val first = MemorySegment("one","session",at,at+1000,"下周的产品会")
-        MemoryStore.save(context,first)
-        assertEquals(135_000L,JournalWork.batchDelay(db,at+46_000,at+1000))
-        assertEquals(0L,JournalWork.batchDelay(db,at+181_000,at+1000))
-        MemoryStore.save(context,MemorySegment("two","session",at+60_000,at+61_000,"改到周五"))
-        assertEquals(45_000L,JournalWork.batchDelay(db,at+62_000,at+62_000))
-        assertEquals(1L,JournalWork.batchDelay(db,at+106_999,at+62_000))
-        assertEquals(0L,JournalWork.batchDelay(db,at+107_000,at+62_000))
-        assertEquals(1L,JournalWork.batchDelay(db,at+105_999,0L))
-        assertFalse(organize(2))
-        assertEquals(listOf(2),sizes)
-        assertNull(JournalWork.batchDelay(db,at+108_000,at+62_000))
-    }
-
-    @Test fun continuousSpeechCannotPostponeTheHeadOrForceAnImmediateTail() = runBlocking {
-        for (i in 0..12) {
-            val start = at + i * 15_000L
-            MemoryStore.save(context,MemorySegment("s$i","one",start,start+1000,"讨论周五的发布安排"))
-            val now = start + 1000
-            val remaining = if (i == 0) 180_000L else minOf(45_000L,180_000L-i*15_000L)
-            assertEquals(remaining,JournalWork.batchDelay(db,now,now))
-        }
-        val ready = JournalStore.pending(db,Long.MAX_VALUE,60)
-        assertEquals(13,ready.size)
-        JournalStore.commit(context,ready.dropLast(1),emptyList())
-        assertEquals(180_000L,JournalWork.batchDelay(db,at+181_000,at+181_000))
-        JournalStore.deferSegment(context,ready.last().id,"test")
-        db.execSQL("UPDATE journal_retry SET retry_at=?",arrayOf(at+182_000))
-        assertEquals(1000L,JournalWork.batchDelay(db,at+181_000,at+181_000))
-        assertEquals(0L,JournalWork.batchDelay(db,at+182_000,at+182_000))
     }
 
     @Test fun fullCoverageUsesAtMostSixtySegmentsAndIdleIsFree() = runBlocking {
@@ -138,7 +104,7 @@ class JournalProcessingTest {
                 if (calls == 0) {
                     val item = topic(segments(body).getJSONObject(0),"发布范围")
                     item.remove("kind")
-                    args.getJSONArray("events").put(JSONObject().put("topics",JSONArray().put(item)))
+                    args.getJSONArray("blocks").put(item)
                 }
                 response("organize_journal",args)
             }
@@ -176,20 +142,19 @@ class JournalProcessingTest {
         assertEquals(2L,count("block"))
     }
 
-    @Test fun aNewAspectCanContinueAnUngroupedNoteAndQuotesAreOptional() = runBlocking {
+    @Test fun aNewAspectCanContinueAnUngroupedNoteWithoutAnExtraParent() = runBlocking {
         seed(3)
         assertFalse(JournalAgent.organize(context,at+1999,config,{}) { _,_,body ->
             val item = topic(segments(body).getJSONObject(0),"星河发布")
-            response("organize_journal",result(JSONArray().put(JSONObject().put("topics",JSONArray().put(item)))))
+            response("organize_journal",result(JSONArray().put(item)))
         })
         assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
             val input = body.getJSONArray("input")
             val prior = (0 until input.length()).map { JSONObject(input.getJSONObject(it).getString("content")) }
                 .single { it.has("existing_blocks") }.getJSONArray("existing_blocks").getJSONObject(0)
             val item = topic(segments(body).getJSONObject(0),"回滚条件")
-            item.remove("source_quote")
-            val event = JSONObject().put("continue_root",prior.getString("id")).put("topics",JSONArray().put(item))
-            response("organize_journal",result(JSONArray().put(event)))
+            item.put("continue_root",prior.getString("id"))
+            response("organize_journal",result(JSONArray().put(item)))
         })
         val blocks = JournalStore.blocks(db)
         assertEquals(2,calls)
@@ -238,7 +203,7 @@ class JournalProcessingTest {
         MemoryStore.saveSegments(context,rows)
         assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
             val item = topic(segments(body).getJSONObject(1),"会议改期")
-            response("organize_journal",result(JSONArray().put(JSONObject().put("topics",JSONArray().put(item)))))
+            response("organize_journal",result(JSONArray().put(item)))
         })
         val note = JournalStore.blocks(db).single()
         assertEquals("会议改到周五",note.body)
@@ -270,12 +235,17 @@ class JournalProcessingTest {
             val rows = segments(body)
             val first = topic(rows.getJSONObject(0),"灰度范围")
             val second = topic(rows.getJSONObject(1),"回滚条件")
-            val events = JSONArray()
-            if (grouped) events.put(JSONObject().put("title","星河发布").put("body","已确认灰度和回滚")
-                .put("topics",JSONArray().put(first).put(second)))
-            else for (item in listOf(first,second)) events.put(JSONObject().put("topics",JSONArray().put(item)))
-            if (count == 3) events.put(JSONObject().put("topics",JSONArray().put(topic(rows.getJSONObject(2),"牙医预约"))))
-            response("organize_journal",result(events))
+            val blocks = JSONArray()
+            if (grouped) {
+                val parent = topic(rows.getJSONObject(0),"星河发布").put("body","已确认灰度和回滚")
+                parent.getJSONArray("sources").put(rows.getJSONObject(1).getString("id"))
+                blocks.put(parent)
+                first.put("parent",0)
+                second.put("parent",0)
+            }
+            blocks.put(first).put(second)
+            if (count == 3) blocks.put(topic(rows.getJSONObject(2),"牙医预约"))
+            response("organize_journal",result(blocks))
         })
     }
 
@@ -292,30 +262,67 @@ class JournalProcessingTest {
         assertEquals(1,calls)
     }
 
-    @Test fun consecutivePiecesKeepOneSubjectAndAllEvidence() = runBlocking {
+    @Test fun recordingChangesAndLongPausesDoNotSplitOrMergeEventsByTitle() = runBlocking {
         seed(3)
         db.execSQL("UPDATE ambient_memory SET text='周五开放一成' WHERE id='s2'")
-        db.execSQL("UPDATE ambient_memory SET session_id='other' WHERE id='s3'")
+        db.execSQL("UPDATE ambient_memory SET session_id='other',started_at=started_at+360000,ended_at=ended_at+360000 WHERE id='s3'")
         assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
-            val events = JSONArray()
             val rows = segments(body)
-            assertEquals(2,rows.length())
-            repeat(rows.length()) { index ->
-                val note = topic(rows.getJSONObject(index),"星河发布")
-                events.put(JSONObject().put("topics",JSONArray().put(note)))
-            }
-            response("organize_journal",result(events))
+            assertEquals(3,rows.length())
+            val release = topic(rows.getJSONObject(0),"星河发布").put("body","周五开放一成")
+            release.getJSONArray("sources").put(rows.getJSONObject(1).getString("id"))
+            val other = topic(rows.getJSONObject(2),"星河发布")
+            response("organize_journal",result(JSONArray().put(release).put(other)))
         })
-        assertEquals(1L,count("journal_pending"))
-        assertFalse(organize(1))
+        assertEquals(1,calls)
+        assertEquals(0L,count("journal_pending"))
         val blocks = JournalStore.blocks(db,ascending=true)
         assertEquals(2,blocks.size)
         assertEquals(listOf("s1","s2"),JournalStore.sourceIds(db,blocks.first().id))
         assertEquals(listOf("s3"),JournalStore.sourceIds(db,blocks.last().id))
     }
 
+    @Test fun meetingContinuesAcrossBatchesWithoutDuplicatingRoots() = runBlocking {
+        val first = MemorySegment("meeting-start","session",1000,1100,"开项目周会，先讨论上线")
+        MemoryStore.save(context,first)
+        JournalStore.commit(context,listOf(first),listOf(EntryDraft("项目周会","讨论上线",sources=setOf(first.id))))
+        val root = JournalStore.blocks(db).single()
+        JournalStore.saveBlock(context,null,1200,EntryDraft("私人笔记"),null)
+        val next = MemorySegment("meeting-next","session",2000,2100,"周五上线。问卷月底截止")
+        MemoryStore.save(context,next)
+        fun entry(title: String, body: String) = JSONObject().put("title",title).put("body",body)
+            .put("kind","note").put("parent",-1).put("pages",JSONArray()).put("people",JSONArray()).put("sources",JSONArray().put(next.id))
+        val update = entry(root.title,"周五上线").put("merge_into",root.id)
+        val topic = entry("问卷","月底截止").put("continue_root",root.id)
+        JournalAgent.organize(context,3000,config,{}) { _,_,request ->
+            val batch = payload(request)
+            val existing = batch.getJSONArray("existing_blocks")
+            assertEquals(1,existing.length())
+            val id = existing.getJSONObject(0).getString("id")
+            assertEquals(LocalIds("B").code(root.id),id)
+            val source = batch.getJSONArray("segments").getJSONObject(0).getString("id")
+            update.put("merge_into",id).put("sources",JSONArray().put(source))
+            topic.put("continue_root",id).put("sources",JSONArray().put(source))
+            response("organize_journal",JSONObject().put("blocks",JSONArray().put(update).put(topic))
+                .put("page_descriptions",JSONArray()))
+        }
+        val blocks = JournalStore.blocks(db,recordedOnly=true)
+        assertEquals(2,blocks.size)
+        assertEquals("讨论上线\n周五上线",blocks.single { it.parent == null }.body)
+        assertEquals(root.id,blocks.single { it.title == "问卷" }.parent)
+        assertEquals(listOf(first.id,next.id),JournalStore.sourceIds(db,root.id))
+        assertTrue(JournalStore.pending(db,3000,10).isEmpty())
+        fun invalid(item: JSONObject) = runCatching {
+            JournalAgent.parse(JSONObject().put("blocks",JSONArray().put(item)),listOf(next),emptyList(),mapOf(root.id to root))
+        }.isFailure
+        assertTrue(invalid(entry("补充","内容").put("merge_into","unknown")))
+        assertTrue(invalid(entry("问卷","月底截止").put("continue_root",root.id).put("merge_into",root.id)))
+        assertTrue(invalid(entry("问卷","月底截止").put("parent",0)))
+        assertEquals(1,calls)
+    }
+
     @Test fun contextAndSourcesFollowAnAspectAcrossThreeBatches() = runBlocking {
-        val labels = listOf("灰度范围","回滚条件","回滚条件")
+        val labels = listOf("星河发布","回滚条件","回滚条件")
         val words = listOf("星河新版周五先开放一成","错误率超百分之一就回滚","改成超过百分之二才回滚")
         val prefixes = mutableSetOf<String>()
         for (i in words.indices) {
@@ -324,29 +331,27 @@ class JournalProcessingTest {
                 assertEquals("background:organize_journal",body.getString("_usage_purpose"))
                 prefixes.add(body.getString("instructions") + body.getJSONArray("tools"))
                 val item = topic(segments(body).getJSONObject(0),labels[i])
-                val event = JSONObject().put("topics",JSONArray().put(item))
+                val prior = payload(body).getJSONArray("existing_blocks")
+                assertEquals(i,prior.length())
                 if (i > 0) {
-                    val input = body.getJSONArray("input")
-                    val prior = (0 until input.length()).map { JSONObject(input.getJSONObject(it).getString("content")) }
-                        .single { it.has("existing_blocks") }.getJSONArray("existing_blocks").getJSONObject(0)
-                    val id = prior.getString("id")
-                    if (i == 1) event.put("continue_root",id)
-                        .put("title","星河发布").put("body","确定灰度和回滚条件")
+                    val history = (0 until prior.length()).map(prior::getJSONObject)
+                    val root = history.single { it.isNull("parent_id") }
+                    assertEquals(labels.first(),root.getString("title"))
+                    if (i == 1) item.put("continue_root",root.getString("id"))
                     else {
-                        event.put("body","回滚阈值改为百分之二")
-                        val topics = prior.getJSONArray("topics")
-                        val child = (0 until topics.length()).map(topics::getJSONObject).single { it.getString("title") == labels[i] }
+                        val child = history.single { it.getString("title") == labels[i] }
+                        assertEquals(root.getString("id"),child.getString("parent_id"))
                         item.put("merge_into",child.getString("id"))
                     }
                 }
-                response("organize_journal",result(JSONArray().put(event)))
+                response("organize_journal",result(JSONArray().put(item)))
             })
         }
         val blocks = JournalStore.blocks(db)
         val parent = blocks.single { it.parent==null }
-        assertEquals(2,blocks.count { it.parent==parent.id })
-        assertEquals(listOf("确定灰度和回滚条件","回滚阈值改为百分之二"),parent.body.lines())
-        assertEquals(listOf("s0","s1","s2"),JournalStore.sourceIds(db,parent.id))
+        assertEquals(1,blocks.count { it.parent==parent.id })
+        assertEquals(words.first(),parent.body)
+        assertEquals(listOf("s0"),JournalStore.sourceIds(db,parent.id))
         val rollback = blocks.single { it.title == "回滚条件" }
         assertEquals(listOf("s1","s2"),JournalStore.sourceIds(db,rollback.id))
         assertTrue(rollback.body.endsWith(words.last()))
@@ -514,7 +519,7 @@ class JournalProcessingTest {
             val args = result()
             val item = topic(rows.getJSONObject(0),"灰度安排")
             for (i in 1 until rows.length()) item.getJSONArray("sources").put(rows.getJSONObject(i).getString("id"))
-            args.getJSONArray("events").put(JSONObject().put("topics",JSONArray().put(item)))
+            args.getJSONArray("blocks").put(item)
             assertTrue(total < if (n == 1) 4812L else 8365L)
             println("cost n=$n totalInput=$total instructions=$instructions tools=$tools")
             response("organize_journal",args)
@@ -570,7 +575,6 @@ class JournalProcessingTest {
                 assertEquals(1,rows.length())
                 assertEquals(row.text,rows.getJSONObject(0).getString("text"))
                 val note = topic(rows.getJSONObject(0),"星河发布")
-                val event = JSONObject().put("topics",JSONArray().put(note))
                 if (row == later) {
                     val messages = body.getJSONArray("input")
                     val existing = (0 until messages.length()).map { JSONObject(messages.getJSONObject(it).getString("content")) }
@@ -578,7 +582,7 @@ class JournalProcessingTest {
                     assertEquals(early.text,existing.getString("body"))
                     note.put("merge_into",existing.getString("id"))
                 }
-                response("organize_journal",result(JSONArray().put(event)))
+                response("organize_journal",result(JSONArray().put(note)))
             })
         }
         val note = JournalStore.blocks(db).single()

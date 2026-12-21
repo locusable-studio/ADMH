@@ -197,7 +197,7 @@ class JournalRecoveryTest {
         assertTrue(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,_ -> error("Cannot overtake") })
         db.execSQL("UPDATE journal_retry SET retry_at=0")
         assertFalse(JournalAgent.organize(context, Long.MAX_VALUE, config, {}) { _, _, _ ->
-            val args = JSONObject().put("events", JSONArray()).put("page_descriptions", JSONArray())
+            val args = JSONObject().put("blocks", JSONArray()).put("page_descriptions", JSONArray())
             val call = JSONObject().put("type", "function_call").put("name", "organize_journal")
                 .put("call_id", "skip").put("arguments", args.toString())
             JSONObject().put("status", "completed").put("output", JSONArray().put(call)).toString()

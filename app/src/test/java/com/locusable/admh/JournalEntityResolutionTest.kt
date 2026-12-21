@@ -56,7 +56,7 @@ class JournalEntityResolutionTest {
         val block = JSONObject("""{"title":"冯德莱恩","body":"","kind":"note","category_ids":[],
             "pages":[],"people":["彭德莱恩"],"sources":["s"]}""").put("entities",JSONArray().put(item))
         val output = JSONObject("""{"page_descriptions":[{"id":"f","name":"冯德莱恩","description":"欧盟"}]}""")
-            .put("events",JSONArray().put(JSONObject().put("topics",JSONArray().put(block))))
+            .put("blocks",JSONArray().put(block.put("parent",-1)))
         fun parse() = JournalAgent.parse(output,rows,catalog.pages)
         assertEquals(listOf(d),parse().single().entities)
         assertEquals(mapOf("冯德莱恩" to "欧盟"),JournalAgent.parsePageDescriptions(output,rows,parse(),catalog.pages))

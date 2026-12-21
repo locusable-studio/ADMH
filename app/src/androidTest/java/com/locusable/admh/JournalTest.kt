@@ -31,10 +31,9 @@ internal fun fixturePage(context: Context, name: String, description: String): S
     return id
 }
 
-internal fun eventOutput(vararg topics: JSONObject, root: String? = null): JSONObject {
-    val event = JSONObject().put("topics", JSONArray(topics.toList())).put("continue_root", root)
-    if (topics.size > 1 && root == null) event.put("title", "Meeting").put("body", "Meeting notes")
-    return JSONObject().put("events", JSONArray().put(event)).put("page_descriptions", JSONArray())
+internal fun blockOutput(vararg blocks: JSONObject): JSONObject {
+    blocks.forEach { if (!it.has("parent")) it.put("parent",-1) }
+    return JSONObject().put("blocks", JSONArray(blocks.toList())).put("page_descriptions", JSONArray())
 }
 
 private fun JSONObject.payload(field: String): JSONObject {
@@ -460,7 +459,9 @@ class JournalTest {
         fun draft() = JSONObject().put("title","Prototype").put("body","Share it")
             .put("category_ids",JSONArray()).put("kind","todo")
             .put("sources",JSONArray().put(row.id)).put("pages",JSONArray().put(page))
-        fun parse(second: JSONObject) = JournalAgent.parse(eventOutput(draft().put("kind","note").put("title","Design"),second),
+        fun parse(second: JSONObject) = JournalAgent.parse(blockOutput(
+            draft().put("kind","note").put("title","Meeting"),
+            draft().put("kind","note").put("title","Design").put("parent",0),second.put("parent",0)),
             rows,JournalStore.pages(db,includeUnlinked=true))
         assertTrue(runCatching { parse(draft().put("sources",JSONArray().put("unknown"))) }.isFailure)
         assertEquals("note",parse(draft()).last().kind)
@@ -481,7 +482,10 @@ class JournalTest {
     @Test fun messageStepsAndDeepNestingSurviveReload() = runBlocking {
         val row=MemorySegment("one","a",1000,1200,"Project review")
         MemoryStore.save(context,row)
-        val drafts = List(3) { i -> EntryDraft("Level $i", parentIndex = i - 1, sources = setOf(row.id)) }
+        val entries = JSONArray()
+        for (i in 0..2) entries.put(JSONObject().put("title","Level $i").put("kind","note")
+            .put("body","").put("parent",i-1).put("pages",JSONArray()).put("sources",JSONArray().put(row.id)))
+        val drafts=JournalAgent.parse(JSONObject().put("blocks",entries),listOf(row),emptyList())
         JournalStore.commit(context,listOf(row),drafts)
         val steps=listOf("Search","Open")
         JournalStore.message(context,false,"Result",steps=steps)
@@ -525,12 +529,12 @@ class JournalTest {
             val replies = batch.getJSONArray("context_replies")
             assertEquals(1,replies.length())
             assertEquals("可以",replies.getJSONObject(0).getString("text"))
-            resultResponse("organize_journal",JSONObject("""{"events":[],"page_descriptions":[]}"""))
+            resultResponse("organize_journal",JSONObject("""{"blocks":[],"page_descriptions":[]}"""))
         }
         Unit
     }
 
-    @Test fun newAspectGroupsTheOriginalNoteWithoutDuplicatingIt() = runBlocking {
+    @Test fun newAspectContinuesTheOriginalNoteWithoutDuplicatingIt() = runBlocking {
         val config = com.locusable.admh.ai.AiConfig(model = "replay-only")
         val db = RecordingDatabase.get(context).readableDatabase
         val first = MemorySegment("meeting-start","session",1000,1100,"新版发布先给内部账号开放")
@@ -549,25 +553,22 @@ class JournalTest {
             val source = request.payload("segments").getJSONArray("segments").getJSONObject(0).getString("id")
             val update = entry(root.title,"周五扩大到一成用户").put("merge_into",code)
             val topic = entry("回滚条件","崩溃率超过百分之一")
-            for (item in listOf(update,topic)) item.remove("parent")
             for (item in listOf(update,topic)) item.put("sources",JSONArray().put(source))
-            val output = eventOutput(update,topic)
-            output.getJSONArray("events").getJSONObject(0).put("continue_root",code)
-                .put("title","新版发布").put("body","确定灰度范围和回滚条件")
-            resultResponse("organize_journal",output)
+            topic.put("continue_root",code)
+            resultResponse("organize_journal",blockOutput(update,topic))
         }
         val blocks = JournalStore.blocks(db,recordedOnly=true)
-        assertEquals(3,blocks.size)
+        assertEquals(2,blocks.size)
         val parent = blocks.single { it.parent == null }
+        assertEquals(root.id,parent.id)
         assertEquals(first.startedAt,parent.at)
-        assertEquals("先给内部账号开放\n周五扩大到一成用户",blocks.single { it.id == root.id }.body)
-        assertEquals(parent.id,blocks.single { it.id == root.id }.parent)
+        assertEquals("先给内部账号开放\n周五扩大到一成用户",parent.body)
         assertEquals(parent.id,blocks.single { it.title == "回滚条件" }.parent)
         assertEquals(listOf(first.id,next.id),JournalStore.sourceIds(db,parent.id))
-        assertEquals(listOf(first.id,next.id),JournalStore.sourceIds(db,root.id))
+        assertEquals(listOf(next.id),JournalStore.sourceIds(db,blocks.single { it.parent == root.id }.id))
         assertTrue(JournalStore.pending(db,3000,10).isEmpty())
         fun invalid(item: JSONObject) = runCatching {
-            JournalAgent.parse(eventOutput(item),listOf(next),emptyList(),mapOf(root.id to root))
+            JournalAgent.parse(blockOutput(item),listOf(next),emptyList(),mapOf(root.id to root))
         }.isFailure
         assertTrue(invalid(entry("补充","内容").put("merge_into","unknown")))
         assertTrue(invalid(entry("问卷","内容").put("kind","todo").put("merge_into",root.id)))
@@ -588,7 +589,7 @@ class JournalTest {
         val row = MemorySegment("small-talk", "session", 1000L, 1100L, "嗯，好的")
         MemoryStore.save(context, row)
         JournalAgent.organize(context, 2000, config, {}) { _, _, _ ->
-            resultResponse("organize_journal", JSONObject().put("events", JSONArray())
+            resultResponse("organize_journal", JSONObject().put("blocks", JSONArray())
                 .put("page_descriptions", JSONArray()))
         }
         assertEquals(row.text, MemoryStore.read(db, row.id)?.text)
@@ -614,7 +615,7 @@ class JournalTest {
                 val descriptions = JSONArray()
                     .put(JSONObject().put("id", "").put("name", "ADMH").put("description", "ADMH 项目"))
                     .put(JSONObject().put("id", "").put("name", "林澈").put("description", "共同讨论项目的伙伴"))
-                resultResponse("organize_journal", eventOutput(entry)
+                resultResponse("organize_journal", blockOutput(entry)
                     .put("page_descriptions", descriptions))
             }
         }
@@ -698,7 +699,7 @@ class JournalTest {
         val row = MemorySegment("m1","meeting",100000,101000,"Send the prototype")
         MemoryStore.save(context,row)
         val code = LocalIds("P").code(p)
-        val payload = eventOutput(JSONObject().put("title","Prototype")
+        val payload = blockOutput(JSONObject().put("title","Prototype")
             .put("category_ids",JSONArray()).put("kind","todo").put("self_commitment",row.text).put("body","Send the prototype")
             .put("sources",JSONArray().put(LocalIds("S").code("m1"))).put("people",JSONArray()).put("pages",JSONArray().put(code)))
             .put("page_descriptions",JSONArray().put(JSONObject().put("id",code).put("name","Work")
