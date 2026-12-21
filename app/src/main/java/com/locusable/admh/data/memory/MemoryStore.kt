@@ -22,6 +22,7 @@ internal fun SQLiteDatabase.createMemoryTables() {
 
 internal object MemoryStore {
     val changes = MutableStateFlow(0L)
+    val lastTranscriptAt = MutableStateFlow(0L)
     suspend fun save(context: Context, segment: MemorySegment) { saveSegments(context, listOf(segment)) }
     suspend fun saveSegments(context: Context, segments: List<MemorySegment>): Boolean {
         val content = segments.filter { hasTranscriptContent(it.text) }
@@ -40,7 +41,10 @@ internal object MemoryStore {
             }
             android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null) > before
         } }
-        if (changed) changes.update { it + 1 }
+        if (changed) {
+            lastTranscriptAt.value = System.currentTimeMillis()
+            changes.update { it + 1 }
+        }
         return changed
     }
 

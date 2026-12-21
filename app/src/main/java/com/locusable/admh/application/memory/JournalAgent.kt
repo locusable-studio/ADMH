@@ -357,7 +357,7 @@ internal object JournalAgent {
             var pageDescriptions = emptyMap<String,String>()
             var submittedEvents = false
             val tool = StructuredResultTool("organize_journal",
-                "按具体事项提交本批新信息，合并同一方面的多段原文，补充已有记录或归组不同方面。",
+                "只提交值得回看、查找或跟进的新信息，合并同一方面的原文，延续相关议题。没有值得记录的内容时提交空数组。",
                 AppPrompts.Journal.organize,organizationSchema(),onSubmission = { args ->
                     val events = args.optJSONArray("events")
                     if (events != null) {

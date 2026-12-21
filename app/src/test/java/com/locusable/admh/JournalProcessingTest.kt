@@ -85,6 +85,40 @@ class JournalProcessingTest {
         response("organize_journal",args)
     }
 
+    @Test fun newSpeechWaitsForContextAndThenForFortyFiveSecondsOfSilence() = runBlocking {
+        assertNull(JournalWork.batchDelay(db,at,0L))
+        val first = MemorySegment("one","session",at,at+1000,"下周的产品会")
+        MemoryStore.save(context,first)
+        assertEquals(135_000L,JournalWork.batchDelay(db,at+46_000,at+1000))
+        assertEquals(0L,JournalWork.batchDelay(db,at+181_000,at+1000))
+        MemoryStore.save(context,MemorySegment("two","session",at+60_000,at+61_000,"改到周五"))
+        assertEquals(45_000L,JournalWork.batchDelay(db,at+62_000,at+62_000))
+        assertEquals(1L,JournalWork.batchDelay(db,at+106_999,at+62_000))
+        assertEquals(0L,JournalWork.batchDelay(db,at+107_000,at+62_000))
+        assertEquals(1L,JournalWork.batchDelay(db,at+105_999,0L))
+        assertFalse(organize(2))
+        assertEquals(listOf(2),sizes)
+        assertNull(JournalWork.batchDelay(db,at+108_000,at+62_000))
+    }
+
+    @Test fun continuousSpeechCannotPostponeTheHeadOrForceAnImmediateTail() = runBlocking {
+        for (i in 0..12) {
+            val start = at + i * 15_000L
+            MemoryStore.save(context,MemorySegment("s$i","one",start,start+1000,"讨论周五的发布安排"))
+            val now = start + 1000
+            val remaining = if (i == 0) 180_000L else minOf(45_000L,180_000L-i*15_000L)
+            assertEquals(remaining,JournalWork.batchDelay(db,now,now))
+        }
+        val ready = JournalStore.pending(db,Long.MAX_VALUE,60)
+        assertEquals(13,ready.size)
+        JournalStore.commit(context,ready.dropLast(1),emptyList())
+        assertEquals(180_000L,JournalWork.batchDelay(db,at+181_000,at+181_000))
+        JournalStore.deferSegment(context,ready.last().id,"test")
+        db.execSQL("UPDATE journal_retry SET retry_at=?",arrayOf(at+182_000))
+        assertEquals(1000L,JournalWork.batchDelay(db,at+181_000,at+181_000))
+        assertEquals(0L,JournalWork.batchDelay(db,at+182_000,at+182_000))
+    }
+
     @Test fun fullCoverageUsesAtMostSixtySegmentsAndIdleIsFree() = runBlocking {
         seed(80)
         assertFalse(organize(80))
@@ -387,6 +421,9 @@ class JournalProcessingTest {
         assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
             assertEquals(1,segments(body).length())
             assertEquals(3,payload(body).getJSONArray("context_replies").length())
+            val instructions = body.getString("instructions")
+            assertTrue(instructions.contains("是否值得日后回看、查找或跟进"))
+            assertFalse(instructions.contains("短句有事实就保留"))
             response("organize_journal",result())
         })
         RecordingDatabase.get(context).close()

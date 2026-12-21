@@ -187,7 +187,11 @@ flowchart TD
 
 Transcription works offline. ADMH keeps timestamped passages on the device. Short replies help interpret nearby speech in the same recording.
 
+ADMH keeps events worth revisiting, looking up, or following up on. Casual exchanges can stay in the transcript without creating an entry. A short correction can still update a previous decision.
+
 ADMH combines related passages as it writes each journal entry. A change to a meeting time updates the same note. Distinct aspects of a single decision, such as who gets a new release and when to roll it back, can become separate topics under one entry. Later batches can add details to an existing topic or group an earlier note with a new topic. ADMH saves the entries, sources and page links together, without a separate model review.
+
+ADMH normally waits for 45 seconds without a new transcript before starting extraction. If only one passage is waiting, it allows more time for context. The wait is capped at three minutes from the end of the oldest pending passage, even during continuous speech. Android scheduling, unfinished transcription, and network availability can affect when processing actually starts.
 
 ADMH processes up to 60 passages in recording order, starting a new batch after a recording change or a five-minute gap. If a correction drops all proposed entries, the batch stays pending. Persistent format errors narrow processing to the earliest passage. If that passage fails alone, ADMH retries it after 30 seconds. Later passages stay queued until it succeeds. Network recovery triggers processing immediately. A separate 30-second retry covers transient connection errors. ADMH respects explicit retry times from the provider.
 

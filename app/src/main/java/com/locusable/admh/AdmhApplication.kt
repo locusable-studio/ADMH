@@ -91,8 +91,8 @@ class AdmhApplication : Application() {
             }
         }
         scope.launch {
-            MemoryStore.changes.filter { it > 0 }.sample(30_000).collect {
-                if (AiSettings.ready(this@AdmhApplication)) MemoryProcessingWorker.recover(this@AdmhApplication)
+            MemoryStore.lastTranscriptAt.filter { it > 0 }.collect {
+                if (AiSettings.ready(this@AdmhApplication)) MemoryProcessingWorker.transcriptsChanged(this@AdmhApplication)
             }
         }
         scope.launch {
