@@ -24,14 +24,6 @@ import org.junit.Assert.*
 import org.junit.runner.RunWith
 import java.nio.file.Files
 
-internal suspend fun finishFixtureReviews(context: Context) {
-    val db = RecordingDatabase.get(context).writableDatabase
-    while (JournalReview.pendingBefore(db,Long.MAX_VALUE)) {
-        val snapshot = checkNotNull(JournalReview.next(db,Long.MAX_VALUE))
-        check(JournalReview.commit(context,snapshot,emptyList(),JournalStore.entityCatalog(db),Long.MAX_VALUE))
-    }
-}
-
 internal fun fixturePage(context: Context, name: String, description: String): String {
     val id = java.util.UUID.randomUUID().toString()
     RecordingDatabase.get(context).writableDatabase.execSQL("INSERT INTO page VALUES(?,?,?,?)",
@@ -292,12 +284,12 @@ class JournalTest {
         JournalStore.commit(context,listOf(first),listOf(
             EntryDraft("星河项目","星河项目的结论",pages=setOf(id),sources=setOf(first.id))))
         val day = com.locusable.admh.domain.memory.MemoryDay(java.time.LocalDate.ofEpochDay(0),java.time.ZoneOffset.UTC)
-        finishFixtureReviews(context)
         assertTrue(JournalStore.summary(context,day,JournalStore.blocks(db),"星河项目摘要"))
         val page = JournalStore.pages(db).single()
         val plan = JournalOrganization.alias(context,page,"银河计划",remove=false)
         assertTrue(JournalStore.pages(db).single().aliases.isEmpty())
         plan.apply(context)
+        assertEquals("星河项目摘要",db.compileStatement("SELECT content FROM journal_summary").simpleQueryForString())
         JournalStore.message(context,true,"银河计划的进展？")
         val later = MemorySegment("later","session",5200,5300,"银河计划继续推进")
         MemoryStore.save(context,later)
@@ -308,9 +300,7 @@ class JournalTest {
         assertEquals("银河计划的进展？",JournalStore.messages(db).single().text)
         assertEquals(first.text,MemoryStore.read(db,first.id)?.text)
         assertEquals(later.text,MemoryStore.read(db,later.id)?.text)
-        assertEquals("星河项目摘要",db.rawQuery("SELECT content FROM journal_summary",null).use {
-            it.moveToFirst(); it.getString(0)
-        })
+        assertEquals(0L,db.compileStatement("SELECT count(*) FROM journal_summary").simpleQueryForLong())
         for (query in listOf(page.name,"银河计划")) {
             assertEquals(2,JournalStore.blocks(db,query=query).size)
             assertEquals(listOf(later.id,first.id),MemoryStore.search(db,query,0,6000,0,10).map { it.id })
@@ -562,7 +552,7 @@ class JournalTest {
             for (item in listOf(update,topic)) item.remove("parent")
             for (item in listOf(update,topic)) item.put("sources",JSONArray().put(source))
             val output = eventOutput(update,topic)
-            output.getJSONArray("events").getJSONObject(0).put("group_with",JSONArray().put(code))
+            output.getJSONArray("events").getJSONObject(0).put("continue_root",code)
                 .put("title","新版发布").put("body","确定灰度范围和回滚条件")
             resultResponse("organize_journal",output)
         }
@@ -580,7 +570,7 @@ class JournalTest {
             JournalAgent.parse(eventOutput(item),listOf(next),emptyList(),mapOf(root.id to root))
         }.isFailure
         assertTrue(invalid(entry("补充","内容").put("merge_into","unknown")))
-        assertTrue(invalid(entry("问卷","内容").put("merge_into",root.id)))
+        assertTrue(invalid(entry("问卷","内容").put("kind","todo").put("merge_into",root.id)))
     }
 
     @Test fun lateSpeakerResultLeavesTranscriptPendingForAnotherPass() = runBlocking {
@@ -728,7 +718,6 @@ class JournalTest {
         assertEquals("note",linked.kind)
         assertEquals("原型设计与交付进度", JournalStore.pages(db).single { it.id == p }.description)
         val day = com.locusable.admh.domain.memory.MemoryDay(java.time.LocalDate.ofEpochDay(0),java.time.ZoneOffset.UTC)
-        finishFixtureReviews(context)
         assertTrue(JournalStore.summary(context,day,listOf(linked),"Summary"))
         JournalStore.saveBlock(context,linked,linked.at,EntryDraft("Updated prototype"),null)
         assertFalse(JournalStore.summary(context,day,listOf(linked),"Stale"))

@@ -31,7 +31,6 @@ class AdmhApplication : Application() {
         }
     }
 
-    @OptIn(FlowPreview::class)
     override fun onCreate() {
         super.onCreate()
         ResponseUsage.initialize(this)
@@ -41,6 +40,7 @@ class AdmhApplication : Application() {
     }
 
     private var initialized = false
+    @OptIn(FlowPreview::class)
     internal fun initializeStorage() {
         if (initialized || !com.locusable.admh.data.AppStorage.available()) return
         initialized = true
@@ -67,7 +67,11 @@ class AdmhApplication : Application() {
                 offline = true
             }
 
-            override fun onAvailable(network: android.net.Network) {
+            override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+                if (!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                    offline = true
+                    return
+                }
                 if (!offline) return
                 offline = false
                 scope.launch {
@@ -87,7 +91,7 @@ class AdmhApplication : Application() {
             }
         }
         scope.launch {
-            MemoryStore.changes.filter { it > 0 }.debounce(30_000).collect {
+            MemoryStore.changes.filter { it > 0 }.sample(30_000).collect {
                 if (AiSettings.ready(this@AdmhApplication)) MemoryProcessingWorker.recover(this@AdmhApplication)
             }
         }

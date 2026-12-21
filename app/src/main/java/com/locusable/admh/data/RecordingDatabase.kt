@@ -2,7 +2,6 @@ package com.locusable.admh.data
 
 import com.locusable.admh.data.memory.createJournal
 import com.locusable.admh.data.memory.createJournalWork
-import com.locusable.admh.data.memory.createJournalReview
 import com.locusable.admh.data.memory.createJournalRecovery
 import com.locusable.admh.data.memory.createJournalCategories
 import com.locusable.admh.data.memory.migrateJournalCategories
@@ -38,7 +37,6 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         db.createJournalRecovery()
         db.createBlockLinking()
         db.createJournalWork()
-        db.createJournalReview()
         db.createTokenUsageTables()
         db.execSQL("CREATE TABLE conversation_memory(id INTEGER PRIMARY KEY, text TEXT NOT NULL, revision INTEGER NOT NULL)")
         db.createJournalAssistant()
@@ -60,19 +58,18 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         if (oldVersion < 11) db.migrateJournalCategories()
         if (oldVersion < 13) db.createJournalRecovery(legacySummaries = oldVersion in 11..12)
         if (oldVersion < 14) db.createJournalWork()
-        if (oldVersion < 15) db.createJournalReview()
-        // v15 enqueued nearby fillers as standalone evidence. Keep the transcripts for context.
-        if (oldVersion == 15) {
-            db.execSQL("""DELETE FROM journal_pending WHERE memory_id IN
-                (SELECT id FROM ambient_memory WHERE low_info=1)""")
-            // Earlier versions did not track edits to children on the review root.
-            db.execSQL("""UPDATE journal_review SET auto_revision=-1,needs_review=0 WHERE root_id IN
-                (SELECT parent_id FROM block WHERE parent_id IS NOT NULL AND revision>0)""")
+        if (oldVersion == 15) db.execSQL("""DELETE FROM journal_pending WHERE memory_id IN
+            (SELECT id FROM ambient_memory WHERE low_info=1)""")
+        if (oldVersion < 17) {
+            db.execSQL("DROP TABLE IF EXISTS journal_review")
+            db.execSQL("DROP TRIGGER IF EXISTS clear_journal_pending_backoff")
+            db.delete("journal_backoff",null,null)
+            db.execSQL("UPDATE journal_retry SET retry_at=0")
         }
     }
 
     companion object {
-        const val VERSION = 16
+        const val VERSION = 17
         private val databases = java.util.concurrent.ConcurrentHashMap<String, RecordingDatabase>()
 
         fun get(context: Context): RecordingDatabase {

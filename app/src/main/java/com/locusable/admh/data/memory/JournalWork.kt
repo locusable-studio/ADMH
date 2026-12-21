@@ -13,21 +13,14 @@ internal fun SQLiteDatabase.createJournalWork() {
         size INTEGER NOT NULL)""")
     execSQL("""CREATE TABLE IF NOT EXISTS journal_skipped(
         memory_id TEXT PRIMARY KEY NOT NULL REFERENCES ambient_memory(id) ON DELETE CASCADE)""")
-    for ((table, id, prefix) in listOf(Triple("journal_pending","memory_id","source/"),
-        Triple("block_link_pending","block_id","link/"))) {
-        execSQL("""CREATE TRIGGER IF NOT EXISTS clear_${table}_backoff AFTER DELETE ON $table BEGIN
-            DELETE FROM journal_backoff WHERE job='$prefix' || OLD.$id;
-        END""")
-    }
+    execSQL("""CREATE TRIGGER IF NOT EXISTS clear_block_link_pending_backoff AFTER DELETE ON block_link_pending BEGIN
+        DELETE FROM journal_backoff WHERE job='link/' || OLD.block_id;
+    END""")
 }
 
-/** Keep failures across Worker replacements. Only committed progress resets a queue's streak. */
 internal object JournalWork {
-    const val ORGANIZE = "organize"
-    const val REVIEW = "review"
-    const val LINKS = "links"
-    const val SUMMARY = "summary"
     const val PROVIDER = "provider"
+    const val RETRY_MILLIS = 30_000L
 
     fun ready(db: SQLiteDatabase, job: String, now: Long = System.currentTimeMillis()): Boolean =
         db.rawQuery("SELECT retry_at FROM journal_backoff WHERE job=?",arrayOf(job)).use {
@@ -36,38 +29,21 @@ internal object JournalWork {
 
     fun success(db: SQLiteDatabase, job: String) {
         db.delete("journal_backoff","job=?",arrayOf(job))
-        if (job == ORGANIZE || job == REVIEW || job == SUMMARY || job == LINKS) {
-            db.delete("journal_backoff","job=? AND retry_at<=?",arrayOf(PROVIDER,System.currentTimeMillis().toString()))
-        }
     }
 
-    // The first isolated failure may be specific to a source. A second consecutive failure
-    // also cools down the whole queue so a broken provider cannot exhaust every source.
-    fun fail(db: SQLiteDatabase, job: String, now: Long, queue: Boolean = false,
-        minimumDelay: Long = 0): Long {
-        val previous = db.rawQuery("SELECT failures,retry_at FROM journal_backoff WHERE job=?",arrayOf(job)).use {
-            if (!it.moveToFirst()) 0 else {
-                if (job == PROVIDER && it.getLong(1) > now) {
-                    val until = maxOf(it.getLong(1),now+minimumDelay)
-                    db.execSQL("UPDATE journal_backoff SET retry_at=? WHERE job=?",arrayOf<Any>(until,job))
-                    return until
-                }
-                it.getInt(0)
-            }
-        }
-        val attempt = previous + 1
-        // Long delays belong to the individual failure, never to unrelated queue items.
-        val delay = when (if (queue) minOf(1,previous) else attempt) {
-            0 -> 0L
-            1 -> 15 * 60_000L
-            2 -> 60 * 60_000L
-            3 -> 6 * 60 * 60_000L
-            else -> 24 * 60 * 60_000L
-        }
-        val until = now + maxOf(minimumDelay,delay)
-        db.execSQL("INSERT OR REPLACE INTO journal_backoff VALUES(?,?,?)", arrayOf<Any>(job,attempt,until))
-        return until
+    fun defer(db: SQLiteDatabase, job: String, now: Long, delay: Long = RETRY_MILLIS) {
+        db.execSQL("""INSERT INTO journal_backoff(job,failures,retry_at) VALUES(?,1,?)
+            ON CONFLICT(job) DO UPDATE SET failures=failures+1,retry_at=max(retry_at,excluded.retry_at)""",
+            arrayOf<Any>(job,now+delay))
     }
+
+    fun nextRetry(db: SQLiteDatabase, now: Long): Long? =
+        db.rawQuery("""SELECT min(retry_at) FROM (
+            SELECT retry_at FROM journal_retry WHERE retry_at>?
+            UNION ALL SELECT retry_at FROM journal_backoff WHERE retry_at>?)""",
+            arrayOf(now.toString(),now.toString())).use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+        }
 
     fun batchSize(db: SQLiteDatabase, first: String, default: Int): Int =
         db.rawQuery("SELECT size FROM journal_batch_size WHERE memory_id=?",arrayOf(first)).use {

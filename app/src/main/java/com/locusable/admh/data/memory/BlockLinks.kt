@@ -92,7 +92,7 @@ internal object BlockLinks {
 
     private fun readyPrefix(db: SQLiteDatabase, limit: Int, historical: MutableSet<String>): List<String> {
         val now = System.currentTimeMillis()
-        if (!JournalWork.ready(db,JournalWork.LINKS,now) || !JournalWork.ready(db,JournalWork.PROVIDER,now)) return emptyList()
+        if (!JournalWork.ready(db,JournalWork.PROVIDER,now)) return emptyList()
         return db.rawQuery("""SELECT p.block_id,p.historical,r.retry_at FROM block_link_pending p
             JOIN block b ON b.id=p.block_id LEFT JOIN journal_backoff r ON r.job='link/' || p.block_id
             ORDER BY b.occurred_at,p.block_id LIMIT ?""",arrayOf(limit.toString())).use { c ->
@@ -181,7 +181,6 @@ internal object BlockLinks {
                     arrayOf(link.source,link.target))
             }
             for (id in batch.pending) delete("block_link_pending","block_id=?",arrayOf(id))
-            if (batch.candidates.isNotEmpty()) JournalWork.success(this,JournalWork.LINKS)
             current != selected
         } } ?: return false
         if (changed) JournalStore.changes.update { it + 1 }

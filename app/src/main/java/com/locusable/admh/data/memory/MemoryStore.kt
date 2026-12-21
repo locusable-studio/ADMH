@@ -44,14 +44,11 @@ internal object MemoryStore {
         return changed
     }
 
-    // Review also gets nearby uncited speech as context, never as independent evidence.
-    fun replies(db: SQLiteDatabase, rows: List<MemorySegment>, cutoff: Long,
-        review: Boolean = false): List<MemorySegment> {
-        val radius = if (review) 90_000L else 15_000L
-        val nearby = if (review) "OR id IN (SELECT memory_id FROM journal_skipped)" else ""
+    fun replies(db: SQLiteDatabase, rows: List<MemorySegment>, cutoff: Long): List<MemorySegment> {
+        val radius = 15_000L
         val (start,end) = journalInterval(rows.first().startedAt)
         return db.rawQuery("""SELECT id,session_id,started_at FROM ambient_memory
-            WHERE (low_info=1 $nearby) AND started_at BETWEEN ? AND ? AND ended_at<=?
+            WHERE low_info=1 AND started_at BETWEEN ? AND ? AND ended_at<=?
             ORDER BY started_at,id""",arrayOf(maxOf(start,rows.first().startedAt-radius).toString(),
                 minOf(end-1,rows.maxOf { it.endedAt }+radius).toString(),cutoff.toString())).use { cursor ->
             buildList {

@@ -23,7 +23,7 @@ internal object WorkQueue {
         val request = OneTimeWorkRequestBuilder<W>()
             .setInputData(data)
             .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
         if (network) {
             request.setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
         }

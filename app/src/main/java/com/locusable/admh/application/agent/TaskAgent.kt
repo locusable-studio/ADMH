@@ -15,6 +15,7 @@ internal class StructuredResultTool<T : Any>(
     val description: String,
     val instructions: String,
     val schema: JSONObject,
+    val onSubmission: ((JSONObject) -> Unit)? = null,
     val prepare: suspend (JSONObject) -> T,
 )
 
@@ -106,12 +107,18 @@ internal suspend fun <T : Any> runTaskAgent(
             continue
         }
         if (!background) requests++
-        val (items,calls) = ResponsesOutput.readTurn(response)
-        require(calls.isNotEmpty()) { "缺少工具调用" }
+        val (items,calls) = try {
+            ResponsesOutput.readTurn(response).also { require(it.calls.isNotEmpty()) { "缺少工具调用" } }
+        } catch (error: Exception) {
+            if (background && (error is IllegalArgumentException || error is org.json.JSONException))
+                throw AgentRequestLimitException(requests)
+            throw error
+        }
         val turn = compatibility.replay(items)
         for (call in calls) {
             currentCoroutineContext().ensureActive()
             require(seen.add(call.id)) { "重复的工具调用标识" }
+            if (call.name == result.id) result.onSubmission?.invoke(call.arguments)
             val output = try {
                 step.admit(call)
                 if (call.name == result.id) {

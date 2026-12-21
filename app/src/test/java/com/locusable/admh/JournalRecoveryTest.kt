@@ -176,10 +176,10 @@ class JournalRecoveryTest {
         JournalStore.deferSegment(context, "a", "context_length_exceeded", at)
         RecordingDatabase.get(context).close()
         fun ids(now: Long) = JournalStore.pending(db, Long.MAX_VALUE, 10, now).map { it.id }
-        assertTrue(ids(at + 90000).isEmpty())
-        assertEquals(listOf("a"), ids(at + 900000))
+        assertTrue(ids(at + 29999).isEmpty())
+        assertEquals(listOf("a"), ids(at + 30000))
         db.delete("journal_pending", "memory_id=?", arrayOf("a"))
-        assertEquals(listOf("b"), ids(at + 900000))
+        assertEquals(listOf("b"), ids(at + 30000))
         assertEquals(0L, db.compileStatement("SELECT count(*) FROM journal_retry").simpleQueryForLong())
     }
 

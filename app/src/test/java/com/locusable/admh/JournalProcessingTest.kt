@@ -9,7 +9,6 @@ import com.locusable.admh.application.memory.*
 import com.locusable.admh.data.RecordingDatabase
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.domain.memory.MemorySegment
-import com.locusable.admh.domain.usage.TokenUsageCategory
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -86,46 +85,116 @@ class JournalProcessingTest {
         response("organize_journal",args)
     }
 
-    @Test fun fullCoverageCommitsOnceAndIdleIsFree() = runBlocking {
+    @Test fun fullCoverageUsesAtMostSixtySegmentsAndIdleIsFree() = runBlocking {
         seed(80)
         assertFalse(organize(80))
+        assertFalse(organize(80))
         assertTrue(organize(80))
-        assertEquals(1,calls)
+        assertEquals(listOf(60,20),sizes)
+        assertEquals(2,calls)
         assertEquals(80L,count("block_source"))
         assertEquals(0L,count("journal_pending"))
+    }
+
+    @Test fun aCorrectionCannotEraseACandidateEvenAfterSchemaFailure() = runBlocking {
+        seed(2)
+        val failed = runCatching {
+            JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+                val args = result()
+                if (calls == 0) {
+                    val item = topic(segments(body).getJSONObject(0),"发布范围")
+                    item.remove("kind")
+                    args.getJSONArray("events").put(JSONObject().put("topics",JSONArray().put(item)))
+                }
+                response("organize_journal",args)
+            }
+        }
+        assertTrue(failed.exceptionOrNull() is IllegalStateException)
+        assertEquals(2,calls)
+        assertEquals(2L,count("journal_pending"))
+        assertEquals(0L,count("journal_skipped"))
+        assertEquals(0L,count("journal_checkpoint"))
+        assertFalse(organize(2))
+        assertEquals(2L,count("block_source"))
+    }
+
+    @Test fun replaySeesFiledEvidenceAndDoesNotMarkItSkipped() = runBlocking {
+        seed(3)
+        val rows = JournalStore.pending(db,Long.MAX_VALUE,3)
+        val original = EntryDraft("回滚","错误率超过百分之一",sources=setOf("s2"))
+        JournalStore.commit(context,rows,listOf(original))
+        db.execSQL("DELETE FROM journal_skipped")
+        db.execSQL("INSERT INTO journal_pending SELECT id,started_at FROM ambient_memory")
+        assertFalse(organize(3))
+        assertEquals(listOf(1),sizes)
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+            val items = segments(body)
+            assertEquals(2,items.length())
+            val input = body.getJSONArray("input")
+            val prior = (0 until input.length()).map { JSONObject(input.getJSONObject(it).getString("content")) }
+                .single { it.has("existing_blocks") }.getJSONArray("existing_blocks")
+            val old = (0 until prior.length()).map(prior::getJSONObject).single { it.has("current_sources") }
+            assertEquals(items.getJSONObject(0).getString("id"),old.getJSONArray("current_sources").getString(0))
+            response("organize_journal",result())
+        })
+        assertEquals(1L,count("journal_skipped"))
+        assertEquals(0L,count("journal_pending"))
+        assertEquals(2L,count("block"))
+    }
+
+    @Test fun aNewAspectCanContinueAnUngroupedNoteAndQuotesAreOptional() = runBlocking {
+        seed(3)
+        assertFalse(JournalAgent.organize(context,at+1999,config,{}) { _,_,body ->
+            val item = topic(segments(body).getJSONObject(0),"星河发布")
+            response("organize_journal",result(JSONArray().put(JSONObject().put("topics",JSONArray().put(item)))))
+        })
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+            val input = body.getJSONArray("input")
+            val prior = (0 until input.length()).map { JSONObject(input.getJSONObject(it).getString("content")) }
+                .single { it.has("existing_blocks") }.getJSONArray("existing_blocks").getJSONObject(0)
+            val item = topic(segments(body).getJSONObject(0),"回滚条件")
+            item.remove("source_quote")
+            val event = JSONObject().put("continue_root",prior.getString("id")).put("topics",JSONArray().put(item))
+            response("organize_journal",result(JSONArray().put(event)))
+        })
+        val blocks = JournalStore.blocks(db)
+        assertEquals(2,calls)
+        assertEquals(2,blocks.size)
+        assertEquals(blocks.single { it.title == "星河发布" }.id,blocks.single { it.title == "回滚条件" }.parent)
     }
 
     @Test fun reducedSizeSurvivesReopenAndEverySourceIsSaved() = runBlocking {
-        seed(80)
+        seed(60)
         assertFalse(organize(1))
         RecordingDatabase.get(context).close()
-        repeat(79) { assertFalse(organize(1)) }
+        repeat(59) { assertFalse(organize(1)) }
         assertTrue(organize(1))
-        assertEquals(92,calls)
-        assertEquals(listOf(80,40,20,10,5,2), sizes.filter { it > 1 }.distinct())
+        assertEquals(70,calls)
+        assertEquals(listOf(60,30,15,7,3), sizes.filter { it > 1 }.distinct())
         assertTrue(sizes.drop(17).all { it == 1 })
         assertEquals(0L,count("journal_pending"))
         assertEquals(0L,count("journal_batch_size"))
-        assertEquals(80L,count("block_source"))
+        assertEquals(60L,count("block_source"))
     }
 
-    @Test fun repeatedInvalidResultsStopWithoutDroppingAnySources() = runBlocking {
-        seed(80)
+    @Test fun aRejectedHeadSurvivesRestartAndRetriesAloneInOrder() = runBlocking {
+        seed(8)
         assertFalse(organize(0))
-        assertTrue(organize(0))
         RecordingDatabase.get(context).close()
-        repeat(100) { assertTrue(organize(0)) }
-        assertEquals(4,calls)
-        assertEquals(80L,count("journal_pending"))
+        val rejectedCalls = calls
+        repeat(5) { assertTrue(organize(8)) }
+        assertEquals(rejectedCalls,calls)
+        assertEquals(1L,count("journal_retry"))
+        assertEquals(8L,count("journal_pending"))
         assertEquals(0L,count("journal_skipped"))
-        // Simulate time passing. Neither app restarts nor new work reset the cooldown.
-        db.execSQL("UPDATE journal_backoff SET retry_at=0")
+        assertEquals(0L,count("block"))
         db.execSQL("UPDATE journal_retry SET retry_at=0")
         assertFalse(organize(1))
-        assertEquals(79L,count("journal_pending"))
-        while (!organize(80)) assertTrue(calls <= 10)
-        assertTrue(calls <= 10)
-        assertEquals(80L,count("block_source"))
+        assertEquals(listOf("s1"),JournalStore.sourceIds(db,JournalStore.blocks(db).single().id))
+        assertEquals(0L,count("journal_retry"))
+        assertEquals("s2",JournalStore.pending(db,Long.MAX_VALUE,90).first().id)
+        while (!organize(8)) assertTrue(calls < 10)
+        assertEquals(8L,count("block_source"))
     }
 
     @Test fun onlyTheDecisionIsSavedWithoutRequiringAnInventoryOfSkippedLines() = runBlocking {
@@ -141,9 +210,6 @@ class JournalProcessingTest {
         assertEquals("会议改到周五",note.body)
         assertEquals(listOf("s1"),JournalStore.sourceIds(db,note.id))
         assertEquals(2L,count("journal_skipped"))
-        val batch = JournalReview.next(db,Long.MAX_VALUE)!!
-        assertEquals(listOf("s0","s2"),batch.context.map { it.id })
-        assertEquals(listOf("s1"),batch.rows.map { it.id })
         assertEquals(3L,count("ambient_memory"))
         assertEquals(0L,count("journal_pending"))
         assertEquals(1,calls)
@@ -155,10 +221,10 @@ class JournalProcessingTest {
         repeat(8) {
             JournalStore.deferSegment(context,"s1","limit",now)
             val next = db.compileStatement("SELECT retry_at FROM journal_retry").simpleQueryForLong()
-            assertTrue(next in (now+1)..(now+86400000L))
+            assertEquals(now + 30_000L,next)
             assertTrue(JournalStore.pending(db,Long.MAX_VALUE,1,next-1).isEmpty())
             assertEquals("s1",JournalStore.pending(db,Long.MAX_VALUE,1,next).single().id)
-            assertTrue(JournalWork.ready(db,JournalWork.ORGANIZE,next))
+            assertEquals(next,JournalWork.nextRetry(db,now))
             now = next
         }
     }
@@ -179,66 +245,79 @@ class JournalProcessingTest {
         })
     }
 
-    @Test fun reviewWaitsForConversationThenCollapsesOverSplitTopics() = runBlocking {
-        notes(true)
-        assertEquals(2L,count("block WHERE parent_id IS NOT NULL"))
-        val id = JournalStore.blocks(db).single { it.parent == null }.id
-        assertNull(JournalReview.next(db,at+300000))
-        assertNotNull(JournalReview.next(db,at+303000))
-        assertTrue(review(change(0)))
-        assertEquals(id,JournalStore.blocks(db).single().id)
-        assertEquals(listOf("s1","s2"),JournalStore.sourceIds(db,id))
-        assertEquals(2,calls)
+    @Test fun onePassKeepsAspectsAndIndependentEventsWithTheirSources() = runBlocking {
+        notes(grouped=true,count=3)
+        val blocks = JournalStore.blocks(db)
+        assertEquals(2,blocks.count { it.parent == null })
+        val release = blocks.single { it.title == "星河发布" }
+        assertEquals(setOf("灰度范围","回滚条件"),blocks.filter { it.parent == release.id }.map { it.title }.toSet())
+        assertEquals(listOf("s1","s2"),JournalStore.sourceIds(db,release.id))
+        assertEquals(listOf("s3"),JournalStore.sourceIds(db,blocks.single { it.title=="牙医预约" }.id))
+        RecordingDatabase.get(context).close()
+        repeat(3) { assertTrue(organize(0)) }
+        assertEquals(1,calls)
     }
 
-    @Test fun reviewKeepsIndependentDecisionsAsSourcedTopics() = runBlocking {
-        notes(false)
-        val topics = JSONArray()
-        for ((i,title) in listOf("灰度范围","回滚条件").withIndex()) {
-            topics.put(JSONObject().put("title",title).put("body",MemoryStore.read(db,"s${i+1}")!!.text)
-                .put("sources",JSONArray().put(i)).put("people",JSONArray()).put("category_ids",JSONArray()))
-        }
-        val reply = change(0,1)
-        reply.getJSONArray("events").getJSONObject(0).put("topics",topics)
-        assertTrue(review(reply))
-        val children = JournalStore.blocks(db).filter { it.parent != null }
-        assertEquals(mapOf("灰度范围" to listOf("s1"),"回滚条件" to listOf("s2")),
-            children.associate { it.title to JournalStore.sourceIds(db,it.id) })
-        assertEquals(1L,count("block WHERE parent_id IS NULL"))
-    }
-
-    @Test fun secondPassCombinesDecisionsBeforeSummaryAndKeepsUnrelatedNotes() = runBlocking {
-        notes(false,count=3)
-        assertTrue(JournalAgent.finishDueDays(context,{},day.plusDays(1)) { _,_ -> error("Await review") })
-        val reply = change(0,1)
-        reply.getJSONArray("events").put(event(2,title="牙医预约",body="周末洗牙"))
-        assertTrue(review(reply))
-        assertEquals(2,calls)
-        assertEquals(0L,count("block WHERE parent_id IS NOT NULL"))
-        assertEquals(3L,count("block_source"))
-        assertTrue(JournalAgent.finishDueDays(context,{},day.plusDays(1)) { _,rows ->
-            assertEquals(setOf("发布决定","牙医预约"),rows.map { it.title }.toSet())
-            "已复核"
+    @Test fun consecutivePiecesKeepOneSubjectAndAllEvidence() = runBlocking {
+        seed(3)
+        db.execSQL("UPDATE ambient_memory SET text='周五开放一成' WHERE id='s2'")
+        db.execSQL("UPDATE ambient_memory SET session_id='other' WHERE id='s3'")
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+            val events = JSONArray()
+            val rows = segments(body)
+            assertEquals(2,rows.length())
+            repeat(rows.length()) { index ->
+                val note = topic(rows.getJSONObject(index),"星河发布")
+                events.put(JSONObject().put("topics",JSONArray().put(note)))
+            }
+            response("organize_journal",result(events))
         })
-        assertEquals(1L,count("journal_summary"))
-        assertTrue(organize(0))
-        assertEquals(2,calls)
-        assertEquals(TokenUsageCategory.EVENT_REVIEW,TokenUsageCategory.fromPurpose("background:review_events"))
+        assertEquals(1L,count("journal_pending"))
+        assertFalse(organize(1))
+        val blocks = JournalStore.blocks(db,ascending=true)
+        assertEquals(2,blocks.size)
+        assertEquals(listOf("s1","s2"),JournalStore.sourceIds(db,blocks.first().id))
+        assertEquals(listOf("s3"),JournalStore.sourceIds(db,blocks.last().id))
     }
 
-    @Test fun invalidReviewKeepsDraftsAndDoesNotRetryImmediately() = runBlocking {
-        notes(false,count=3)
-        assertFalse(review(change(0,0)))
-        repeat(50) { assertFalse(review()) }
-        assertEquals(2,calls)
-        assertEquals(3L,count("block WHERE parent_id IS NULL"))
-        assertEquals(3L,count("block_source"))
-        assertEquals(3L,count("journal_review WHERE needs_review=1"))
-        assertEquals(0L,count("journal_pending"))
-        assertFalse(JournalWork.ready(db,JournalWork.REVIEW))
-        db.execSQL("UPDATE journal_backoff SET retry_at=0")
-        assertTrue(review())
-        assertFalse(review())
+    @Test fun contextAndSourcesFollowAnAspectAcrossThreeBatches() = runBlocking {
+        val labels = listOf("灰度范围","回滚条件","回滚条件")
+        val words = listOf("星河新版周五先开放一成","错误率超百分之一就回滚","改成超过百分之二才回滚")
+        val prefixes = mutableSetOf<String>()
+        for (i in words.indices) {
+            MemoryStore.save(context,MemorySegment("s$i","one",at+i*2000,at+i*2000+500,words[i]))
+            assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+                assertEquals("background:organize_journal",body.getString("_usage_purpose"))
+                prefixes.add(body.getString("instructions") + body.getJSONArray("tools"))
+                val item = topic(segments(body).getJSONObject(0),labels[i])
+                val event = JSONObject().put("topics",JSONArray().put(item))
+                if (i > 0) {
+                    val input = body.getJSONArray("input")
+                    val prior = (0 until input.length()).map { JSONObject(input.getJSONObject(it).getString("content")) }
+                        .single { it.has("existing_blocks") }.getJSONArray("existing_blocks").getJSONObject(0)
+                    val id = prior.getString("id")
+                    if (i == 1) event.put("continue_root",id)
+                        .put("title","星河发布").put("body","确定灰度和回滚条件")
+                    else {
+                        event.put("body","回滚阈值改为百分之二")
+                        val topics = prior.getJSONArray("topics")
+                        val child = (0 until topics.length()).map(topics::getJSONObject).single { it.getString("title") == labels[i] }
+                        item.put("merge_into",child.getString("id"))
+                    }
+                }
+                response("organize_journal",result(JSONArray().put(event)))
+            })
+        }
+        val blocks = JournalStore.blocks(db)
+        val parent = blocks.single { it.parent==null }
+        assertEquals(2,blocks.count { it.parent==parent.id })
+        assertEquals(listOf("确定灰度和回滚条件","回滚阈值改为百分之二"),parent.body.lines())
+        assertEquals(listOf("s0","s1","s2"),JournalStore.sourceIds(db,parent.id))
+        val rollback = blocks.single { it.title == "回滚条件" }
+        assertEquals(listOf("s1","s2"),JournalStore.sourceIds(db,rollback.id))
+        assertTrue(rollback.body.endsWith(words.last()))
+        assertEquals(1,prefixes.size)
+        assertEquals(3,calls)
     }
 
     @Test fun earlierDayArrivingDuringGenerationMustFinishFirst() = runBlocking {
@@ -300,27 +379,6 @@ class JournalProcessingTest {
         assertEquals(pending,count("block_link_pending"))
     }
 
-    @Test fun mixedFailureRun() = runBlocking { alternating(true) }
-    @Test fun mixedFailureFixedAnswer() = runBlocking { alternating(false) }
-    private suspend fun alternating(changing: Boolean) {
-        seed(80)
-        repeat(80) { i ->
-            val idle = JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,_ ->
-                val args = result()
-                args.getJSONArray("events").put(JSONObject().put("bad_id",if (changing) calls % 6 else 0))
-                response("organize_journal",args)
-            }
-            assertEquals(i>0,idle)
-        }
-        assertEquals(4,calls)
-        assertEquals(0L,count("block_source"))
-        assertEquals(80L,count("journal_pending"))
-        db.execSQL("UPDATE journal_retry SET retry_at=0")
-        repeat(5) { if (!organize(80)) assertTrue(calls<=10) }
-        assertEquals(80L,count("block_source"))
-        assertEquals(0L,count("journal_pending"))
-    }
-
     @Test fun smallTalkAndAcknowledgementsNeedNoEntryOrRetry() = runBlocking {
         val rows = listOf("今天就先说到这里，大家辛苦了。","好的。","嗯。","谢谢。").mapIndexed { i,text ->
             MemorySegment("s$i","room",at+i*1000,at+i*1000+500,text)
@@ -338,7 +396,6 @@ class JournalProcessingTest {
         assertEquals(1L,count("journal_skipped"))
         assertEquals(0L,count("block"))
         assertEquals(0L,count("journal_pending"))
-        assertFalse(review())
     }
 
     @Test fun lateEvidenceAfterSummary() = runBlocking {
@@ -352,76 +409,34 @@ class JournalProcessingTest {
         summarize()
         seed(1)
         assertFalse(organize(1))
-        assertTrue(review())
         summarize()
         val saved = db.compileStatement("SELECT content FROM journal_summary").simpleQueryForString()
         println("late saved=$saved blocks=${count("block")} dirty=${count("journal_dirty")} calls=$calls")
         assertEquals(2L,count("block"))
         assertTrue(saved.contains("原计划") && saved.contains("发布安排"))
         summarize()
-        assertEquals(4,calls)
-    }
-
-    @Test fun reviewDrainsOnlyNewEvidenceInOrderedBatches() = runBlocking {
-        seed(13)
-        val rows = JournalStore.pending(db,Long.MAX_VALUE,20)
-        JournalStore.commit(context,rows,rows.map { EntryDraft(it.id,sources=setOf(it.id)) })
-        assertEquals(rows.take(12),JournalReview.next(db,Long.MAX_VALUE)!!.rows)
-        assertTrue(review())
-        assertEquals(rows.takeLast(1),JournalReview.next(db,Long.MAX_VALUE)!!.rows)
-        assertTrue(review())
-        assertFalse(review())
-        assertEquals(2,calls)
-    }
-
-    @Test fun longReviewResumesAtTheFailedPartAndCommitsOnlyOnce() = runBlocking {
-        seed(81)
-        val rows = JournalStore.pending(db,Long.MAX_VALUE,90)
-        JournalStore.commit(context,rows,listOf(EntryDraft("初稿",sources=rows.map { it.id }.toSet())))
-        val starts = mutableListOf<Int>()
-        suspend fun attempt() = DraftReview.run(context,Long.MAX_VALUE,config,{}) { _,_,body ->
-            val data = payload(body)
-            val parts = data.getJSONArray("segments")
-            starts.add(parts.getJSONArray(0).getInt(0))
-            if (!data.getBoolean("final_part")) {
-                assertEquals(80,parts.length())
-                assertEquals(0,data.getJSONArray("previous").length())
-                response("review_events",change(0))
-            } else {
-                assertEquals(1,parts.length())
-                assertEquals("发布决定",data.getJSONArray("previous").getJSONObject(0).getString("title"))
-                if (starts.size==2) throw AiHttpException(429,"busy")
-                response("review_events",JSONObject().put("events",JSONArray().put(event(0,title="发布方案"))))
-            }
-        }
-        assertEquals(false,attempt())
-        assertEquals("初稿",JournalStore.blocks(db).single().title)
-        assertEquals(1L,count("journal_review WHERE needs_review=1"))
-        RecordingDatabase.get(context).close()
-        assertEquals(false,attempt())
-        db.execSQL("UPDATE journal_backoff SET retry_at=0")
-        assertEquals(true,attempt())
-        assertNull(attempt())
-        assertEquals(listOf(0,80,80),starts)
-        assertEquals("发布方案",JournalStore.blocks(db).single().title)
-        assertEquals(81L,count("block_source"))
-        assertEquals(0L,count("journal_checkpoint"))
-    }
-
-    @Test fun rejectedReviewReducesOnlyTheOrderedPrefix() = runBlocking {
-        seed(12)
-        val rows = JournalStore.pending(db,Long.MAX_VALUE,20)
-        JournalStore.commit(context,rows,rows.map { EntryDraft(it.id,sources=setOf(it.id)) })
-        assertFalse(review(change(0)))
-        assertFalse(review())
-        assertEquals(1,calls)
-        db.execSQL("UPDATE journal_backoff SET retry_at=0")
-        assertEquals(rows.take(6),JournalReview.next(db,Long.MAX_VALUE)!!.rows)
-        assertTrue(review())
-        assertEquals(rows.drop(6),JournalReview.next(db,Long.MAX_VALUE)!!.rows)
-        assertTrue(review())
-        assertFalse(review())
         assertEquals(3,calls)
+    }
+
+    @Test fun upgradeClearsObsoleteWaitsAndPreservesExistingJournalAndPendingEvidence() = runBlocking {
+        seed(3)
+        val row = MemoryStore.read(db,"s1")!!
+        JournalStore.commit(context,listOf(row),listOf(EntryDraft("发布安排",sources=setOf(row.id))))
+        val original = JournalStore.blocks(db).single()
+        db.execSQL("CREATE TABLE journal_review(root_id TEXT PRIMARY KEY REFERENCES block(id) ON DELETE CASCADE)")
+        db.execSQL("INSERT INTO journal_review VALUES(?)",arrayOf(original.id))
+        db.execSQL("INSERT INTO journal_backoff VALUES('review',2,9999999999999),('provider',2,9999999999999)")
+        db.execSQL("INSERT INTO journal_retry VALUES('s2',9999999999999,'limit')")
+        db.version=16
+        RecordingDatabase.get(context).close()
+        assertEquals(RecordingDatabase.VERSION,db.version)
+        assertEquals(0L,count("journal_backoff"))
+        assertEquals(0L,count("sqlite_master WHERE name='journal_review'"))
+        assertEquals(original,JournalStore.blocks(db).single())
+        assertEquals(listOf("s1"),JournalStore.sourceIds(db,original.id))
+        assertEquals("s2",JournalStore.pending(db,Long.MAX_VALUE,90).single().id)
+        assertEquals(2L,count("journal_pending"))
+        assertEquals(0,db.rawQuery("PRAGMA foreign_key_check",null).use { it.count })
     }
 
     @Test fun dailyFanout() = runBlocking {
@@ -448,31 +463,8 @@ class JournalProcessingTest {
         }
     }
 
-    @Test fun measuredPromptSizes() = runBlocking {
-        seed(3)
-        var base=0L
-        var review=0L
-        repeat(2) { assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
-            val purpose = body.getString("_usage_purpose")
-            val transport = JSONObject(body.toString()).apply { remove("_usage_purpose") }
-            val tokens=ContextTokens.request(transport)
-            if (purpose.endsWith("review_events")) {
-                review=tokens
-                response("review_events",JSONObject().put("events",JSONArray()))
-            } else {
-                base=tokens
-                val events=JSONArray()
-                val rows=segments(body)
-                repeat(3) { events.put(JSONObject().put("topics",JSONArray().put(topic(rows.getJSONObject(it),"事项$it")))) }
-                response("organize_journal",result(events))
-            }
-        }) }
-        println("threeNotes baseInput=$base reviewInput=$review requests=$calls")
-        assertEquals(2,calls)
-    }
-
     @Test fun costOfOneShortNote() = runBlocking { measureInput(1) }
-    @Test fun costOfEightyShortSegments() = runBlocking { measureInput(80) }
+    @Test fun costOfSixtyShortSegments() = runBlocking { measureInput(60) }
 
     private suspend fun measureInput(n: Int) {
         seed(n)
@@ -522,6 +514,50 @@ class JournalProcessingTest {
         assertEquals(5L,count("journal_pending"))
     }
 
+    @Test fun aCorrectionWaitsUntilTheOriginalPassageIsSaved() = runBlocking {
+        val early = MemorySegment("early","one",at,at+500,"星河发布先开放一成")
+        val later = MemorySegment("later","one",at+2000,at+2500,"星河发布改成先开放两成")
+        MemoryStore.saveSegments(context,listOf(early,later))
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,_ ->
+            """{"status":"completed","output":[]}"""
+        })
+        assertEquals(1L,count("journal_retry"))
+        assertEquals(2L,count("journal_pending"))
+        assertTrue(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,_ -> error("Cannot skip the head") })
+        assertTrue(runCatching { JournalStore.commit(context,listOf(later),emptyList()) }.isFailure)
+        assertEquals(0L,count("block"))
+        db.execSQL("UPDATE journal_retry SET retry_at=0")
+        for (row in listOf(early,later)) {
+            assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+                val rows = segments(body)
+                assertEquals(1,rows.length())
+                assertEquals(row.text,rows.getJSONObject(0).getString("text"))
+                val note = topic(rows.getJSONObject(0),"星河发布")
+                val event = JSONObject().put("topics",JSONArray().put(note))
+                if (row == later) {
+                    val messages = body.getJSONArray("input")
+                    val existing = (0 until messages.length()).map { JSONObject(messages.getJSONObject(it).getString("content")) }
+                        .single { it.has("existing_blocks") }.getJSONArray("existing_blocks").getJSONObject(0)
+                    assertEquals(early.text,existing.getString("body"))
+                    note.put("merge_into",existing.getString("id"))
+                }
+                response("organize_journal",result(JSONArray().put(event)))
+            })
+        }
+        val note = JournalStore.blocks(db).single()
+        assertEquals(listOf(early.text,later.text),note.body.lines())
+        assertEquals(listOf(early.id,later.id),JournalStore.sourceIds(db,note.id))
+        assertEquals(0L,count("journal_retry"))
+        assertEquals(0L,count("journal_pending"))
+    }
+
+    @Test fun networkFailuresDoNotCreateProviderDelays() {
+        assertNull(serviceDelay(java.net.UnknownHostException()))
+        assertNull(serviceDelay(javax.net.ssl.SSLException("offline")))
+        assertNull(serviceDelay(AiHttpException(500,"offline")))
+        assertEquals(30_000L,serviceDelay(AiHttpException(429,"busy",retryAfterMillis=30_000L)))
+    }
+
     @Test fun serviceDelayUsesBothRetryAfterFormats() {
         assertEquals(120000L,retryAfterMillis("120"))
         assertEquals(60000L,retryAfterMillis("Thu, 1 Jan 1970 00:01:00 GMT",0))
@@ -560,7 +596,6 @@ class JournalProcessingTest {
     @Test fun versionThirteenKeepsPendingWorkAndDoesNotRescanHistory() = runBlocking {
         seed(2)
         db.execSQL("DELETE FROM journal_pending WHERE memory_id='s1'")
-        db.execSQL("DROP TRIGGER clear_journal_pending_backoff")
         db.execSQL("DROP TRIGGER clear_block_link_pending_backoff")
         for (table in listOf("journal_backoff","journal_batch_size","journal_skipped"))
             db.execSQL("DROP TABLE $table")
@@ -575,139 +610,6 @@ class JournalProcessingTest {
         assertEquals(0,db.rawQuery("PRAGMA foreign_key_check",null).use { it.count })
     }
 
-    private fun event(vararg ids: Int, title: String="发布决定", body: String="改到周一发布") =
-        JSONObject().put("roots",JSONArray(ids.toList())).put("title",title).put("body",body)
-            .put("topics",JSONArray()).put("people",JSONArray()).put("category_ids",JSONArray())
-
-    private fun change(vararg ids: Int) = JSONObject().put("events",JSONArray().put(event(*ids)))
-
-    private suspend fun review(reply: JSONObject = JSONObject().put("events",JSONArray())) =
-        DraftReview.run(context,Long.MAX_VALUE,config,{}) { _,_,_ -> response("review_events",reply) } == true
-
-    @Test fun sameEvidenceIsReviewedOnceEvenWithNoChanges() = runBlocking {
-        seed(1)
-        val row = MemoryStore.read(db,"s1")!!
-        JournalStore.commit(context,listOf(row),listOf(EntryDraft("原计划",sources=setOf(row.id))))
-        assertTrue(review())
-        RecordingDatabase.get(context).close()
-        repeat(100) { assertFalse(review()) }
-        assertEquals(1,calls)
-        assertEquals(1L,count("journal_review WHERE evidence_revision=reviewed_revision AND needs_review=0"))
-        val later = MemorySegment("second","session",at+5000,at+5500,"改到周一再发布")
-        MemoryStore.save(context,later)
-        val old = JournalStore.blocks(db).single()
-        JournalStore.commit(context,listOf(later),listOf(EntryDraft("发布","改到周一再发布",
-            mergeInto=old,sources=setOf(later.id))))
-        assertTrue(review(change(0)))
-        assertEquals("发布决定",JournalStore.blocks(db).single().title)
-        assertEquals(listOf("s1","second"),JournalStore.sourceIds(db,old.id))
-        assertEquals(1L,count("journal_review WHERE evidence_revision=2 AND reviewed_revision=2 AND needs_review=0"))
-        assertFalse(review())
-        assertEquals(2,calls)
-    }
-
-    @Test fun crossBatchReviewCombinesOnceAndPreservesEverySource() = runBlocking {
-        seed(3)
-        for (i in 1..3) {
-            val item = MemoryStore.read(db,"s$i")!!
-            JournalStore.commit(context,listOf(item),listOf(EntryDraft("话题$i",sources=setOf(item.id))))
-            if (i < 3) assertNull(JournalReview.next(db,at+10000))
-        }
-        assertTrue(review(change(0,1,2)))
-        assertEquals(1L,count("block WHERE parent_id IS NULL"))
-        assertEquals(0L,count("block WHERE parent_id IS NOT NULL"))
-        assertEquals(3L,count("block_source"))
-        assertEquals(0L,count("journal_review WHERE needs_review=1 OR reviewed_revision<>evidence_revision"))
-        RecordingDatabase.get(context).close()
-        assertFalse(review())
-        assertEquals(1,calls)
-    }
-
-    @Test fun consolidationPreservesTasksReferencesAndChatLinks() = runBlocking {
-        seed(2)
-        val rows = JournalStore.pending(db,Long.MAX_VALUE,2)
-        JournalStore.commit(context,rows,listOf(EntryDraft("发布",sources=setOf("s1")),
-            EntryDraft("回滚",sources=setOf("s2")),EntryDraft("跟进",kind="todo",parentIndex=1,sources=setOf("s2"))))
-        val root = JournalStore.blocks(db).single { it.title=="发布" }
-        val other = JournalStore.blocks(db).single { it.title=="回滚" }
-        val task = JournalStore.blocks(db).single { it.kind=="todo" }
-        db.execSQL("UPDATE block SET done=1 WHERE id=?",arrayOf(task.id))
-        val manual = JournalStore.saveBlock(context,null,at+5000,EntryDraft("关联记录"),null)
-        db.execSQL("INSERT INTO block_reference(source,target) VALUES(?,?)",arrayOf(manual,other.id))
-        JournalStore.message(context,false,"参见原记录",listOf(other.id))
-        assertTrue(review(change(0,1)))
-        val kept = JournalStore.blocks(db,id=task.id).single()
-        assertTrue(kept.done)
-        assertEquals(root.id,kept.parent)
-        assertEquals(root.id,db.compileStatement("SELECT target FROM block_reference").simpleQueryForString())
-        assertEquals(root.id,db.compileStatement("SELECT links FROM journal_chat").simpleQueryForString())
-        assertEquals(0,db.rawQuery("PRAGMA foreign_key_check",null).use { it.count })
-    }
-
-    @Test fun editedChildPreventsAutomaticRewriteOfItsEvent() = runBlocking {
-        notes(true)
-        val child = JournalStore.blocks(db).first { it.parent != null }
-        JournalStore.saveBlock(context,child,child.at,EntryDraft("自定义标题"),child.parent)
-        assertFalse(review())
-        assertEquals("自定义标题",JournalStore.blocks(db,id=child.id).single().title)
-        assertEquals(1,calls)
-    }
-
-    @Test fun providerOutageRetainsFirstPassAndResumesOnlyReview() = runBlocking {
-        seed(1)
-        assertFalse(organize(1))
-        assertFalse(DraftReview.run(context,Long.MAX_VALUE,config,{}) { _,_,_ ->
-            assertEquals(1L,count("block"))
-            assertEquals(0L,count("journal_pending"))
-            calls++
-            throw AiHttpException(429,"limited")
-        } == true)
-        assertFalse(JournalWork.ready(db,JournalWork.PROVIDER))
-        RecordingDatabase.get(context).close()
-        assertEquals(1L,count("journal_review WHERE needs_review=1"))
-        assertFalse(review())
-        db.execSQL("UPDATE journal_backoff SET retry_at=0")
-        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
-            assertEquals("background:review_events",body.getString("_usage_purpose"))
-            response("review_events",change(0))
-        })
-        assertTrue(organize(1))
-        assertEquals(3,calls)
-        assertEquals("发布决定",JournalStore.blocks(db).single().title)
-    }
-
-    @Test fun editedNotesRejectLateModelOutput() = runBlocking {
-        seed(1)
-        val row = MemoryStore.read(db,"s1")!!
-        JournalStore.commit(context,listOf(row),listOf(EntryDraft("初稿",sources=setOf("s1"))))
-        val old = JournalStore.blocks(db).single()
-        assertFalse(DraftReview.run(context,Long.MAX_VALUE,config,{}) { _,_,_ ->
-            JournalStore.saveBlock(context,old,old.at,EntryDraft("用户修订"),null)
-            response("review_events",change(0))
-        } == true)
-        assertFalse(review())
-        assertEquals("用户修订",JournalStore.blocks(db).single().title)
-        assertEquals(1,calls)
-    }
-
-    @Test fun newEvidenceWhileReviewRunsSupersedesStaleOutput() = runBlocking {
-        seed(1)
-        val row = MemoryStore.read(db,"s1")!!
-        JournalStore.commit(context,listOf(row),listOf(EntryDraft("初稿",sources=setOf("s1"))))
-        val correction = MemorySegment("s2","session",at+2500,at+2800,"改到周一再发布")
-        assertFalse(DraftReview.run(context,Long.MAX_VALUE,config,{}) { _,_,_ ->
-            MemoryStore.save(context,correction)
-            response("review_events",change(0))
-        } == true)
-        val old = JournalStore.blocks(db).single()
-        assertEquals("初稿",old.title)
-        JournalStore.commit(context,listOf(correction),listOf(EntryDraft("日期","改到周一再发布",
-            mergeInto=old,sources=setOf(correction.id))))
-        assertTrue(review(change(0)))
-        assertFalse(review())
-        assertEquals(2,calls)
-    }
-
     @Test fun lateShortReplyRemainsAvailableAsContextWithoutRequeuing() = runBlocking {
         val question = MemorySegment("q","one",at,at+800,"Should we release tonight?")
         val answer = MemorySegment("a","one",at+1000,at+1500,"No.")
@@ -718,12 +620,11 @@ class JournalProcessingTest {
         assertTrue(JournalStore.pending(db,Long.MAX_VALUE,10).isEmpty())
         assertEquals(listOf("q","a"),MemoryStore.neighbors(db,question,Long.MAX_VALUE).map { it.id })
         assertEquals(listOf("a"),MemoryStore.replies(db,listOf(question),Long.MAX_VALUE).map { it.id })
-        assertTrue(review())
         assertFalse(MemoryStore.saveSegments(context,listOf(question,answer)))
         assertEquals(0L,count("journal_pending"))
     }
 
-    @Test fun repliesAndReviewStayInsideTheSummaryBoundary() = runBlocking {
+    @Test fun repliesStayInsideTheSummaryBoundary() = runBlocking {
         val local = MemoryDay(day.toLocalDate(),java.time.ZoneId.systemDefault())
         val t = local.summaryTime.toInstant().toEpochMilli()
         val a = MemorySegment("a","session",t-1500,t-1100,"准备发布吗")
@@ -736,24 +637,8 @@ class JournalProcessingTest {
         val d = MemorySegment("d","session",t+1500,t+1800,"稍后再讨论")
         MemoryStore.save(context,d)
         JournalStore.commit(context,listOf(d),listOf(EntryDraft("稍后讨论",sources=setOf("d"))))
-        assertEquals(listOf("已确认"),JournalReview.next(db,Long.MAX_VALUE)!!.blocks.map { it.title })
-        assertTrue(review())
-        assertEquals(listOf("稍后讨论"),JournalReview.next(db,Long.MAX_VALUE)!!.blocks.map { it.title })
-    }
-
-    @Test fun reviewNeverCrossesIntervalsOrResendsCompletedEvidence() = runBlocking {
-        val t = MemoryDay(day.toLocalDate(),java.time.ZoneId.systemDefault()).summaryTime.toInstant().toEpochMilli()
-        for (i in -2..2) {
-            val row = MemorySegment("n$i","session",t+i*2000,t+i*2000+1000,"项目发布准备工作")
-            MemoryStore.save(context,row)
-            JournalStore.commit(context,listOf(row),listOf(EntryDraft("事项$i",sources=setOf(row.id))))
-        }
-        assertEquals(listOf("事项-2","事项-1"),JournalReview.next(db,Long.MAX_VALUE)!!.blocks.map { it.title })
-        assertTrue(review())
-        assertEquals(listOf("事项0","事项1","事项2"),JournalReview.next(db,Long.MAX_VALUE)!!.blocks.map { it.title })
-        assertTrue(review())
-        assertFalse(review())
-        assertEquals(2,calls)
+        assertEquals(listOf("已确认"),JournalStore.blocks(db,local.start,t).map { it.title })
+        assertEquals(listOf("稍后讨论"),JournalStore.blocks(db,t,local.end).map { it.title })
     }
 
     @Test fun versionFifteenKeepsRawRepliesAndOnlyRemovesTheirQueueEntries() = runBlocking {
@@ -776,7 +661,7 @@ class JournalProcessingTest {
         assertEquals(listOf(second,last),stale.pending)
         val first = add(1)
         assertFalse(BlockLinks.commit(context,stale,emptySet()))
-        JournalWork.fail(db,"link/$second",System.currentTimeMillis())
+        JournalWork.defer(db,"link/$second",System.currentTimeMillis())
         val head = BlockLinks.next(db)!!
         assertEquals(listOf(first),head.pending)
         assertTrue(BlockLinks.commit(context,head,emptySet()))
@@ -788,12 +673,10 @@ class JournalProcessingTest {
     @Test fun upgradingDoesNotEnqueueOldNotes() = runBlocking {
         seed(1)
         assertFalse(organize(1))
-        db.execSQL("DROP TABLE journal_review")
         db.version=14
         RecordingDatabase.get(context).close()
         assertEquals(RecordingDatabase.VERSION,db.version)
-        assertFalse(review())
-        assertEquals(0L,count("journal_review"))
+        assertTrue(organize(0))
         assertEquals(1L,count("block"))
         assertEquals(1,calls)
     }

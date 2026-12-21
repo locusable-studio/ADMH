@@ -44,7 +44,7 @@ internal fun evidenceTools(
                 .filter { it.startedAt in start until end }
             JSONObject().put("context", JSONArray(rows.map { input.source(it,full=false) }))
         })
-        if (input.existing.isNotEmpty()) put("read_journal", ToolDefinition(JsonSchema.obj("id" to id()),
+        put("read_journal", ToolDefinition(JsonSchema.obj("id" to id()),
             "按当前任务提供的日记 ID 回看完整内容、关联页面和来源。") { args ->
             val block = requireNotNull(input.existing[input.blocks.resolve(args.getString("id"))]) { "只能查询当前材料中的记录" }
             JSONObject().put("title",block.title).put("body",block.body)

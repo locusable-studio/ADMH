@@ -35,7 +35,7 @@ internal class TaskCheckpoint(private val context: Context) {
             }
         }
         var validated: String? = null
-        val wrapped = StructuredResultTool(tool.id,tool.description,tool.instructions,tool.schema) { args ->
+        val wrapped = StructuredResultTool(tool.id,tool.description,tool.instructions,tool.schema,tool.onSubmission) { args ->
             tool.prepare(args).also { validated = args.toString() }
         }
         val result = execute(wrapped)

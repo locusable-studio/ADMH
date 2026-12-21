@@ -94,8 +94,10 @@ internal object BlockLinker {
                 checkConfig()
                 SessionStore.locked(context) { db -> db.inTransaction {
                     val now = System.currentTimeMillis()
-                    for (id in batch.pending) JournalWork.fail(this,"link/$id",now)
-                    JournalWork.fail(this,JournalWork.LINKS,now,queue=true)
+                    val failed = groups[start]
+                    for (id in batch.pending) {
+                        if (id == failed.key || id in failed.value) JournalWork.defer(this,"link/$id",now)
+                    }
                 } }
                 blocked = true
             }, onReduce = { limit = it }, onInvalid = { limit = it / 2 }) { count ->

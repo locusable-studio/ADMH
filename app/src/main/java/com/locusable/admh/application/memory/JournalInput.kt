@@ -72,7 +72,7 @@ internal class JournalInput(
         .put("categories",categories.map { it.copy(id=types.code(it.id)) }.categoryInput())
         .put("preferences",preferences)
 
-    fun prior(block: JournalBlock, lastAt: Long?, memberships: Map<String,String>) = JSONObject().apply {
+    fun prior(block: JournalBlock, last: MemorySegment?, memberships: Map<String,String>) = JSONObject().apply {
         put("id",blocks.code(block.id))
         put("kind",block.kind)
         put("title",block.title)
@@ -84,7 +84,12 @@ internal class JournalInput(
         if (active.isNotEmpty()) put("category_ids",JSONArray(active.map(types::code)))
         if (excluded.isNotEmpty()) put("excluded_category_ids",JSONArray(excluded.map(types::code)))
         put("source_ids",priorSources(block.id,4))
-        lastAt?.let { put("last_at",Instant.ofEpochMilli(it).atZone(zone).toOffsetDateTime().toString()) }
+        val overlap = evidence.getValue(block.id).mapNotNull(sources::find)
+        if (overlap.isNotEmpty()) put("current_sources",JSONArray(overlap))
+        last?.let {
+            put("last_at",Instant.ofEpochMilli(it.endedAt).atZone(zone).toOffsetDateTime().toString())
+            put("last_session",sessions.code(it.sessionId))
+        }
         put("local_time",Instant.ofEpochMilli(block.at).atZone(zone).toOffsetDateTime().toString())
     }
 
@@ -112,7 +117,7 @@ internal class JournalInput(
         }
         val segments = JSONArray(rows.map { row(it,sources.code(it.id)) })
         val previous = JSONArray(preceding.filterNot { it in replies }.map { row(it,context.code(it.id)) })
-        val short = JSONArray(replies.map { row(it,context.code(it.id)) })
+        val short = JSONArray(replies.filterNot { it.id in textById }.map { row(it,context.code(it.id)) })
         return JSONObject().put("date",date.toString()).put("zone",zone.id)
             .put("audio_tags",JSONArray(tags.keys.map { it.json() }))
             .put("preceding_context",previous).put("context_replies",short).put("segments",segments)
@@ -140,19 +145,16 @@ internal class JournalInput(
         return JSONObject(result.toString()).apply {
             each("events") {
                 ref("continue_root",blocks)
-                if (has("group_with")) refs("group_with",blocks)
                 each("topics") {
                     ref("merge_into",blocks)
                     refs("pages",pages)
                     refs("category_ids",types)
                     val primary = getJSONArray("sources").getString(0)
                     refs("sources",sources)
-                    if (rows.size > 1 || optString("source_quote").isNotBlank()) {
+                    val quote = optString("source_quote").trim()
+                    if (quote.isNotEmpty()) {
                         val text = textById.getValue(getJSONArray("sources").getString(0))
-                        val quote = optString("source_quote").trim().ifEmpty { optString("self_commitment").trim() }
-                        require(quote.isNotEmpty() && quote.length >= minOf(4,text.length) && text.contains(quote)) {
-                            "请核对本议题首条来源 $primary，source_quote 须逐字摘自该行 text，至少 4 字，原文更短时抄全文"
-                        }
+                        require(text.contains(quote)) { "source_quote 必须逐字来自首条来源 $primary" }
                     }
                     each("entities") {
                         ref("page_id",pages)

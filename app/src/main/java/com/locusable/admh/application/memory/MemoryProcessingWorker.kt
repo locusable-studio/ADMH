@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.work.*
 import com.locusable.admh.capture.AmbientChunk
 import com.locusable.admh.work.WorkQueue
+import com.locusable.admh.data.memory.JournalWork
+import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.domain.memory.MemoryDay
 import java.time.Duration
 import java.time.ZonedDateTime
@@ -55,7 +57,29 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters) : Corou
             work.enqueueUniquePeriodicWork("memory-processing-queue",ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<MemoryProcessingWorker>(15,TimeUnit.MINUTES)
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build())
+                    .setBackoffCriteria(BackoffPolicy.LINEAR,30,TimeUnit.SECONDS).build())
+        }
+    }
+}
+
+// A delayed wake-up must never occupy the unique processing queue.
+class JournalRetryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context,params) {
+    override suspend fun doWork(): Result {
+        MemoryProcessingWorker.recover(applicationContext)
+        return Result.success()
+    }
+
+    companion object {
+        internal fun schedule(context: Context, delay: Long) {
+            val at = (System.currentTimeMillis() + delay + 999) / 1000
+            WorkQueue.enqueue<JournalRetryWorker>(context,"journal-wake-$at",
+                network = true,delaySeconds = (delay + 999) / 1000)
+        }
+
+        internal suspend fun schedulePending(context: Context) {
+            val now = System.currentTimeMillis()
+            val at = SessionStore.read(context) { JournalWork.nextRetry(it,now) } ?: return
+            schedule(context,at-now)
         }
     }
 }

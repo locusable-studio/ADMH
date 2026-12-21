@@ -120,7 +120,7 @@ Open **Settings** to tailor what ADMH captures and how you read it.
 
 In **Settings → Models**, preload the speech, speaker, or embedding model for faster startup at the cost of extra memory. Open **Embedding model** to enable semantic search, check indexing progress, or rebuild the index.
 
-In **Settings → Token usage**, view trends by day, week, month, year, or all time. Compare requests and tokens used for chat, journal organization, event review, event linking and daily summaries. ADMH counts each model request on the day it runs, including work on earlier recordings. ADMH shows input and output totals and, when the provider reports it, the number of cached input tokens.
+In **Settings → Token usage**, view trends by day, week, month, year, or all time. Compare requests and tokens used for chat, journal organization, event linking and daily summaries. Earlier event reviews remain in usage history. ADMH counts each model request on the day it runs, including work on earlier recordings. ADMH shows input and output totals and, when the provider reports it, the number of cached input tokens.
 
 </details>
 
@@ -179,8 +179,6 @@ flowchart TD
     Raw -->|Eligible transcripts| Queue[("Local processing queue")]
     Queue -->|Oldest first| Organize["AI journal organization"]
     Organize -->|Entries and page links| Journal[("Local SQLite journal")]
-    Journal -.->|New evidence needs review| Review["Consolidate related notes"]
-    Review -->|Save once per evidence revision| Journal
     Journal -->|Pages and keywords| Candidates["Find links on device"]
     Candidates --> Links["AI checks for follow-ups"]
     Links -->|Save references| Journal
@@ -189,9 +187,9 @@ flowchart TD
 
 Transcription works offline. ADMH keeps timestamped passages on the device. Short replies help interpret nearby speech in the same recording.
 
-With a provider connected, ADMH processes passages in recording order. It keeps events, decisions and details worth revisiting. A brief change of plans can matter, while a conversation with no new information can produce no entry at all. A single SQLite transaction saves the entries, source references, page links and review status before advancing the queue. If the earliest passage fails, later passages wait while ADMH retries automatically. Provider rate limits apply across background requests.
+ADMH combines related passages as it writes each journal entry. A change to a meeting time updates the same note. Distinct aspects of a single decision, such as who gets a new release and when to roll it back, can become separate topics under one entry. Later batches can add details to an existing topic or group an earlier note with a new topic. ADMH saves the entries, sources and page links together, without a separate model review.
 
-The first draft is available immediately. After five minutes without new evidence for an event, ADMH reviews the original passages in batches of up to 12 events. For long recordings, it reads the passages in order and saves the revised journal only after the last part. It can combine scattered updates into one account, keep independent topics separate and retain the source references and tasks. The daily summary waits for review. ADMH remembers each completed review even when nothing changed. A restart, a new day or an edit alone does not trigger another review. If the provider is unavailable, saved drafts remain available and review resumes automatically.
+ADMH processes up to 60 passages in recording order, starting a new batch after a recording change or a five-minute gap. If a correction drops all proposed entries, the batch stays pending. Persistent format errors narrow processing to the earliest passage. If that passage fails alone, ADMH retries it after 30 seconds. Later passages stay queued until it succeeds. Network recovery triggers processing immediately. A separate 30-second retry covers transient connection errors. ADMH respects explicit retry times from the provider.
 
 After saving entries, ADMH looks for possible links on the device. A shared page or keyword makes two entries candidates. The configured model checks for a direct follow-up before ADMH saves a reference that you can follow in either direction. Edits and merges trigger another check. After an upgrade, ADMH checks existing entries in batches. These checks use additional model requests.
 

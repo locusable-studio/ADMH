@@ -12,7 +12,7 @@ internal data class MemoryDay(val date: LocalDate, val zone: ZoneId) {
     fun contains(at: Long) = at >= start && at < end
 }
 
-// Organization, short replies and reviews must all use the same [start, end) interval.
+// Organization and short replies must use the same [start, end) interval.
 internal fun journalInterval(at: Long, zone: ZoneId = ZoneId.systemDefault()): Pair<Long, Long> {
     val day = MemoryDay(Instant.ofEpochMilli(at).atZone(zone).toLocalDate(),zone)
     val boundary = day.summaryTime.toInstant().toEpochMilli()
