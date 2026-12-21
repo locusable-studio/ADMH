@@ -1,10 +1,7 @@
 package com.locusable.admh.application.memory
 
-import android.content.Context
 import com.locusable.admh.data.memory.*
-import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.tools.JsonSchema
-import com.locusable.admh.tools.ToolDefinition
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -39,8 +36,8 @@ internal fun JSONObject.entityDecisions(sources: Set<String>, texts: Map<String,
         val alias = item.getBoolean("add_alias")
         when (item.getString("action")) {
             "reuse" -> {
-                val page = requireNotNull(pages[id]) { "请先用 lookup_entities 核对已有页面 ID" }
-                require(name.isEmpty() || entityKey(name) == entityKey(page.name)) { "请使用页面当前主名" }
+                val page = requireNotNull(pages[id]) { "只能使用当前 pages 目录中的实体 ID，不确定时用 uncertain" }
+                require(name.isEmpty() || entityKey(name) == entityKey(page.name)) { "请使用实体当前主名" }
                 EntityDecision(mention,page.name,id,ids,alias)
             }
             "create" -> {
@@ -52,65 +49,33 @@ internal fun JSONObject.entityDecisions(sources: Set<String>, texts: Map<String,
                 EntityDecision(mention,canonical,"",ids,alias)
             }
             else -> {
-                require(id.isEmpty() && name.isEmpty() && !alias) { "uncertain 不指定页面、主名或别名" }
+                require(id.isEmpty() && name.isEmpty() && !alias) { "uncertain 不指定实体、主名或别名" }
                 EntityDecision(mention,"","",ids,false)
             }
         }
     }
 }
 
-private fun JournalPage.json(code: String) = JSONObject().put("id",code).put("name",name)
-    .put("description",description.take(160)).put("aliases",JSONArray(aliases))
+/** Resolve ambiguity locally. Unknown names cannot make an otherwise valid event wait for another request. */
+internal class EntityLookup(private val catalog: EntityCatalog, pages: List<JournalPage>) {
+    private val visible = pages.mapTo(hashSetOf()) { it.id }
 
-/** One read-only catalog per task. Only IDs actually shown to the model can be selected. */
-internal class EntityLookup(val catalog: EntityCatalog, initial: List<JournalPage>) {
-    private val visible = initial.associateByTo(linkedMapOf()) { it.id }
-    private val asked = hashSetOf<String>()
-    val pages get() = visible.values.toList()
-    fun json() = JSONArray(pages.sortedBy { it.id }.map { it.json(it.id) })
-
-    fun tool(context: Context, code: (String) -> String = { it }) = "lookup_entities" to ToolDefinition(
-        JsonSchema.obj("names" to JsonSchema.array(JsonSchema.string().put("minLength",1).put("maxLength",80))
-            .put("minItems",1).put("maxItems",30)),
-        "批量查全库主名、别名、近似写法、简称、描述和近期关联标题。一次提交所有待判断的称呼与可能的正确写法。"
-    ) { args ->
-        val names = args.getJSONArray("names").let { a -> List(a.length(),a::getString).distinctBy(::entityKey) }
-        val matches = names.associateWith { catalog.candidates(it) }
-        val candidates = matches.values.flatten().distinctBy { it.id }
-        val data = SessionStore.read(context) { db ->
-            candidates.map { page ->
-                val titles = db.rawQuery("""SELECT b.title FROM block_page l JOIN block b ON b.id=l.block_id
-                    WHERE l.page_id=? AND l.origin!='excluded' ORDER BY b.occurred_at DESC,b.id LIMIT 2""",
-                    arrayOf(page.id)).use { c -> buildList { while (c.moveToNext()) add(c.getString(0).take(80)) } }
-                page.json(code(page.id)).put("recent_titles",JSONArray(titles))
-            }
+    fun resolve(drafts: List<EntryDraft>): List<EntryDraft> {
+        val decisions = drafts.flatMap { it.entities }
+        if (decisions.isEmpty()) return drafts
+        checkConsistency(decisions)
+        return drafts.map { draft ->
+            draft.copy(entities=draft.entities.map { decision ->
+                if (decision.pageId.isEmpty() && decision.name.isNotEmpty() &&
+                    listOf(decision.mention,decision.name).any { name ->
+                        catalog.ambiguous(name) && catalog.candidates(name).any { it.id !in visible }
+                    }) decision.copy(name="",addAlias=false)
+                else decision
+            })
         }
-        candidates.forEach { visible[it.id] = it }
-        JSONObject().put("matches",JSONArray(matches.map { (name,found) ->
-            JSONObject().put("mention",name).put("page_ids",JSONArray(found.map { code(it.id) }))
-                .put("exact_id",catalog.exact(name)?.id?.let(code).orEmpty())
-        })).put("pages",JSONArray(data))
     }
 
-    fun checkNew(names: Collection<String>, decisions: List<EntityDecision>) {
-        val resolved = decisions.mapTo(hashSetOf()) { entityKey(it.mention) }
-        val implicit = names.mapNotNull(::entityName).distinctBy(::entityKey).filter {
-            it.length > 1 && entityKey(it) !in resolved && catalog.owners(it).isEmpty()
-        }
-        val proposed = decisions.filter { it.name.isNotEmpty() && it.pageId.isEmpty() }
-        val batch = (implicit + proposed.map { it.name }).distinctBy(::entityKey)
-        val unchecked = implicit.filter { name ->
-            catalog.ambiguous(name) || batch.any { entityKey(it) != entityKey(name) && catalog.similar(name,it) }
-        }
-        val unseen = proposed
-            .flatMap { listOf(it.mention,it.name) }.distinctBy(::entityKey).filter { name ->
-                catalog.ambiguous(name) && catalog.candidates(name).any { it.id !in visible }
-            }
-        // Ask once for missing decisions. A repeated bare name stays unresolved at commit.
-        val missing = (unchecked.filter { asked.add(entityKey(it)) } + unseen).distinct()
-        require(missing.isEmpty()) {
-            "这些称呼有近似或已有实体，请批量 lookup_entities 核对后在 entities 明确 reuse、create 或 uncertain：${missing.take(30).joinToString("、")}"
-        }
+    private fun checkConsistency(decisions: List<EntityDecision>) {
         val selected = mutableMapOf<Pair<String,String>,String>()
         for (decision in decisions) {
             val target = catalog.exact(decision.name)
@@ -121,7 +86,7 @@ internal class EntityLookup(val catalog: EntityCatalog, initial: List<JournalPag
             }
             if (decision.name.isEmpty()) continue
             require(catalog.owners(decision.mention).all { it.id == target?.id }) {
-                "该称呼已归属另一页面，不自动更改归属。请核对或用 uncertain"
+                "该称呼已归属另一实体，不自动更改归属。请核对或用 uncertain"
             }
         }
     }

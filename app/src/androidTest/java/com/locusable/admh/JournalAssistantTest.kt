@@ -63,24 +63,25 @@ class JournalAssistantTest {
         val rootId = JournalStore.blocks(db,rootsOnly=true).single().id
         val rootBlock = block(rootId)
         val child = JournalStore.blocks(db,parent=rootId).single()
-        db.execSQL("INSERT INTO journal_summary VALUES(0,86400000,'summary')")
+        db.execSQL("INSERT INTO journal_summary(day_start,day_end,content) VALUES(0,86400000,'summary')")
         var step = 0
         val question = "把周会议题标题和正文中的飞书文档改为飞书表格"
         val answer = JournalAgent.ask(context,question,com.locusable.admh.ai.AiConfig(model="gpt-6-luna"),
             request = { _,_,body ->
                 val input = body.getJSONArray("input")
-                val (name,args) = if (step++ == 0) {
-                    assertTrue(input.getJSONObject(0).getString("content").contains("action=\"replace\""))
-                    "read_journal" to JSONObject().put("id",child.id)
-                } else {
+                val (name,args) = when (step++) {
+                    0 -> "search_journal" to JSONObject().put("query","飞书文档")
+                    1 -> "read_journal" to JSONObject().put("id",fixtureCode(context,JournalId.BLOCK,child.id))
+                    else -> {
                     val entry = JSONObject(input.getJSONObject(input.length()-1).getString("output"))
                     assertEquals(child.body,entry.getString("body"))
                     val edits = JSONArray(listOf("title","body").map { field ->
-                        JSONObject().put("id",child.id).put("action","replace").put("field",field)
+                        JSONObject().put("id",entry.getString("id")).put("action","replace").put("field",field)
                             .put("before","飞书文档").put("after","飞书表格")
                     })
                     "answer_journal" to JSONObject().put("answer","修改两处名称").put("proposal","")
                         .put("links",JSONArray()).put("changes",edits)
+                    }
                 }
                 JSONObject().put("status","completed").put("output",JSONArray().put(JSONObject()
                     .put("type","function_call").put("name",name).put("call_id","step-$step")
@@ -102,7 +103,8 @@ class JournalAssistantTest {
         kotlinx.coroutines.withTimeout(5000) { while (model.busy) kotlinx.coroutines.delay(10) }
         assertNull(model.error)
         assertTrue(model.edits.isEmpty())
-        assertTrue(JournalStore.messages(db).first().text.contains("飞书文档 → 飞书表格"))
+        assertEquals(answer.text,JournalStore.messages(db).first().text)
+        assertTrue(JournalStore.messages(db).first().steps.any { it.contains("飞书文档 → 飞书表格") })
         assertEquals(child.copy(title="检查飞书表格",body="周三用飞书表格核对预算。\n保留备注。",
             revision=child.revision+1),block(child.id))
         assertEquals(rootBlock,block(rootId))
@@ -153,8 +155,8 @@ class JournalAssistantTest {
         val time = ConversationTime(ZonedDateTime.now())
         val action = actions()
         val tools = action.tools(time)
-        val search = journalSearchTools(context,time,mutableMapOf(),mutableMapOf()) {}.getValue("search_pages")
-        suspend fun firstHit() = search.execute(JSONObject().put("query","小林")).getJSONArray("pages").getJSONObject(0)
+        val search = journalSearchTools(context,time,mutableMapOf(),mutableMapOf()) {}.getValue("search_entities")
+        suspend fun firstHit() = search.execute(JSONObject().put("query","小林")).getJSONArray("entities").getJSONObject(0)
         assertFalse(firstHit().getBoolean("exact_name_or_alias"))
         val extract = tools.getValue("extract_journal_entities")
         assertTrue(runCatching { extract.execute(JSONObject().put("block_id","unread")) }.isFailure)
@@ -199,7 +201,7 @@ class JournalAssistantTest {
         val rootId = JournalStore.saveBlock(context,null,1000,EntryDraft("周会","请小林检查",pages=setOf(project)),null)
         val child = JournalStore.saveBlock(context,null,1200,EntryDraft("核对原型",sources=setOf(row.id)),rootId)
         val unrelated = JournalStore.saveBlock(context,null,1400,EntryDraft("排期",pages=setOf(project)),rootId)
-        db.execSQL("INSERT INTO journal_summary VALUES(0,86400000,'summary')")
+        db.execSQL("INSERT INTO journal_summary(day_start,day_end,content) VALUES(0,86400000,'summary')")
         val before = listOf(rootId,child,unrelated).map(::block)
         var turn = 0
         val answer = JournalAgent.ask(context,"我们增加 小林 的实体和关联",com.locusable.admh.ai.AiConfig(model="replay"),
@@ -214,12 +216,12 @@ class JournalAssistantTest {
                     }
                     2 -> {
                         val result = output()
-                        assertTrue(result.isNull("existing_page"))
+                        assertTrue(result.isNull("existing_entity"))
                         val rows = result.getJSONArray("candidates")
                         assertEquals(2,rows.length())
-                        assertEquals(child,rows.getJSONObject(0).getString("block_id"))
-                        assertEquals(LocalIds("S").code(row.id),rows.getJSONObject(0).getString("source_id"))
-                        assertEquals(rootId,rows.getJSONObject(1).getString("block_id"))
+                        assertEquals(fixtureCode(context,JournalId.BLOCK,child),rows.getJSONObject(0).getString("block_id"))
+                        assertEquals(fixtureCode(context,JournalId.SOURCE,row.id),rows.getJSONObject(0).getString("source_id"))
+                        assertEquals(fixtureCode(context,JournalId.BLOCK,rootId),rows.getJSONObject(1).getString("block_id"))
                         "link_entity_mentions" to JSONObject().put("lookup_id",result.getString("lookup_id"))
                             .put("match_ids",JSONArray(listOf(1,2)))
                     }
@@ -242,7 +244,7 @@ class JournalAssistantTest {
         val repeat = JournalEntityLinks.find(context,"小林",0L to Long.MAX_VALUE)
         assertEquals(2,repeat.linked)
         assertTrue(repeat.candidates.isEmpty())
-        db.execSQL("UPDATE block SET title='复核原型',revision=revision+1 WHERE id=?",arrayOf(child))
+        db.execSQL("UPDATE block SET title='复核原型',revision=revision+1 WHERE record_key=?",arrayOf(child))
         undo()
         assertEquals(before[0],block(rootId))
         assertEquals(before[1].copy(title="复核原型",revision=before[1].revision+1),block(child))
@@ -253,20 +255,20 @@ class JournalAssistantTest {
 
     @Test fun entityLookupHonorsAliasRangeExclusionsAndEvidenceAtConfirmation() = runBlocking {
         val person = fixturePage(context,"林澈","")
-        db.execSQL("INSERT INTO page_alias VALUES(?,?,?)",arrayOf<Any>(person,"小林",0L))
+        db.execSQL("INSERT INTO page_alias(page_id,name,created_at) VALUES(?,?,?)",arrayOf<Any>(person,"小林",0L))
         val source = MemorySegment("raw","room",1500,1600,"请小林过来核对方案")
         MemoryStore.save(context,source)
         val id = JournalStore.saveBlock(context,null,1500,EntryDraft("讨论",sources=setOf(source.id)),null)
         val excluded = JournalStore.saveBlock(context,null,1300,EntryDraft("排期"),null)
-        db.execSQL("UPDATE block SET body='小林参与排期' WHERE id=?",arrayOf(excluded))
-        db.execSQL("INSERT INTO block_page VALUES(?,?,'excluded')",arrayOf(excluded,person))
+        db.execSQL("UPDATE block SET body='小林参与排期' WHERE record_key=?",arrayOf(excluded))
+        db.execSQL("INSERT INTO block_page(block_id,page_id,origin) VALUES(?,?,'excluded')",arrayOf(excluded,person))
         val found = JournalEntityLinks.find(context,"小林",1000L to 2000L)
         assertEquals(person,found.page?.id)
         assertEquals(1,found.excluded)
         assertEquals(id,found.candidates.single().id)
         assertTrue(JournalEntityLinks.find(context,"林澈",2000L to 4000L).candidates.isEmpty())
         val plan = requireNotNull(JournalEntityLinks.proposeMatches(context,found,found.candidates,""))
-        db.execSQL("UPDATE ambient_memory SET text='请老王过来核对方案' WHERE id='raw'")
+        db.execSQL("UPDATE ambient_memory SET text='请老王过来核对方案' WHERE record_key='raw'")
         assertTrue(runCatching { plan.apply(context) }.isFailure)
         assertTrue(block(id).pages.isEmpty())
         assertTrue(JournalHistory.list(db,0).isEmpty())
@@ -288,14 +290,14 @@ class JournalAssistantTest {
                     fun last() = JSONObject(input.getJSONObject(input.length()-1).getString("output"))
                     val (name,args) = when (step++) {
                         0 -> "skill" to JSONObject().put("name","entity_correction")
-                        1 -> "search_pages" to JSONObject().put("query","林澈")
+                        1 -> "search_entities" to JSONObject().put("query","林澈")
                         2 -> {
-                            val entry = last().getJSONArray("pages").getJSONObject(0)
+                            val entry = last().getJSONArray("entities").getJSONObject(0)
                             assertTrue(entry.getBoolean("exact_name_or_alias"))
                             operation to JSONObject().put("name",entry.getString("name")).apply {
                                 when (operation) {
-                                    "rename_page" -> put("new_name","林老师")
-                                    "add_page_alias","remove_page_alias" -> put("alias","小林")
+                                    "rename_entity" -> put("new_name","林老师")
+                                    "add_entity_alias","remove_entity_alias" -> put("alias","小林")
                                 }
                             }
                         }
@@ -311,7 +313,7 @@ class JournalAssistantTest {
         }
         val model = JournalChatModel()
         fun change(plan: JournalProposal) = JournalAgent.Answer("准备修改",emptyList(),"",null,emptyList(),emptyList(),plan,autoApplyAllowed=true)
-        val add = ask("给林澈增加别名小林","add_page_alias")
+        val add = ask("给林澈增加别名小林","add_entity_alias")
         model.handleAnswer(context,change(add))
         assertSame(add,model.confirmation)
         assertTrue(page(person).aliases.isEmpty())
@@ -321,7 +323,7 @@ class JournalAssistantTest {
         assertNull(model.confirmation)
         assertEquals("林澈",page(person).name)
         assertEquals(listOf("小林"),page(person).aliases)
-        val rename = ask("把林澈改名为林老师","rename_page")
+        val rename = ask("把林澈改名为林老师","rename_entity")
         assertEquals("林澈",page(person).name)
         model.handleAnswer(context,change(rename))
         assertNull(model.confirmation)
@@ -334,20 +336,20 @@ class JournalAssistantTest {
         assertEquals("林澈",page(person).name)
         assertEquals(listOf("小林"),page(person).aliases)
         JournalPermissions.setAutoApplyDangerous(context,false)
-        val remove = ask("去掉林澈的别名小林","remove_page_alias")
+        val remove = ask("去掉林澈的别名小林","remove_entity_alias")
         model.handleAnswer(context,change(remove))
         assertSame(remove,model.confirmation)
         assertEquals(listOf("小林"),page(person).aliases)
         model.cancelConfirmation()
         assertNull(model.confirmation)
         JournalPermissions.setAutoApplyDangerous(context,true)
-        model.handleAnswer(context,change(ask("去掉林澈的别名小林","remove_page_alias")))
+        model.handleAnswer(context,change(ask("去掉林澈的别名小林","remove_entity_alias")))
         assertNull(model.confirmation)
         assertTrue(page(person).aliases.isEmpty())
         assertEquals(original,block(id))
         undo()
         assertEquals(listOf("小林"),page(person).aliases)
-        val deletion = ask("删除林澈这个实体","delete_page")
+        val deletion = ask("删除林澈这个实体","delete_entity")
         JournalPermissions.setAutoApplyDangerous(context,false)
         model.handleAnswer(context,change(deletion),autoApplyAtSend=true)
         assertSame(deletion,model.confirmation)
@@ -356,7 +358,7 @@ class JournalAssistantTest {
         JournalPermissions.setAutoApplyDangerous(context,true)
         model.handleAnswer(context,change(deletion))
         assertNull(model.confirmation)
-        assertFalse(JournalStore.messages(db,limit=1).single().text.contains("准备修改"))
+        assertEquals(change(deletion).text,JournalStore.messages(db,limit=1).single().text)
         assertEquals(original.copy(pages=setOf(project)),block(id))
         assertEquals(listOf(source.id),JournalStore.sourceIds(db,id))
         assertEquals(source.text,MemoryStore.read(db,source.id)?.text)
@@ -378,10 +380,9 @@ class JournalAssistantTest {
         assertTrue(model.edits.isEmpty())
         assertEquals("终稿",block(id).title)
         assertEquals("保留正文",block(id).body)
-        assertFalse(JournalStore.messages(db).any { it.text.contains(answer.text) })
-        val receipt = JournalStore.messages(db).first().text
-        assertTrue(receipt.contains("初稿 → 终稿"))
-        assertTrue(receipt.contains(appText(R.string.j_action_saved,appText(R.string.j_batch_edit,"初稿 → 终稿"))))
+        val receipt = JournalStore.messages(db).first()
+        assertEquals(answer.text,receipt.text)
+        assertTrue(receipt.steps.any { it.contains("初稿 → 终稿") })
         model.handleAnswer(context,answer.copy(proposal="过期修改"))
         assertEquals(R.string.j_conflict,model.error)
         assertEquals("终稿",block(id).title)
@@ -426,7 +427,7 @@ class JournalAssistantTest {
         val turn = JournalTurn(question,autoApplyAtSend=true)
         val model = JournalChatModel()
         val config = com.locusable.admh.ai.AiConfig(model="replay")
-        val results = mutableListOf<JournalAgent.ChangeResult>()
+        val results = mutableListOf<String>()
         turn.runPending { active ->
             val name = names[active.index]
             var step = if (active.index == 0) 0 else 2
@@ -437,7 +438,7 @@ class JournalAssistantTest {
                 val (tool,args) = when (step++) {
                     0 -> JournalTurn.PLAN to JSONObject().put("tasks",JSONArray().put(question))
                     1 -> {
-                        assertTrue(last().has("error"))
+                        assertEquals("arguments.tasks",last().getString("field"))
                         JournalTurn.PLAN to JSONObject().put("tasks",JSONArray().put("删除「青石桥」").put("「南湖书店」"))
                             .put("actions",JSONArray().put("删除青石桥").put("删除南湖书店"))
                     }
@@ -448,8 +449,8 @@ class JournalAssistantTest {
                         }
                         "skill" to JSONObject().put("name","entity_correction")
                     }
-                    3 -> "search_pages" to JSONObject().put("query",name)
-                    4 -> "delete_page" to JSONObject().put("name",name)
+                    3 -> "search_entities" to JSONObject().put("query",name)
+                    4 -> "delete_entity" to JSONObject().put("name",name)
                     5 -> "answer_journal" to JSONObject().put("task_number",active.index+1).put("answer","删除$name")
                         .put("proposal","").put("links",JSONArray()).put("confirmation_id",last().getString("confirmation_id"))
                     else -> error("Unexpected call $step")
@@ -462,22 +463,14 @@ class JournalAssistantTest {
             assertNull(model.confirmation)
             assertNull(model.error)
             val action = requireNotNull(answer.confirmation).title
-            results.add(JournalAgent.ChangeResult(active.index+1,active.current,true,action))
+            results.add(answer.text)
             JournalTurn.Outcome("applied",action)
         }
         assertTrue(block(entry).pages.isEmpty())
         assertEquals("散步",block(entry).title)
         assertEquals(2,results.size)
         assertFalse(JournalStore.pages(db,true).any { it.id in ids })
-        val reply = JournalAgent.reportChanges(config,results) { _,_,body ->
-            assertEquals(1,body.getJSONArray("tools").length())
-            val args = JSONObject().put("applied",JSONArray().put(1).put(2)).put("failed",JSONArray())
-                .put("answer","已删除青石桥和南湖书店两个页面。")
-            JSONObject().put("status","completed").put("output",JSONArray().put(JSONObject()
-                .put("type","function_call").put("name","report_changes").put("call_id","report")
-                .put("arguments",args.toString()))).toString()
-        }
-        assertEquals("已删除青石桥和南湖书店两个页面。",reply)
+        assertEquals(results,JournalStore.messages(db,limit=2).reversed().map { it.text })
     }
 
     @Test fun oneMessageRenamesThenAddsAnAliasUsingTheUpdatedEntity() = runBlocking {
@@ -497,7 +490,7 @@ class JournalAssistantTest {
                     fun last() = JSONObject(input.getJSONObject(input.length() - 1).getString("output"))
                     val (name, args) = when (++call) {
                         1 -> JournalTurn.PLAN to JSONObject().put("tasks", JSONArray()
-                            .put("把小康改名为康明").put("给他增加别名小康哥"))
+                            .put("把小康改名为康明，然后").put("给他增加别名小康哥"))
                         2, 6 -> {
                             if (call == 6) {
                                 assertEquals("康明", page(person).name)
@@ -505,11 +498,11 @@ class JournalAssistantTest {
                             }
                             "skill" to JSONObject().put("name", "entity_correction")
                         }
-                        3, 7 -> "search_pages" to JSONObject().put("query", "小康")
+                        3, 7 -> "search_entities" to JSONObject().put("query", "小康")
                         4, 8 -> {
-                            val current = last().getJSONArray("pages").getJSONObject(0).getString("name")
-                            if (call == 4) "rename_page" to JSONObject().put("name", current).put("new_name", "康明")
-                            else "add_page_alias" to JSONObject().put("name", current).put("alias", "小康哥")
+                            val current = last().getJSONArray("entities").getJSONObject(0).getString("name")
+                            if (call == 4) "rename_entity" to JSONObject().put("name", current).put("new_name", "康明")
+                            else "add_entity_alias" to JSONObject().put("name", current).put("alias", "小康哥")
                         }
                         5, 9 -> "answer_journal" to JSONObject().put("task_number", active.index + 1)
                             .put("answer","已核对名称").put("links",JSONArray()).put("proposal","")
@@ -547,7 +540,7 @@ class JournalAssistantTest {
                     val names = List(tools.length()) { tools.getJSONObject(it).getString("name") }
                     assertEquals(names.size,names.toSet().size)
                     assertTrue("load_tools" in names && "skill" in names)
-                    assertTrue("rename_page" !in names && "delete_page" !in names && "merge_pages" !in names)
+                    assertTrue("rename_entity" !in names && "delete_entity" !in names && "merge_entities" !in names)
                     assertEquals(if (turn == 0) 11 else 13,names.size)
                     assertTrue("plan_tasks" in names)
                     assertEquals(turn != 0,"search_vocabulary" in names)
@@ -577,7 +570,7 @@ class JournalAssistantTest {
             if (enabled) {
                 assertNull(model.confirmation)
                 assertEquals(listOf("林澈"),CustomVocabulary.load(context))
-                assertFalse(JournalStore.messages(db).first().text.contains("请确认"))
+                assertEquals(answer.text,JournalStore.messages(db).first().text)
                 val undo = JournalHistory.undo(JournalHistory.list(db,0).first(),"撤销")
                 model.handleAnswer(context,answer.copy(confirmation=undo))
                 assertNull(model.confirmation)
@@ -593,7 +586,7 @@ class JournalAssistantTest {
     @Test fun changeToolsOnlyStageProposalsAndUndoRefusesNewerEdits() = runBlocking {
         val actions = JournalChangeTools(context,"记住偏好，优先整理会议",emptyMap(),emptyMap()) {}
         val tools = actions.tools(ConversationTime(ZonedDateTime.now()))
-        assertTrue("merge_pages" in tools)
+        assertTrue("merge_entities" in tools)
         val proposal = tools.getValue("remember_preference").execute(JSONObject().put("text","优先整理会议")
             .put("revision",0).put("evidence","优先整理会议"))
         assertEquals("",ConversationMemory.read(context).text)
@@ -676,7 +669,7 @@ class JournalAssistantTest {
         val b = JournalStore.saveBlock(context,null,2000,EntryDraft("第二条",pages=setOf(page)),null)
         JournalStore.saveBlock(context,null,1500,EntryDraft("另一条",kind="todo"),null)
         val tools = journalSearchTools(context,ConversationTime(ZonedDateTime.now()),mutableMapOf(),mutableMapOf()) {}
-        val rows = tools.getValue("search_journal").execute(JSONObject().put("page_id",page)
+        val rows = tools.getValue("search_journal").execute(JSONObject().put("entity_id",page)
             .put("kind","note").put("order","asc").put("position",2)).getJSONArray("blocks")
         assertEquals(1,rows.length())
         assertEquals(b,rows.getJSONObject(0).getString("id"))

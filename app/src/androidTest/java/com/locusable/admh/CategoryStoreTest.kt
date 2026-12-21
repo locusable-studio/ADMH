@@ -46,13 +46,26 @@ class CategoryStoreTest {
         root.deleteRecursively()
     }
 
+    @Test fun groupedEntriesKeepTheTitleAndBodySpecifiedByTheCategory() {
+        val source = MemorySegment("s","session",1,2,"备用钥匙放在玄关第二个抽屉")
+        val draft = EntryDraft("备用钥匙","玄关第二个抽屉",sources=setOf(source.id),
+            categories=setOf("items"),change=EventChange(group=1,eventTitle="周末整理"))
+        fun plan(vararg rows: EntryDraft) = EventPlanner.plan(rows.toList(),listOf(source),emptyMap())
+        assertEquals(draft,plan(draft).single())
+        val other = draft.copy(title="书房整理",categories=emptySet())
+        val group = plan(draft,other)
+        assertEquals("周末整理",group.first().title)
+        assertEquals(draft.copy(parentIndex=0),group[1])
+        assertEquals("书房整理",group[2].title)
+    }
+
     @Test fun upgradeFromElevenRetiresReviewWithoutLosingEditsOrUndo() = runBlocking {
         val id = JournalStore.saveBlock(context,null,1000,EntryDraft("出发"),null)
         JournalStore.saveBlock(context,block(id),1000,EntryDraft("返程"),null,"修改标题")
-        db.execSQL("CREATE TABLE event_review(root_id TEXT PRIMARY KEY REFERENCES block(id) ON DELETE CASCADE)")
+        db.execSQL("CREATE TABLE event_review(root_id TEXT PRIMARY KEY REFERENCES block(record_key) ON DELETE CASCADE)")
         db.execSQL("INSERT INTO event_review VALUES(?)",arrayOf(id))
         db.execSQL("CREATE TABLE journal_text_edit(block_id TEXT,change_id INTEGER)")
-        db.execSQL("""INSERT INTO journal_checkpoint VALUES('review',1,'{"events":[]}'),('links',1,'{"links":[]}')""")
+        db.execSQL("""INSERT INTO journal_checkpoint(fingerprint,created_at,result) VALUES('review',1,'{"events":[]}'),('links',1,'{"links":[]}')""")
         db.rawQuery("SELECT id,previous,applied FROM journal_change",null).use { cursor ->
             assertTrue(cursor.moveToFirst())
             fun legacy(column: Int) = JSONObject(cursor.getString(column)).put("event_review",JSONArray()).toString()
@@ -141,7 +154,9 @@ class CategoryStoreTest {
         val id=JournalStore.saveBlock(context,null,100,EntryDraft("新项目","下周讨论"),null)
         val read=mutableMapOf<String,JournalBlock>()
         val actions=JournalChangeTools(context,"创建并整理工作分类",read,emptyMap()) {}
-        val catalog=JournalToolCatalog(actions.tools(ConversationTime(ZonedDateTime.now()),read)) {}
+        val handlers = journalTools(context,ConversationTime(ZonedDateTime.now()),read,
+            mutableMapOf(),mutableMapOf(),actions,{ "创建并整理工作分类" }) {}
+        val catalog = JournalToolCatalog(handlers) {}
         suspend fun call(name: String, args: JSONObject=JSONObject()): JSONObject {
             val tool=catalog.tools.getValue(name)
             JsonSchema.validate(name,tool.schema,args,"args")
@@ -155,12 +170,13 @@ class CategoryStoreTest {
             plan.apply(context)
         }
         call("skill",JSONObject().put("name","categories"))
-        assertTrue(catalog.available().containsAll(categoryToolDirectory.keys))
-        val create=JSONObject().put("name","工作决策").put("description","项目的具体决定")
+        assertTrue(catalog.available().containsAll(JournalToolRegistry.bySkill.getValue("categories")))
+        val create=JSONObject().put("name","工作决策").put("description","项目的具体决定").put("icon_key","work")
         assertTrue(runCatching { call("create_category",create) }.isFailure)
         call("list_categories")
         assertTrue(runCatching { call("delete_category",JSONObject().put("category_id","todo")) }.isFailure)
-        assertEquals("work",call("list_category_icons",create).getString("suggested"))
+        val icons = call("list_category_icons").getJSONArray("icons")
+        assertTrue((0 until icons.length()).any { icons.getJSONObject(it).getString("icon_key") == "work" })
         val pending=actions.select(call("create_category",create).getString("confirmation_id"))!!
         assertTrue(JournalAgent.Answer("创建分类",emptyList(),"",null,emptyList(),emptyList(),pending,autoApplyAllowed=true)
             .shouldAutoApply(true,true))

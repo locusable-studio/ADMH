@@ -20,7 +20,7 @@
     <string name="audio_event_cough">咳嗽</string>
     <string name="clear_chat_history">清除所有对话</string>
     <string name="clear_chat_history_confirm">清除所有对话？</string>
-    <string name="clear_chat_history_warning">对话清除后无法恢复。日记和页面不会受影响。</string>
+    <string name="clear_chat_history_warning">对话清除后无法恢复。日记和实体不会受影响。</string>
     <string name="clear_chat_history_done">已清除所有对话</string>
     <string name="language">语言</string>
     <string name="system_language">跟随系统</string>
@@ -203,4 +203,6 @@
     <string name="chat_settings">对话设置</string>
     <string name="settings_section_appearance">外观与语言</string>
     <string name="dynamic_colors_hint">使用系统壁纸配色。</string>
+    <string name="preferences_latest">最新保存的偏好</string>
+    <string name="preferences_use_latest">使用最新版本</string>
 </resources>

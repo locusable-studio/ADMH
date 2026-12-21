@@ -1,12 +1,13 @@
 <resources>
+    <string name="j_fact_history">查看变更记录</string>
     <string name="j_journal">日记</string>
     <string name="j_image">图片</string>
     <string name="j_image_link">查看图片 · %1$s（%2$s）</string>
     <string name="j_image_failed">图片加载失败</string>
-    <string name="j_pages">页面</string>
+    <string name="j_pages">实体</string>
     <string name="j_chat">对话</string>
-    <string name="j_links">关联页面</string>
-    <string name="j_empty">助手会从转写中自动创建页面，关联相关日记。</string>
+    <string name="j_links">关联实体</string>
+    <string name="j_empty">助手会从原文中识别人物、项目和地点，并关联相关日记。</string>
     <string name="j_detail">记录详情</string>
     <string name="j_raw">原文</string>
     <string name="j_search">统一搜索</string>
@@ -39,7 +40,9 @@
     <string name="j_view_new_entries">查看新日记</string>
     <string name="j_view_new_transcripts">查看新原文</string>
     <string name="j_new_answer">有新回答</string>
+    <string name="j_answer_interrupted">上次请求中断，可重试未完成的操作。</string>
     <string name="j_answer_stopped">回答已停止。</string>
+    <string name="j_retry_save">重试保存</string>
     <string name="j_process">执行过程</string>
     <string name="j_ai_missing">请先到「模型管理」中测试大语言模型连接。</string>
     <string name="j_guide">可以问「今天讨论了什么？」</string>
@@ -88,7 +91,7 @@
     <string name="j_rebuild_failed">无法重建索引，请重试。</string>
     <string name="j_indexed">已索引 %1$d / %2$d 条内容</string>
     <string name="j_completed">已完成</string>
-    <string name="j_process_done">已生成回答</string>
+
     <string name="j_open_entry">查看关联记录</string>
     <string name="j_auto_apply">自动执行对话中的所有修改</string>
     <string name="j_auto_apply_confirm">自动执行对话中的修改？</string>
@@ -115,7 +118,7 @@
     <string name="custom_vocabulary_add">添加词汇</string>
     <string name="custom_vocabulary_search">搜索词汇</string>
     <string name="custom_vocabulary_no_results">没有匹配的词汇</string>
-    <string name="j_find_pages">搜索页面 · %1$s</string>
+    <string name="j_find_pages">搜索实体 · %1$s</string>
     <string name="j_find_journal">搜索日记 · %1$s</string>
     <string name="j_recent_records">最近记录</string>
     <string name="j_find_semantic">查找相关原文 · %1$s</string>
@@ -124,8 +127,8 @@
     <string name="j_working">正在思考…</string>
     <string name="j_hide">收起</string>
     <string name="j_expand">展开</string>
-    <string name="j_search_hint">搜索日记、页面、对话和原文</string>
-    <string name="j_search_empty">输入关键词，搜索日记、页面、对话和原文。</string>
+    <string name="j_search_hint">搜索日记、实体、对话和原文</string>
+    <string name="j_search_empty">输入关键词，搜索日记、实体、对话和原文。</string>
     <plurals name="j_transcript_count">
         <item quantity="other">%1$d 条原文</item>
     </plurals>
@@ -149,18 +152,18 @@
     <plurals name="j_topics">
         <item quantity="other">%1$d 个议题</item>
     </plurals>
-    <string name="j_merge_pages">合并页面「%1$s」到「%2$s」</string>
+    <string name="j_merge_pages">合并实体「%1$s」到「%2$s」</string>
     <string name="j_merge_page_detail">迁移 %1$d 条关联，保留别名 %2$s。原文不变。</string>
     <string name="j_correct_links">调整关联 · %1$s → %2$s</string>
     <string name="j_regroup_events">重新整理事件 · %1$d 条 → %2$d 条</string>
     <string name="j_history">查看修改历史</string>
     <string name="j_undo">撤销这次修改</string>
     <string name="j_task_progress">处理第 %1$d 项，共 %2$d 项</string>
-    <string name="j_task_cancelled">已取消第 %1$d 项</string>
+
     <string name="j_skip_task">跳过此项</string>
-    <string name="j_task_skipped">已跳过第 %1$d 项</string>
+
     <string name="j_cancel_remaining">取消全部剩余项</string>
-    <string name="j_remaining_cancelled">已取消第 %1$d 项及后续请求</string>
+
     <string name="j_change_preferences">更新整理偏好</string>
     <string name="j_change_terms">修改自定义词汇</string>
     <string name="j_change_highlight">修改高亮词汇</string>
@@ -174,7 +177,7 @@
     <string name="j_conflict">内容已变化，请重新查询后再试。</string>
     <string name="j_clear_text">清空内容</string>
     <string name="j_confirm_action">确认修改</string>
-    <string name="j_action_saved">已完成 · %1$s</string>
+
     <string name="j_extract_entities">核对日记和原文中的实体</string>
     <string name="j_link_entities">补充关联 · %1$s</string>
     <string name="j_entity_create">新建并关联「%1$s」</string>
@@ -203,4 +206,7 @@
         <item quantity="other">确认修改并删除 %1$d 条日记？</item>
     </plurals>
     <string name="j_local_read_failed">无法读取本地记录，请重试。</string>
+    <string name="j_fact_match">历史内容 · %1$s</string>
+    <string name="j_page_match">关联实体 · %1$s</string>
+    <string name="j_fact_hide">收起变更记录</string>
 </resources>

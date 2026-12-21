@@ -1,5 +1,8 @@
 package com.locusable.admh.application.memory
 
+import android.database.sqlite.SQLiteDatabase
+import com.locusable.admh.data.memory.BlockLinks
+import com.locusable.admh.data.memory.JournalId
 import com.locusable.admh.data.memory.JournalBlock
 import com.locusable.admh.data.memory.JournalCategory
 import com.locusable.admh.data.memory.JournalPage
@@ -10,99 +13,95 @@ import java.time.ZoneId
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class LocalIds(private val prefix: String) {
-    private val residue = "SBPCHXAV".indexOf(prefix.single()).also { require(it >= 0) }
-    private val codes = linkedMapOf<String,String>()
-    private val ids = mutableMapOf<String,String>()
+/** Resolution is limited to the records actually shown in this request. */
+internal class JournalRefs {
+    private val keys = mutableMapOf<String,String>()
+    private val codes = mutableMapOf<JournalId,MutableMap<String,String>>()
 
-    fun code(id: String): String = codes.getOrPut(id) {
-        // Different residues modulo 11 reject a prefix swap, a single changed digit or an adjacent transposition.
-        val hash = id.hashCode()
-        var slot = if (codes.size < 8192) (hash xor (hash ushr 16)) and 8191 else codes.size
-        var key: String
-        do {
-            key = prefix + (slot++ * 11 + residue).toString().padStart(5,'0')
-        } while (key in ids)
-        ids[key] = id
-        key
-    }
-
-    fun find(id: String) = codes[id]
-
-    fun resolve(code: String): String =
-        requireNotNull(ids[code]) { "请逐字复制本次提供的 ${prefix} 编号，包括前导零" }
-
-    fun binding() = JSONArray(codes.map { (id,code) -> JSONArray().put(code).put(id) })
-}
-
-internal class JournalInput(
-    private val rows: List<MemorySegment>,
-    val existing: Map<String,JournalBlock>,
-    private val evidence: Map<String,List<String>>,
-    pages: List<JournalPage>,
-    private val categories: List<JournalCategory>,
-    private val zone: ZoneId,
-) {
-    val blocks = LocalIds("B")
-    val pages = LocalIds("P")
-    private val types = LocalIds("C")
-    private val sources = LocalIds("S")
-    private val history = LocalIds("H")
-    private val sessions = LocalIds("A")
-    private val speakers = LocalIds("V")
-    private val context = LocalIds("X")
-    private val textById = rows.associate { it.id to it.text.trim() }
-
-    init {
-        pages.map { it.id }.sorted().forEach(this.pages::code)
-        categories.map { it.id }.sorted().forEach(types::code)
-        rows.forEach { sources.code(it.id) }
-        existing.values.sortedBy { it.at }.forEach {
-            blocks.code(it.id)
-            evidence.getValue(it.id).forEach(history::code)
+    fun include(db: SQLiteDatabase, type: JournalId, ids: Collection<String>) {
+        val known = codes.getOrPut(type) { linkedMapOf() }
+        for ((id,code) in type.codes(db,ids.filterNot(known::containsKey))) {
+            known[id] = code
+            keys[code] = id
         }
     }
 
-    fun binding() = JSONArray(listOf(blocks,pages,types,sources,history,sessions,speakers,context)
-        .map { it.binding() }).toString()
+    fun code(type: JournalId, id: String): String = checkNotNull(codes[type]?.get(id)) { "记录已变更，请重新读取" }
+    fun resolve(type: JournalId, code: String): String =
+        requireNotNull(keys[code]?.takeIf { code.startsWith(type.prefix) }) { "请使用本次提供的 ${type.prefix} 编号" }
 
-    fun sourceId(code: String) = if (code.startsWith("H")) history.resolve(code) else sources.resolve(code)
+    fun binding() = JSONObject(keys.toSortedMap()).toString()
+}
+
+internal class JournalInput(
+    db: SQLiteDatabase,
+    private val rows: List<MemorySegment>,
+    history: JournalContext,
+    pages: List<JournalPage>,
+    private val categories: List<JournalCategory>,
+    private val zone: ZoneId,
+    private val carried: List<MemorySegment>,
+    preceding: List<MemorySegment>,
+) {
+    private val evidence = history.evidence
+    private val references = BlockLinks.outgoing(db,history.existing.keys,automaticOnly=false)
+        .filter { it.target in history.existing }.groupBy({ it.source },{ it.target })
+    private val refs = JournalRefs()
+    private val writable = (rows + carried).mapTo(hashSetOf()) { require(it.eligibleForAi); it.id }
+
+    init {
+        val segments = rows + carried + preceding
+        refs.include(db,JournalId.SOURCE,segments.map { it.id } + evidence.values.flatMap { it.takeLast(4) })
+        refs.include(db,JournalId.BLOCK,history.existing.keys)
+        refs.include(db,JournalId.PAGE,pages.map { it.id } + history.existing.values.flatMap { it.pages })
+        refs.include(db,JournalId.CATEGORY,categories.map { it.id })
+        refs.include(db,JournalId.SESSION,segments.map { it.sessionId } + history.lastSources.values.mapNotNull { it?.sessionId })
+        refs.include(db,JournalId.SPEAKER,segments.mapNotNull { it.speaker.id })
+    }
+
+    fun binding() = refs.binding()
+
+    fun existingBlock(code: String) = refs.resolve(JournalId.BLOCK,code)
+
+    private fun source(id: String) = refs.code(JournalId.SOURCE,id)
 
     fun settings(preferences: String) = JSONObject()
-        .put("categories",categories.map { it.copy(id=types.code(it.id)) }.categoryInput())
+        .put("categories",categories.map { it.copy(id=refs.code(JournalId.CATEGORY,it.id)) }.categoryInput())
         .put("preferences",preferences)
 
     fun prior(block: JournalBlock, last: MemorySegment?, memberships: Map<String,String>) = JSONObject().apply {
-        put("id",blocks.code(block.id))
+        put("id",refs.code(JournalId.BLOCK,block.id))
         put("kind",block.kind)
+        if (block.kind == "todo") put("done",block.done)
         put("title",block.title)
-        put("body",block.body.takeLast(320))
+        put("body",block.body)
         put("revision",block.revision)
-        put("parent_id",block.parent?.let(blocks::code) ?: JSONObject.NULL)
-        if (block.pages.isNotEmpty()) put("page_ids",JSONArray(block.pages.sorted().map(pages::code)))
+        put("parent_id",block.parent?.let { refs.code(JournalId.BLOCK,it) } ?: JSONObject.NULL)
+        if (block.pages.isNotEmpty()) put("page_ids",JSONArray(block.pages.sorted().map { refs.code(JournalId.PAGE,it) }))
         val (excluded,active) = memberships.keys.sorted().partition { memberships[it] == "excluded" }
-        if (active.isNotEmpty()) put("category_ids",JSONArray(active.map(types::code)))
-        if (excluded.isNotEmpty()) put("excluded_category_ids",JSONArray(excluded.map(types::code)))
+        if (active.isNotEmpty()) put("category_ids",JSONArray(active.map { refs.code(JournalId.CATEGORY,it) }))
+        if (excluded.isNotEmpty()) put("excluded_category_ids",JSONArray(excluded.map { refs.code(JournalId.CATEGORY,it) }))
+        references[block.id]?.let { put("references",JSONArray(it.map { key -> refs.code(JournalId.BLOCK,key) })) }
         put("source_ids",priorSources(block.id,4))
-        val overlap = evidence.getValue(block.id).mapNotNull(sources::find)
+        val overlap = evidence.getValue(block.id).filter { it in writable }.map(::source)
         if (overlap.isNotEmpty()) put("current_sources",JSONArray(overlap))
         last?.let {
             put("last_at",Instant.ofEpochMilli(it.endedAt).atZone(zone).toOffsetDateTime().toString())
-            put("last_session",sessions.code(it.sessionId))
+            put("last_session",refs.code(JournalId.SESSION,it.sessionId))
         }
         put("local_time",Instant.ofEpochMilli(block.at).atZone(zone).toOffsetDateTime().toString())
     }
 
-    fun priorSources(id: String, limit: Int = Int.MAX_VALUE) =
-        JSONArray(evidence.getValue(id).takeLast(limit).map(history::code))
+    private fun priorSources(id: String, limit: Int) =
+        JSONArray(evidence.getValue(id).takeLast(limit).map(::source))
 
     fun catalog(selected: List<JournalPage>) = JSONObject()
         .put("page_columns",JSONArray(listOf("id","name","aliases","description")))
         .put("pages",JSONArray(selected.sortedBy { it.id }.map {
-            JSONArray().put(pages.code(it.id)).put(it.name).put(JSONArray(it.aliases.sorted())).put(it.description.take(160))
+            JSONArray().put(refs.code(JournalId.PAGE,it.id)).put(it.name).put(JSONArray(it.aliases.sorted())).put(it.description.take(160))
         }))
 
-    fun transcripts(prior: List<JSONObject>, preceding: List<MemorySegment>, replies: List<MemorySegment>): JSONObject {
+    fun transcripts(prior: List<JSONObject>, preceding: List<MemorySegment>, current: List<MemorySegment> = rows): JSONObject {
         val date = Instant.ofEpochMilli(rows.first().startedAt).atZone(zone).toLocalDate()
         val tags = linkedMapOf<AudioTags,Int>()
         fun row(item: MemorySegment, id: String): JSONObject {
@@ -110,52 +109,71 @@ internal class JournalInput(
             val time = if (at.toLocalDate() == date) at.toOffsetDateTime().toOffsetTime().toString()
                 else at.toOffsetDateTime().toString()
             return JSONObject().put("id",id).put("text",item.text)
-                .put("session",sessions.code(item.sessionId)).put("local_time",time)
+                .put("session",refs.code(JournalId.SESSION,item.sessionId)).put("local_time",time)
                 .put("speaker_status",item.speaker.status).put("is_self",item.speakerIsSelf)
-                .put("speaker_id",item.speaker.id?.let(speakers::code)).put("speaker_name",item.speakerName)
+                .put("speaker_id",item.speaker.id?.let { refs.code(JournalId.SPEAKER,it) }).put("speaker_name",item.speakerName)
                 .put("audio_tag_index",item.audioTags?.let { tags.getOrPut(it) { tags.size } })
         }
-        val segments = JSONArray(rows.map { row(it,sources.code(it.id)) })
-        val previous = JSONArray(preceding.filterNot { it in replies }.map { row(it,context.code(it.id)) })
-        val short = JSONArray(replies.filterNot { it.id in textById }.map { row(it,context.code(it.id)) })
+        val segments = JSONArray(current.map { row(it,source(it.id)) })
+        val held = JSONArray(carried.map { row(it,source(it.id)) })
+        val previous = JSONArray(preceding.filter { it.eligibleForAi && it !in carried }.map { row(it,source(it.id)) })
         return JSONObject().put("existing_blocks",JSONArray(prior))
             .put("date",date.toString()).put("zone",zone.id)
             .put("audio_tags",JSONArray(tags.keys.map { it.json() }))
-            .put("preceding_context",previous).put("context_replies",short).put("segments",segments)
+            .put("preceding_context",previous).put("segments",segments).put("carried",held)
     }
 
-    fun source(item: MemorySegment, full: Boolean) = item.json(full).apply {
-        put("id",sources.find(item.id) ?: history.find(item.id) ?: context.code(item.id))
-        put("session_id",sessions.code(item.sessionId))
-        item.speaker.id?.let { getJSONObject("speaker").put("id",speakers.code(it)) }
+    fun citedSources(events: JSONArray): Set<String> {
+        val codes = rows.associateBy { source(it.id) }
+        return buildSet {
+            for (i in 0 until events.length()) {
+                val topics = events.optJSONObject(i)?.optJSONArray("topics") ?: continue
+                for (j in 0 until topics.length()) {
+                    val ids = topics.optJSONObject(j)?.optJSONArray("sources") ?: continue
+                    for (k in 0 until ids.length()) codes[ids.optString(k)]?.let { add(it.id) }
+                }
+            }
+        }
+    }
+
+    fun saveCarry(result: JSONObject, held: Set<String>) {
+        result.put("carry",JSONArray(held.map(::source)))
     }
 
     fun restore(result: JSONObject): JSONObject {
-        fun JSONObject.ref(key: String, table: LocalIds) {
+        fun JSONObject.ref(key: String, table: JournalId) {
             val code = optString(key)
-            if (code.isNotEmpty()) put(key,table.resolve(code))
+            if (code.isNotEmpty()) put(key,this@JournalInput.refs.resolve(table,code))
         }
-        fun JSONObject.refs(key: String, table: LocalIds) {
+        fun JSONObject.refs(key: String, table: JournalId) {
             val array = getJSONArray(key)
-            for (i in 0 until array.length()) array.put(i,table.resolve(array.getString(i)))
+            for (i in 0 until array.length()) {
+                val id = this@JournalInput.refs.resolve(table,array.getString(i))
+                require(table != JournalId.SOURCE || id in writable) { "历史原文只读，请引用本批直接证据" }
+                array.put(i,id)
+            }
         }
         fun JSONObject.each(key: String, visit: JSONObject.() -> Unit) {
             val array = optJSONArray(key) ?: return
             for (i in 0 until array.length()) array.getJSONObject(i).visit()
         }
         return JSONObject(result.toString()).apply {
-            each("blocks") {
-                ref("continue_root",blocks)
-                ref("merge_into",blocks)
-                refs("pages",pages)
-                if (has("category_ids")) refs("category_ids",types)
-                refs("sources",sources)
-                each("entities") {
-                    ref("page_id",pages)
-                    refs("sources",sources)
+            if (has("carry")) refs("carry",JournalId.SOURCE)
+            each("events") {
+                ref("continue_root",JournalId.BLOCK)
+                each("topics") {
+                    ref("merge_into",JournalId.BLOCK)
+                    refs("pages",JournalId.PAGE)
+                    if (has("category_ids")) refs("category_ids",JournalId.CATEGORY)
+                    refs("sources",JournalId.SOURCE)
+                    each("previous") { ref("source",JournalId.SOURCE) }
+                    each("entities") {
+                        ref("page_id",JournalId.PAGE)
+                        refs("sources",JournalId.SOURCE)
+                    }
                 }
             }
-            each("page_descriptions") { ref("id",pages) }
+            each("page_descriptions") { ref("id",JournalId.PAGE) }
         }
     }
 }

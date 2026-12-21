@@ -8,7 +8,7 @@ import kotlinx.coroutines.withContext
 internal data class RecordedCity(val blockId: String, val at: Long, val city: City)
 
 internal object JournalPlaces {
-    private const val SOURCES = """FROM ambient_memory m JOIN block_source s ON s.memory_id=m.id"""
+    private const val SOURCES = """FROM ambient_memory m JOIN block_source s ON s.memory_id=m.record_key"""
 
     suspend fun forEntry(context: Context, blockId: String): List<RecordingPlace> = withContext(Dispatchers.IO) {
         val history = PlaceHistory.get(context)

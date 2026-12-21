@@ -10,7 +10,7 @@ import org.junit.Test
 
 class JournalToolCatalogTest {
     private fun catalog(): JournalToolCatalog {
-        val core = setOf("read_journal","search_journal","search_sources","read_source","search_pages",
+        val core = setOf("read_journal","search_journal","search_sources","read_source","search_entities",
             "resolve_datetime","resolve_search_date_range")
         val definitions = (core + JournalToolCatalog.directory.keys).associateWith {
             ToolDefinition(JsonSchema.obj(), "test") { JSONObject() }
@@ -28,12 +28,12 @@ class JournalToolCatalogTest {
         val initial = chat.available()
         assertEquals(9, initial.size)
         val step = chat.step()
-        val rename = ToolCall("rename","rename_page",JSONObject())
+        val rename = ToolCall("rename","rename_entity",JSONObject())
         assertThrows(IllegalArgumentException::class.java) { step.admit(rename) }
         val skill = chat.tools.getValue("skill")
         val args = JSONObject().put("name","entity_correction")
         val result = skill.execute(args)
-        assertTrue(result.getJSONArray("available").toString().contains("rename_page"))
+        assertTrue(result.getJSONArray("available").toString().contains("rename_entity"))
         val loaded = chat.available()
         assertEquals(initial,loaded.take(initial.size))
         assertEquals(6,loaded.size - initial.size)
@@ -50,7 +50,7 @@ class JournalToolCatalogTest {
         val initial = chat.available()
         val loader = chat.tools.getValue("load_tools")
         suspend fun load(vararg names: String) = loader.execute(JSONObject().put("names",JSONArray(names.toList())))
-        assertTrue(runCatching { load("merge_pages","nonexistent") }.isFailure)
+        assertTrue(runCatching { load("merge_entities","nonexistent") }.isFailure)
         assertEquals(initial,chat.available())
         assertTrue(runCatching { load("list_changes","undo_changes") }.isFailure)
         assertEquals(initial, chat.available())

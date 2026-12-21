@@ -28,7 +28,7 @@ ADMH links direct replies, corrections, changes of plan, and task outcomes. If n
 
 - In **Journal**, progress on one issue stays in a single entry. If a later conversation that day covers another aspect of the same decision, ADMH can group the original entry and the new one under a shared heading. For example, a release plan may have separate topics for rollout and rollback. Unrelated decisions from the same meeting stay separate.
 - In **Transcripts**, choose a date to read timestamped passages or jump to the entries they support. Use **Search** to find transcripts across days.
-- In **Pages**, follow a person, project, place, or film across days. The assistant checks nicknames and alternate spellings against past entries to match the right person, even when names overlap. Tap a linked name in the journal or transcript to open its page.
+- In **Entities**, follow a person, project, place, or film across days. The assistant checks nicknames and alternate spellings against past entries to match the right person, even when names overlap. Tap a linked name in the journal or transcript to open its details. Chat can filter entities by creation date. Older entities without a recorded creation time remain searchable by name.
 - In **Chat**, ask how a plan changed. The assistant can follow links and check the surrounding conversation. Expand **Activity** to see what it looked up.
 
 <details>
@@ -36,7 +36,7 @@ ADMH links direct replies, corrections, changes of plan, and task outcomes. If n
 
 - **Review a day.** Calendar dots mark days with entries or transcripts. A second color marks days with a **Daily summary**, a short journal that weaves together events and corrections from the day. It supports Markdown headings, lists, and quotes.
 - **Track commitments.** The **Categories** button in **Journal** shows the number of open tasks and opens **Tasks** first. Search open and completed tasks by title, description, or parent event. Check off a task, reopen it, undo a status change, or choose **View in journal** to return to its original day.
-- **Organize entries.** ADMH starts with **Item locations**. Describe what belongs in a category and choose an icon, or ask Chat to create one. Open a journal entry to see the same subject’s history in that category, newest first.
+- **Organize entries.** ADMH starts with **Item locations**. Describe what belongs in a category, what the title and body should contain, and choose an icon, or ask Chat to create one. Open a journal entry to see the same subject’s history in that category, newest first.
 - **Read from your home screen.** The **ADMH Journal** widget groups today’s entries by event. Tap an entry to open it.
 
 Events and subtopics in the journal list show counts of related entries across days, such as *Earlier 2 · Same time 1 · Later 3*.
@@ -53,14 +53,14 @@ At Thursday’s breakfast, a fictional film club agrees on the screening time, f
     <td align="center"><img src="assets/screenshots/transcripts.png" width="280" alt="Timestamped conversation about the bill and screening time, with the user’s speech marked Me"><br><strong>Transcripts</strong></td>
   </tr>
   <tr>
-    <td align="center"><img src="assets/screenshots/pages.png" width="280" alt="Recently linked pages for the film club, Marco, the community hall, and the diner"><br><strong>Pages</strong></td>
+    <td align="center"><img src="assets/screenshots/pages.png" width="280" alt="Recently linked entities for the film club, Marco, the community hall, and the diner"><br><strong>Entities</strong></td>
     <td align="center"><img src="assets/screenshots/chat.png" width="280" alt="Answers about the screening time, the spare HDMI adapter, and each person’s share of breakfast"><br><strong>Chat</strong></td>
   </tr>
 </table>
 
 ## Ask about your journal
 
-Use **Search** from any tab to find a keyword in pages, entries, transcripts, or chat messages. If you remember the idea but forget the words, enable **Semantic search** with the local embedding model and ask in **Chat**.
+Use **Search** from any tab to find a keyword in entities, entries, transcripts, or chat messages. If you remember the idea but forget the words, enable **Semantic search** with the local embedding model and ask in **Chat**.
 
 | Try asking | What the assistant can do |
 | --- | --- |
@@ -74,12 +74,12 @@ Use **Search** from any tab to find a keyword in pages, entries, transcripts, or
 You can combine questions and edits in one message. The assistant works through them in order. When a change needs confirmation, you can see your progress, skip that task, or cancel the remaining tasks.
 
 <details>
-<summary><strong>Correct an entry, organize pages, or undo a change</strong></summary>
+<summary><strong>Correct an entry, organize entities, or undo a change</strong></summary>
 
 - **Edit a passage.** Ask to change a title, rewrite the body, or replace just one phrase. The original transcript stays intact.
 - **Regroup events.** Ask to merge two entries from the same meeting on the same day, or split unrelated discussions into separate events. Tasks and source passages stay with the relevant event.
-- **Fill in missing links.** Try “Find earlier mentions of Marco and link them to his page.” The assistant checks journal entries and transcripts, then proposes links for matching mentions. It can create a page if needed.
-- **Correct a name.** Rename a page and keep the old name as an alias, add or remove nicknames, or merge duplicate pages. If two people share a name, move just the entries linked to the wrong person. Deleting a page keeps its entries and transcripts.
+- **Fill in missing links.** Try “Find earlier mentions of Marco and link them to his entity.” The assistant checks journal entries and transcripts, then proposes links for matching mentions. It can create an entity if needed.
+- **Correct a name.** Rename an entity and keep the old name as an alias, add or remove nicknames, or merge duplicate entities. If two people share a name, move just the entries linked to the wrong person. Deleting an entity keeps its entries and transcripts.
 - **Review changes.** Ask what the assistant changed, then ask it to undo a specific change. See [when ADMH asks for confirmation](#changes-made-through-chat).
 
 </details>
@@ -96,7 +96,7 @@ If your journal already went through that change, ADMH cannot tell which days lo
 
 1. Grant microphone access and **All files access**, and allow unrestricted battery use. Notifications and location are optional. Allowing location during setup turns on location recording. Choose precise location for street and venue matching. You can change permissions later in **Settings → Permissions**.
 2. Download the speech recognition model. The local embedding and speaker recognition models are optional.
-3. For automatic journal entries, linked pages, and chat, choose the **OpenAI** or **DeepSeek** preset, or enter a base URL under **Custom**. Test the connection with a model that supports the OpenAI Responses API with function calling. For local transcription only, skip this step and connect later in **Settings → Models**.
+3. For automatic journal entries, linked entities, and chat, choose the **OpenAI** or **DeepSeek** preset, or enter a base URL under **Custom**. Test the connection with a model that supports the OpenAI Responses API with function calling. For local transcription only, skip this step and connect later in **Settings → Models**.
 
 Tap **Not recording** at the top of any tab to start recording. Tap **Recording** to pause. For quick access, add the **All-day recording** tile to Android Quick Settings. You can start and stop from the tile or stop from the notification.
 
@@ -130,7 +130,7 @@ Chat saves a new note directly when you ask it to. Other changes require confirm
 
 Before each automatic write, including a new note, ADMH makes a separate request to your configured model. It sends your message, the current task, any clarification and the proposed change. The model checks whether the action, target and scope match your request. For example, you can describe what a new category should track and let Chat suggest a name. If the check is inconclusive or unavailable, you can review the change before saving it.
 
-When you ask for several changes together, Chat works through them in order and checks the result of each change. ADMH saves a local receipt with each completed change. When all changes succeed, the configured model can summarize them. If a change fails or the model is unavailable, Chat shows the local results. Reopening the app does not repeat actions or approve pending changes.
+When you ask for several changes together, Chat works through them in order and checks the result of each change. Chat preserves the model’s words. Confirming an edit updates Activity on that message. A completed change and its activity are saved together. When Android restores an interrupted conversation, Chat checks the latest saved message and offers a retry for the unfinished step. Reopening the app does not repeat actions or approve pending changes.
 
 ### Updates
 
@@ -138,7 +138,7 @@ Official builds check GitHub Releases for updates when you open the app, at most
 
 ## Data and privacy
 
-Only record conversations you have permission to record. Voice activity detection, transcription, speaker matching, and embedding generation run on your device. Microphone audio stays on your device. Chat and background organization send relevant text to your configured provider. Depending on the task, that can include transcript excerpts, journal entries, candidate page names and descriptions, chat history, or saved preferences.
+Only record conversations you have permission to record. Voice activity detection, transcription, speaker matching, and embedding generation run on your device. Microphone audio stays on your device. Chat and background organization send relevant text to your configured provider. Depending on the task, that can include transcript excerpts, journal entries, candidate entity names and descriptions, chat history, or saved preferences.
 
 Audio retention is off by default. When enabled, new recordings are kept as 16 kHz mono signed 16-bit little-endian PCM files in `ADMH/recordings/retained/` after transcription. Turning retention off leaves existing files in place.
 
@@ -146,7 +146,7 @@ Recording location is optional and off by default. During speech, ADMH reuses re
 
 Address lookup is offline by default. The app uses selected [GeoNames](https://www.geonames.org/) cities under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), administrative boundaries in the Guangdong region and named streets and places in Shenzhen. The [offline address dataset](app/src/main/assets/nearby-places) is derived from [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Coverage varies. With precise permission, you can separately enable **Online address lookup** under **Recording & transcripts**. When offline coverage is insufficient, Android may then send coordinates to its geocoding provider.
 
-ADMH stores only rounded coordinates and resolved names in encrypted app-private storage excluded from backups. Turn off location recording to disable collection, online lookup and chat access, then choose **Clear recorded locations** to remove history. Chat can filter by district, street and venue on the device. The location tool returns recording times and entry IDs to the configured chat provider. It includes a city name only when the local catalog explicitly identifies it as shareable. Coordinates, other localities and detailed addresses stay out of tool results.
+ADMH stores only rounded coordinates and resolved names in encrypted app-private storage excluded from backups. Turn off location recording to disable collection, online lookup and chat access, then choose **Clear recorded locations** to remove history. Before searching recorded locations, ADMH asks the configured model whether the current request explicitly calls for that search. This separate check receives the request, any clarification and the requested place filters. It receives no recorded locations or chat history. Chat can filter by district, street and venue on the device. The location tool returns recording times and entry IDs to the configured chat provider. It includes a city name only when the local catalog explicitly identifies it as shareable. Coordinates, other localities and detailed addresses stay out of tool results.
 
 The shared `ADMH/` directory holds the SQLite database (`memory/journal.db`), downloaded models (`models/`), and pending or retained recordings (`recordings/`). Files in that directory can remain after uninstalling the app. ADMH keeps provider settings and API credentials separate in app-private storage, encrypted with a key managed by Android Keystore.
 
@@ -178,24 +178,24 @@ flowchart TD
 
     Raw -->|Eligible transcripts| Queue[("Local processing queue")]
     Queue -->|Oldest first| Organize["AI journal organization"]
-    Organize -->|Entries and page links| Journal[("Local SQLite journal")]
-    Journal -->|Pages and keywords| Candidates["Find links on device"]
-    Candidates --> Links["AI checks for follow-ups"]
-    Links -->|Save references| Journal
+    Organize -->|Facts, topics and links| Journal[("Local SQLite journal")]
+    Journal -->|Related events and sources| Organize
     Journal -->|Entries before 23:30| Summarize["Save daily summary"]
 ```
 
-Transcription works offline. ADMH keeps timestamped passages on the device. Short replies help interpret nearby speech in the same recording.
+Transcription works offline. ADMH keeps timestamped passages on the device. Passages marked as low information stay on the device. ADMH excludes them from journal extraction, surrounding context, and transcript tools in Chat.
 
-ADMH keeps events worth revisiting, looking up, or following up on. Casual exchanges can stay in the transcript without creating an entry. A short correction can still update a previous decision.
+ADMH groups remarks about the same event and keeps concrete experiences, preferences, feedback, alternatives, and open questions even when there is no final decision. Greetings and repeated acknowledgements can stay in the transcript. A short correction can update a previous decision.
 
-ADMH combines related passages as it writes each journal entry. A meeting or discussion can have one entry with separate topics for decisions that need their own follow-up. Later batches can add a topic to that entry or update an existing one. A change to a meeting time updates the same note. ADMH saves the entries, sources and page links together, without a separate model review.
+ADMH combines related passages as it writes each journal entry. A meeting or discussion can have one entry with separate topics for decisions that need their own follow-up. Later batches can add a topic to that entry or update an existing one. A change to a meeting time updates the same note. ADMH saves the entries, sources and entity links together, without a separate model review.
 
-ADMH schedules extraction after 45 seconds without transcript updates. During continuous speech, the existing periodic Android job also checks the queue. Android controls when this job runs.
+ADMH schedules extraction after 45 seconds without an eligible transcript arrival. During continuous speech, a batch of 60 passages or 12,000 characters also triggers extraction. Finishing a batch checks whether the next batch is already full. A periodic Android job provides an additional wake-up.
 
 ADMH processes up to 60 passages in recording order. Pauses, recording changes, and batch boundaries do not by themselves end an event. If a correction drops all proposed entries, the batch stays pending. Persistent format errors narrow processing to the earliest passage. If that passage fails alone, ADMH retries it after 30 seconds. Later passages stay queued until it succeeds. Network recovery triggers processing immediately. A separate 30-second retry covers transient connection errors. ADMH respects explicit retry times from the provider.
 
-After saving entries, ADMH looks for possible links on the device. A shared page or keyword makes two entries candidates. The configured model checks for a direct follow-up before ADMH saves a reference that you can follow in either direction. Edits and merges trigger another check. After an upgrade, ADMH checks existing entries in batches. These checks use additional model requests.
+With semantic search enabled, ADMH uses on-device passage and journal vectors to find earlier events, including those described in different words. Recent events remain available while indexing catches up or when vectors are unavailable. In one extraction request, the assistant considers complete event families and identifies direct links both within the batch and to earlier entries. A separate worker can still process links queued by manual edits or older versions. When a provider rejects an oversized request, ADMH reduces optional history and remembers that choice for the pending passage. An excerpt can support an addition but cannot authorize replacing a complete entry. A smaller batch gets a fresh selection of relevant history. ADMH splits a single oversized passage in order, checkpoints each part, and saves the result only after every part succeeds.
+
+ADMH orders facts by the time of the original speech. A delayed earlier correction remains searchable without replacing a newer decision. When an event gains another topic, the summary can cite the sources of all its topics. Users can still edit the journal without automatic changes overwriting their text.
 
 ADMH schedules the daily summary for **23:30 in the device’s time zone**. It uses titles, descriptions, and subtopics from midnight up to that cutoff. ADMH processes later passages separately so they stay out of the summary even if pending work or a network outage delays it. If an earlier passage arrives late and changes the journal, ADMH updates the affected daily summary. Archived summaries remain unchanged. Source transcripts and task completion flags stay out of this summary request.
 
@@ -217,9 +217,11 @@ flowchart TD
     Checks -->|Confirm if required| Records
 ```
 
-The on-device agent starts with basic search and reading tools and loads additional tools as needed. For example, to find the projector adapter, it can search journal entries, follow a link to the camera bag page, and check the original transcript. The app sends relevant text to the provider and streams the answer back to Chat.
+The time skill turns a date request into a local calendar range. The same range applies across searches and subsequent pages of results. An entity search uses its creation time. A journal search uses the entry time.
 
-With semantic search enabled and the embedding model installed, a background worker indexes transcripts, journal entries, and pages on the device. The assistant can then find related passages even when your question uses different words. Chat history remains searchable by keyword.
+The on-device agent starts with basic search and reading tools and enables additional tools as needed. Skills unlock the tools that prepare changes. Loading a skill never authorizes a change. For example, to find the projector adapter, it can search journal entries, follow a link to the camera bag entity, and check the original transcript. The app sends relevant text to the provider and streams the answer back to Chat.
+
+With semantic search enabled and the embedding model installed, a background worker indexes transcripts, journal entries, and entities on the device. The assistant can then find related passages even when your question uses different words. Chat history remains searchable by keyword.
 
 For requests that change the journal, ADMH validates the proposed changes and applies the [chat confirmation rules](#changes-made-through-chat) before saving them.
 

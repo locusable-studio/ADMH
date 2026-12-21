@@ -24,7 +24,7 @@ class JournalWritePolicyTest {
 
     @Test fun verifierSeesTheActualOperationAndCompleteOriginalRequest() = runBlocking {
         val turn = JournalTurn("查昨天的日记，然后把 Work 换个名字", true)
-        turn.planner {}.execute(JSONObject().put("tasks", JSONArray(listOf("查昨天的日记", "把 Work 换个名字"))))
+        turn.planner {}.execute(JSONObject().put("tasks", JSONArray(listOf("查昨天的日记，然后", "把 Work 换个名字"))))
         turn.complete(JournalTurn.Outcome("answered", "untrusted earlier result"))
         turn.clarify("Seminar")
         val policy = JournalWritePolicy(turn, known, known) { true }
@@ -55,6 +55,7 @@ class JournalWritePolicyTest {
         blocked(JournalTurn(turn.question, false), rename)
         blocked(turn, rename, unique = false)
         blocked(JournalTurn("Rename id12 to Seminar", true), rename, unique = false)
+        blocked(turn, rename, full = emptyMap())
         blocked(turn, rename, read = emptyMap())
         blocked(turn, rename, read = mapOf(row.id to row.copy(revision = 2)))
         blocked(turn, JournalChange(row, null), full = emptyMap())
@@ -83,7 +84,7 @@ class JournalWritePolicyTest {
 
     @Test fun notesAreCheckedEvenWithTheSwitchOffAndIncludeConditionsOutsideTheTask() = runBlocking {
         val turn = JournalTurn("如果下雨，帮我记下取消行程")
-        turn.planner {}.execute(JSONObject().put("tasks", JSONArray(listOf("如果下雨", "帮我记下取消行程"))))
+        turn.planner {}.execute(JSONObject().put("tasks", JSONArray(listOf("如果下雨，", "帮我记下取消行程"))))
         turn.complete(JournalTurn.Outcome("answered", "ok"))
         val note = answer.copy(changes = emptyList(), proposal = "取消行程")
         val policy = JournalWritePolicy(turn, emptyMap(), emptyMap()) { false }

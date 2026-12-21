@@ -1,6 +1,7 @@
 package com.locusable.admh.data.memory
 
 import android.content.Context
+import com.locusable.admh.data.memory.JournalStore.insertPage
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.R
 import com.locusable.admh.appText
@@ -45,7 +46,7 @@ internal object JournalEntityLinks {
             val page = links.single()
             val names = (listOf(page.name) + page.aliases).mapNotNull(::entityName)
             val text = if (match.sourceId == null) listOf(block.title,block.body).joinToString("\n")
-            else db.rawQuery("""SELECT m.text FROM block_source s JOIN ambient_memory m ON m.id=s.memory_id
+            else db.rawQuery("""SELECT m.text FROM block_source s JOIN ambient_memory m ON m.record_key=s.memory_id
                 WHERE s.block_id=? AND s.memory_id=?""",arrayOf(block.id,match.sourceId)).use {
                 if (it.moveToFirst()) it.getString(0) else null
             }
@@ -78,7 +79,7 @@ internal object JournalEntityLinks {
         val names = entities.map { it.name }
         val keys = names.mapTo(hashSetOf(),::key)
         val known = SessionStore.readSnapshot(context) { db -> catalog(db).filterKeys { it in keys } }
-        if (lookup != null) require(known[key(lookup.name)] == lookup.page) { "页面或别名已变化，请重新查找提及" }
+        if (lookup != null) require(known[key(lookup.name)] == lookup.page) { "实体或别名已变化，请重新查找提及" }
         val byName = entities.associate { item ->
             val id = key(item.name)
             id to (known[id] ?: JournalPage(UUID.randomUUID().toString(),item.name,item.description.trim()))
@@ -112,16 +113,15 @@ internal object JournalEntityLinks {
         }
         return JournalHistory.propose(context,title,detail,scope,pending.size > 1,{ db ->
             val current = catalog(db)
-            require(names.all { current[key(it)] == known[key(it)] }) { "页面或别名已变化，请重新查询" }
+            require(names.all { current[key(it)] == known[key(it)] }) { "实体或别名已变化，请重新查询" }
             for ((block,links) in pending) {
                 verify(db,block,links,question,lookup?.candidates?.first { it.id == block.id })
                 for (page in links) require(!db.rawQuery(
                     "SELECT 1 FROM block_page WHERE block_id=? AND page_id=? AND origin='excluded'",
-                    arrayOf(block.id,page.id)).use { it.moveToFirst() }) { "该关联曾被明确移除，请核对人物后用 correct_page_links" }
+                    arrayOf(block.id,page.id)).use { it.moveToFirst() }) { "该关联曾被明确移除，请核对人物后用 correct_entity_links" }
             }
         }) {
-            for (page in created) execSQL("INSERT INTO page(id,name,description,updated_at) VALUES(?,?,?,?)",
-                arrayOf<Any>(page.id,page.name,page.description,System.currentTimeMillis()))
+            for (page in created) insertPage(page.id,page.name,page.description)
             for ((block,links) in pending) {
                 for (page in links) execSQL("INSERT INTO block_page(block_id,page_id,origin) VALUES(?,?,'confirmed')",
                     arrayOf(block.id,page.id))

@@ -181,6 +181,6 @@ class TokenUsageTest {
         fromStartMillis: Long = 0,
     ) {
         val at = date.atStartOfDay(zone).toInstant().toEpochMilli() + fromStartMillis
-        execSQL("INSERT INTO token_usage VALUES (?, ?, ?, ?, ?, ?)", arrayOf<Any?>(at, category.name, input, output, cached, total))
+        execSQL("INSERT INTO token_usage(at,category,input_tokens,output_tokens,cached_tokens,total_tokens) VALUES (?, ?, ?, ?, ?, ?)", arrayOf<Any?>(at, category.name, input, output, cached, total))
     }
 }

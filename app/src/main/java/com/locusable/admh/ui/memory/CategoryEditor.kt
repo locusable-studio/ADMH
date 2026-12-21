@@ -39,11 +39,11 @@ internal fun CategoryEditor(old: JournalCategory?, close: () -> Unit,
     var name by rememberSaveable { mutableStateOf(original?.name.orEmpty()) }
     var description by rememberSaveable { mutableStateOf(original?.description.orEmpty()) }
     var icon by rememberSaveable { mutableStateOf(original?.icon) }
-    val selected = icon ?: remember(name,description) { CategoryIcons.suggest(name,description).key }
+    val selected = icon ?: "tag"
     var busy by remember { mutableStateOf(false) }
     var writing by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf(false) }
-    var error by remember { mutableIntStateOf(0) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    var error by rememberSaveable { mutableIntStateOf(0) }
     suspend fun currentCatalog(): List<JournalCategory>? {
         val latest = SessionStore.readSnapshot(context) { JournalCategories.list(it) }
         if (original == null || original in latest) return latest

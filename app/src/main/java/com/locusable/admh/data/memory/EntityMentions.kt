@@ -22,6 +22,15 @@ internal fun entityName(value: String): String? {
 
 internal fun entityText(text: String) = text.replace(hanGap,"")
 
+internal fun entityOffsets(original: String, normalized: String): IntArray? {
+    if (original.length == normalized.length) return null
+    var offset = 0
+    return IntArray(normalized.length) { index ->
+        while (original[offset] != normalized[index]) offset++
+        offset++
+    }
+}
+
 internal fun mentionsEntity(source: String, name: String) = entityPosition(source,name) >= 0
 
 internal fun entityBoundary(source: String, name: String, at: Int): Boolean {

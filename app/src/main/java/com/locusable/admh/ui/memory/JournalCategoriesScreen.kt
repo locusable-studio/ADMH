@@ -1,6 +1,7 @@
 package com.locusable.admh.ui.memory
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,7 +44,8 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun CategorySymbol(category: JournalCategory, open: (JournalCategory) -> Unit) {
     Icon(painterResource(CategoryIcons.byKey(category.icon).drawable), category.name,
-        Modifier.rowClick(label = category.name) { open(category) }.padding(horizontal = 8.dp, vertical = 4.dp).size(17.dp),
+        Modifier.background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .48f), AppShapes.control)
+            .rowClick(label = category.name) { open(category) }.padding(horizontal = 10.dp, vertical = 5.dp).size(17.dp),
         tint = MaterialTheme.colorScheme.primary)
 }
 
@@ -145,36 +147,42 @@ private fun CategoryEntries(category: JournalCategory, today: LocalDate, zone: Z
     val context = LocalContext.current
     val revision by JournalStore.changes.collectAsState()
     var limit by rememberSaveable(term) { mutableIntStateOf(80) }
-    var entries by remember(term) { mutableStateOf<List<JournalBlock>?>(null) }
+    var entries by remember { mutableStateOf<List<JournalBlock>?>(null) }
+    var shownTerm by remember { mutableStateOf(term) }
+    var facts by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
     var pages by remember { mutableStateOf<Map<String, JournalPage>>(emptyMap()) }
     var failed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(category.id, revision, term, limit, retry) {
         failed = false
         try {
-            if (entries == null && term.isNotEmpty()) delay(160)
-            val (rows, linked) = SessionStore.readSnapshot(context) { db ->
+            if (term != shownTerm && term.isNotEmpty()) delay(160)
+            val (rows, linked, matched) = SessionStore.readSnapshot(context) { db ->
                 val batch = JournalStore.blocks(db, category = category.id, query = term, limit = limit + 1,
                     latestPerSubject = true)
-                batch to db.namesForBlocks(batch.map { it.id }).values.flatten().associateBy { it.id }
+                Triple(batch,db.namesForBlocks(batch.map { it.id }).values.flatten().associateBy { it.id },
+                    JournalFacts.matches(db,batch,term))
             }
+            shownTerm = term
+            facts = matched
             pages = linked
             entries = rows
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { failed = true }
     }
     val rows = entries
-    CategoryList(term, rows?.size, failed, { retry++ },
+    CategoryList(shownTerm, rows?.size, failed, { retry++ },
         R.string.cat_none_yet, CategoryIcons.byKey(category.icon).drawable) {
         if (rows == null) return@CategoryList
         items(rows.take(limit), key = { it.id }) { entry ->
             val detail = remember(entry, pages) { entry.preview(pages) }
             val time = entry.categoryTime(today,zone)
-            JournalPreviewRow(detail.title.text, if (term.isEmpty()) time else appText(R.string.cat_match_time,time), detail.body.text) {
+            JournalPreviewRow(detail.title.text, if (shownTerm.isEmpty()) time else appText(R.string.cat_match_time,time),
+                detail.excerpt(shownTerm, facts[entry.id])) {
                 go("block/${entry.id}?category=${category.id}")
             }
         }
-        if (rows.size > limit) item { LaunchedEffect(limit) { limit += 80 } }
+        if (shownTerm == term && rows.size > limit) item { LaunchedEffect(limit) { limit += 80 } }
     }
 }
 

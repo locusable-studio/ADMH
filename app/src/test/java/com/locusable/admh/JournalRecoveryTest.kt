@@ -14,6 +14,9 @@ import com.locusable.admh.data.memory.*
 import com.locusable.admh.data.settings.JournalPermissions
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.ui.memory.JournalChatModel
+import com.locusable.admh.widget.WidgetSize
+import com.locusable.admh.widget.journalWidgetRows
+import com.locusable.admh.widget.widgetCollection
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,11 +52,47 @@ class JournalRecoveryTest {
         root.deleteRecursively()
     }
 
+    @Test fun versionTwentyRetainsCodesAndDeletedHighWaterMarks() {
+        val file = File(AppStorage.directory(context,"memory"),"journal.db")
+        SQLiteDatabase.openOrCreateDatabase(file,null).use { old ->
+            old.execSQL("""CREATE TABLE ambient_memory(seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                id TEXT NOT NULL UNIQUE,session_id TEXT,started_at INTEGER,ended_at INTEGER,text TEXT)""")
+            old.execSQL("INSERT INTO ambient_memory VALUES(17,'source','session',1,2,'讨论发布计划')")
+            old.execSQL("CREATE TABLE recording_session(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE)")
+            old.execSQL("INSERT INTO recording_session VALUES(31,'removed')")
+            old.execSQL("DELETE FROM recording_session")
+            old.version = 20
+        }
+        assertEquals("S17",JournalId.SOURCE.codes(db,listOf("source"))["source"])
+        assertEquals("A32",JournalId.SESSION.codes(db,listOf("session"))["session"])
+        assertEquals(32L,db.compileStatement("""SELECT count(*) FROM sqlite_master WHERE type='table'
+            AND instr(sql,'ID INTEGER PRIMARY KEY AUTOINCREMENT')>0""").simpleQueryForLong())
+        assertFalse(db.rawQuery("PRAGMA foreign_key_check",null).use { it.moveToFirst() })
+    }
+
+    @Test fun widgetReceivesTodaysTreeWithStableDatabaseIdsAtEverySize() {
+        val today = MemoryDay(day.toLocalDate(),day.zone)
+        fun rows() = journalWidgetRows(JournalStore.dayHeadings(db,today),day.zone)
+        assertEquals(0,widgetCollection(app,WidgetSize.NARROW,rows()).itemCount)
+        JournalStore.put(db,null,today.start-1,EntryDraft("前一天"),null)
+        val root = JournalStore.put(db,null,at,EntryDraft("发布安排"),null)
+        JournalStore.put(db,null,at+1,EntryDraft("回滚方案"),root)
+        val entries = rows()
+        assertEquals(listOf(0,1),entries.map { it.depth })
+        assertEquals(listOf(2L,3L),entries.map { it.number })
+        for (size in WidgetSize.entries) {
+            val items = widgetCollection(app,size,entries)
+            assertEquals(2,items.itemCount)
+            assertEquals(2L,items.getItemId(0))
+            assertEquals(3L,items.getItemId(1))
+        }
+    }
+
     @Test fun chatCreatesACategoryByPurposeOnlyAfterAnIndependentIntentCheck() = runBlocking {
         val question = "帮我增加个类型，专门收每天跑了多远"
         JournalStore.message(context, true, "unrelated old instruction")
         val initial = JournalCategories.list(db)
-        val category = JSONObject().put("name", "跑步里程").put("description", "每次跑步的距离")
+        val category = JSONObject().put("name", "跑步里程").put("description", "每次跑步的距离").put("icon_key","heart")
         suspend fun submit(sent: Boolean, enabled: Boolean, verdict: String): JournalChatModel {
             JournalPermissions.setAutoApplyDangerous(context, sent)
             val turn = JournalTurn(question, JournalPermissions.autoApplyDangerous(context))
@@ -166,7 +205,7 @@ class JournalRecoveryTest {
     }
 
     private fun insertPending(id: String, time: Long) {
-        db.execSQL("""INSERT INTO ambient_memory(id,session_id,started_at,ended_at,text)
+        db.execSQL("""INSERT INTO ambient_memory(record_key,session_id,started_at,ended_at,text)
             VALUES(?,'session',?,?,'First day still pending')""", arrayOf<Any>(id, time, time + 1000))
     }
 
@@ -187,17 +226,17 @@ class JournalRecoveryTest {
         insertPending("a", at)
         insertPending("b", at + 2000)
         val config = AiConfig(model = "replay-only")
-        var requests = 0
-        assertFalse(JournalAgent.organize(context, Long.MAX_VALUE, config, {}) { _, _, _ ->
-            requests++
+        val budgets = mutableListOf<Int>()
+        assertFalse(JournalAgent.organize(context, Long.MAX_VALUE, config, {}) { _, _, body ->
+            budgets.add(body.getInt("max_output_tokens"))
             throw RequestContextLimitException()
         })
-        assertEquals(2, requests)
+        assertEquals(listOf(8192,4096,2048,2048), budgets)
         assertTrue(JournalStore.pending(db,Long.MAX_VALUE,10).isEmpty())
         assertTrue(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,_ -> error("Cannot overtake") })
         db.execSQL("UPDATE journal_retry SET retry_at=0")
         assertFalse(JournalAgent.organize(context, Long.MAX_VALUE, config, {}) { _, _, _ ->
-            val args = JSONObject().put("blocks", JSONArray()).put("page_descriptions", JSONArray())
+            val args = JSONObject().put("events", JSONArray()).put("page_descriptions", JSONArray())
             val call = JSONObject().put("type", "function_call").put("name", "organize_journal")
                 .put("call_id", "skip").put("arguments", args.toString())
             JSONObject().put("status", "completed").put("output", JSONArray().put(call)).toString()
@@ -205,6 +244,23 @@ class JournalRecoveryTest {
         assertEquals("b",JournalStore.pending(db,Long.MAX_VALUE,10).single().id)
         assertEquals("b", db.compileStatement("SELECT group_concat(memory_id) FROM journal_pending").simpleQueryForString())
         assertEquals(2L, db.compileStatement("SELECT count(*) FROM ambient_memory").simpleQueryForLong())
+    }
+
+    @Test fun firstSegmentCanShrinkOutputWithoutOptionalHistory() = runBlocking {
+        insertPending("first", at)
+        val budgets = mutableListOf<Int>()
+        assertFalse(JournalAgent.organize(context, Long.MAX_VALUE, AiConfig(model="offline"), {}) { _, _, body ->
+            val budget = body.getInt("max_output_tokens")
+            budgets.add(budget)
+            if (budget > 4096) throw AiHttpException(400,"too long","context_length_exceeded")
+            val args = JSONObject().put("events",JSONArray()).put("page_descriptions",JSONArray())
+            val call = JSONObject().put("type","function_call").put("name","organize_journal")
+                .put("call_id","ok").put("arguments",args.toString())
+            JSONObject().put("status","completed").put("output",JSONArray().put(call)).toString()
+        })
+        assertEquals(listOf(8192,4096),budgets)
+        for (table in listOf("journal_pending","journal_retry","journal_context_limit"))
+            assertEquals(0L,db.compileStatement("SELECT count(*) FROM $table").simpleQueryForLong())
     }
 
     @Test fun onlyIrreducibleLimitsAreDeferred() = runBlocking {
@@ -264,16 +320,18 @@ class JournalRecoveryTest {
     @Test fun alreadyMigratedSnapshotsStayLocalUntilExplicitlyRefreshed() = runBlocking {
         val date = MemoryDay(day.toLocalDate(), day.zone)
         JournalStore.saveBlock(context, null, at, EntryDraft("Film club"), null)
-        db.execSQL("INSERT INTO journal_summary VALUES(?,?,?)", arrayOf<Any>(date.start, date.end, "Old bill"))
+        db.execSQL("INSERT INTO journal_summary(day_start,day_end,content) VALUES(?,?,?)", arrayOf<Any>(date.start, date.end, "Old bill"))
         db.execSQL("DELETE FROM journal_dirty")
         db.execSQL("DROP TABLE journal_snapshot")
         db.execSQL("DROP TABLE journal_retry")
         db.version = 12
         RecordingDatabase.get(context).close()
         assertEquals(RecordingDatabase.VERSION, db.version)
-        val read = conversationTools(context, ConversationTime(day.plusDays(1)), mutableMapOf()) {}
+        val time = ConversationTime(day.plusDays(1))
+        time.selectRange(JSONObject().put("date",date.date.toString()))
+        val read = conversationTools(context, time, mutableMapOf()) {}
             .getValue("read_daily_summaries")
-        suspend fun summaries() = read.execute(JSONObject().put("date", date.date.toString())).getJSONArray("summaries")
+        suspend fun summaries() = read.execute(JSONObject()).getJSONArray("summaries")
         assertEquals(0, summaries().length())
         assertEquals("Old bill", db.compileStatement("SELECT content FROM journal_summary").simpleQueryForString())
         assertEquals(0L, db.compileStatement("SELECT count(*) FROM journal_dirty").simpleQueryForLong())

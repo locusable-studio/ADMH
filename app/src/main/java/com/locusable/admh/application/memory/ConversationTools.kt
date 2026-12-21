@@ -4,6 +4,7 @@ import android.content.Context
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.memory.JournalBlock
+import com.locusable.admh.data.memory.JournalFacts
 import com.locusable.admh.data.memory.JournalCategories
 import com.locusable.admh.data.memory.JournalStore
 import com.locusable.admh.data.memory.MemoryStore
@@ -22,26 +23,19 @@ import org.json.JSONObject
 internal class ConversationTime(val now: ZonedDateTime) {
     fun local(at: Long) = Instant.ofEpochMilli(at).atZone(now.zone).toOffsetDateTime().toString()
 
-    fun schema(schema: JSONObject): JSONObject = schema.apply {
-        getJSONObject("properties")
-            .put("time_scope", JsonSchema.string(*searchScopes).put("description","相对提问时间的本地自然日范围，与 date 互斥。省略时间沿用本轮范围，all 重置为全部历史"))
-            .put("count", JSONObject().put("type","integer").put("minimum",1).put("maximum",10000)
-                .put("description","仅 recent_days 或 recent_weeks 使用，默认 3"))
-            .put("date", JsonSchema.string().put("description","本地日期 YYYY-MM-DD，单日只填此项"))
-            .put("end_date", JsonSchema.string().put("description","结束日期 YYYY-MM-DD，包含当天"))
-    }
+    private var selected: Pair<Long,Long>? = null
 
-    private var activeRange: Pair<Long, Long>? = null
+    fun scopeKey() = selected.toString()
+    fun bounds() = selected ?: searchBounds(now)
+    fun selectedRange() = selected
 
-    fun scopeKey() = activeRange.toString()
-
-    fun bounds(args: JSONObject): Pair<Long, Long> {
-        if (listOf("time_scope", "count", "date", "end_date").none(args::has)) {
-            activeRange?.let { return it }
+    fun selectRange(args: JSONObject): JSONObject {
+        val reset = args.optBoolean("all_history")
+        require(if (reset) !args.has("date") && !args.has("end_date") else args.optString("date").isNotBlank()) {
+            "请指定具体日期，或单独使用 all_history=true 重置"
         }
-        return searchBounds(now, args.optString("time_scope"),
-            if (args.has("count")) args.getInt("count") else null, args.optString("date"), args.optString("end_date"))
-            .also { activeRange = it }
+        selected = if (reset) null else searchBounds(now,args.getString("date"),args.optString("end_date"))
+        return describe(bounds()).put("now",now.toString())
     }
 
     fun describe(bounds: Pair<Long, Long>) = JSONObject().put("from",local(bounds.first))
@@ -56,21 +50,22 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
     fun offset() = number().put("minimum",0).put("maximum",100000)
     fun requiredId() = JsonSchema.string().put("minLength",1)
     return mapOf(
-        "read_daily_summaries" to ToolDefinition(time.schema(JsonSchema.obj("offset" to offset(), required = emptyList())),
+        "read_daily_summaries" to ToolDefinition(JsonSchema.obj("offset" to offset(), required = emptyList()),
             "按本地日期倒序读取已有全天总结，每次最多 3 天。没有总结时可另查日记。") { args ->
-            val range = time.bounds(args)
+            val range = time.bounds()
             val start = args.optInt("offset")
             progress(appText(R.string.j_daily_summaries))
             val summaries = SessionStore.read(context) { db ->
-                db.rawQuery("""SELECT day_start,content FROM journal_summary s WHERE day_start>=? AND day_start<?
+                db.rawQuery("""SELECT day_start,content,day_end FROM journal_summary s WHERE day_start>=? AND day_start<?
                     AND NOT EXISTS (SELECT 1 FROM journal_snapshot WHERE day_start=s.day_start)
                     AND NOT EXISTS (SELECT 1 FROM journal_dirty WHERE occurred_at=s.day_start)
                     ORDER BY day_start DESC LIMIT 4 OFFSET ?""",
                     arrayOf(range.first.toString(), range.second.toString(), start.toString())).use { cursor ->
                     buildList {
                         while (cursor.moveToNext()) add(JSONObject().put("day_start", time.local(cursor.getLong(0)))
-                            .put("until_exclusive", MemoryDay(Instant.ofEpochMilli(cursor.getLong(0))
-                                .atZone(time.now.zone).toLocalDate(),time.now.zone).summaryTime.toOffsetDateTime().toString())
+                            .put("until_exclusive",time.local(JournalStore.summaryCutoff(
+                                MemoryDay(Instant.ofEpochMilli(cursor.getLong(0)).atZone(time.now.zone).toLocalDate(),time.now.zone),
+                                cursor.getLong(0),cursor.getLong(2))))
                             .put("content", cursor.getString(1)))
                     }
                 }
@@ -78,10 +73,13 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
             JSONObject().put("query_range", time.describe(range)).put("summaries", JSONArray(summaries.take(3)))
                 .put("has_more", summaries.size > 3).put("next_offset", start + minOf(3, summaries.size))
         },
-        "resolve_search_date_range" to ToolDefinition(time.schema(JsonSchema.obj()),
-            "计算查询范围，按本地自然日、周一开始的周和月份计算，返回起点和不含的终点。") { args ->
+        "resolve_search_date_range" to ToolDefinition(JsonSchema.obj(
+            "date" to JsonSchema.string().put("description","本地起始日期 YYYY-MM-DD"),
+            "end_date" to JsonSchema.string().put("description","本地结束日期 YYYY-MM-DD，包含当天，单日可省略"),
+            "all_history" to JSONObject().put("type","boolean"),required=emptyList()),
+            "将时间 Skill 给出的具体日期转为当前时区的查询范围，自动用于本项后续检索和翻页。查全部历史用 all_history=true。") { args ->
             progress(appText(R.string.j_time_range))
-            time.describe(time.bounds(args)).put("now",time.now.toString())
+            time.selectRange(args)
         },
         "resolve_datetime" to ToolDefinition(JsonSchema.obj(
             "source_id" to requiredId(), "message_id" to JSONObject().put("type","integer").put("minimum",1),
@@ -92,7 +90,7 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
             require(!args.has("source_id") || !args.has("message_id")) { "只能选一个发言来源" }
             val at = when {
                 args.has("source_id") -> SessionStore.read(context) { db ->
-                    requireNotNull(MemoryStore.read(db,args.getString("source_id"))) { "原文不存在" }.startedAt
+                    requireNotNull(MemoryStore.readForAi(db,args.getString("source_id"))) { "原文不存在" }.startedAt
                 }
                 args.has("message_id") -> SessionStore.read(context) { db ->
                     requireNotNull(JournalStore.messages(db,id=args.getLong("message_id")).singleOrNull()) { "发言不存在" }.at
@@ -104,24 +102,25 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
             JSONObject().put("reference",base.toString()).put("resolved",resolveJournalTime(base,
                 args.optString("date"),optional("days"),args.optString("clock"),optional("minutes")))
         },
-        "memory_overview" to ToolDefinition(time.schema(JsonSchema.obj()),
+        "memory_overview" to ToolDefinition(JsonSchema.obj(),
             "按时间统计 journal 全部记录、events 顶层事件、sources 有效原文和 all_sources 含低信息的全部原文，返回最新时间。") { args ->
             progress(appText(R.string.j_overview))
-            val range = time.bounds(args)
+            val range = time.bounds()
             SessionStore.readSnapshot(context) { db ->
                 fun counts(sql: String) = db.rawQuery(sql,arrayOf(range.first.toString(),range.second.toString())).use {
                     it.moveToFirst()
                     JSONObject().put("count",it.getLong(0)).apply { if (!it.isNull(1)) put("latest",time.local(it.getLong(1))) }
                 }
+                val (visible,latest) = MemoryStore.visibleStats(db,range,time.now.toInstant().toEpochMilli())
                 JSONObject().put("query_range",time.describe(range))
                     .put("journal",counts("SELECT count(*),max(occurred_at) FROM block WHERE occurred_at>=? AND occurred_at<?"))
                     .put("events",counts("SELECT count(*),max(occurred_at) FROM block WHERE parent_id IS NULL AND occurred_at>=? AND occurred_at<?"))
                     .put("all_sources",counts("SELECT count(*),max(started_at) FROM ambient_memory WHERE started_at>=? AND started_at<?"))
-                    .put("sources",counts("SELECT count(*),max(started_at) FROM ambient_memory WHERE started_at>=? AND started_at<? AND low_info=0"))
+                    .put("sources",JSONObject().put("count",visible).put("latest",latest?.let(time::local)))
             }
         },
         "read_journal" to ToolDefinition(JsonSchema.obj("id" to requiredId(),"offset" to offset(), required=listOf("id")),
-            "按日记 ID 读取正文、原文 ID、所属页面、父子记录、引用和反向引用，offset 用于子记录和引用翻页。") { args ->
+            "按日记 ID 读取当前正文、变更历史、原文 ID、所属实体、父子记录、引用和反向引用。offset 同步翻页，历史按发言时间排序。") { args ->
             progress(appText(R.string.j_detail))
             SessionStore.readSnapshot(context) { db ->
                 val block = requireNotNull(JournalStore.blocks(db,id=args.getString("id")).singleOrNull()) { "记录不存在" }
@@ -131,31 +130,38 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
                 val children = JournalStore.blocks(db,parent=block.id,ascending=true,limit=11,offset=start)
                 val references = JournalStore.related(db,block.id,false,limit=11,offset=start)
                 val backlinks = JournalStore.related(db,block.id,true,limit=11,offset=start)
-                val size = maxOf(children.size,references.size,backlinks.size)
+                val history = JournalFacts.history(db,block.id,limit=11,offset=start)
+                val size = maxOf(children.size,references.size,backlinks.size,history.size)
                 fun links(rows: Map<String,String>) = JSONArray(rows.entries.take(10).map {
                     JSONObject().put("id",it.key).put("title",it.value.take(200))
                 })
-                JSONObject().put("id",block.id).put("title",block.title).put("body",block.body)
+                JSONObject().put("id",block.id).put("revision",block.revision).put("title",block.title).put("body",block.body)
                     .put("kind",block.kind).put("done",block.done)
+                    .apply {
+                        if (history.isNotEmpty() && (start > 0 || history.size > 1 || history.first().second != block.body))
+                            put("fact_history", JSONArray(history.take(10).map { (at,content) ->
+                                JSONObject().put("time",time.local(at)).put("content",content)
+                            }))
+                    }
                     .put("time",time.local(block.at)).put("parent_id",block.parent)
-                    .put("source_ids",JSONArray(JournalStore.sourceIds(db,block.id)))
-                    .put("page_ids",JSONArray(block.pages))
+                    .put("source_ids",JSONArray(JournalStore.aiSourceIds(db,block.id)))
+                    .put("entity_ids",JSONArray(block.pages))
                     .put("category_ids",JSONArray(JournalCategories.links(db,listOf(block.id))[block.id].orEmpty()
                         .filterValues { it != "excluded" }.keys.sorted()))
                     .put("references",links(references)).put("backlinks",links(backlinks))
-                    .put("pages",JSONArray(JournalStore.pages(db).filter { it.id in block.pages }.map { it.name }))
+                    .put("entities",JSONArray(JournalStore.pages(db).filter { it.id in block.pages }.map { it.name }))
                     .put("children",JSONArray(children.take(10).map {
                         read[it.id] = it
                         JSONObject().put("id",it.id).put("title",it.title).put("kind",it.kind)
-                            .put("source_ids",JSONArray(JournalStore.sourceIds(db,it.id)))
+                            .put("source_ids",JSONArray(JournalStore.aiSourceIds(db,it.id)))
                     })).put("has_more",size>10).put("next_offset",start+minOf(10,size))
             }
         },
-        "recall_conversation" to ToolDefinition(time.schema(JsonSchema.obj("query" to query(),"offset" to offset(),
-            "message_id" to JSONObject().put("type","integer").put("minimum",1),required=emptyList())),
-            "按关键词和时间查之前的对话，截断时用 message_id 读取完整消息。用日记或原文核对历史回答中的事实。") { args ->
+        "recall_conversation" to ToolDefinition(JsonSchema.obj("query" to query(),"offset" to offset(),
+            "message_id" to JSONObject().put("type","integer").put("minimum",1),required=emptyList()),
+            "只检索用户与助手之间的聊天记录。仅用于回看消息或消解追问指代，截断处传 message_id。实体创建查 search_entities，日记查 search_journal，录音原话查 search_sources。") { args ->
             progress(appText(R.string.j_recall))
-            val range = time.bounds(args)
+            val range = time.bounds()
             val start = args.optInt("offset")
             val rows = SessionStore.read(context) { db ->
                 JournalStore.messages(db,args.optString("query"),11,id=if (args.has("message_id")) args.getLong("message_id") else null,start=range.first,

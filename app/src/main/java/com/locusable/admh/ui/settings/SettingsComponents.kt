@@ -23,6 +23,7 @@ import com.locusable.admh.appText
 import com.locusable.admh.speech.*
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.components.AppDialog
+import com.locusable.admh.ui.components.LocalCompactIme
 
 @Composable
 internal fun AiConfigurationRow(profile: AiProfile, onClick: () -> Unit) {
@@ -105,6 +106,7 @@ internal fun SettingsPageTitle(
     title: String, onBack: (() -> Unit)? = LocalPageBack.current,
     secondary: Boolean = false, actions: (@Composable () -> Unit)? = null,
 ) {
+    if (LocalCompactIme.current) return
     Row(
         Modifier.fillMaxWidth().heightIn(min = 58.dp),
         verticalAlignment = Alignment.CenterVertically,

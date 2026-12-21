@@ -13,7 +13,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,13 +56,16 @@ internal fun rememberTaskToggle(notices: SnackbarHostState, refresh: () -> Unit)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
+    val pending = remember { mutableSetOf<String>() }
     val onConflict by rememberUpdatedState(refresh)
     return remember(context,scope,focus,notices) {
-        { id,revision,done ->
+        toggle@{ id,revision,done ->
+            if (!pending.add(id)) return@toggle
             focus.clearFocus()
             scope.launch {
                 try {
-                    JournalStore.toggleTask(context,id,revision,done)
+                    try { JournalStore.toggleTask(context,id,revision,done) }
+                    finally { pending.remove(id) }
                     notices.currentSnackbarData?.dismiss()
                     val label = if (done) R.string.j_task_reopened else R.string.j_completed
                     if (notices.showSnackbar(appText(label),appText(R.string.j_task_undo),
@@ -90,14 +92,19 @@ internal fun JournalTasksScreen(today: LocalDate, zone: ZoneId, term: String, go
     var completed by rememberSaveable { mutableStateOf(false) }
     var limit by rememberSaveable(term, completed) { mutableIntStateOf(batchSize) }
     val revision by JournalStore.changes.collectAsState()
-    var result by remember(term, completed) { mutableStateOf<TaskPage?>(null) }
+    var result by remember(completed) { mutableStateOf<TaskPage?>(null) }
+    var shownTerm by remember(completed) { mutableStateOf(term) }
+    var counts by remember { mutableStateOf<Pair<Int,Int>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(term, completed, limit, revision, retry) {
         failed = false
         try {
-            if (term.isNotEmpty() && result == null) delay(160)
-            result = SessionStore.readSnapshot(context) { JournalStore.taskPage(it, completed, term, limit) }
+            if (term.isNotEmpty() && term != shownTerm) delay(160)
+            val ready = SessionStore.readSnapshot(context) { JournalStore.taskPage(it, completed, term, limit) }
+            counts = ready.open to ready.completed
+            shownTerm = term
+            result = ready
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -108,17 +115,14 @@ internal fun JournalTasksScreen(today: LocalDate, zone: ZoneId, term: String, go
     val toggle = rememberTaskToggle(notices) { retry++ }
     val page = result
     Column(Modifier.fillMaxSize()) {
-        val open = appText(R.string.j_task_open) + (page?.let { "  ${it.open}" } ?: "")
-        val done = appText(R.string.j_completed) + (page?.let { "  ${it.completed}" } ?: "")
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            itemVerticalAlignment = Alignment.CenterVertically) {
+        val open = appText(R.string.j_task_open) + (counts?.let { "  ${it.first}" } ?: "")
+        val done = appText(R.string.j_completed) + (counts?.let { "  ${it.second}" } ?: "")
+        PrimaryTabRow(selectedTabIndex = if (completed) 1 else 0, containerColor = MaterialTheme.colorScheme.surface) {
             for ((index, label) in listOf(open,done).withIndex()) {
                 val active = completed == (index == 1)
-                TextButton({ completed = index == 1; focus.clearFocus() },
-                    modifier = Modifier.semantics { selected = active }) {
-                    Text(label, style = if (active) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge,
-                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Tab(selected = active, onClick = { completed = index == 1; focus.clearFocus() },
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = { Text(label, style = MaterialTheme.typography.labelLarge) })
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -128,7 +132,7 @@ internal fun JournalTasksScreen(today: LocalDate, zone: ZoneId, term: String, go
             }
             val total = if (completed) page?.completed else page?.open
             key(completed) {
-                CategoryList(term, page?.tasks?.size, failed, { retry++ },
+                CategoryList(shownTerm, page?.tasks?.size, failed, { retry++ },
                     if (completed) R.string.j_task_finished_empty else R.string.j_task_empty,
                     R.drawable.ic_list_checks, inset) {
                     for ((date, tasks) in groups) {
@@ -137,7 +141,7 @@ internal fun JournalTasksScreen(today: LocalDate, zone: ZoneId, term: String, go
                             TaskRow(task, zone, { toggle(task.id,task.revision,task.done) }, { go("block/" + task.id) })
                         }
                     }
-                    if (total != null && total > limit) {
+                    if (term == shownTerm && total != null && total > limit) {
                         item { LaunchedEffect(limit) { limit += batchSize } }
                     }
                 }

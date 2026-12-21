@@ -1,68 +1,80 @@
 package com.locusable.admh.application.memory
 
+import android.content.Context
+import com.locusable.admh.data.memory.JournalId
+import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.tools.ToolDefinition
+import org.json.JSONArray
 import org.json.JSONObject
 
-/** Only source references cross this boundary. Journal, edit and confirmation IDs stay untouched. */
+/** Only typed record fields cross the boundary. Never rewrite user text or confirmation handles. */
 internal class ChatSources {
-    private val sources = LocalIds("S")
-    private val sessions = LocalIds("A")
+    private val refs = JournalRefs()
 
-    private fun JSONObject.each(key: String, visit: JSONObject.() -> Unit) {
-        val rows = optJSONArray(key) ?: return
-        for (i in 0 until rows.length()) rows.getJSONObject(i).visit()
+    private fun type(field: String) = when (field) {
+        "block_id","parent_id","subject_block_id","edit_id","root_ids","child_ids","block_ids","links" -> JournalId.BLOCK
+        "source_id","source_ids" -> JournalId.SOURCE
+        "session_id" -> JournalId.SESSION
+        "entity_id","entity_ids","from_entity_id","to_entity_id","add_entity_id","remove_entity_id" -> JournalId.PAGE
+        "category_id","category_ids","add_ids","remove_ids","excluded_ids" -> JournalId.CATEGORY
+        else -> null
     }
 
-    private fun JSONObject.references(convert: (String) -> String) {
-        val ids = optJSONArray("source_ids") ?: return
-        for (i in 0 until ids.length()) ids.put(i,convert(ids.getString(i)))
-    }
-
-    private fun JSONObject.source() {
-        put("id",sources.code(getString("id")))
-        put("session_id",sessions.code(getString("session_id")))
-        put("duration_ms",getLong("ended_at") - getLong("started_at"))
-        remove("started_at")
-        remove("ended_at")
-    }
-
-    private fun JSONObject.mention() {
-        if (!isNull("source_id")) put("source_id",sources.code(getString("source_id")))
-    }
-
-    fun tools(definitions: Map<String,ToolDefinition<JSONObject>>) = definitions.mapValues { (name,tool) ->
-        when (name) {
-            "read_source", "read_source_context", "resolve_datetime", "reorganize_events",
-            "search_journal", "semantic_journal", "read_journal", "search_sources", "semantic_sources",
-            "find_entity_mentions", "extract_journal_entities" -> tool.copy(execute = { args ->
-                val request = when (name) {
-                    "read_source", "read_source_context" -> JSONObject(args.toString()).put("id",sources.resolve(args.getString("id")))
-                    "resolve_datetime" -> if (!args.has("source_id")) args else
-                        JSONObject(args.toString()).put("source_id",sources.resolve(args.getString("source_id")))
-                    "reorganize_events" -> JSONObject(args.toString()).apply {
-                        each("events") { references(sources::resolve) }
-                    }
-                    else -> args
-                }
-                tool.execute(request).apply {
-                    when (name) {
-                        "search_journal", "semantic_journal" -> each("blocks") { references(sources::code) }
-                        "read_journal" -> {
-                            references(sources::code)
-                            each("children") { references(sources::code) }
-                        }
-                        "search_sources", "read_source_context" -> {
-                            mention()
-                            each("sources") { source() }
-                        }
-                        "semantic_sources" -> each("matches") { source() }
-                        "read_source" -> source()
-                        "find_entity_mentions" -> each("candidates") { mention() }
-                        "extract_journal_entities" -> each("sources") { mention() }
+    private fun visit(row: JSONObject, kind: JournalId?, convert: (JournalId,String) -> String) {
+        for (key in row.keys().asSequence().toList()) {
+            val idType = if (key == "id") kind else type(key)
+            when (val value = row.opt(key)) {
+                is String -> if (idType != null && value.isNotBlank()) row.put(key,convert(idType,value))
+                is JSONObject -> visit(value,if (key == "speaker") JournalId.SPEAKER else null,convert)
+                is JSONArray -> for (i in 0 until value.length()) {
+                    when (val item = value.opt(i)) {
+                        is String -> if (idType != null) value.put(i,convert(idType,item))
+                        is JSONObject -> visit(item,when (key) {
+                            "blocks","children","references","backlinks","entries","changes" -> JournalId.BLOCK
+                            "sources","matches" -> JournalId.SOURCE
+                            else -> null
+                        },convert)
                     }
                 }
-            })
-            else -> tool
+            }
         }
+    }
+
+    private fun kind(name: String) = when (name) {
+        "read_source","read_source_context" -> JournalId.SOURCE
+        "read_journal" -> JournalId.BLOCK
+        else -> null
+    }
+
+    fun restore(args: JSONObject, name: String = "answer_journal") =
+        JSONObject(args.toString()).also { visit(it,kind(name),refs::resolve) }
+
+    fun review(input: JSONObject) = input.also { visit(it,null,refs::code) }
+
+    private suspend fun expose(context: Context, name: String, result: JSONObject): JSONObject {
+        val needed = mutableMapOf<JournalId,MutableSet<String>>()
+        visit(result,kind(name)) { type,id ->
+            needed.getOrPut(type) { mutableSetOf() }.add(id)
+            id
+        }
+        if (needed.isNotEmpty()) SessionStore.readSnapshot(context) { db ->
+            for ((type,ids) in needed) refs.include(db,type,ids)
+        }
+        visit(result,kind(name),refs::code)
+        fun compact(row: JSONObject) {
+            row.put("duration_ms",row.getLong("ended_at") - row.getLong("started_at"))
+            row.remove("started_at")
+            row.remove("ended_at")
+        }
+        if (name == "read_source") compact(result)
+        if (name in setOf("search_sources","read_source_context","semantic_sources")) {
+            val rows = result.getJSONArray(if (name == "semantic_sources") "matches" else "sources")
+            for (i in 0 until rows.length()) compact(rows.getJSONObject(i))
+        }
+        return result
+    }
+
+    fun tools(context: Context, definitions: Map<String,ToolDefinition<JSONObject>>) = definitions.mapValues { (name,tool) ->
+        tool.copy(execute = { args -> expose(context,name,tool.execute(restore(args,name))) })
     }
 }

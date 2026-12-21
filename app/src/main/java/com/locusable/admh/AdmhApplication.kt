@@ -9,6 +9,8 @@ import com.locusable.admh.application.memory.MemoryProcessingWorker
 import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.capture.MemoryVectorWorker
 import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.memory.JournalWork
+import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.settings.AssistantOptions
 import com.locusable.admh.data.settings.AssistantPreferences
 import com.locusable.admh.speech.*
@@ -22,6 +24,9 @@ import kotlinx.coroutines.flow.*
 class AdmhApplication : Application() {
     internal val appUpdate by lazy { AppUpdateCoordinator(this) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal fun refreshLocalizedWidgets() {
+        scope.launch { com.locusable.admh.widget.refreshJournalWidgets(this@AdmhApplication) }
+    }
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level != TRIM_MEMORY_UI_HIDDEN) {
@@ -91,7 +96,16 @@ class AdmhApplication : Application() {
             }
         }
         scope.launch {
-            MemoryStore.changes.filter { it > 0 }.debounce(45_000).collect {
+            MemoryStore.journalArrivals.filter { it > 0 }.debounce(JournalWork.QUIET_MILLIS).collect {
+                if (AiSettings.ready(this@AdmhApplication)) MemoryProcessingWorker.recover(this@AdmhApplication)
+            }
+        }
+        scope.launch {
+            MemoryStore.journalArrivals.filter { it > 0 }.map {
+                try { SessionStore.read(this@AdmhApplication,JournalWork::fullHead) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { null }
+            }.distinctUntilChanged().filter { it != null }.collect {
                 if (AiSettings.ready(this@AdmhApplication)) MemoryProcessingWorker.recover(this@AdmhApplication)
             }
         }

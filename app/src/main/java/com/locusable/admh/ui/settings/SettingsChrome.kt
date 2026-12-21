@@ -35,6 +35,16 @@ import com.locusable.admh.ui.theme.ThemePreference
 private val LocalInSettingsGroup = staticCompositionLocalOf { false }
 private val groupInset = 16.dp
 
+internal inline fun android.content.Context.saveSetting(action: () -> Unit) {
+    try {
+        action()
+    } catch (failure: Exception) {
+        if (failure is kotlinx.coroutines.CancellationException ||
+            failure !is IllegalStateException && failure !is SecurityException && failure !is java.io.IOException) throw failure
+        android.widget.Toast.makeText(this, appText(R.string.save_failed), android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
 @Composable
 internal fun settingsItemShape(): Shape = if (LocalInSettingsGroup.current) AppShapes.control else AppShapes.container
 
@@ -51,7 +61,7 @@ internal fun SettingsGroup(
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
         if (title != null) {
-            SettingsLabel(title, Modifier.padding(horizontal = groupInset, vertical = 6.dp))
+            SettingsLabel(title, Modifier.padding(start = groupInset, top = 8.dp, bottom = 7.dp))
         }
         CompositionLocalProvider(LocalInSettingsGroup provides true, LocalContentColor provides colors.onSurface) {
             Column(Modifier.fillMaxWidth().clip(shape).background(settingsContainerColor()), content = content)
@@ -81,12 +91,13 @@ internal fun OptionSwitch(
 ) {
     val source = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     SettingsRowContent(
         title, description, null, if (enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant,
         Modifier.rowFeedback(source, settingsItemShape())
             .toggleable(value = checked, interactionSource = source, indication = null, enabled = enabled, role = Role.Switch) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onChange(it)
+                context.saveSetting { onChange(it) }
             },
     ) {
         Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.scale(0.83f))
@@ -103,7 +114,10 @@ private fun SettingsRowContent(
         .padding(horizontal = if (LocalInSettingsGroup.current) groupInset else 0.dp, vertical = if (hasSubtitle) 12.dp else 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
-            Icon(painterResource(icon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Box(Modifier.size(32.dp).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .62f),
+                RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                Icon(painterResource(icon), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, color = titleColor,
@@ -124,7 +138,7 @@ internal fun ThemeModeSetting() {
         labels = ThemeMode.entries.map { if (it == ThemeMode.SYSTEM) appText(R.string.system_theme) else settingLabel(it.label) },
         selectedIndex = mode.ordinal,
         preview = { ThemeModePreview(ThemeMode.entries[it]) },
-    ) { ThemePreference.setMode(context, ThemeMode.entries[it]) }
+    ) { context.saveSetting { ThemePreference.setMode(context, ThemeMode.entries[it]) } }
 }
 
 @Composable

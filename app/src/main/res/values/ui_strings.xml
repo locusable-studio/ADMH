@@ -20,7 +20,7 @@
     <string name="audio_event_cough">Cough</string>
     <string name="clear_chat_history">Clear all chats</string>
     <string name="clear_chat_history_confirm">Clear all chats?</string>
-    <string name="clear_chat_history_warning">Cleared chats cannot be recovered. Journal entries and pages will be kept.</string>
+    <string name="clear_chat_history_warning">Cleared chats cannot be recovered. Journal entries and entities will be kept.</string>
     <string name="clear_chat_history_done">All chats cleared</string>
     <string name="language">Language</string>
     <string name="system_language">System default</string>
@@ -203,4 +203,6 @@
     <string name="chat_settings">Chat settings</string>
     <string name="settings_section_appearance">Appearance &amp; language</string>
     <string name="dynamic_colors_hint">Use colors from your system wallpaper.</string>
+    <string name="preferences_latest">Latest saved preferences</string>
+    <string name="preferences_use_latest">Use saved version</string>
 </resources>

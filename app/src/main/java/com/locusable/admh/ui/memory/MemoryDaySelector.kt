@@ -66,15 +66,18 @@ internal fun MemoryDaySelector(
     val weekdays = remember(locale) { weekdayLabels(locale) }
     val first = weeks.first().first()
     val loader by rememberUpdatedState(loadMarkers)
-    val markers = remember(first, markerVersion) { mutableStateOf<Map<LocalDate, CalendarMarker>?>(null) }
-    LaunchedEffect(expanded, markers) {
-        if (expanded && markers.value == null) {
-            markers.value = try {
-                loader(first, weeks.last().last().plusDays(1))
+    val markers = remember(first) { mutableStateOf<Map<LocalDate, CalendarMarker>?>(null) }
+    var loadedVersion by remember(first) { mutableStateOf<Any?>(null) }
+    LaunchedEffect(expanded, first, markerVersion) {
+        if (!expanded && loadedVersion != markerVersion) markers.value = null
+        if (expanded && loadedVersion != markerVersion) {
+            try {
+                markers.value = loader(first, weeks.last().last().plusDays(1))
+                loadedVersion = markerVersion
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                null
+                loadedVersion = null
             }
         }
     }

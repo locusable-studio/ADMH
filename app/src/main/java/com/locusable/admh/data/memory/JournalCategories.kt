@@ -13,7 +13,7 @@ internal fun SQLiteDatabase.createJournalCategories() {
         category_id TEXT NOT NULL REFERENCES journal_category(id) ON DELETE CASCADE,
         origin TEXT NOT NULL CHECK(origin IN ('agent','confirmed','excluded')),PRIMARY KEY(block_id,category_id))""")
     execSQL("CREATE INDEX category_blocks ON block_category(category_id,block_id)")
-    execSQL("INSERT INTO journal_category VALUES('items',?,?,'box',0)",
+    execSQL("INSERT INTO journal_category(id,name,description,icon,position) VALUES('items',?,?,'box',0)",
         arrayOf(appText(R.string.cat_items),appText(R.string.cat_items_description)))
 }
 
@@ -21,7 +21,7 @@ internal data class JournalCategory(val id: String, val name: String, val descri
 
 internal object JournalCategories {
     fun list(db: SQLiteDatabase): List<JournalCategory> =
-        db.rawQuery("SELECT id,name,description,icon FROM journal_category ORDER BY position,rowid",null).use { c ->
+        db.rawQuery("SELECT record_key,name,description,icon FROM journal_category ORDER BY position,rowid",null).use { c ->
             buildList { while (c.moveToNext()) add(JournalCategory(c.getString(0),c.getString(1),c.getString(2),c.getString(3))) }
         }
 
@@ -57,9 +57,9 @@ internal object JournalCategories {
             appText(symbol.label),rule).joinToString("\n")
         return JournalHistory.propose(context,label,detail,ChangeScope(categories=setOf(id),categoryContents=old==null),
             false,{ verify(it,expected) }) {
-            if (old == null) execSQL("""INSERT INTO journal_category
+            if (old == null) execSQL("""INSERT INTO journal_category(record_key,name,description,icon,position)
                 SELECT ?,?,?,?,coalesce(max(position),-1)+1 FROM journal_category""",arrayOf(id,title,rule,icon))
-            else execSQL("UPDATE journal_category SET name=?,description=?,icon=? WHERE id=?",arrayOf(title,rule,icon,id))
+            else execSQL("UPDATE journal_category SET name=?,description=?,icon=? WHERE record_key=?",arrayOf(title,rule,icon,id))
         }
     }
 
@@ -68,7 +68,7 @@ internal object JournalCategories {
         return JournalHistory.propose(context,appText(R.string.cat_delete_named,category.name),
             appText(R.string.cat_keep_entries),ChangeScope(categories=setOf(category.id),categoryContents=true),true,
             { verify(it,expected) }) {
-            check(delete("journal_category","id=?",arrayOf(category.id))==1)
+            check(delete("journal_category","record_key=?",arrayOf(category.id))==1)
         }
     }
 
@@ -77,7 +77,7 @@ internal object JournalCategories {
         val names = expected.associate { it.id to it.name }
         return JournalHistory.propose(context,appText(R.string.cat_order),ids.joinToString(" → ",transform=names::getValue),
             ChangeScope(categories=ids.toSet()),false,{ verify(it,expected) }) {
-            for ((index,id) in ids.withIndex()) execSQL("UPDATE journal_category SET position=? WHERE id=?",arrayOf<Any>(index,id))
+            for ((index,id) in ids.withIndex()) execSQL("UPDATE journal_category SET position=? WHERE record_key=?",arrayOf<Any>(index,id))
         }
     }
 
@@ -99,7 +99,7 @@ internal object JournalCategories {
                 require(JournalStore.blocks(db,id=block.id).singleOrNull()==block &&
                     links(db,listOf(block.id))[block.id].orEmpty()==before) { "请重新读取日记及其分类" }
             }) {
-            for (id in add+remove) execSQL("""INSERT INTO block_category VALUES(?,?,?)
+            for (id in add+remove) execSQL("""INSERT INTO block_category(block_id,category_id,origin) VALUES(?,?,?)
                 ON CONFLICT(block_id,category_id) DO UPDATE SET origin=excluded.origin""",
                 arrayOf(block.id,id,if (id in add) "confirmed" else "excluded"))
         }
@@ -107,7 +107,7 @@ internal object JournalCategories {
 }
 
 internal fun SQLiteDatabase.moveCategories(old: String, keep: String, includeAutomatic: Boolean = true) {
-    execSQL("""INSERT INTO block_category SELECT ?,category_id,origin FROM block_category
+    execSQL("""INSERT INTO block_category(block_id,category_id,origin) SELECT ?,category_id,origin FROM block_category
         WHERE block_id=? AND (origin!='agent' OR ?=1)
         ON CONFLICT(block_id,category_id) DO UPDATE SET origin=excluded.origin
         WHERE block_category.origin='agent' AND excluded.origin!='agent'""",

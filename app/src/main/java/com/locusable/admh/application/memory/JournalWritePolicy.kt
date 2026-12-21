@@ -15,14 +15,24 @@ internal class JournalWritePolicy(
     private val uniqueTitle: (JournalBlock) -> Boolean,
 ) {
     private data class Plan(val operation: String, val arguments: JSONObject) {
-        val deletion get() = operation in setOf("delete_page", "delete_category", "remove_page_alias") ||
+        fun targets(): Set<String> = buildSet {
+            arguments.optString("block_id").takeIf(String::isNotEmpty)?.let(::add)
+            for (field in listOf("block_ids","root_ids")) {
+                arguments.optJSONArray(field)?.journalIds()?.let(::addAll)
+            }
+            arguments.optJSONArray("assignments")?.let { rows ->
+                for (i in 0 until rows.length()) add(rows.getJSONObject(i).getString("block_id"))
+            }
+        }
+
+        val deletion get() = operation in setOf("delete_entity", "delete_category", "remove_entity_alias") ||
             operation == "change_vocabulary" && arguments.optString("operation") == "delete"
     }
 
     private val plans = mutableMapOf<String, Plan>()
 
     fun guard(tools: Map<String, ToolDefinition<JSONObject>>) = tools.mapValues { (name, tool) ->
-        if (name !in JournalToolCatalog.writeTools) tool else tool.copy(execute = { args ->
+        if (!JournalToolRegistry.isProposal(name)) tool else tool.copy(execute = { args ->
             val output = tool.execute(args)
             if (output.has("confirmation_id")) {
                 plans[output.getString("confirmation_id")] = Plan(name, JSONObject(args.toString()))
@@ -58,7 +68,7 @@ internal class JournalWritePolicy(
         if (answer.choices.isNotEmpty() || (!answer.newNote && !turn.autoApplyAtSend)) return manual
         val change = when {
             answer.confirmation != null -> {
-                if (plan == null) return manual
+                if (plan == null || plan.targets().any { it !in details || details[it] != read[it] }) return manual
                 JSONObject().put("operation", plan.operation).put("arguments", plan.arguments)
                     .put("title", answer.confirmation.title).put("detail", answer.confirmation.detail)
             }
@@ -66,7 +76,7 @@ internal class JournalWritePolicy(
             edits.isNotEmpty() -> {
                 for (edit in edits) {
                     val row = edit.original
-                    if (read[row.id] != row || (edit.newTitle == null && details[row.id] != row)) return manual
+                    if (read[row.id] != row || details[row.id] != row) return manual
                     if (!uniqueTitle(row) && !mentionsEntity(turn.current, row.id) &&
                         !mentionsEntity(turn.clarification.orEmpty(), row.id)) return manual
                 }

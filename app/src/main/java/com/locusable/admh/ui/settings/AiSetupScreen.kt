@@ -8,6 +8,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -18,6 +22,7 @@ import com.locusable.admh.appText
 import com.locusable.admh.speech.ModelState
 import com.locusable.admh.speech.SpeechModelStore
 import com.locusable.admh.ui.components.AppPrimaryButton
+import com.locusable.admh.ui.components.LocalCompactIme
 import com.locusable.admh.ui.components.AppShapes
 import com.locusable.admh.ui.components.AppSupportingText
 
@@ -27,10 +32,12 @@ internal fun AiSetupGate(storageAvailable: Boolean, content: @Composable () -> U
     val preferences = remember(context, storageAvailable) {
         if (storageAvailable) com.locusable.admh.data.settings.StoragePreferences.get(context, "onboarding") else null
     }
-    var complete by remember { mutableStateOf(preferences?.getBoolean("memory_setup_complete", false) == true) }
+    var complete by remember(preferences) { mutableStateOf(preferences?.getBoolean("memory_setup_complete", false) == true) }
     if (complete) content() else AiSetupScreen(storageAvailable) {
-        checkNotNull(preferences).edit().putBoolean("memory_setup_complete", true).apply()
-        complete = true
+        context.saveSetting {
+            checkNotNull(preferences).edit().putBoolean("memory_setup_complete", true).apply()
+            complete = true
+        }
     }
 }
 
@@ -84,7 +91,7 @@ internal fun SetupPage(step: Int, permissionsReady: Boolean, navigate: (Int) -> 
                                 AppSupportingText(appText(R.string.j_setup_later), Modifier.padding(top = 8.dp))
                             }
                         }
-                        AppPrimaryButton(appText(R.string.finish_setup),
+                        if (!LocalCompactIme.current) AppPrimaryButton(appText(R.string.finish_setup),
                             enabled = !editor.loading && editor.action == null, onClick = onFinish)
                     }
                 }
@@ -96,11 +103,15 @@ internal fun SetupPage(step: Int, permissionsReady: Boolean, navigate: (Int) -> 
 @Composable
 private fun WelcomeContent(narrow: Boolean) {
     val colors = MaterialTheme.colorScheme
-    Text(appText(R.string.app_name), Modifier.padding(vertical = 8.dp).semantics { heading() },
-        style = MaterialTheme.typography.headlineMedium, fontSize = if (narrow) 24.sp else 28.sp)
-    Text(appText(R.string.j_welcome), Modifier.padding(bottom = 6.dp),
-        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-    SettingsLabel(appText(R.string.j_before), Modifier.padding(top = 16.dp, bottom = 6.dp))
+    Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.foundation.Image(painterResource(R.drawable.ic_launcher_foreground), null,
+            Modifier.size(76.dp).scale(2.15f))
+        Text(appText(R.string.app_name), Modifier.padding(top = 12.dp, bottom = 4.dp).semantics { heading() },
+            style = MaterialTheme.typography.headlineMedium, fontSize = if (narrow) 26.sp else 28.sp)
+        Text(appText(R.string.j_welcome), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge,
+            color = colors.onSurfaceVariant)
+    }
+    SettingsLabel(appText(R.string.j_before), Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp))
     Surface(Modifier.fillMaxWidth(), shape = AppShapes.container,
         color = settingsContainerColor(), contentColor = colors.onSurface) {
         Text(appText(R.string.j_privacy), Modifier.padding(horizontal = 16.dp, vertical = 15.dp),

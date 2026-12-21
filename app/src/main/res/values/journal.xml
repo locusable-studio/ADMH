@@ -1,12 +1,13 @@
 <resources>
+    <string name="j_fact_history">View changes</string>
     <string name="j_journal">Journal</string>
     <string name="j_image">Image</string>
     <string name="j_image_link">View image · %1$s (%2$s)</string>
     <string name="j_image_failed">Could not load this image.</string>
-    <string name="j_pages">Pages</string>
+    <string name="j_pages">Entities</string>
     <string name="j_chat">Chat</string>
-    <string name="j_links">Linked pages</string>
-    <string name="j_empty">The assistant creates pages from transcripts and links related entries automatically.</string>
+    <string name="j_links">Linked entities</string>
+    <string name="j_empty">The assistant identifies people, projects, and places in transcripts and links their entries.</string>
     <string name="j_detail">Entry details</string>
     <string name="j_raw">Transcripts</string>
     <string name="j_search">Search</string>
@@ -40,7 +41,9 @@
     <string name="j_view_new_entries">View new entries</string>
     <string name="j_view_new_transcripts">View new transcripts</string>
     <string name="j_new_answer">New answer</string>
+    <string name="j_answer_interrupted">The previous request was interrupted. Retry to continue from the unfinished step.</string>
     <string name="j_answer_stopped">Answer stopped.</string>
+    <string name="j_retry_save">Retry save</string>
     <string name="j_process">Activity</string>
     <string name="j_ai_missing">Test the connection in Models first.</string>
     <string name="j_guide">Try asking “What did we discuss today?”</string>
@@ -89,7 +92,7 @@
     <string name="j_rebuild_failed">Could not rebuild the index. Try again.</string>
     <string name="j_indexed">Indexed %1$d of %2$d items</string>
     <string name="j_completed">Completed</string>
-    <string name="j_process_done">Answer generated</string>
+
     <string name="j_open_entry">View linked entries</string>
     <string name="j_auto_apply">Auto-apply all changes from chat</string>
     <string name="j_auto_apply_confirm">Apply changes from chat automatically?</string>
@@ -116,7 +119,7 @@
     <string name="custom_vocabulary_add">Add term</string>
     <string name="custom_vocabulary_search">Search terms</string>
     <string name="custom_vocabulary_no_results">No matching terms</string>
-    <string name="j_find_pages">Search pages · %1$s</string>
+    <string name="j_find_pages">Search entities · %1$s</string>
     <string name="j_find_journal">Search journal · %1$s</string>
     <string name="j_recent_records">Recent entries</string>
     <string name="j_find_semantic">Find related passages · %1$s</string>
@@ -125,8 +128,8 @@
     <string name="j_working">Thinking…</string>
     <string name="j_hide">Collapse</string>
     <string name="j_expand">Expand</string>
-    <string name="j_search_hint">Search entries, pages, chats and transcripts</string>
-    <string name="j_search_empty">Enter a keyword to search entries, pages, chats, and transcripts.</string>
+    <string name="j_search_hint">Search entries, entities, chats and transcripts</string>
+    <string name="j_search_empty">Enter a keyword to search entries, entities, chats, and transcripts.</string>
     <plurals name="j_transcript_count">
         <item quantity="one">%1$d transcript</item>
         <item quantity="other">%1$d transcripts</item>
@@ -159,11 +162,11 @@
     <string name="j_history">Review changes</string>
     <string name="j_undo">Undo this change</string>
     <string name="j_task_progress">Task %1$d of %2$d</string>
-    <string name="j_task_cancelled">Cancelled task %1$d</string>
+
     <string name="j_skip_task">Skip this task</string>
-    <string name="j_task_skipped">Skipped task %1$d</string>
+
     <string name="j_cancel_remaining">Cancel all remaining</string>
-    <string name="j_remaining_cancelled">Cancelled task %1$d and all remaining tasks</string>
+
     <string name="j_change_preferences">Update organization preferences</string>
     <string name="j_change_terms">Change transcription vocabulary</string>
     <string name="j_change_highlight">Change highlighted words</string>
@@ -177,7 +180,7 @@
     <string name="j_conflict">Content has changed. Check again before retrying.</string>
     <string name="j_clear_text">Clear content</string>
     <string name="j_confirm_action">Confirm changes</string>
-    <string name="j_action_saved">Completed · %1$s</string>
+
     <string name="j_extract_entities">Check entities in the entry and its sources</string>
     <string name="j_link_entities">Link entities · %1$s</string>
     <string name="j_entity_create">Create and link “%1$s”</string>
@@ -208,4 +211,7 @@
         <item quantity="other">Apply changes including %1$d deletions?</item>
     </plurals>
     <string name="j_local_read_failed">Could not read local records. Try again.</string>
+    <string name="j_fact_match">Previous version · %1$s</string>
+    <string name="j_page_match">Linked entity · %1$s</string>
+    <string name="j_fact_hide">Hide changes</string>
 </resources>

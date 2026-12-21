@@ -4,7 +4,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -110,7 +109,16 @@ internal fun String.journalDisplay(pages: List<JournalPage>): JournalDisplay {
 
 internal data class JournalPreview(
     val pages: List<JournalPage>, val title: JournalDisplay, val body: JournalDisplay,
-)
+) {
+    fun excerpt(term: String, fact: String?): String {
+        val description = body.text.takeUnless { it == title.text }.orEmpty()
+        if (term.isBlank() || title.text.contains(term,true) || description.contains(term,true)) return description
+        if (fact != null) return appText(R.string.j_fact_match, previewText(fact.displayJournalText(),term))
+        val name = pages.asSequence().flatMap { sequenceOf(it.name) + it.aliases.asSequence() }
+            .firstOrNull { it.contains(term,true) } ?: return description
+        return appText(R.string.j_page_match, name)
+    }
+}
 
 internal fun JournalBlock.preview(pagesById: Map<String, JournalPage>, showBody: Boolean = true): JournalPreview {
     val linked = pages.mapNotNull(pagesById::get)
@@ -257,7 +265,7 @@ private fun EntryMetadata(
 ) {
     val root = entry.depth == 0
     val colors = MaterialTheme.colorScheme
-    val style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp)
+    val style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp, fontFeatureSettings = "tnum")
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(if (root) 9.dp else 8.dp),
         itemVerticalAlignment = Alignment.CenterVertically) {
         val textAlignment = if (categories.isEmpty()) Modifier.alignByBaseline() else Modifier
@@ -290,9 +298,14 @@ internal fun JournalRow(
     val inset = if (block.kind == "todo") 48.dp else 0.dp
     val linkLabel = linkCounts?.label().orEmpty()
     val openCategory: (JournalCategory) -> Unit = { go("block/${block.id}?category=${it.id}") }
-    val spacing = if (root) Modifier.padding(top = if (belowCalendar) 8.dp else 26.dp)
-        else Modifier.topicBranch(entry, folded).animateContentSize(tween(180))
-    Column(Modifier.fillMaxWidth().then(spacing).clickable { go("block/" + block.id) }) {
+    val spacing = when {
+        !root -> Modifier.topicBranch(entry, folded).animateContentSize(tween(180))
+        belowCalendar -> Modifier.padding(top = 8.dp)
+        else -> Modifier.padding(top = 12.dp).drawBehind {
+            drawLine(palette.outlineVariant.copy(alpha = .52f), Offset.Zero, Offset(size.width, 0f), 1f)
+        }.padding(top = 12.dp)
+    }
+    Column(Modifier.fillMaxWidth().then(spacing).rowClick { go("block/" + block.id) }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = if (root) Alignment.CenterVertically else Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 if (root) EntryMetadata(entry, categories, linkLabel, openCategory, Modifier.fillMaxWidth())
@@ -306,7 +319,7 @@ internal fun JournalRow(
         if (showBody) {
             val body = linkedText(preview.body, go)
             var remaining by remember(preview) { mutableStateOf(links.outsidePreview(title, body, body.length)) }
-            if (block.body.isNotBlank()) {
+            if (body.isNotBlank() && body.text != title.text) {
                 val modifier = Modifier.fillMaxWidth().padding(start = inset, bottom = if (root) 0.dp else 7.dp)
                 val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 23.sp,
                     color = palette.onSurfaceVariant)

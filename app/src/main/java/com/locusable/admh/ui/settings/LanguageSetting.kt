@@ -16,6 +16,7 @@ import com.locusable.admh.ui.components.AppDialog
 
 @Composable
 internal fun LanguageSetting() {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val selected = AppLanguage.selection().substringBefore(',').substringBefore('-')
     val choices = listOf("" to appText(R.string.system_language), "en" to "English", "zh" to "简体中文")
     val title = appText(R.string.language)
@@ -23,7 +24,7 @@ internal fun LanguageSetting() {
     var choosing by rememberSaveable { mutableStateOf(false) }
     SettingsRow(title, choices[index].second) { choosing = true }
     if (choosing) SettingsChoiceDialog(title, choices.map { it.second }, index, { choosing = false }) {
-        AppLanguage.select(choices[it].first)
+        context.saveSetting { AppLanguage.select(choices[it].first) }
     }
 }
 

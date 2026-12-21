@@ -36,6 +36,7 @@ internal object AppLanguage {
             com.locusable.admh.data.settings.StoragePreferences.get(application, "language").edit().putString("tags", tags).apply()
         }
         AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tags))
+        (application as? AdmhApplication)?.refreshLocalizedWidgets()
     }
 
     fun locale(): Locale {

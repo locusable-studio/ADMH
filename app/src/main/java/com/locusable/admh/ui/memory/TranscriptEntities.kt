@@ -9,6 +9,7 @@ import com.locusable.admh.data.memory.JournalPage
 import com.locusable.admh.data.memory.entityBoundary
 import com.locusable.admh.data.memory.entityName
 import com.locusable.admh.data.memory.entityText
+import com.locusable.admh.data.memory.entityOffsets
 
 internal data class TranscriptDisplay(
     val text: String,
@@ -51,11 +52,7 @@ internal class TranscriptEntities(pages: List<JournalPage>) {
         if (byInitial.isEmpty()) return TranscriptDisplay(original)
         val text = entityText(original)
         // ASR can insert spaces inside Chinese names. Link the original character range.
-        var offset = 0
-        val positions = if (text.length == original.length) null else IntArray(text.length) { index ->
-            while (original[offset] != text[index]) offset++
-            offset++
-        }
+        val positions = entityOffsets(original,text)
         val links = buildList {
             var at = 0
             while (at < text.length) {

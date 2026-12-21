@@ -14,8 +14,7 @@ internal class TaskCheckpoint(private val context: Context) {
     suspend fun <T : Any> run(config: AiConfig, input: JSONArray, tool: StructuredResultTool<T>, binding: String = "",
         execute: suspend (StructuredResultTool<T>) -> T): T {
         val material = JSONArray().put(config.baseUrl).put(config.model).put(tool.id)
-            .put(com.locusable.admh.AppLanguage.generationInstructions()).put(tool.instructions)
-            .put(com.locusable.admh.application.memory.JournalSkills.instructions(tool.id))
+            .put(tool.prompt())
             .put(tool.description).put(tool.schema).put(input).put(binding).toString()
         val key = MessageDigest.getInstance("SHA-256").digest(material.toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -41,7 +40,8 @@ internal class TaskCheckpoint(private val context: Context) {
         val result = execute(wrapped)
         SessionStore.locked(context) { db ->
             db.execSQL("DELETE FROM journal_checkpoint WHERE created_at<?", arrayOf(now - 86400000L))
-            db.execSQL("INSERT OR REPLACE INTO journal_checkpoint VALUES(?,?,?)",arrayOf<Any>(key,now,checkNotNull(validated)))
+            db.execSQL("""INSERT INTO journal_checkpoint(fingerprint,created_at,result) VALUES(?,?,?)
+                ON CONFLICT(fingerprint) DO UPDATE SET created_at=excluded.created_at,result=excluded.result""",arrayOf<Any>(key,now,checkNotNull(validated)))
         }
         return result
     }

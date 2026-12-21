@@ -7,9 +7,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun compactSheetInput(): Boolean {
+    val density = LocalDensity.current
+    val available = LocalWindowInfo.current.containerSize.height - WindowInsets.ime.getBottom(density)
+    return WindowInsets.isImeVisible && available < with(density) { 240.dp.roundToPx() }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -32,16 +42,18 @@ internal fun AppDialog(
         onDismissRequest = { if (canDismiss) onDismissRequest() },
         sheetState = state,
         sheetGesturesEnabled = dismissible,
+        dragHandle = { if (!compactSheetInput()) BottomSheetDefaults.DragHandle() },
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Column(modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp),
+        val compact = compactSheetInput()
+        Column(modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = if (compact) 0.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+            if (!compact) Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
             Box(Modifier.weight(1f, fill = false)) {
                 ProvideTextStyle(MaterialTheme.typography.bodyMedium, content = text)
             }
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            if (!compact) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 itemVerticalAlignment = Alignment.CenterVertically) {
                 dismissButton?.invoke()
                 confirmButton()

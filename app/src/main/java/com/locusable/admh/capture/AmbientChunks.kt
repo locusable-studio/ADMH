@@ -475,7 +475,13 @@ class AmbientTranscriptionWorker(context: Context, params: WorkerParameters) : C
                     },
                 )
             }
-            if (done) Result.success() else retryTranscription()
+            if (done) {
+                val waiting = com.locusable.admh.data.session.SessionStore.read(applicationContext) {
+                    com.locusable.admh.data.memory.JournalWork.waitingForAudio(it)
+                }
+                if (waiting) com.locusable.admh.application.memory.MemoryProcessingWorker.recover(applicationContext)
+                Result.success()
+            } else retryTranscription()
         } catch (error: CancellationException) { throw error }
         catch (_: Exception) { retryTranscription() }
         catch (e: LinkageError) { android.util.Log.w("AmbientTranscription", "chunk=$id retry", e); retryTranscription() }

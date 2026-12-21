@@ -583,7 +583,6 @@ class JournalScreenTest {
     @Test fun chatPreviewsTitleAndBodyEditsSeparately() {
         val id = runBlocking {
             JournalStore.message(context,true,"把周会标题里的「飞书文档」改成「飞书表格」，正文的「小林」改成「小琳」。")
-            JournalStore.message(context,false,"找到这条周会记录，两处修改如下。")
             JournalStore.saveBlock(context,null,1000,EntryDraft("周会 · 飞书文档排期","小林周三确认排期。"),null)
         }
         fun current() = JournalStore.blocks(RecordingDatabase.get(context).readableDatabase,id=id).single()
@@ -591,10 +590,11 @@ class JournalScreenTest {
         val edits = listOf(JournalChange.replace(original,listOf(
             JournalReplacement("title","飞书文档","飞书表格"),
             JournalReplacement("body","小林","小琳"))))
+        val answer = JournalAgent.Answer("找到这条周会记录，两处修改如下。",emptyList(),"",null,emptyList(),edits)
+        runBlocking { model.handleAnswer(context,answer) }
         start()
         tap(R.string.j_chat)
-        waitFor("找到这条周会记录，两处修改如下。")
-        ui.runOnIdle { model.edits = edits }
+        waitFor(answer.text)
         waitFor(appText(R.string.j_replace_title)).assertIsDisplayed()
         waitFor("飞书文档 → 飞书表格").assertIsDisplayed()
         waitFor(appText(R.string.j_replace_body)).assertIsDisplayed()
@@ -603,12 +603,14 @@ class JournalScreenTest {
         tap(R.string.cancel)
         ui.waitForIdle()
         Assert.assertEquals(original,current())
-        ui.runOnIdle {
-            model.edits = edits
-            model.save(context)
-        }
+        runBlocking { model.handleAnswer(context,answer) }
+        val before = JournalStore.messages(RecordingDatabase.get(context).readableDatabase)
+        ui.runOnIdle { model.save(context) }
         ui.waitUntil(5000) { !model.busy }
         Assert.assertNull(model.error)
+        val after = JournalStore.messages(RecordingDatabase.get(context).readableDatabase)
+        Assert.assertEquals(before.map { it.id to it.text },after.map { it.id to it.text })
+        Assert.assertTrue(after.first().steps.any { it.contains("飞书文档 → 飞书表格") })
         Assert.assertEquals("周会 · 飞书表格排期",current().title)
         Assert.assertEquals("小琳周三确认排期。",current().body)
     }
@@ -699,7 +701,7 @@ class JournalScreenTest {
                 todo(rawTime, poster, print, sources = setOf("poster"))
                 todo(at(9, 0, 2), "向客服要新套餐报价", body = "对比两档套餐的月费。")
                 val done = todo(at(8, 0, 2), "预约会议室")
-                execSQL("UPDATE block SET done=1 WHERE id=?", arrayOf(done))
+                execSQL("UPDATE block SET done=1 WHERE record_key=?", arrayOf(done))
             }
         }
         start()
@@ -829,7 +831,7 @@ class JournalScreenTest {
             val self=com.locusable.admh.speaker.SpeakerStore.SELF_ID
             val version=com.locusable.admh.speaker.SpeakerModelStore.VERSION
             RecordingDatabase.get(context).writableDatabase.execSQL(
-                "INSERT INTO speaker_profile VALUES(?, '我', '', ?, 1, 0)",arrayOf(self,version))
+                "INSERT INTO speaker_profile(record_key,name,embedding,model_version,is_self,created_at) VALUES(?, '我', '', ?, 1, 0)",arrayOf(self,version))
             val rows=listOf(
                 at(9,30) to "我们把日记放在首页吧，ADMH 里点林澈的名字，就能看到以前聊过的事。",
                 at(9,31) to "对，类似 Logseq 的双链。周五十点前把原型发我吧。",
@@ -1560,9 +1562,8 @@ class JournalScreenTest {
         waitFor("本周安排").assertIsDisplayed()
         checkAnswerWidth()
         ui.onNodeWithText("查询日记").assertIsDisplayed()
-        ui.onNodeWithText(appText(R.string.j_process_done)).assertDoesNotExist()
         ui.runOnIdle { running.value = false }
-        waitFor(appText(R.string.j_process_done)).assertIsDisplayed()
+        waitFor("本周安排").assertIsDisplayed()
         ui.onNodeWithText("查询日记").assertIsDisplayed()
         checkAnswerWidth()
     }

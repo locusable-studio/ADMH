@@ -54,8 +54,15 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent); setIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN || intent.identifier != null) return
         showSpeech = false
         generation++
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("navigationGeneration", generation)
+        outState.putBoolean("speechDialog", showSpeech)
+        super.onSaveInstanceState(outState)
     }
 
     private fun startCapture() {
@@ -80,6 +87,8 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        generation = savedInstanceState?.getInt("navigationGeneration") ?: 0
+        showSpeech = savedInstanceState?.getBoolean("speechDialog") == true
         awaitingStorage = !com.locusable.admh.data.AppStorage.available()
         if (!awaitingStorage) (application as AdmhApplication).initializeStorage()
         enableEdgeToEdge()

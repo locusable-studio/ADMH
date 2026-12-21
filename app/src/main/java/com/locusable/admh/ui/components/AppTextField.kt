@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,6 +29,7 @@ internal fun AppTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     isError: Boolean = false,
+    shape: Shape = AppShapes.control,
 ) {
     val interactions = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused = interactions.collectIsFocusedAsState().value
@@ -35,10 +37,11 @@ internal fun AppTextField(
         !enabled -> MaterialTheme.colorScheme.outlineVariant
         isError -> MaterialTheme.colorScheme.error
         focused -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.outline
+        else -> MaterialTheme.colorScheme.outlineVariant
     }
     TextField(
-        value = value, onValueChange = onValueChange, modifier = modifier.border(1.dp, borderColor, AppShapes.control),
+        value = value, onValueChange = onValueChange,
+        modifier = modifier.border(if (focused) 1.5.dp else 1.dp, borderColor, shape),
         interactionSource = interactions,
         enabled = enabled, singleLine = singleLine, isError = isError,
         placeholder = placeholder, trailingIcon = trailingIcon, suffix = suffix,
@@ -46,7 +49,7 @@ internal fun AppTextField(
         minLines = minLines, maxLines = maxLines,
         visualTransformation = visualTransformation,
         keyboardOptions = keyboardOptions, keyboardActions = keyboardActions,
-        shape = AppShapes.control,
+        shape = shape,
         colors = TextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surface,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,

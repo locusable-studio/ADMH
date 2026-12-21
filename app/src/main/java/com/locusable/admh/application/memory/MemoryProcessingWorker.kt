@@ -19,8 +19,21 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters) : Corou
         scheduleSummary(context)
         try {
             runMemoryAgentWork(context,"Journal", { enqueue(context,ExistingWorkPolicy.APPEND_OR_REPLACE) }) { config, check ->
-                val cutoff = AmbientChunk.transcriptionCutoff(context,System.currentTimeMillis())
-                drainMemoryBatches { JournalAgent.organize(context,cutoff,config,check) }
+                val startedAt = System.currentTimeMillis()
+                val cutoff = AmbientChunk.transcriptionCutoff(context,startedAt)
+                val finished = drainMemoryBatches { JournalAgent.organize(context,cutoff,config,check) }
+                if (finished) {
+                    val delay = SessionStore.read(context) {
+                        JournalWork.headWakeDelay(it,startedAt,cutoff,System.currentTimeMillis())
+                    }
+                    if (delay != null) {
+                        if (cutoff < startedAt) SessionStore.locked(context) { JournalWork.waitForAudio(it,cutoff) }
+                        JournalRetryWorker.schedule(context,delay)
+                        if (cutoff < startedAt && AmbientChunk.transcriptionCutoff(context,startedAt) > cutoff)
+                            recover(context)
+                    }
+                }
+                finished
             }
         } finally {
             BlockLinkWorker.enqueue(context)
@@ -31,7 +44,14 @@ class MemoryProcessingWorker(context: Context, params: WorkerParameters) : Corou
     companion object {
         private val lock = Mutex()
         suspend fun recover(context: Context, reconnected: Boolean = false) {
-            enqueue(context,if (reconnected) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP)
+            // KEEP loses a wake-up if an older worker is still finishing with a stale cutoff.
+            val policy = when {
+                reconnected -> ExistingWorkPolicy.REPLACE
+                context.getSystemService(android.net.ConnectivityManager::class.java).activeNetwork == null ->
+                    ExistingWorkPolicy.KEEP
+                else -> ExistingWorkPolicy.APPEND_OR_REPLACE
+            }
+            enqueue(context,policy)
         }
         private fun enqueue(context: Context, policy: ExistingWorkPolicy) {
             WorkQueue.enqueue<MemoryProcessingWorker>(context,"journal-processing",policy,network=true)

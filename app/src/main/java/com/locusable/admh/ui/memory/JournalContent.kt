@@ -131,7 +131,7 @@ internal fun TranscriptRow(
                     fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
                 val hint = SpanStyle(color = LocalContentColor.current.copy(alpha = .72f),
                     fontSize = MaterialTheme.typography.bodySmall.fontSize, fontWeight = FontWeight.Normal)
-                val styled = searchHighlight(display.text)
+                val styled = searchHighlight(display.text, transcript = true)
                 val annotated = remember(display, styled, name, hint, go) { display.linked(styled, name, hint, go) }
                 EntityText(annotated,
                     style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Paragraph))
