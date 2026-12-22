@@ -24,7 +24,6 @@
     <string name="j_task_reopen">Reopen “%1$s”</string>
     <string name="j_task_reopened">Task reopened</string>
     <string name="j_task_undo">Undo</string>
-    <string name="j_task_day">View in journal</string>
     <string name="j_open">Expand or collapse</string>
     <string name="j_noentries">No organized entries for this day</string>
     <string name="j_no_raw">No transcripts for this day</string>

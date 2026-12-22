@@ -51,7 +51,7 @@ These screenshots use fictional conversations. Follow the meeting back to the tr
 
 The **Categories** button in **Journal** shows the open task count. **Tasks** stays first. When the tabs no longer fit, a menu lets you switch categories while keeping **Tasks** visible.
 
-**Track a commitment.** ADMH can create a task when you make a direct commitment in speech that matches your voiceprint, such as “I’ll send everyone the new start time.” Search open and completed tasks by title, description or parent event. Check off a task, undo a status change, reopen it or choose **View in journal** to return to its original day.
+**Track a commitment.** ADMH can create a task when you make a direct commitment in speech that matches your voiceprint, such as “I’ll send everyone the new start time.” Search open and completed tasks by title, description or parent event. Check off a task, undo a status change or reopen a completed task.
 
 **Find the latest update.** The built-in **Item locations** category shows the latest location for each item. Tap the box icon beside *Spare HDMI adapter* to see its timeline, newest first. You can open the transcript for a specific move.
 

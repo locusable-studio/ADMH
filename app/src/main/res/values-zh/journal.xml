@@ -24,7 +24,6 @@
     <string name="j_task_reopen">重新打开「%1$s」</string>
     <string name="j_task_reopened">已移回未完成</string>
     <string name="j_task_undo">撤销</string>
-    <string name="j_task_day">回到当天日记</string>
     <string name="j_open">展开或收起</string>
     <string name="j_noentries">这一天还没有记录。</string>
     <string name="j_no_raw">这一天还没有原文。</string>
