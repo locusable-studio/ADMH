@@ -796,7 +796,7 @@ class JournalScreenTest {
         ui.onNode(hasSetTextAction()).assertIsEnabled()
     }
 
-    @Test fun allTasksShowContextUndoAndNavigateToOnlyTheirOwnEvidenceAndDay() {
+    @Test fun taskDetailsShowOnlyTheirOwnEvidenceAndReturnToFilteredTasks() {
         val today = java.time.LocalDate.now()
         val zone = java.time.ZoneId.systemDefault()
         fun at(h: Int, m: Int, ago: Long = 0) =
@@ -871,33 +871,33 @@ class JournalScreenTest {
         ui.onNodeWithText(title).assertDoesNotExist()
         waitFor("带投影仪和转接头")
         waitFor(poster).assertTextContains("放映会海报定稿").performClick()
-        waitFor(appText(R.string.j_task_day))
-        ui.onNodeWithText(appText(R.string.j_todo)).assertIsDisplayed()
+        waitFor(appText(R.string.j_todo)).assertIsDisplayed()
         ui.onNodeWithText(appText(R.string.j_detail)).assertDoesNotExist()
         snap("tasks-detail")
         tap(R.string.j_raw)
         waitFor(original).assertIsDisplayed()
         ui.onNodeWithText("选了蓝色的海报。").assertDoesNotExist()
         back()
-        waitFor(appText(R.string.j_task_day))
+        waitFor(appText(R.string.j_raw)).assertIsDisplayed()
         back()
-        waitFor(appText(R.string.j_task_open) + "  2")
+        waitFor(appText(R.string.j_task_open) + "  2").assertIsSelected()
+        search.assertTextContains("放映会")
         waitFor(poster).performClick()
-        tap(R.string.j_task_day)
-        waitFor(formatSelectedDay(today.minusDays(1), today)).assertIsDisplayed()
-        waitFor(poster).assertIsDisplayed()
-        ui.onNode(all).assertIsDisplayed()
+        waitFor(appText(R.string.j_raw)).assertIsDisplayed()
         ui.onNodeWithContentDescription(appText(R.string.j_task_mark,poster)).performClick()
-        ui.waitUntil(6000) {
-            ui.onAllNodes(hasContentDescription(appText(R.string.cat_title)) and hasText("5")).fetchSemanticsNodes().isNotEmpty()
-        }
-        icon(R.string.cat_title)
+        waitFor(appText(R.string.j_task_undo))
+        back()
+        waitFor(appText(R.string.j_task_open) + "  1")
+        icon(R.string.j_task_close_search)
         waitFor(appText(R.string.j_task_open) + "  5")
         ui.onNodeWithText(poster).assertDoesNotExist()
         waitFor("复现锁屏后录音中断的问题").assertTextContains("录音稳定性测试")
+        back()
+        categoryButton().assertTextContains("5")
+        waitFor(formatSelectedDay(today, today)).assertIsDisplayed()
     }
 
-    @Test fun allTasksPaginateAndLocateAChildOfACollapsedEvent() {
+    @Test fun taskDetailsPreservePaginationAndCollapsedJournalEventsOnBack() {
         val time = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         val last = "最早的待办"
         runBlocking {
@@ -923,14 +923,16 @@ class JournalScreenTest {
         waitFor("任务 5")
         list.performScrollToNode(hasText(last))
         waitFor(last).performClick()
-        tap(R.string.j_task_day)
-        categoryButton()
+        waitFor("项目讨论").assertIsDisplayed()
+        back()
+        waitFor(appText(R.string.j_task_open) + "  86")
         waitFor(last).assertIsDisplayed()
-        icon(R.string.cat_title)
-        waitFor("任务 84").performClick()
-        tap(R.string.j_task_day)
-        categoryButton()
+        back()
+        categoryButton().assertIsDisplayed()
         waitFor("任务 84").assertIsDisplayed()
+        list.performScrollToIndex(85)
+        waitFor("项目讨论").assertIsDisplayed()
+        ui.onNodeWithText(last).assertDoesNotExist()
     }
 
     private fun categoryButton(): SemanticsNodeInteraction {

@@ -75,7 +75,6 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
         if (openSettings) add("settings")
     }) }
     var date by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
-    var locateTask by rememberSaveable { mutableStateOf<String?>(null) }
     var today by remember { mutableStateOf(LocalDate.now()) }
     var zone by remember { mutableStateOf(ZoneId.systemDefault()) }
     LaunchedEffect(Unit) {
@@ -111,14 +110,6 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
             back()
         } else if (next.startsWith("date/")) {
             date = next.substringAfter('/')
-        } else if (next.startsWith("locate/")) {
-            val (_, at, id) = next.split('/', limit = 3)
-            date = Instant.ofEpochMilli(at.toLong()).atZone(zone).toLocalDate().toString()
-            stack.forEachIndexed { i, item -> holder.removeState("level:${i + 1}:$item") }
-            tabSnapshots.keys.removeAll { it.startsWith("level:") }
-            stack = arrayListOf()
-            root = 0
-            locateTask = id
         } else stack = ArrayList(stack + next)
     }
     BackHandler(stack.isNotEmpty() || root != 0, onBack=back)
@@ -145,9 +136,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                     else {
                         val displayedDay = if (route.startsWith("summary/"))
                             MemoryDay(LocalDate.parse(route.substringAfter('/')), zone) else day
-                        JournalScreen(route,stateKey,displayedDay,today,padding,capture,go,listReselected,tabSnapshots,locateTask) {
-                            locateTask = null
-                        }
+                        JournalScreen(route,stateKey,displayedDay,today,padding,capture,go,listReselected,tabSnapshots)
                     }
                 }
                 SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
@@ -244,8 +233,7 @@ private data class Snapshot(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun JournalScreen(route: String, stateKey: String, day: MemoryDay, today: LocalDate, padding: PaddingValues, capture: (Boolean) -> Unit,
-    go: (String) -> Unit, listReselected: Flow<Unit>, tabSnapshots: MutableMap<String, TabSnapshot>,
-    locateTask: String?, onLocated: () -> Unit) {
+    go: (String) -> Unit, listReselected: Flow<Unit>, tabSnapshots: MutableMap<String, TabSnapshot>) {
     val context = LocalContext.current
     val type = route.substringBefore('/')
     val target = route.substringAfter('/',"")
@@ -504,20 +492,6 @@ private fun JournalScreen(route: String, stateKey: String, day: MemoryDay, today
         fun toggle(id: String) {
             collapsed = ArrayList(if (id in collapsed) collapsed - id else collapsed + id)
         }
-        if (type == "journal" && locateTask != null) LaunchedEffect(locateTask, visible) {
-            val index = visible.indexOfFirst { it.block.id == locateTask }
-            if (index >= 0) {
-                state.requestScrollToItem(index + if (data.summary == null) 0 else 1)
-            } else if (blocks.any { it.id == locateTask }) {
-                val parents = blocks.associate { it.id to it.parent }
-                val path = generateSequence(parents[locateTask]) { parents[it] }.take(parents.size).toSet()
-                if (collapsed.any { it in path }) {
-                    collapsed = ArrayList(collapsed - path)
-                    return@LaunchedEffect
-                }
-            }
-            onLocated()
-        }
         if (!loading && error == null && requested == query) {
             val edges = remember(data, limit, chatLimit, rawLimit) {
                 buildMap<String, String> {
@@ -641,11 +615,6 @@ private fun JournalScreen(route: String, stateKey: String, day: MemoryDay, today
                     item(key = "entry/$id") {
                         JournalDetail(current, data.parentTitle, linkedPages, inTimeline, go)
                         FactHistory(current)
-                        if (current.kind == "todo") TextButton(onClick = { go("locate/${current.at}/$id") }) {
-                            Icon(painterResource(R.drawable.ic_calendar_days), null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(appText(R.string.j_task_day))
-                        }
                     }
                     if (data.history.isNotEmpty()) {
                         item(key = "timeline/$id") { Caption(appText(R.string.cat_timeline)) }

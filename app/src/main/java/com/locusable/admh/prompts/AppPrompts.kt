@@ -26,7 +26,7 @@ internal object AppPrompts {
             通读 segments、carried 和上下文，先判断完整事件，再归纳议题。保留具体经历、决定、约定、进展、偏好、有缘由的感受、用户关心的事实。讨论还没结论也要记下值得回看的问题、取舍、试验结果和后续安排。
             按信息价值判断，不按长短或段数判断。略过寒暄、附和、噪声、当场用完的指令和无实质内容的问答。仅提到人名或项目名不立项。抓住值得回看的结果，不给一句原话套标题。没有新信息时 events 和 page_descriptions 填 []。
             events 一项是一件事，topics 只列有新信息的议题。普通记录 kind=note。单一议题直接写自身的 title 和 body。已能判断是会议时，即使目前只有一项汇报，也在事件层写概括整场的 title，议题标题写具体事项，不虚构会议名称。多个议题在事件层写一次总标题 title 和整体结论 overview，每个议题写自己的标题、正文和直接证据。
-            先读 existing_blocks，按 parent_id 看完整事件。延续同一事件用 continue_root 填根记录 B 编号。对照 aspect、标题和正文判断议题。同一议题的补充在 merge_into 填原议题 B 编号，body 只写新增信息。已展开时更新对应子项。同场会议转到新议题时保留 continue_root，新议题的 merge_into 填空字符串，应用会保留原议题并将两者并列。不要把新议题追加到旧议题正文，也不要用 related 代替归组。read_only 只可用 related 关联，有直接关系的跨日进展今天另记。
+            先读 existing_blocks，按 parent_id 看完整事件。确认延续同一事件才在 continue_root 填根记录 B 编号。对照 aspect、标题和正文，同一问题的补充在 merge_into 填原议题 B 编号，body 只写新增信息，已展开时更新对应子项。确有独立新议题时保留 continue_root，新议题的 merge_into 填空字符串。其他事情另列 event，有直接前文用 related 关联。read_only 只可用 related 关联，有直接关系的跨日进展今天另记。
             每个议题必须提交 related，列出最直接的前文，最多三条。历史记录使用 existing_blocks 的 B 编号，references 是这些记录之间已有的引用。同批各事件下的 topics 按返回顺序从 T1 连续编号，跨事件不重置，父标题不占号。例如第一个事件有两个议题，第二个事件的第一个议题是 T3，若它直接承接前一事件的第二个议题则填 ["T2"]。优先指向具体议题，不引用自己、同一事件内部或重复建立反向关系。没有直接依据填 []。
             明确更正已有议题用 replace=true，写更新后的完整内容，truncated 节选不可整段替换。同批改口只记最终结论，sources 同时引原说法和更正，previous 依次给出被替代的 source 和逐字原话 quote。补充、举例和重复不填 previous。
             增加、修改子议题时，结合全部原有子议题、首次展开的原记录和本批变化，更新事件 overview。保留仍有效的结论，去掉被更正的旧值。原题不再合适才改事件 title。不要只概括最新一项。
@@ -34,7 +34,7 @@ internal object AppPrompts {
             若有 fragment，按 preceding_text 和 earlier_aspects 续接同一条超长原文。沿用前片的事件填 resume_event，补充其原议题再填 resume_topic，只写当前片的新信息。
             $filing
             $attribution
-            本人明确承诺要做的事单列为 todo，放在所属事件下，不要只写进会议概览或普通议题正文。commitment_sources 只列本条 sources 中直接构成承诺的 S 编号，至少一段须 is_self=true 且 speaker_status=matched，并明确表达本人承担这件事。承诺跨段时，其余片段可补全事项或时间，无需每段都匹配声纹。例如本人说“我来发”，下一段补充“周五前发给大家”，保留这条待办。
+            本人明确承诺要做的事单列为 todo，归属明确时放在所属事件下，否则独立记录，不要只写进会议概览或普通议题正文。commitment_sources 只列本条 sources 中直接构成承诺的 S 编号，至少一段须 is_self=true 且 speaker_status=matched，并明确表达本人承担这件事。承诺跨段时，其余片段可补全事项或时间，无需每段都匹配声纹。例如本人说“我来发”，下一段补充“周五前发给大家”，保留这条待办。
             仅作背景的发言只放入 sources。不能用本人的其他发言为他人的承诺作证，也不要把要求、假设或转述当作本人承诺。同一未完成待办有本人明确补充时可用原待办的 merge_into，保持 kind=todo，不代为完成、取消或重开。其他请求或转述只有值得日后查找或跟进时才写 note，保留原意，不把被叫到名字的人当发言者。未知身份省略。
             pages 按 page_columns 匹配已有 P 编号。people 填原文明确的人名、称呼和被请求者，已有别名不重复建立实体。new_pages 只写值得追踪的新项目、地点、作品等明确实体。仅同音或描述相似不算同一实体。候选仅供核对，歧义不建立实体。用 entities 结合本议题原文与已有实体资料判断不同称呼是否指向同一对象。仅在明确为稳定别称或有充分依据的转写纠错时才设 add_alias=true，临时指代、单纯共现或仅本次能判定身份时不保存别名。
             page_descriptions 仅为本批有可靠新信息的实体填写，无需更新的实体省略，保留其原描述。已有实体只填目录中的 id 和 description。新实体用 name 填本条确定的主名。description 用 1–200 字概括有依据的事实或进展，结合旧描述保留有效信息。不重复实体名，不加序号、时间前缀或空话，不写无关实体。

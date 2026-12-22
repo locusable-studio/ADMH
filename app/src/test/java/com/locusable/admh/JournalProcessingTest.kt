@@ -396,6 +396,34 @@ class JournalProcessingTest {
         assertEquals(0L,count("journal_pending"))
     }
 
+    @Test fun aRecentMeetingCanReceiveAnUpdateWithoutAbsorbingTheNextDiscussion() = runBlocking {
+        val first = MemorySegment("first","session",at,at+1000,"展会场地冲突，需要改期")
+        MemoryStore.save(context,first)
+        JournalStore.commit(context,listOf(first),listOf(EntryDraft("展会改期",first.text,sources=setOf(first.id))))
+        val prior = JournalStore.blocks(db).single()
+        MemoryStore.saveSegments(context,listOf(
+            MemorySegment("date","session",at+2000,at+3000,"那就改到周五，今天的会到这里"),
+            MemorySegment("staff","session",at+4000,at+5000,"单独聊一下展会招人，周末面试两名志愿者"),
+        ))
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,request ->
+            val rules = request.getString("instructions")
+            assertTrue(rules.contains("归属不清时分开记录"))
+            assertTrue(rules.contains("同一问题的背景、问答、方案、决定和下一步合写"))
+            val batch = payload(request)
+            val id = batch.getJSONArray("recent_root_ids").getString(0)
+            val rows = batch.getJSONArray("segments")
+            val update = topic(rows.getJSONObject(0),prior.title).put("merge_into",id)
+            val staffing = topic(rows.getJSONObject(1),"展会志愿者面试")
+            response("organize_journal",result(event(update).put("continue_root",id),event(staffing)))
+        })
+        val blocks = JournalStore.blocks(db,ascending=true)
+        assertEquals(listOf(prior.title,"展会志愿者面试"),blocks.map { it.title })
+        assertTrue(blocks.all { it.parent == null })
+        assertEquals(listOf("first","date"),JournalStore.sourceIds(db,prior.id))
+        assertEquals(listOf("staff"),JournalStore.sourceIds(db,blocks.last().id))
+        assertEquals(1,calls)
+    }
+
     @Test fun adjacentHistoryExcludesUnrelatedSessionsQuietGapsAndManualEdits() = runBlocking {
         val previous = listOf(
             MemorySegment("old","one",at,at+1000,"上午讨论订票"),
