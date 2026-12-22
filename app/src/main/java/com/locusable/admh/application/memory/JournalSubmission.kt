@@ -28,7 +28,7 @@ internal object JournalSubmission {
             "category_ids" to journalStrings().put("description","符合分类描述的 C 编号"),
             "same_occurrence" to JSONObject().put("type","boolean"),
             "commitment_sources" to journalStrings().put("minItems",1)
-                .put("description","仅待办填写。本人明确承诺的直接原文 S 编号，可跨多段，须属于本议题 sources。"),
+                .put("description","仅待办填写。直接构成承诺的 S 编号，均须属于本议题 sources，至少一段匹配本人声纹并明确表达承诺。"),
             "pages" to journalStrings(), "new_pages" to journalStrings(),
             "people" to personNamesSchema(), "entities" to entityDecisionsSchema(),
             "related" to journalStrings().put("maxItems",MAX_AUTO_LINKS)
@@ -132,9 +132,9 @@ internal object JournalSubmission {
                 require(draft.title.length in 1..300 && draft.body.length <= 4000 && draft.kind in journalKinds)
                 require(allowed.keys.containsAll(draft.pages))
                 val commitments = b.optJSONArray("commitment_sources")?.journalIds().orEmpty()
-                val unsupportedTask = draft.kind == "todo" && (commitments.isEmpty() || commitments.any { id ->
-                    val source = sources[id]
-                    id !in ids || source == null || !source.speakerIsSelf || source.speaker.status != "matched"
+                val unsupportedTask = draft.kind == "todo" && (!ids.containsAll(commitments) || commitments.none { id ->
+                    val source = sources.getValue(id)
+                    source.speakerIsSelf && source.speaker.status == "matched"
                 })
                 require(!unsupportedTask || draft.mergeInto == null) { "更新待办需有本人明确承诺的依据" }
                 parsed.add(if (unsupportedTask) draft.copy(kind = "note") else draft)

@@ -40,13 +40,14 @@ class JournalToolsTest {
         assertFalse(edit.copy(autoApplyAllowed = false).shouldAutoApply(true, true))
     }
 
-    @Test fun aCommitmentMaySpanMultipleMatchedUtterancesButCannotBorrowOtherEvidence() {
+    @Test fun aCommitmentNeedsOneMatchedSelfUtteranceInItsOwnEvidence() {
         val self = MemorySegment("a","room",1,2,"这部分我负责",com.locusable.admh.speaker.SpeakerMatch("self","matched",1f),
             speakerIsSelf=true)
         val rows = listOf(self, self.copy(id="b",text="周五前发给大家"),self.copy(id="other",speakerIsSelf=false),
-            self.copy(id="unknown",speaker=self.speaker.copy(status="unknown")),self.copy(id="outside"))
+            self.copy(id="unknown",text="周五前发给大家",speaker=self.speaker.copy(status="unidentified"),speakerIsSelf=false),
+            self.copy(id="overlap",speaker=self.speaker.copy(status="overlap")),self.copy(id="outside"))
         val result = JSONObject("""{"events":[{"topics":[{"title":"周五前发材料","merge_into":"","related":[],"body":"",
-            "kind":"todo","pages":[],"sources":["a","b","other","unknown"],"people":[]}]}],"page_descriptions":[]}""")
+            "kind":"todo","pages":[],"sources":["a","b","other","unknown","overlap"],"people":[]}]}],"page_descriptions":[]}""")
         val topic = result.getJSONArray("events").getJSONObject(0).getJSONArray("topics").getJSONObject(0)
         fun kind(vararg ids: String): String {
             topic.put("commitment_sources",JSONArray(ids.toList()))
@@ -55,8 +56,11 @@ class JournalToolsTest {
         }
         assertEquals("note",JournalAgent.parse(result,rows,emptyList()).single().kind)
         assertEquals("todo",kind("a","b"))
-        assertEquals("note",kind("a","other"))
-        assertEquals("note",kind("a","unknown"))
+        assertEquals("todo",kind("a","unknown"))
+        assertEquals("todo",kind("overlap","a"))
+        assertEquals("todo",kind("a","other"))
+        assertEquals("note",kind("unknown"))
+        assertEquals("note",kind("other","unknown","overlap"))
         assertEquals("note",kind("a","outside"))
     }
 
