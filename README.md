@@ -128,7 +128,9 @@ In **Settings → Token usage**, view trends by day, week, month, year, or all t
 
 Chat saves a new note directly when you ask it to. Other changes require confirmation by default. To let Chat apply explicit requests automatically, turn on **Settings → Chat settings → Danger zone → Auto-apply all changes from chat**. This setting covers entries, entities, categories, preferences and vocabulary, including deletions, merges, splits, bulk edits and undo. It must be on both when you send the request and when the app applies the change.
 
-Before each automatic write, including a new note, ADMH makes a separate request to your configured model. It sends your message, the current task, any clarification and the proposed change. The model checks whether the action, target and scope match your request. For example, you can describe what a new category should track and let Chat suggest a name. If the check is inconclusive or unavailable, you can review the change before saving it.
+With auto-apply on, Chat applies each requested change after local data checks, including new notes, follow-up steps and retries. It skips the separate model review and never asks for confirmation. If a target is ambiguous, required data is missing or a record has changed, Chat skips that change and explains why. Enabling auto-apply dismisses earlier pending proposals without executing them.
+
+With auto-apply off, Chat asks for confirmation before changing existing records. For a new note, it sends your request, the current task, any clarification and the proposed text to your configured model to check whether you asked to save it directly.
 
 When you ask for several changes together, Chat works through them in order and checks the result of each change. Chat preserves the model’s words. Confirming an edit updates Activity on that message. A completed change and its activity are saved together. When Android restores an interrupted conversation, Chat checks the latest saved message and offers a retry for the unfinished step. Reopening the app does not repeat actions or approve pending changes.
 
@@ -189,9 +191,9 @@ ADMH groups remarks about the same event and keeps concrete experiences, prefere
 
 ADMH combines related passages as it writes each journal entry. A meeting or discussion can have one entry with separate topics for decisions that need their own follow-up. Later batches can add a topic to that entry or update an existing one. A change to a meeting time updates the same note. ADMH saves the entries, sources and entity links together, without a separate model review.
 
-ADMH schedules extraction after 45 seconds without an eligible transcript arrival. During continuous speech, a batch of 60 passages or 12,000 characters also triggers extraction. Finishing a batch checks whether the next batch is already full. A periodic Android job provides an additional wake-up.
+ADMH schedules extraction after 45 seconds without an eligible transcript arrival. During continuous speech, a batch of 256 passages or 12,000 characters also triggers extraction. Finishing a batch checks whether the next batch is already full. A periodic Android job provides an additional wake-up.
 
-ADMH processes up to 60 passages in recording order. Pauses, recording changes, and batch boundaries do not by themselves end an event. If a correction drops all proposed entries, the batch stays pending. Persistent format errors narrow processing to the earliest passage. If that passage fails alone, ADMH retries it after 30 seconds. Later passages stay queued until it succeeds. Network recovery triggers processing immediately. A separate 30-second retry covers transient connection errors. ADMH respects explicit retry times from the provider.
+ADMH processes up to 256 passages in recording order. Pauses, recording changes, and batch boundaries do not by themselves end an event. If a correction drops all proposed entries, the batch stays pending. Persistent format errors narrow processing to the earliest passage. If that passage fails alone, ADMH retries it after 30 seconds. Later passages stay queued until it succeeds. Network recovery triggers processing immediately. A separate 30-second retry covers transient connection errors. ADMH respects explicit retry times from the provider.
 
 With semantic search enabled, ADMH uses on-device passage and journal vectors to find earlier events, including those described in different words. Recent events remain available while indexing catches up or when vectors are unavailable. In one extraction request, the assistant considers complete event families and identifies direct links both within the batch and to earlier entries. A separate worker can still process links queued by manual edits or older versions. When a provider rejects an oversized request, ADMH reduces optional history and remembers that choice for the pending passage. An excerpt can support an addition but cannot authorize replacing a complete entry. A smaller batch gets a fresh selection of relevant history. ADMH splits a single oversized passage in order, checkpoints each part, and saves the result only after every part succeeds.
 
@@ -213,7 +215,7 @@ flowchart TD
     Linked --> Records
     Semantic --> Vectors[("On-device vector index")]
     Agent -->|Proposed edits| Checks["Validate changes"]
-    Checks <-->|Check intent before automatic writes| Provider
+    Checks <-->|New note intent when auto-apply is off| Provider
     Checks -->|Confirm if required| Records
 ```
 

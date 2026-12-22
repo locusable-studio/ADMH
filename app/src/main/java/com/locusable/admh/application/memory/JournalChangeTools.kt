@@ -70,7 +70,7 @@ internal class JournalChangeTools(
         "按姓名、昵称或实体名找出日记及其直接原文中未关联的提及，自动查已有别名。无需日记 ID。只读，按 next_offset 翻页。") { args ->
         val name = requireNotNull(entityName(args.getString("name"))) { "请提供具体名称" }
         val range = time.bounds()
-        progress(appText(R.string.j_find_mentions,name))
+        progress(searchStep(R.string.j_find_mentions, name))
         val lookup = lookups.getOrPut(name to range) {
             Lookup("mentions_${lookups.size+1}",JournalEntityLinks.find(context,name,range))
         }

@@ -156,19 +156,22 @@ class CategoryStoreTest {
         val actions=JournalChangeTools(context,"创建并整理工作分类",read,emptyMap()) {}
         val handlers = journalTools(context,ConversationTime(ZonedDateTime.now()),read,
             mutableMapOf(),mutableMapOf(),actions,{ "创建并整理工作分类" }) {}
-        val catalog = JournalToolCatalog(handlers) {}
+        val policy = JournalWritePolicy(JournalTurn("创建并整理工作分类", true), read, emptyMap()) { true }
+        val catalog = JournalToolCatalog(policy.guard(handlers)) {}
         suspend fun call(name: String, args: JSONObject=JSONObject()): JSONObject {
             val tool=catalog.tools.getValue(name)
             JsonSchema.validate(name,tool.schema,args,"args")
             return tool.execute(args)
         }
-        suspend fun applyPlan(name: String, args: JSONObject) {
-            val plan = requireNotNull(actions.select(call(name,args).getString("confirmation_id")))
-            val answer = JournalAgent.Answer(name,emptyList(),"",null,emptyList(),emptyList(),plan,autoApplyAllowed=true)
+        suspend fun prepare(name: String, args: JSONObject): JournalProposal {
+            val id = call(name,args).getString("confirmation_id")
+            val plan = requireNotNull(actions.select(id))
+            val answer = policy.validate(id, JournalAgent.Answer(name,emptyList(),"",null,emptyList(),emptyList(),plan))
             assertTrue(answer.shouldAutoApply(true,true))
             assertFalse(answer.shouldAutoApply(false,false))
-            plan.apply(context)
+            return plan
         }
+        suspend fun applyPlan(name: String, args: JSONObject) = prepare(name,args).apply(context)
         call("skill",JSONObject().put("name","categories"))
         assertTrue(catalog.available().containsAll(JournalToolRegistry.bySkill.getValue("categories")))
         val create=JSONObject().put("name","工作决策").put("description","项目的具体决定").put("icon_key","work")
@@ -177,9 +180,7 @@ class CategoryStoreTest {
         assertTrue(runCatching { call("delete_category",JSONObject().put("category_id","todo")) }.isFailure)
         val icons = call("list_category_icons").getJSONArray("icons")
         assertTrue((0 until icons.length()).any { icons.getJSONObject(it).getString("icon_key") == "work" })
-        val pending=actions.select(call("create_category",create).getString("confirmation_id"))!!
-        assertTrue(JournalAgent.Answer("创建分类",emptyList(),"",null,emptyList(),emptyList(),pending,autoApplyAllowed=true)
-            .shouldAutoApply(true,true))
+        val pending = prepare("create_category", create)
         assertEquals(1,categories().size)
         pending.apply(context)
         val category=categories().last()

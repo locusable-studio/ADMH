@@ -1237,6 +1237,84 @@ class JournalScreenTest {
         waitFor("产品周会").assertHasClickAction()
     }
 
+    @Test fun aSingleLongCategoryIsStillOneTapAway() {
+        val db = RecordingDatabase.get(context).readableDatabase
+        val initial = JournalCategories.list(db)
+        val name = "Mountain hiking routes and equipment"
+        runBlocking {
+            JournalCategories.save(context, initial, initial.single(), name, "Trail notes", "pin").apply(context)
+        }
+        start()
+        categoryButton().performClick()
+        waitFor(name).assertIsNotSelected().performClick()
+        waitFor(appText(R.string.cat_none_yet))
+        ui.onNodeWithText(name).assertIsSelected()
+        tap(R.string.j_todo)
+        ui.onNodeWithText(name).assertIsNotSelected()
+    }
+
+    @Test fun manyCategoriesKeepTasksVisibleAndRestoreEachSearch() {
+        val db = RecordingDatabase.get(context).readableDatabase
+        val zh = AppLanguage.locale().language == "zh"
+        val names = if (zh) listOf("项目进展", "日常开销", "阅读笔记", "旅行计划", "每周训练与户外活动记录")
+            else listOf("Projects", "Expenses", "Reading", "Trips", "Weekly training and outdoor activities")
+        runBlocking {
+            for ((name, icon) in names.zip(listOf("work", "wallet", "book", "pin", "heart"))) {
+                JournalCategories.save(context, JournalCategories.list(db), null, name, name, icon).apply(context)
+            }
+            JournalStore.saveBlock(context, null, System.currentTimeMillis(),
+                EntryDraft(if (zh) "周末徒步" else "Weekend hike", if (zh) "沿河走了五公里" else "5 km along the river",
+                    categories = setOf(JournalCategories.list(db).last().id)), null)
+        }
+        start()
+        categoryButton().performClick()
+        val tasks = waitFor(appText(R.string.j_todo)).assertIsSelected()
+        val choose = appText(R.string.cat_choose)
+        waitFor(choose).assertIsDisplayed().assertIsNotSelected()
+        ui.onNodeWithText(names.first()).assertDoesNotExist()
+        waitFor(appText(R.string.j_task_empty))
+        snap("categories-tasks")
+        for (label in listOf(appText(R.string.cat_title), choose, appText(R.string.j_completed) + "  0")) {
+            val layout = textLayout(ui.onNodeWithText(label, useUnmergedTree = true))
+            Assert.assertEquals(label, 1, layout.lineCount)
+            Assert.assertFalse(label, layout.isLineEllipsized(0))
+            Assert.assertEquals(label, label.length, layout.getLineEnd(0, visibleEnd = true))
+        }
+        waitFor(choose).performClick()
+        waitFor(names.last()).performScrollTo().performClick()
+        waitFor(if (zh) "周末徒步" else "Weekend hike")
+        val current = ui.onNodeWithText(names.last()).assertIsSelected()
+        tasks.assertIsDisplayed().assertIsNotSelected()
+        snap("categories-selected")
+        current.performClick()
+        ui.onNode(hasText(names.last()) and hasAnyAncestor(isDialog())).assertIsSelected()
+        snap("categories-picker", dialog = true)
+        tap(R.string.cat_cancel)
+        current.assertIsSelected()
+        icon(R.string.cat_search)
+        val search = ui.onNode(hasSetTextAction())
+        search.performTextInput("river")
+        current.performClick()
+        waitFor(names.first()).performClick()
+        search.assert(hasText("river").not())
+        search.performTextInput("review")
+        ui.onNodeWithText(names.first()).performClick()
+        waitFor(names.last()).performClick()
+        search.assertTextContains("river")
+        tasks.performClick()
+        tasks.assertIsSelected()
+        waitFor(choose).assertIsNotSelected()
+        icon(R.string.j_task_close_search)
+        if (ui.onAllNodesWithContentDescription(appText(R.string.cat_manage)).fetchSemanticsNodes().isNotEmpty()) {
+            icon(R.string.cat_manage)
+            tap(R.string.cat_create)
+            ui.waitUntil(6000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 2 }
+            tap(R.string.cat_cancel)
+            tap(R.string.cat_done)
+            tasks.assertIsSelected()
+        }
+    }
+
     @Test fun categoryBadgesOpenDetailsAndTheHeaderStartsOnTasks() {
         captureScreens=false
         val db=RecordingDatabase.get(context).readableDatabase

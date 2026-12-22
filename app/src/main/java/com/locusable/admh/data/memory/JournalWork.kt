@@ -26,7 +26,7 @@ internal fun SQLiteDatabase.createJournalContextLimit() {
 }
 
 internal object JournalWork {
-    const val BATCH_LIMIT = 60
+    const val BATCH_LIMIT = 256
     const val TEXT_LIMIT = 12000
     const val QUIET_MILLIS = 45_000L
 

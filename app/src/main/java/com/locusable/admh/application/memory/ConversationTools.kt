@@ -160,7 +160,7 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
         "recall_conversation" to ToolDefinition(JsonSchema.obj("query" to query(),"offset" to offset(),
             "message_id" to JSONObject().put("type","integer").put("minimum",1),required=emptyList()),
             "只检索用户与助手之间的聊天记录。仅用于回看消息或消解追问指代，截断处传 message_id。实体创建查 search_entities，日记查 search_journal，录音原话查 search_sources。") { args ->
-            progress(appText(R.string.j_recall))
+            progress(searchStep(R.string.j_recall, args.optString("query").takeUnless { args.has("message_id") }))
             val range = time.bounds()
             val start = args.optInt("offset")
             val rows = SessionStore.read(context) { db ->
@@ -180,7 +180,7 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
         },
         "search_vocabulary" to ToolDefinition(JsonSchema.obj("query" to query(),"offset" to offset(),required=emptyList()),
             "按名称查询自定义词汇和高亮词汇，核对拼写。人物身份查原文。") { args ->
-            progress(appText(R.string.vocabulary_settings))
+            progress(searchStep(R.string.custom_vocabulary_search, args.optString("query")))
             val start = args.optInt("offset")
             val custom = CustomVocabulary.load(context).toSet()
             val marked = HighlightVocabulary.load(context)

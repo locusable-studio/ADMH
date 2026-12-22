@@ -15,6 +15,7 @@
         android:layout_height="48dp"
         android:background="@drawable/widget_press">
         <ImageView
+            android:id="@id/widget_icon"
             style="@style/WidgetJournalIcon"
             android:importantForAccessibility="no"
             android:layout_gravity="center" />

@@ -6,6 +6,7 @@ import com.locusable.admh.data.memory.JournalId
 import com.locusable.admh.data.memory.JournalBlock
 import com.locusable.admh.data.memory.JournalCategory
 import com.locusable.admh.data.memory.JournalPage
+import com.locusable.admh.data.memory.JournalWork
 import com.locusable.admh.domain.memory.AudioTags
 import com.locusable.admh.domain.memory.MemorySegment
 import java.time.Instant
@@ -48,6 +49,7 @@ internal class JournalInput(
         .filter { it.target in history.existing }.groupBy({ it.source },{ it.target })
     private val refs = JournalRefs()
     private val writable = (rows + carried).mapTo(hashSetOf()) { require(it.eligibleForAi); it.id }
+    private val recentRoots: List<String>
 
     init {
         val segments = rows + carried + preceding
@@ -57,6 +59,16 @@ internal class JournalInput(
         refs.include(db,JournalId.CATEGORY,categories.map { it.id })
         refs.include(db,JournalId.SESSION,segments.map { it.sessionId } + history.lastSources.values.mapNotNull { it?.sessionId })
         refs.include(db,JournalId.SPEAKER,segments.mapNotNull { it.speaker.id })
+        // The latest supporting speech can be much later than the meeting's first agenda item.
+        val first = rows.first()
+        recentRoots = history.families.values.mapNotNull { family ->
+            val root = family.first()
+            val last = history.lastSources[root.id] ?: return@mapNotNull null
+            if (root.kind != "note" || !history.editable(root) || last.sessionId != first.sessionId ||
+                last.id in writable || last.startedAt >= first.startedAt ||
+                first.startedAt - last.endedAt >= JournalWork.QUIET_MILLIS) return@mapNotNull null
+            refs.code(JournalId.BLOCK,root.id)
+        }
     }
 
     fun binding() = refs.binding()
@@ -118,6 +130,7 @@ internal class JournalInput(
         val held = JSONArray(carried.map { row(it,source(it.id)) })
         val previous = JSONArray(preceding.filter { it.eligibleForAi && it !in carried }.map { row(it,source(it.id)) })
         return JSONObject().put("existing_blocks",JSONArray(prior))
+            .apply { if (recentRoots.isNotEmpty()) put("recent_root_ids",JSONArray(recentRoots)) }
             .put("date",date.toString()).put("zone",zone.id)
             .put("audio_tags",JSONArray(tags.keys.map { it.json() }))
             .put("preceding_context",previous).put("segments",segments).put("carried",held)

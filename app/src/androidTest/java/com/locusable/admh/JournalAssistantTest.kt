@@ -35,19 +35,6 @@ class JournalAssistantTest {
     private fun page(id: String) = JournalStore.pages(db,true).single { it.id==id }
     private suspend fun undo() = JournalHistory.undo(JournalHistory.list(db,0).first { !it.undone },"undo").apply(context)
 
-    private fun explicitWrite(body: JSONObject, task: Int): String? {
-        val tools = body.getJSONArray("tools")
-        if (tools.length() != 1 || tools.getJSONObject(0).getString("name") != "check_journal_write") return null
-        val input = body.getJSONArray("input")
-        val data = JSONObject(input.getJSONObject(input.length()-1).getString("content"))
-        assertEquals(task, data.getInt("task_number"))
-        val args = JSONObject().put("task_number",task).put("decision","explicit")
-            .put("operation",data.getJSONObject("change").getString("operation"))
-        val call = JSONObject().put("type","function_call").put("name","check_journal_write")
-            .put("call_id","check-$task").put("arguments",args.toString())
-        return JSONObject().put("status","completed").put("output",JSONArray().put(call)).toString()
-    }
-
     @After fun clean() {
         RecordingDatabase.get(context).close()
         app.deleteSharedPreferences(root.name)
@@ -93,11 +80,14 @@ class JournalAssistantTest {
         assertEquals(2,model.edits.single().replacements.size)
         model.cancelConfirmation()
         assertEquals(child,block(child.id))
-        context.getSharedPreferences("journal-actions", Context.MODE_PRIVATE).edit()
-            .putBoolean("auto_apply_dangerous",true).apply()
-        model.handleAnswer(context,answer)
+        JournalPermissions.setAutoApplyDangerous(context, true)
+        model.handleAnswer(context, answer, autoApplyAtSend = false)
         assertFalse(answer.autoApplyAllowed)
         assertEquals(child, block(child.id))
+        assertTrue(model.edits.isEmpty())
+        assertEquals(R.string.j_auto_apply_changed, model.error)
+        JournalPermissions.setAutoApplyDangerous(context, false)
+        model.handleAnswer(context, answer, autoApplyAtSend = false)
         assertTrue(model.edits.isNotEmpty())
         model.save(context)
         kotlinx.coroutines.withTimeout(5000) { while (model.busy) kotlinx.coroutines.delay(10) }
@@ -431,8 +421,8 @@ class JournalAssistantTest {
         turn.runPending { active ->
             val name = names[active.index]
             var step = if (active.index == 0) 0 else 2
-            val answer = JournalAgent.ask(context,question,config,turn=active,request=reply@{ _,_,body ->
-                explicitWrite(body,active.index+1)?.let { return@reply it }
+            val answer = JournalAgent.ask(context,question,config,turn=active,request={ _,_,body ->
+
                 val input = body.getJSONArray("input")
                 fun last() = JSONObject(input.getJSONObject(input.length()-1).getString("output"))
                 val (tool,args) = when (step++) {
@@ -484,8 +474,8 @@ class JournalAssistantTest {
         var call = 0
         turn.runPending { active ->
             val answer = JournalAgent.ask(context, question, com.locusable.admh.ai.AiConfig(model = "replay"),
-                turn = active, request = reply@{ _, _, body ->
-                    explicitWrite(body,active.index+1)?.let { return@reply it }
+                turn = active, request = { _, _, body ->
+
                     val input = body.getJSONArray("input")
                     fun last() = JSONObject(input.getJSONObject(input.length() - 1).getString("output"))
                     val (name, args) = when (++call) {
@@ -534,8 +524,8 @@ class JournalAssistantTest {
             var turn = 0
             val answer = JournalAgent.ask(context,"将林澈加入自定义词汇",com.locusable.admh.ai.AiConfig(model="replay"),
                 turn = JournalTurn("将林澈加入自定义词汇", enabled),
-                request = reply@{ _,_,body ->
-                    explicitWrite(body,1)?.let { assertTrue(enabled); return@reply it }
+                request = { _,_,body ->
+
                     val tools = body.getJSONArray("tools")
                     val names = List(tools.length()) { tools.getJSONObject(it).getString("name") }
                     assertEquals(names.size,names.toSet().size)
@@ -571,8 +561,16 @@ class JournalAssistantTest {
                 assertNull(model.confirmation)
                 assertEquals(listOf("林澈"),CustomVocabulary.load(context))
                 assertEquals(answer.text,JournalStore.messages(db).first().text)
-                val undo = JournalHistory.undo(JournalHistory.list(db,0).first(),"撤销")
-                model.handleAnswer(context,answer.copy(confirmation=undo))
+                val undo = JournalTurn("撤销刚才添加的词条", true)
+                val actions = JournalChangeTools(context, undo.question, emptyMap(), emptyMap()) {}
+                val policy = JournalWritePolicy(undo, emptyMap(), emptyMap()) { true }
+                val tools = policy.guard(actions.tools(ConversationTime(ZonedDateTime.now())))
+                val history = tools.getValue("list_changes").execute(JSONObject())
+                val change = history.getJSONArray("changes").getJSONObject(0).getLong("change_id")
+                val id = tools.getValue("undo_changes").execute(JSONObject().put("change_id", change)).getString("confirmation_id")
+                val result = JournalAgent.Answer("撤销", emptyList(), "", null, emptyList(), emptyList(), actions.select(id))
+                model.handleAnswer(context, policy.validate(id, result))
+                assertNull(model.error)
                 assertNull(model.confirmation)
                 assertTrue(CustomVocabulary.load(context).isEmpty())
             } else {

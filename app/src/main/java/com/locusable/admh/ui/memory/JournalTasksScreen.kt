@@ -121,8 +121,9 @@ internal fun JournalTasksScreen(today: LocalDate, zone: ZoneId, term: String, go
             for ((index, label) in listOf(open,done).withIndex()) {
                 val active = completed == (index == 1)
                 Tab(selected = active, onClick = { completed = index == 1; focus.clearFocus() },
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    text = { Text(label, style = MaterialTheme.typography.labelLarge) })
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
+                    Text(label, Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {

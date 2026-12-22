@@ -1,0 +1,6 @@
+<resources>
+    <color name="widget_dynamic_accent_light">@android:color/system_primary_light</color>
+    <color name="widget_dynamic_accent_dark">@android:color/system_primary_dark</color>
+    <color name="widget_dynamic_icon_light">@android:color/system_primary_container_light</color>
+    <color name="widget_dynamic_icon_dark">@android:color/system_primary_container_dark</color>
+</resources>

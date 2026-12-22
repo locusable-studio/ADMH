@@ -4,18 +4,18 @@ import com.locusable.admh.data.memory.JournalBlock
 import com.locusable.admh.data.memory.JournalChange
 import com.locusable.admh.data.memory.mentionsEntity
 import com.locusable.admh.tools.ToolDefinition
-import org.json.JSONArray
 import org.json.JSONObject
 
-/** Bind the intent check to the exact plan selected for this task. Never authorize from chat history. */
+/** Validate the selected plan against the records read for this task. */
 internal class JournalWritePolicy(
     private val turn: JournalTurn,
     private val read: Map<String, JournalBlock>,
     private val details: Map<String, JournalBlock>,
     private val uniqueTitle: (JournalBlock) -> Boolean,
 ) {
-    private data class Plan(val operation: String, val arguments: JSONObject) {
-        fun targets(): Set<String> = buildSet {
+    private class Plan(val operation: String, arguments: JSONObject, read: Map<String, JournalBlock>) {
+        // Bind each prepared operation to the records its tool validated, regardless of the lookup path.
+        val targets = buildSet<String> {
             arguments.optString("block_id").takeIf(String::isNotEmpty)?.let(::add)
             for (field in listOf("block_ids","root_ids")) {
                 arguments.optJSONArray(field)?.journalIds()?.let(::addAll)
@@ -23,9 +23,9 @@ internal class JournalWritePolicy(
             arguments.optJSONArray("assignments")?.let { rows ->
                 for (i in 0 until rows.length()) add(rows.getJSONObject(i).getString("block_id"))
             }
-        }
+        }.associateWith { read[it] }
 
-        val deletion get() = operation in setOf("delete_entity", "delete_category", "remove_entity_alias") ||
+        val deletion = operation in setOf("delete_entity", "delete_category", "remove_entity_alias") ||
             operation == "change_vocabulary" && arguments.optString("operation") == "delete"
     }
 
@@ -35,57 +35,37 @@ internal class JournalWritePolicy(
         if (!JournalToolRegistry.isProposal(name)) tool else tool.copy(execute = { args ->
             val output = tool.execute(args)
             if (output.has("confirmation_id")) {
-                plans[output.getString("confirmation_id")] = Plan(name, JSONObject(args.toString()))
+                plans[output.getString("confirmation_id")] = Plan(name, args, read)
             }
             output
         })
     }
 
-    private fun JournalChange.describe(): JSONObject {
-        val row = JSONObject().put("id", original.id).put("title", original.title)
-        return when {
-            newTitle == null -> row.put("action", "delete")
-            replacements.isEmpty() -> row.put("action", "rename").put("new_title", newTitle)
-            else -> row.put("action", "replace").put("replacements", JSONArray(replacements.map {
-                JSONObject().put("field", it.field).put("before", it.before).put("after", it.after).put("all", it.all)
-            }))
-        }
-    }
-
-    suspend fun review(
-        id: String,
-        answer: JournalAgent.Answer,
-        verify: suspend (JSONObject) -> Boolean,
-    ): JournalAgent.Answer {
+    fun validate(id: String, answer: JournalAgent.Answer): JournalAgent.Answer {
         val plan = plans.remove(id)
         val edits = answer.target?.let { listOf(JournalChange(it, answer.proposal)) } ?: answer.changes
-        val manual = answer.copy(autoApplyAllowed = false, deletion = plan?.deletion == true || edits.any { it.newTitle == null })
+        val unchecked = answer.copy(autoApplyAllowed = false, deletion = plan?.deletion == true || edits.any { it.newTitle == null })
         for (edit in edits) {
             if (edit.replacements.isNotEmpty()) {
                 require(details[edit.original.id] == edit.original) { "请先用 read_journal 读取目标的完整正文，再提交替换。" }
             }
         }
-        if (answer.choices.isNotEmpty() || (!answer.newNote && !turn.autoApplyAtSend)) return manual
-        val change = when {
+        if (answer.choices.isNotEmpty() || !turn.autoApplyAtSend) return unchecked
+        when {
             answer.confirmation != null -> {
-                if (plan == null || plan.targets().any { it !in details || details[it] != read[it] }) return manual
-                JSONObject().put("operation", plan.operation).put("arguments", plan.arguments)
-                    .put("title", answer.confirmation.title).put("detail", answer.confirmation.detail)
+                if (plan == null || plan.targets.any { (id, row) -> row == null || read[id] != row }) return unchecked
+                if (plan.operation == "reorganize_events" && plan.targets.any { (id, row) -> details[id] != row }) return unchecked
             }
-            answer.newNote -> JSONObject().put("operation", "add_note").put("text", answer.proposal)
             edits.isNotEmpty() -> {
                 for (edit in edits) {
                     val row = edit.original
-                    if (read[row.id] != row || details[row.id] != row) return manual
+                    if (read[row.id] != row || details[row.id] != row) return unchecked
                     if (!uniqueTitle(row) && !mentionsEntity(turn.current, row.id) &&
-                        !mentionsEntity(turn.clarification.orEmpty(), row.id)) return manual
+                        !mentionsEntity(turn.clarification.orEmpty(), row.id)) return unchecked
                 }
-                JSONObject().put("operation", "edit_entries").put("entries", JSONArray(edits.map { it.describe() }))
             }
-            else -> return manual
+            !answer.newNote -> return unchecked
         }
-        val input = JSONObject().put("question", turn.question).put("task_number", turn.index + 1)
-            .put("current", turn.current).put("clarification", turn.clarification).put("change", change)
-        return manual.copy(autoApplyAllowed = verify(input))
+        return unchecked.copy(autoApplyAllowed = true)
     }
 }

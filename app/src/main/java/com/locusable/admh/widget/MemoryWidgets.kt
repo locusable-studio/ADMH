@@ -87,7 +87,8 @@ internal suspend fun refreshJournalWidgets(context: Context, retry: Boolean = tr
             val ids = manager.getAppWidgetIds(ComponentName(context, JournalWidget::class.java))
             if (ids.isEmpty()) return@withLock true
             val rows = if (Build.VERSION.SDK_INT >= 31) todayRows(context) else null
-            for (id in ids) updateJournalWidget(context,manager,id,rows)
+            val theme = WidgetTheme(context)
+            for (id in ids) updateJournalWidget(context,manager,id,rows,theme)
             if (rows == null) manager.notifyAppWidgetViewDataChanged(ids,R.id.widget_list)
             Log.i("ADMHWidget","updated widgets=${ids.size} rows=${rows?.size ?: "adapter"}")
             true
@@ -115,7 +116,7 @@ internal enum class WidgetSize(val width: Int, val height: Int) {
 }
 
 @Suppress("DEPRECATION")
-private fun updateJournalWidget(context: Context, manager: AppWidgetManager, id: Int, rows: List<WidgetRow>?) {
+private fun updateJournalWidget(context: Context, manager: AppWidgetManager, id: Int, rows: List<WidgetRow>?, theme: WidgetTheme) {
     val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
     val open = Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_JOURNAL).addFlags(flags)
     val openList = PendingIntent.getActivity(context, id, open,
@@ -124,9 +125,9 @@ private fun updateJournalWidget(context: Context, manager: AppWidgetManager, id:
     val openItem = PendingIntent.getActivity(context, id, item,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
     fun layout(size: WidgetSize, direct: Boolean): RemoteViews {
-        return journalWidgetLayout(context, size).apply {
+        return journalWidgetLayout(context, size, theme).apply {
             if (Build.VERSION.SDK_INT >= 31 && direct && rows != null) {
-                setRemoteAdapter(R.id.widget_list,widgetCollection(context,size,rows))
+                setRemoteAdapter(R.id.widget_list,widgetCollection(context,size,rows,theme))
             } else {
                 val adapter = Intent(context, MemoryWidgetListService::class.java)
                     .setData("admh-widget://journal/$id/${size.name}".toUri())
@@ -173,16 +174,18 @@ private fun RemoteViews.parcelSize(): Int {
 }
 
 @androidx.annotation.RequiresApi(31)
-internal fun widgetCollection(context: Context, size: WidgetSize, rows: List<WidgetRow>) =
+internal fun widgetCollection(context: Context, size: WidgetSize, rows: List<WidgetRow>, theme: WidgetTheme = WidgetTheme()) =
     RemoteViews.RemoteCollectionItems.Builder().apply {
         setHasStableIds(true)
         setViewTypeCount(1)
-        for (row in rows) addItem(row.number,journalWidgetRow(context,size,row))
+        for (row in rows) addItem(row.number,journalWidgetRow(context,size,row,theme))
     }.build()
 
-internal fun journalWidgetLayout(context: Context, size: WidgetSize): RemoteViews {
-    val layout = if (size.singleRow) R.layout.memory_widget_compact else R.layout.memory_widget
+internal fun journalWidgetLayout(context: Context, size: WidgetSize, theme: WidgetTheme = WidgetTheme()): RemoteViews {
+    val layout = if (size.singleRow) theme.layout(R.layout.memory_widget_compact, R.layout.memory_widget_compact_fixed)
+        else theme.layout(R.layout.memory_widget, R.layout.memory_widget_fixed)
     return RemoteViews(context.packageName, layout).apply {
+        theme.panel(context, this, size)
         val title = appText(R.string.j_journal)
         if (size.singleRow) {
             setContentDescription(R.id.widget_heading, title)
@@ -230,7 +233,7 @@ private fun WidgetRow.displayTitle(size: WidgetSize, density: Float): CharSequen
     val compact = size == WidgetSize.COMPACT
     val indent = if (compact) 4 + 4 * depth else 14 * depth
     val gap = ((if (compact) 3 else 6) * density).roundToInt()
-    // Inherit the TextView paint so a cached bullet follows the launcher theme too.
+    // Inherit the TextView paint so a cached bullet follows the title color.
     val bullet = BulletSpan(gap)
     val inset = (indent * density).roundToInt() - bullet.getLeadingMargin(true)
     return SpannableString(title).apply {
@@ -239,21 +242,16 @@ private fun WidgetRow.displayTitle(size: WidgetSize, density: Float): CharSequen
     }
 }
 
-internal fun journalWidgetRow(context: Context, size: WidgetSize, row: WidgetRow): RemoteViews {
-    val layout = if (size.inlineTime) R.layout.memory_widget_row else R.layout.memory_widget_row_stacked
+internal fun journalWidgetRow(context: Context, size: WidgetSize, row: WidgetRow, theme: WidgetTheme = WidgetTheme()): RemoteViews {
+    val layout = if (size.inlineTime) theme.layout(R.layout.memory_widget_row, R.layout.memory_widget_row_fixed)
+        else theme.layout(R.layout.memory_widget_row_stacked, R.layout.memory_widget_row_stacked_fixed)
     val density = context.resources.displayMetrics.density
     val child = row.depth > 0
     val titleSize = if (size.inlineTime) 15f else 14f
     return RemoteViews(context.packageName, layout).apply {
         setTextViewText(R.id.widget_item_title, row.displayTitle(size, density))
         setTextViewTextSize(R.id.widget_item_title, TypedValue.COMPLEX_UNIT_SP, if (child) titleSize - 1 else titleSize)
-        // The launcher can reapply an old RemoteViews after a theme change. Resolve
-        // resource IDs in the host, including when recycling a child as a parent.
-        // Android 11 uses the XML day/night colors for both levels.
-        if (Build.VERSION.SDK_INT >= 31) {
-            setColor(R.id.widget_item_title, "setTextColor", if (child) R.color.widget_secondary else R.color.widget_foreground)
-            setColor(R.id.widget_item_date, "setTextColor", if (child) R.color.widget_secondary else R.color.widget_accent)
-        }
+        theme.row(context, this, child)
         setInt(R.id.widget_item_title, "setMaxLines", if (size == WidgetSize.EXPANDED) 2 else 1)
         setTextViewText(R.id.widget_item_date, row.time)
         setViewVisibility(R.id.widget_item_date, if (size == WidgetSize.COMPACT) View.GONE else View.VISIBLE)
@@ -273,12 +271,14 @@ internal fun journalWidgetRow(context: Context, size: WidgetSize, row: WidgetRow
 private class MemoryWidgetRows(private val context: Context, private val size: WidgetSize) :
     RemoteViewsService.RemoteViewsFactory {
     @Volatile private var rows = emptyList<WidgetRow>()
+    @Volatile private var theme = WidgetTheme()
 
     override fun onCreate() = onDataSetChanged()
     override fun onDestroy() { rows = emptyList() }
 
     override fun onDataSetChanged() {
         try {
+            theme = WidgetTheme(context)
             rows = runBlocking { todayRows(context) }
         } catch (failure: Exception) {
             Log.w("ADMHWidget","adapter refresh failed: ${failure.javaClass.simpleName}")
@@ -288,8 +288,8 @@ private class MemoryWidgetRows(private val context: Context, private val size: W
 
     override fun getCount() = rows.size
     override fun getLoadingView(): RemoteViews? = null
-    override fun getViewTypeCount() = 1
+    override fun getViewTypeCount() = if (Build.VERSION.SDK_INT < 31) 2 else 1
     override fun hasStableIds() = true
     override fun getItemId(position: Int) = rows.getOrNull(position)?.number ?: -1L
-    override fun getViewAt(position: Int) = rows.getOrNull(position)?.let { journalWidgetRow(context, size, it) }
+    override fun getViewAt(position: Int) = rows.getOrNull(position)?.let { journalWidgetRow(context, size, it, theme) }
 }

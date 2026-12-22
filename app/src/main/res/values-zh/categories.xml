@@ -1,5 +1,6 @@
 <resources>
     <string name="cat_title">分类</string>
+    <string name="cat_choose">选择分类</string>
     <string name="cat_items">物品位置</string>
     <string name="cat_items_description">记录物品具体放在哪里。标题写物品名，内容写存放位置。</string>
     <string name="cat_box">收纳盒</string>

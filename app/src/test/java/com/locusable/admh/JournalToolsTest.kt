@@ -49,9 +49,12 @@ class JournalToolsTest {
         assertFalse(answer.copy(autoApplyAllowed = false, proposal = "修改", target = entry).shouldAutoApply(true, true))
     }
 
-    @Test fun onlyVerifiedNewNotesCanSkipTheSwitch() {
+    @Test fun newNotesRespectTheModeAtSendAndExecution() {
         val note = answer.copy(proposal = "钥匙在书房")
         assertTrue(note.shouldAutoApply(false, false))
+        assertTrue(note.shouldAutoApply(true, true))
+        assertFalse(note.shouldAutoApply(false, true))
+        assertFalse(note.shouldAutoApply(true, false))
         assertFalse(note.copy(autoApplyAllowed = false).shouldAutoApply(true, true))
         assertFalse(note.copy(choices = listOf("书房", "客厅")).shouldAutoApply(true, true))
     }

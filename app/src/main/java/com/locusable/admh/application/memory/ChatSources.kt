@@ -49,8 +49,6 @@ internal class ChatSources {
     fun restore(args: JSONObject, name: String = "answer_journal") =
         JSONObject(args.toString()).also { visit(it,kind(name),refs::resolve) }
 
-    fun review(input: JSONObject) = input.also { visit(it,null,refs::code) }
-
     private suspend fun expose(context: Context, name: String, result: JSONObject): JSONObject {
         val needed = mutableMapOf<JournalId,MutableSet<String>>()
         visit(result,kind(name)) { type,id ->

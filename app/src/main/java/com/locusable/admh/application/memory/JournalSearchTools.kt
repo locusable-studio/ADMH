@@ -1,6 +1,7 @@
 package com.locusable.admh.application.memory
 
 import android.content.Context
+import androidx.annotation.StringRes
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.memory.*
@@ -9,6 +10,13 @@ import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.tools.ToolDefinition
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal fun searchStep(@StringRes action: Int, vararg terms: String?): String = buildString {
+    append(appText(action))
+    for (term in terms.mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.distinct()) {
+        append(" · ").append(term)
+    }
+}
 
 internal data class SearchWindow(val offset: Int, val size: Int, val ascending: Boolean) {
     companion object {
@@ -64,7 +72,7 @@ internal fun journalSearchTools(context: Context, time: ConversationTime, read: 
             else "查实体列表和数量，可按名称、别名或描述检索。按日期查先用 resolve_search_date_range，浏览省略 query。默认返回期间日记涉及的实体，查新增传 date_basis=created。") { args ->
             val query = args.optString("query").trim()
             require(!semantic || query.isNotEmpty())
-            progress(appText(R.string.j_find_pages,query.ifEmpty { appText(R.string.j_pages) }))
+            progress(searchStep(R.string.j_find_pages, query))
             val vector = if (semantic) JournalVectors.embed(context, query) else null
             fun exact(page: JournalPage) = page.name.equals(query,true) || page.aliases.any { it.equals(query,true) }
             val range = time.selectedRange()
@@ -131,9 +139,7 @@ internal fun journalSearchTools(context: Context, time: ConversationTime, read: 
             val roots = args.optBoolean("roots_only")
             val self = args.optBoolean("self_only")
             val range = time.bounds()
-            val label = listOf(page?.let { knownPages[it]?.name }.orEmpty(),q)
-                .filter(String::isNotBlank).joinToString(" · ")
-            progress(appText(R.string.j_find_journal, label.ifBlank { appText(if (page == null) R.string.j_recent_records else R.string.j_related) }))
+            progress(searchStep(R.string.j_find_journal, page?.let { knownPages[it]?.name }, q))
             val vector = if (semantic) JournalVectors.embed(context,q) else null
             SessionStore.readSnapshot(context) { db ->
                 var total = 0

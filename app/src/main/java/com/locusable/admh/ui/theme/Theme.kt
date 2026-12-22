@@ -15,6 +15,7 @@ internal object ThemePreference {
     private val dynamic = MutableStateFlow(false)
     private val mode = MutableStateFlow(ThemeMode.SYSTEM)
     private var initialized = false
+    @Synchronized
     fun state(context: Context): MutableStateFlow<Boolean> {
         if (!initialized && com.locusable.admh.data.AppStorage.available()) {
             dynamic.value = com.locusable.admh.data.settings.StoragePreferences.get(context, "appearance").getBoolean("dynamic", false)

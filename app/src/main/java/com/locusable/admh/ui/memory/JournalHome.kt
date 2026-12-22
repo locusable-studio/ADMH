@@ -142,7 +142,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                         SettingsContent(profile,target.takeIf { it.isNotBlank() && profile == null },padding,
                             rememberScrollState(),
                             { go("settings/$it") },{ go("settings/profile:"+it.name) },checkUpdate,chat.busy,
-                            { chat.clear(context) })
+                            { chat.clear(context) }, chat::onAutomationEnabled)
                     } else if (route == "chat") JournalChat(chat,padding,go,chatReselected,capture)
                     else if (route == "categories") JournalCategoriesScreen(today,zone,padding,go)
                     else {

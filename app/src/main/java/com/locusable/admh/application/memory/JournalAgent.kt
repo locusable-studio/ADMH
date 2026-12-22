@@ -75,13 +75,15 @@ internal object JournalAgent {
             }
         }
 
-    // The isolated reviewer has only a verdict tool and never receives the conversation history.
-    internal suspend fun checkWrite(config: AiConfig, data: JSONObject,
+    // With automation off, only an explicitly requested new note can skip manual confirmation.
+    internal suspend fun checkNewNote(config: AiConfig, turn: JournalTurn, text: String,
         request: suspend (AiConfig, AiProfile, JSONObject) -> String): Boolean {
-        val check = StructuredResultTool("check_journal_write", "独立核对当前请求与待执行的更改。",
-            AppPrompts.Journal.checkJournalWrite, JsonSchema.obj(
+        require(!turn.autoApplyAtSend)
+        val data = JSONObject().put("question", turn.question).put("task_number", turn.index + 1)
+            .put("current", turn.current).put("clarification", turn.clarification).put("text", text)
+        val check = StructuredResultTool("new_note_intent", "判断用户是否明确要求新增笔记。",
+            AppPrompts.Journal.newNoteIntent, JsonSchema.obj(
                 "task_number" to JSONObject().put("type", "integer"),
-                "operation" to JsonSchema.string(data.getJSONObject("change").getString("operation")),
                 "decision" to JsonSchema.string("explicit", "unclear", "not_requested"),
             )) { result ->
             require(result.getInt("task_number") == data.getInt("task_number"))
@@ -94,9 +96,9 @@ internal object JournalAgent {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            null // Verification unavailable. Leave the proposal for manual review.
+            null
         }
-        require(decision != "not_requested") { "当前请求未授权这项修改，请按原话回答，不提交这项方案。" }
+        require(decision != "not_requested") { "当前请求未要求新增笔记，请按原话回答，留空 proposal。" }
         return decision == "explicit"
     }
 
@@ -149,7 +151,7 @@ internal object JournalAgent {
                 "all" to JSONObject().put("type","boolean"),required=listOf("id","action"))),
             required=listOf("answer","links","proposal"))
         val actions = JournalChangeTools(context,question,read,knownPages,{ turn.current },{ turn.clarification },progress)
-        val tool = JournalSkills.result("answer_journal","提交当前任务的回答和相关记录。应用按设置处理确认和执行，然后继续下一项。",AppPrompts.Journal.answer,schema) { result ->
+        val tool = JournalSkills.result("answer_journal","提交当前任务的回答和相关记录。由应用执行并继续下一项，不向用户索要确认。",AppPrompts.Journal.answer,schema) { result ->
             val it = turn.sources.restore(result)
             turn.validateAnswer(it)
             val links = it.getJSONArray("links").journalIds()
@@ -166,7 +168,9 @@ internal object JournalAgent {
             require(id.isBlank() || (changes.isEmpty() && choices.isEmpty() && proposal.isEmpty() && target == null))
             val confirmation = actions.select(id,clarifying=choices.isNotEmpty())
             val answer = Answer(it.getString("answer"),links.toList(),proposal,target,choices,changes,confirmation)
-            policy.review(id, answer) { data -> checkWrite(config, turn.sources.review(data), request) }
+            if (!turn.autoApplyAtSend && answer.newNote) {
+                answer.copy(autoApplyAllowed = checkNewNote(config, turn, proposal, request))
+            } else policy.validate(id, answer)
         }
         val recent = turn.history ?: SessionStore.read(context) { JournalStore.messages(it,limit=11) }.also { turn.history = it }
         val current = recent.firstOrNull()?.takeIf { it.user && it.text == question }
@@ -179,7 +183,7 @@ internal object JournalAgent {
                 JSONObject().put("role", if (it.user) "user" else "assistant").put("text", it.text.take(1200))
                     .put("truncated",it.text.length > 1200).put("message_id",it.id).put("time",time.local(it.at))
             }))
-        } + JSONObject().put("question", question).put("now", now.toString()).put("weekday",now.dayOfWeek.name).put("task_list", turn.state())
+        } + JSONObject().put("question", question).put("auto_apply", turn.autoApplyAtSend).put("now", now.toString()).put("weekday",now.dayOfWeek.name).put("task_list", turn.state())
         val handlers = journalTools(context,time,read,details,knownPages,actions,{ turn.current },{ turn.clarification },
             authorizePlace = { scope -> allowRecordingPlace(config,scope.put("question",question),request) }, progress=progress)
         val catalog = JournalToolCatalog(policy.guard(handlers)) { progress(appText(it)) }

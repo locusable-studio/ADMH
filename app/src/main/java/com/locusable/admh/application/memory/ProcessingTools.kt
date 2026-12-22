@@ -18,7 +18,7 @@ internal fun processingTools(context: Context, time: ConversationTime, progress:
         "semantic_sources" to ToolDefinition(JsonSchema.obj("query" to JsonSchema.string().put("maxLength",300).put("minLength",1)),
             "用自然语言找语义相关的转写片段，最多返回 8 条候选。用原文和声纹核对发言者。") { args ->
             val q = args.getString("query")
-            progress(appText(R.string.j_find_semantic, q))
+            progress(searchStep(R.string.j_find_semantic, q))
             val range = time.bounds()
             val matches = MemoryVectors.search(context,q,range.first,range.second,limit=8,endedBy=cutoff)
             JSONObject().put("query_range", time.describe(range)).put("matches",JSONArray(matches.map { it.json(false).put("time",time.local(it.startedAt)) }))
@@ -28,7 +28,7 @@ internal fun processingTools(context: Context, time: ConversationTime, progress:
             "offset" to JSONObject(offsetSchema.toString()).put("maximum", 100_000), required = emptyList())),
             "按关键词查转写原文，每次最多 10 条。has_more 为真时用 next_offset 继续，截断片段用 read_source 核对。") { args ->
             SessionStore.locked(context) { db ->
-                progress(appText(R.string.j_find_source, args.optString("query").ifBlank { appText(R.string.j_raw) }))
+                progress(searchStep(R.string.j_find_source, args.optString("query")))
                 val window = SearchWindow.from(args)
                 val range = time.bounds()
                 val rows = MemoryStore.search(db, args.optString("query"), range.first, range.second, window.offset, window.size + 1, ascending = window.ascending,
@@ -57,7 +57,7 @@ internal fun processingTools(context: Context, time: ConversationTime, progress:
             SessionStore.locked(context) { db ->
                 val row = requireNotNull(MemoryStore.readForAi(db, args.getString("id"))) { "原文不存在" }
                 require(row.endedAt <= cutoff) { "不能读取当前处理范围之后的原文" }
-                progress(appText(R.string.j_read_source, row.text.take(60)))
+                progress(appText(R.string.j_read_source))
                 val offset = args.optInt("offset", 0)
                 require(offset in 0..row.text.length)
                 val end = minOf(row.text.length.toLong(), offset.toLong() + 12000).toInt()

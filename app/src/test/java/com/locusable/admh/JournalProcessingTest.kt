@@ -73,7 +73,7 @@ class JournalProcessingTest {
     private fun result(vararg events: JSONObject) = JSONObject().put("events",JSONArray(events.toList()))
         .put("page_descriptions",JSONArray())
 
-    private suspend fun organize(maxWorking: Int) = JournalAgent.organize(context,at+120000,config,{}) { _,_,body ->
+    private suspend fun organize(maxWorking: Int) = JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
         val rows = segments(body)
         sizes.add(rows.length())
         val args = result()
@@ -85,14 +85,14 @@ class JournalProcessingTest {
         response("organize_journal",args)
     }
 
-    @Test fun fullCoverageUsesAtMostSixtySegmentsAndIdleIsFree() = runBlocking {
-        seed(80)
-        assertFalse(organize(80))
-        assertFalse(organize(80))
-        assertTrue(organize(80))
-        assertEquals(listOf(60,20),sizes)
-        assertEquals(2,calls)
-        assertEquals(80L,count("block_source"))
+    @Test fun aShortMeetingCanPassSixtySegmentsWithoutSplitting() = runBlocking {
+        seed(79)
+        assertFalse(JournalWork.full(db))
+        assertFalse(organize(79))
+        assertTrue(organize(79))
+        assertEquals(listOf(79),sizes)
+        assertEquals(1,calls)
+        assertEquals(79L,count("block_source"))
         assertEquals(0L,count("journal_pending"))
     }
 
@@ -317,6 +317,78 @@ class JournalProcessingTest {
         assertTrue(invalid(event(entry("问卷","月底截止").put("merge_into",root.id)).put("continue_root","other")))
         assertTrue(invalid(event().put("title","空事件")))
         assertEquals(1,calls)
+    }
+
+    @Test fun rotatingReportsKeepOneMeetingAcrossAFullBatchAndPreserveEachSource() = runBlocking {
+        val reports = listOf("展厅布置","接驳车辆","餐点安排","嘉宾邀请")
+        val rows = List(275) { i ->
+            val text = when (i) {
+                0 -> "展会筹备会开始，先说展厅布置"
+                255 -> "下一位汇报接驳车辆，已定两辆巴士"
+                256 -> "我这边接着说餐点安排"
+                274 -> "最后看嘉宾邀请，周四发出请柬"
+                else -> "第${i}项准备工作已经完成"
+            }
+            MemorySegment("r$i","exhibit",at+i*3500L,at+i*3500L+2900,text)
+        }
+        MemoryStore.saveSegments(context,rows)
+        val prefixes = mutableSetOf<String>()
+        val inputs = mutableListOf<List<String>>()
+        repeat(2) { pass ->
+            assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,request ->
+                val instructions = request.getString("instructions")
+                assertTrue(instructions.contains("一场连续会议只建一个根事件"))
+                prefixes.add(instructions + request.getJSONArray("tools"))
+                val input = request.getJSONArray("input")
+                inputs.add(List(input.length()) { input.getJSONObject(it).getString("content") })
+                val batch = payload(request)
+                val current = batch.getJSONArray("segments")
+                assertEquals(if (pass == 0) 256 else 19,current.length())
+                val meeting = event(topic(current.getJSONObject(0), reports[pass*2]),
+                    topic(current.getJSONObject(current.length()-1),reports[pass*2+1]))
+                    .put("title","展会筹备会")
+                if (pass == 0) {
+                    assertFalse(batch.has("recent_root_ids"))
+                } else {
+                    val prior = batch.getJSONArray("existing_blocks")
+                    val root = List(prior.length(),prior::getJSONObject).single { it.isNull("parent_id") }
+                    assertEquals(setOf(root.getString("id")),batch.getJSONArray("recent_root_ids").journalIds())
+                    meeting.put("continue_root",root.getString("id"))
+                }
+                response("organize_journal",result(meeting))
+            })
+        }
+        assertEquals(2,calls)
+        assertEquals(1,prefixes.size)
+        assertEquals(inputs.first().dropLast(1), inputs.last().dropLast(1))
+        assertNotEquals(inputs.first().last(), inputs.last().last())
+        val blocks = JournalStore.blocks(db)
+        val root = blocks.single { it.parent == null }
+        assertEquals("展会筹备会",root.title)
+        val topics = blocks.filter { it.parent == root.id }.sortedBy { it.at }
+        assertEquals(reports,topics.map { it.title })
+        assertEquals(listOf("r0","r255","r256","r274"),topics.map { JournalStore.sourceIds(db,it.id).single() })
+        assertEquals(0L,count("journal_pending"))
+    }
+
+    @Test fun adjacentHistoryExcludesUnrelatedSessionsQuietGapsAndManualEdits() = runBlocking {
+        val previous = listOf(
+            MemorySegment("old","one",at,at+1000,"上午讨论订票"),
+            MemorySegment("other","two",at+55000,at+56000,"另一次录音里的读书会"),
+            MemorySegment("edited","one",at+57000,at+58000,"校对说明书"),
+        )
+        MemoryStore.saveSegments(context,previous)
+        JournalStore.commit(context,previous,previous.map { EntryDraft(it.text,sources=setOf(it.id)) })
+        val edited = JournalStore.blocks(db).single { it.title == "校对说明书" }
+        JournalStore.applyChanges(context,listOf(JournalChange(edited,"用户修订的说明书")))
+        MemoryStore.save(context,MemorySegment("next","one",at+60000,at+61000,"展会筹备会开始"))
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,request ->
+            val batch = payload(request)
+            assertEquals(3,batch.getJSONArray("existing_blocks").length())
+            assertFalse(batch.has("recent_root_ids"))
+            response("organize_journal",result(event(topic(segments(request).getJSONObject(0),"展会筹备会"))))
+        })
+        assertEquals(4,JournalStore.blocks(db,rootsOnly=true).size)
     }
 
     @Test fun contextAndSourcesFollowAnAspectAcrossThreeBatches() = runBlocking {
@@ -1057,7 +1129,7 @@ class JournalProcessingTest {
     }
 
     @Test fun versionSeventeenUpgradeLeavesTheQueueAndManualEditsIntact() = runBlocking {
-        seed(59)
+        seed(255)
         assertFalse(JournalWork.full(db))
         val original = JournalStore.saveBlock(context,null,at,EntryDraft("手记","保留我的正文"),null)
         for (name in listOf("journal_context_limit","journal_audio_wait","journal_fact","journal_aspect","journal_carry")) db.execSQL("DROP TABLE $name")
@@ -1065,13 +1137,14 @@ class JournalProcessingTest {
         RecordingDatabase.get(context).close()
         assertEquals(RecordingDatabase.VERSION,db.version)
         assertEquals("保留我的正文",JournalStore.blocks(db,id=original).single().body)
-        assertEquals(59L,count("journal_pending"))
+        assertEquals(255L,count("journal_pending"))
         assertEquals(0L,count("journal_fact"))
-        MemoryStore.save(context,MemorySegment("s60","one",at+60000,at+61000,"讨论试开放范围"))
+        MemoryStore.save(context,MemorySegment("s256","one",at+256000,at+257000,"讨论试开放范围"))
         assertTrue(JournalWork.full(db))
         JournalWork.waitForAudio(db,at)
         assertTrue(JournalWork.waitingForAudio(db))
-        assertFalse(organize(60))
+        assertFalse(organize(256))
+        assertEquals(listOf(256),sizes)
         assertFalse(JournalWork.waitingForAudio(db))
         assertEquals(0L,count("journal_pending"))
     }

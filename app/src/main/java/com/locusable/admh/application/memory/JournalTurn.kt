@@ -116,7 +116,7 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
     }
 
     companion object {
-        fun resume(question: String, saved: JSONObject): JournalTurn = JournalTurn(question).apply {
+        fun resume(question: String, saved: JSONObject, autoApplyAtSend: Boolean = false): JournalTurn = JournalTurn(question, autoApplyAtSend).apply {
             val ranges = saved.getJSONArray("ranges")
             require(ranges.length() in 1..12)
             tasks = List(ranges.length()) { i ->

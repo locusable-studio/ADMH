@@ -19,6 +19,7 @@ internal fun SettingsContent(
     onPage: (String) -> Unit, onProfile: (AiProfile) -> Unit, onCheckUpdate: (() -> Unit)? = null,
     clearConversationInProgress: Boolean,
     onClearConversation: suspend () -> Boolean,
+    onAutomationEnabled: () -> Unit,
 ) {
     val context = LocalContext.current
     val destination = SettingsDestination.forRoute(displayPage)
@@ -42,7 +43,7 @@ internal fun SettingsContent(
                 }
                 CHAT -> {
                     SettingsGroup { ChatHapticsSetting() }
-                    DangerZone(clearConversationInProgress, onClearConversation)
+                    DangerZone(clearConversationInProgress, onClearConversation, onAutomationEnabled)
                 }
                 PERMISSIONS -> SetupPermissionsPage()
                 APPEARANCE -> {

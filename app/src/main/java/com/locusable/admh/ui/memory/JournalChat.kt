@@ -59,9 +59,18 @@ private fun JournalReplacement.fieldLabel(): String {
 private fun JournalReplacement.replacementText() = after.ifEmpty { appText(R.string.j_delete_fragment) }
 
 internal fun JournalAgent.Answer.shouldAutoApply(enabledAtSend: Boolean, enabledNow: Boolean): Boolean {
-    if (!autoApplyAllowed || choices.isNotEmpty()) return false
+    if (!autoApplyAllowed || choices.isNotEmpty() || enabledAtSend != enabledNow) return false
     if (newNote) return true
-    return enabledAtSend && enabledNow && (confirmation != null || proposal.isNotBlank() || changes.isNotEmpty())
+    return enabledNow && (confirmation != null || proposal.isNotBlank() || changes.isNotEmpty())
+}
+
+private enum class ChatAction { REPLY, APPLY, REVIEW, BLOCKED }
+
+private fun JournalAgent.Answer.action(enabledAtSend: Boolean, enabledNow: Boolean, retrySave: Boolean): ChatAction {
+    if (choices.isNotEmpty()) return if (enabledNow) ChatAction.REPLY else ChatAction.REVIEW
+    if (confirmation == null && proposal.isBlank() && changes.isEmpty()) return ChatAction.REPLY
+    if (!retrySave && shouldAutoApply(enabledAtSend, enabledNow)) return ChatAction.APPLY
+    return if (enabledNow) ChatAction.BLOCKED else ChatAction.REVIEW
 }
 
 internal class JournalChatModel(private val state: SavedStateHandle = SavedStateHandle()) : ViewModel() {
@@ -199,6 +208,11 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
                     turn = JournalTurn(question, JournalPermissions.autoApplyDangerous(context))
                 }
                 choices = emptyList()
+            } else if (restored) {
+                val previous = checkNotNull(turn)
+                turn = JournalTurn.resume(question, previous.checkpoint(), JournalPermissions.autoApplyDangerous(context))
+                    .also { active -> previous.clarification?.let(active::clarify) }
+                restored = false
             }
             runPending(context)
         }
@@ -246,7 +260,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
             }
             currentCoroutineContext().ensureActive()
             asking = false
-            handleAnswer(context, if (restored) answer.copy(autoApplyAllowed=false) else answer, queries, active.autoApplyAtSend)
+            handleAnswer(context, answer, queries, active.autoApplyAtSend)
             failedQuestion = null
             if (hasConfirmation || choices.isNotEmpty()) {
                 rememberTurn(active,SessionStore.read(context,JournalHistory::stamp))
@@ -273,7 +287,14 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
 
     internal suspend fun handleAnswer(context: Context, answer: JournalAgent.Answer, queries: List<String> = emptyList(),
         autoApplyAtSend: Boolean = JournalPermissions.autoApplyDangerous(context)) {
-        if (retryAnswer == null && answer.shouldAutoApply(autoApplyAtSend, JournalPermissions.autoApplyDangerous(context))) {
+        val action = answer.action(autoApplyAtSend, JournalPermissions.autoApplyDangerous(context), retryAnswer != null)
+        if (action == ChatAction.BLOCKED) {
+            timeline.live = null
+            retryAnswer = null
+            error = if (!autoApplyAtSend) R.string.j_auto_apply_changed else R.string.j_auto_apply_failed
+            return
+        }
+        if (action == ChatAction.APPLY) {
             if (answer.newNote) {
                 saveNote(context, null, answer.proposal, answer, queries)
             } else {
@@ -296,6 +317,11 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         recoveredReply = null
         lastReply = answer.text
         retryAnswer = null
+        if (action != ChatAction.REVIEW) return
+        if (JournalPermissions.autoApplyDangerous(context)) {
+            error = R.string.j_auto_apply_changed
+            return
+        }
         confirmation=answer.confirmation
         target=answer.target
         choices=answer.choices
@@ -308,19 +334,20 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
     private suspend fun commitAction(action: String, queries: List<String>, automatic: JournalAgent.Answer?,
         commit: suspend (android.database.sqlite.SQLiteDatabase.(List<String>) -> Unit) -> Unit) {
         // An action updates activity on the original model reply, never its wording.
-        val prior = pendingReply.takeIf { automatic == null }
+        val prior = if (automatic == null) pendingReply else recoveredReply
         val text = automatic?.text ?: checkNotNull(prior).text
-        val steps = (prior?.steps ?: queries).let { if (action in it) it else it + action }
+        val steps = (if (automatic == null) checkNotNull(prior).steps else queries).let { if (action in it) it else it + action }
         timeline.commit(text) {
             var saved: JournalMessage? = null
             commit { ids ->
-                val links = if (prior == null) automatic?.links.orEmpty()
-                    else JournalStore.messages(this,id=prior.id).single().links
+                if (automatic != null && prior != null) check(JournalStore.messages(this,limit=1).singleOrNull() == prior)
+                val links = automatic?.links ?: JournalStore.messages(this,id=checkNotNull(prior).id).single().links
                 saved = JournalStore.saveMessage(this,false,text,(links + ids).distinct(),steps,prior?.id)
             }
             checkNotNull(saved)
         }
         pendingReply = null
+        recoveredReply = null
         lastReply = action
     }
 
@@ -333,6 +360,10 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
             turn?.complete(JournalTurn.Outcome("applied", lastReply))
             runPending(context)
         }
+    }
+
+    fun onAutomationEnabled() {
+        if (hasConfirmation || choices.isNotEmpty()) cancelConfirmation()
     }
 
     fun cancelConfirmation() {

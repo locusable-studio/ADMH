@@ -33,7 +33,7 @@ Prioritize links between a proposal, a decision, and its follow-up. A passing me
 
 Users decide when to record, whether to keep audio, and which model service to connect. Make it clear what stays on the device and what text goes to the provider.
 
-Keep browsing focused on recall. People can check off a task or ask for a correction in Chat without managing categories or links. Keep classification forms out of the reading flow. Save explicitly requested new notes directly. By default, ask before changing existing entries, entities, aliases, or links. When users [enable automatic changes](README.md#changes-made-through-chat), apply clear requests directly. If the target is unclear, ask which record they mean.
+Keep browsing focused on recall. People can check off a task or ask for a correction in Chat without managing categories or links. Keep classification forms out of the reading flow. Save explicitly requested new notes directly. By default, ask before changing existing entries, entities, aliases, or links. When users [enable automatic changes](README.md#changes-made-through-chat), apply clear requests directly. With automation on, never request confirmation for any operation or follow-up step. If the target is unclear, leave it unchanged and explain what is missing inline.
 
 ## The one-week test
 

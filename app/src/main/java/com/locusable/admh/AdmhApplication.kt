@@ -17,6 +17,7 @@ import com.locusable.admh.speech.*
 import com.locusable.admh.speech.ModelState
 import com.locusable.admh.speech.SpeechModelStore
 import com.locusable.admh.symbols.*
+import com.locusable.admh.ui.theme.ThemePreference
 import com.locusable.admh.update.AppUpdateCoordinator
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -60,7 +61,9 @@ class AdmhApplication : Application() {
             AmbientRecorder.observeTranscriptionModel(this@AdmhApplication)
         }
         scope.launch {
-            com.locusable.admh.data.memory.JournalStore.changes.debounce(500).collect {
+            val app = this@AdmhApplication
+            combine(com.locusable.admh.data.memory.JournalStore.changes.debounce(500),
+                ThemePreference.modeState(app), ThemePreference.state(app)) { _, _, _ -> Unit }.collect {
                 com.locusable.admh.widget.refreshJournalWidgets(this@AdmhApplication)
             }
         }

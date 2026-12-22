@@ -1,8 +1,9 @@
 <resources>
-    <color name="widget_surface">#1D242D</color>
-    <color name="widget_foreground">#E7EDF5</color>
-    <color name="widget_secondary">#B5C1D1</color>
-    <color name="widget_accent">#9CCAFF</color>
-    <color name="widget_icon_surface">#183F6D</color>
-    <color name="widget_feedback">#299CCAFF</color>
+    <color name="widget_surface">@color/widget_surface_dark</color>
+    <color name="widget_foreground">@color/widget_foreground_dark</color>
+    <color name="widget_secondary">@color/widget_secondary_dark</color>
+    <color name="widget_accent">@color/widget_accent_dark</color>
+    <color name="widget_icon_surface">@color/widget_icon_surface_dark</color>
+    <item type="drawable" name="widget_panel">@drawable/widget_panel_dark</item>
+    <item type="drawable" name="widget_icon_panel">@drawable/widget_icon_panel_dark</item>
 </resources>

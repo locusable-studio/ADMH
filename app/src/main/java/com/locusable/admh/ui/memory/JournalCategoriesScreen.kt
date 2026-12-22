@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,9 +21,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
@@ -87,17 +92,28 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
     BackHandler(query != null) { closeSearch() }
     Column(Modifier.fillMaxSize().padding(padding)) {
         if (query == null) {
-            SettingsPageTitle(appText(if (catalog?.isEmpty() == true) R.string.j_todo else R.string.cat_title), actions = {
-                IconButton({ searching = true }) {
-                    AppIcon(R.drawable.ic_search, appText(if (index == 0) R.string.j_task_search else R.string.cat_search))
-                }
-                IconButton({ editing = "" }, enabled = catalog != null) {
-                    AppIcon(R.drawable.ic_cat_plus, appText(R.string.cat_create))
-                }
-                if (categories.isNotEmpty()) {
-                    TextButton({ managing = true }) { Text(appText(R.string.cat_manage)) }
-                }
-            })
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val title = appText(if (catalog?.isEmpty() == true) R.string.j_todo else R.string.cat_title)
+                val manage = appText(R.string.cat_manage)
+                val measurer = rememberTextMeasurer()
+                val titleWidth = measurer.measure(title, MaterialTheme.typography.headlineSmall).size.width
+                val manageWidth = measurer.measure(manage, MaterialTheme.typography.labelLarge).size.width
+                val compact = categories.isNotEmpty() &&
+                    maxWidth < with(LocalDensity.current) { (titleWidth + manageWidth).toDp() } + 48.dp * 3 + 32.dp
+                SettingsPageTitle(title, actions = {
+                    IconButton({ searching = true }) {
+                        AppIcon(R.drawable.ic_search, appText(if (index == 0) R.string.j_task_search else R.string.cat_search))
+                    }
+                    if (compact) {
+                        IconButton({ managing = true }) { AppIcon(R.drawable.ic_sliders_horizontal, manage) }
+                    } else {
+                        IconButton({ editing = "" }, enabled = catalog != null) {
+                            AppIcon(R.drawable.ic_cat_plus, appText(R.string.cat_create))
+                        }
+                        if (categories.isNotEmpty()) TextButton({ managing = true }) { Text(manage) }
+                    }
+                })
+            }
         } else {
             Row(Modifier.fillMaxWidth().heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(::closeSearch) { AppIcon(R.drawable.ic_back, appText(R.string.j_task_close_search)) }
@@ -112,10 +128,9 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
         }
         if (categories.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            AppSectionTabs(listOf(appText(R.string.j_todo)) + categories.map { it.name }, index,
-                singleLine = true) { next ->
+            CategoryTabs(categories, index) { id ->
                 focus.clearFocus()
-                selected = categories.getOrNull(next - 1)?.id.orEmpty()
+                selected = id
             }
         }
         tabStates.SaveableStateProvider("category/$selected") {
@@ -131,7 +146,10 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
         if (edit.isEmpty() || old != null) {
             CategoryEditor(old, close = { editing = null }) { rows, id ->
                 catalog = rows
-                if (old == null) selected = id
+                if (old == null) {
+                    selected = id
+                    managing = false
+                }
                 editing = null
             }
         }
@@ -140,6 +158,58 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
             ManageCategories(categories, close = { managing = false }, edit = { editing = it })
         }
     }
+}
+
+@Composable
+private fun CategoryTabs(categories: List<JournalCategory>, selectedIndex: Int, onSelect: (String) -> Unit) {
+    val tasks = appText(R.string.j_todo)
+    val labels = remember(tasks, categories) { listOf(tasks) + categories.map { it.name } }
+    AppSectionTabs(labels, selectedIndex, overflow = {
+        val index = selectedIndex - 1
+        val current = categories.getOrNull(index)
+        val single = categories.singleOrNull()
+        val displayed = current ?: single
+        val colors = MaterialTheme.colorScheme
+        val focus = LocalFocusManager.current
+        var choosing by rememberSaveable { mutableStateOf(false) }
+        val choose = appText(R.string.cat_choose)
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.choiceFeedback(current == null, true, Role.Tab) { onSelect("") }
+                .defaultMinSize(minWidth = 88.dp, minHeight = 48.dp).padding(horizontal = 20.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center) {
+                Text(tasks, style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (current == null) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (current == null) colors.onPrimaryContainer else colors.onSurface)
+            }
+            Row(Modifier.weight(1f).choiceFeedback(current != null, true, Role.Tab) {
+                focus.clearFocus()
+                if (single != null) onSelect(single.id) else choosing = true
+            }.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically) {
+                val tint = if (current != null) colors.onPrimaryContainer else colors.onSurface
+                if (displayed != null) Icon(painterResource(CategoryIcons.byKey(displayed.icon).drawable),
+                    null, Modifier.size(18.dp), tint = tint)
+                Text(displayed?.name ?: choose, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (current != null) FontWeight.SemiBold else FontWeight.Normal,
+                    color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (single == null) Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp).rotate(90f), tint = tint)
+            }
+        }
+        if (choosing) AppDialog(choose, { choosing = false }, text = {
+            LazyColumn(Modifier.selectableGroup(), state = rememberLazyListState(index.coerceAtLeast(0)),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(categories, key = { it.id }) { category ->
+                    AppChoiceRow(category.name, category.id == current?.id, CategoryIcons.byKey(category.icon).drawable) {
+                        choosing = false
+                        onSelect(category.id)
+                    }
+                }
+            }
+        }, confirmButton = {
+            TextButton({ choosing = false }) { Text(appText(R.string.cat_cancel)) }
+        })
+    }) { next -> onSelect(categories.getOrNull(next - 1)?.id.orEmpty()) }
 }
 
 @Composable
@@ -307,6 +377,8 @@ private fun ManageCategories(categories: List<JournalCategory>, close: () -> Uni
             }
             if (failed) Text(appText(R.string.cat_retry), color = MaterialTheme.colorScheme.error)
         }
+    }, dismissButton = {
+        TextButton({ edit("") }, enabled = !busy) { Text(appText(R.string.cat_create)) }
     }, confirmButton = {
         TextButton(close, enabled = !busy) { Text(appText(R.string.cat_done)) }
     })

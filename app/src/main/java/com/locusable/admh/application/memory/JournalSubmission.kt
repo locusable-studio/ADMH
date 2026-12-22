@@ -34,10 +34,11 @@ internal object JournalSubmission {
                 .put("description","直接前文。历史记录填本次 B 编号，本次提交的议题按 events 和 topics 顺序连续编号 T1、T2…，不计事件标题。无关联填 []。"),
             required=listOf("title","body","kind","pages","sources","people","merge_into","related"))
         val event = JsonSchema.obj(
-            "continue_root" to JsonSchema.string().put("description","延续已有事件时填根记录的 B 编号"),
+            "continue_root" to JsonSchema.string().put("description","延续已有事件时填根记录的 B 编号。同场会议换议题也沿用该根记录。"),
             "title" to JsonSchema.string().put("maxLength",300),
             "resume_event" to JSONObject().put("type","integer").put("minimum",1),
-            "topics" to JsonSchema.array(topic).put("minItems",1),
+            "topics" to JsonSchema.array(topic).put("minItems",1)
+                .put("description","同一事件的各个议题。同场轮流汇报按具体事项分别列在此处。"),
             "overview" to JsonSchema.string().put("maxLength",500),
             required=listOf("topics"))
         return JsonSchema.obj(
