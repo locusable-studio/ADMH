@@ -29,7 +29,7 @@ internal fun SettingsContent(
         }
         destination == PREFERENCES -> ConversationMemoryPage(padding)
         destination == VOICEPRINTS -> SpeakersScreen(padding) { onPage(SPEAKER_MODEL.route) }
-        destination == VOCABULARY -> CustomVocabularyPage(padding)
+        destination == VOCABULARY -> HighlightVocabularyPage(padding)
         destination == ABOUT -> AboutSettingsPage(padding, onCheckUpdate = onCheckUpdate)
         destination == TOKEN_USAGE -> TokenUsagePage(padding)
         displayPage != null -> SettingsPage(settingLabel(displayPage), padding) {

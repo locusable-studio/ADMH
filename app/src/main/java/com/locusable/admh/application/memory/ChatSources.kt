@@ -11,12 +11,14 @@ import org.json.JSONObject
 internal class ChatSources {
     private val refs = JournalRefs()
 
+    fun blockCode(id: String) = refs.knownCode(JournalId.BLOCK,id)
+
     private fun type(field: String) = when (field) {
-        "block_id","parent_id","subject_block_id","edit_id","root_ids","child_ids","block_ids","links" -> JournalId.BLOCK
+        "block_id","parent_id","subject_block_id","root_ids","child_ids","links" -> JournalId.BLOCK
         "source_id","source_ids" -> JournalId.SOURCE
         "session_id" -> JournalId.SESSION
         "entity_id","entity_ids","from_entity_id","to_entity_id","add_entity_id","remove_entity_id" -> JournalId.PAGE
-        "category_id","category_ids","add_ids","remove_ids","excluded_ids" -> JournalId.CATEGORY
+        "category_id","category_ids","excluded_ids" -> JournalId.CATEGORY
         else -> null
     }
 
@@ -42,7 +44,7 @@ internal class ChatSources {
 
     private fun kind(name: String) = when (name) {
         "read_source","read_source_context" -> JournalId.SOURCE
-        "read_journal" -> JournalId.BLOCK
+        "read_journal","read_todo","read_subtopic" -> JournalId.BLOCK
         else -> null
     }
 

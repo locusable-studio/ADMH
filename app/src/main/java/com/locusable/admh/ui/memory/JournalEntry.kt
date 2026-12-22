@@ -1,17 +1,16 @@
 package com.locusable.admh.ui.memory
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -38,6 +37,7 @@ import com.locusable.admh.location.PlaceHistory
 import com.locusable.admh.ui.components.*
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.CancellationException
 import org.intellij.markdown.MarkdownElementTypes
@@ -125,18 +125,26 @@ internal fun JournalBlock.preview(pagesById: Map<String, JournalPage>, showBody:
     return JournalPreview(linked, title.journalDisplay(linked), if (showBody) body.journalDisplay(linked) else JournalDisplay(""))
 }
 
-@Composable
-private fun linkedText(text: String, links: List<JournalPage>, go: (String) -> Unit): AnnotatedString =
-    linkedText(remember(text, links) { text.journalDisplay(links) }, go)
+internal fun entityLinkStyle(color: Color, completed: Boolean = false) = SpanStyle(
+    color = color,
+    textDecoration = if (completed) TextDecoration.Underline + TextDecoration.LineThrough else TextDecoration.Underline,
+)
 
 @Composable
-private fun linkedText(display: JournalDisplay, go: (String) -> Unit): AnnotatedString {
+private fun linkedText(text: String, links: List<JournalPage>, go: (String) -> Unit, completed: Boolean = false): AnnotatedString =
+    linkedText(remember(text, links) { text.journalDisplay(links) }, go, completed)
+
+@Composable
+private fun linkedText(display: JournalDisplay, go: (String) -> Unit, completed: Boolean = false): AnnotatedString {
     val color = MaterialTheme.colorScheme.primary
     val styled = searchHighlight(display.text)
     if (display.links.isEmpty()) return styled
-    return remember(styled, display, color, go) {
-        display.linked(styled, TextLinkStyles(SpanStyle(color = color, fontWeight = FontWeight.SemiBold,
-            textDecoration = TextDecoration.Underline)), go)
+    return remember(styled, display, color, go, completed) {
+        val styles = TextLinkStyles(
+            style = entityLinkStyle(color, completed),
+            pressedStyle = SpanStyle(background = color.copy(alpha = .12f)),
+        )
+        display.linked(styled, styles, go)
     }
 }
 
@@ -210,43 +218,52 @@ private fun Modifier.topicBranch(entry: JournalItem, collapsed: Boolean): Modifi
 }
 
 @Composable
-private fun EntryTitle(block: JournalBlock, title: AnnotatedString, style: TextStyle, root: Boolean) {
+private fun EntryTitle(
+    block: JournalBlock, title: AnnotatedString, style: TextStyle, root: Boolean,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+) {
     val palette = MaterialTheme.colorScheme
     val task = block.kind == "todo"
-    Row(Modifier.fillMaxWidth().heightIn(min = if (root) 36.dp else 48.dp),
-        verticalAlignment = if (root) Alignment.CenterVertically else Alignment.Top) {
-        if (task) {
-            val toggle = LocalTaskToggle.current
-            val label = stringResource(if (block.done) R.string.j_task_reopen else R.string.j_task_mark, block.title.displayJournalText())
-            Checkbox(
-                checked = block.done,
-                onCheckedChange = toggle?.let { action -> { action(block.id,block.revision,block.done) } },
-                modifier = Modifier.padding(top = topicControlInset(root)).size(48.dp).semantics { contentDescription = label },
-            )
+    val content = @Composable {
+        val layout = when {
+            !root -> Modifier.heightIn(min = 48.dp).padding(vertical = topicTitlePadding)
+            trailing == null -> Modifier.heightIn(min = 36.dp).padding(vertical = 5.dp)
+            else -> Modifier
         }
-        EntityText(title,
-            modifier = Modifier.weight(1f).padding(vertical = if (root) 5.dp else topicTitlePadding)
-                .then(if (root) Modifier.semantics { heading() } else Modifier),
-            style = style.copy(
-                color = when {
-                    task && block.done -> palette.onSurfaceVariant
-                    task -> palette.primary
-                    else -> palette.onSurface
-                },
-                textDecoration = if (task && block.done) TextDecoration.LineThrough else style.textDecoration))
+        Row(Modifier.fillMaxWidth().then(layout), verticalAlignment = Alignment.CenterVertically) {
+            EntityText(title,
+                modifier = Modifier.weight(1f).alignByBaseline().then(if (root) Modifier.semantics { heading() } else Modifier),
+                style = style.copy(
+                    color = when {
+                        task && block.done -> palette.onSurfaceVariant
+                        task -> palette.primary
+                        else -> palette.onSurface
+                    },
+                    textDecoration = if (task && block.done) TextDecoration.LineThrough else style.textDecoration))
+            trailing?.invoke(this)
+        }
+    }
+    if (!task) {
+        content()
+        return
+    }
+    val toggle = LocalTaskToggle.current
+    val label = stringResource(if (block.done) R.string.j_task_reopen else R.string.j_task_mark, block.title.displayJournalText())
+    Row(Modifier.fillMaxWidth(), verticalAlignment = if (root) Alignment.CenterVertically else Alignment.Top) {
+        Checkbox(
+            checked = block.done,
+            onCheckedChange = toggle?.let { action -> { action(block.id,block.revision,block.done) } },
+            modifier = Modifier.padding(top = topicControlInset(root)).size(48.dp).semantics { contentDescription = label },
+        )
+        content()
     }
 }
 
 @Composable
-private fun TopicToggle(folded: Boolean, root: Boolean, onToggle: () -> Unit) {
-    val palette = MaterialTheme.colorScheme
-    val angle by animateFloatAsState(if (folded) 0f else 180f, tween(180), label = "journalChevron")
+private fun TopicToggle(folded: Boolean, onToggle: () -> Unit) {
     val state = stringResource(if (folded) R.string.j_collapsed else R.string.j_expanded)
-    IconButton(onToggle, Modifier.padding(top = topicControlInset(root)).size(48.dp).semantics { stateDescription = state }) {
-        val icon = if (root) Modifier.size(32.dp).background(palette.surfaceContainerLow, CircleShape).padding(6.dp)
-            else Modifier.size(17.dp)
-        Icon(painterResource(R.drawable.ic_expand), stringResource(R.string.j_open), icon.rotate(angle),
-            tint = if (root) palette.primary else palette.onSurfaceVariant)
+    IconButton(onToggle, Modifier.padding(top = topicControlInset(root = false)).size(48.dp).semantics { stateDescription = state }) {
+        AppDropdownArrow(!folded, stringResource(R.string.j_open), size = 17.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -260,22 +277,27 @@ private fun JournalLinkCounts.label(): String = listOfNotNull(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EntryMetadata(
-    entry: JournalItem, categories: List<JournalCategory>, linkLabel: String,
-    openCategory: (JournalCategory) -> Unit, modifier: Modifier = Modifier,
+    categories: List<JournalCategory>, linkLabel: String, openCategory: (JournalCategory) -> Unit,
+    modifier: Modifier,
 ) {
-    val root = entry.depth == 0
-    val colors = MaterialTheme.colorScheme
-    val style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp, fontFeatureSettings = "tnum")
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(if (root) 9.dp else 8.dp),
-        itemVerticalAlignment = Alignment.CenterVertically) {
-        val textAlignment = if (categories.isEmpty()) Modifier.alignByBaseline() else Modifier
-        if (root) Text(formatClock(entry.block.at), textAlignment, style = style, color = colors.onSurfaceVariant)
+    if (categories.isEmpty() && linkLabel.isEmpty()) return
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         for (category in categories) CategorySymbol(category, openCategory)
-        if (root && entry.children > 0) {
-            val count = pluralStringResource(R.plurals.j_topics, entry.children, entry.children)
-            Text("·  " + count, textAlignment, style = style, color = colors.primary)
-        }
-        if (linkLabel.isNotEmpty()) Text(linkLabel, textAlignment, style = style, color = colors.primary)
+        if (linkLabel.isNotEmpty()) Text(linkLabel, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+internal fun JournalTopicButton(count: Int, folded: Boolean, modifier: Modifier = Modifier, onToggle: () -> Unit) {
+    val state = stringResource(if (folded) R.string.j_collapsed else R.string.j_expanded)
+    val tint = MaterialTheme.colorScheme.secondary
+    Row(modifier.padding(top = 6.dp).semantics { stateDescription = state }
+        .rowClick(role = Role.Button, onClick = onToggle).heightIn(min = 28.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(pluralStringResource(R.plurals.j_topics, count, count), style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium, color = tint)
+        AppDropdownArrow(!folded, stringResource(R.string.j_open), tint = tint)
     }
 }
 
@@ -292,37 +314,42 @@ internal fun JournalRow(
     val showBody = root || !folded
     val preview = remember(block, pages, showBody) { block.preview(pages, showBody) }
     val links = preview.pages
-    val title = linkedText(preview.title, go)
-    val titleStyle = if (root) MaterialTheme.typography.titleLarge
-        else MaterialTheme.typography.titleSmall.copy(lineHeight = topicLineHeight, fontWeight = FontWeight.Medium)
+    val title = linkedText(preview.title, go, completed = block.done)
     val inset = if (block.kind == "todo") 48.dp else 0.dp
     val linkLabel = linkCounts?.label().orEmpty()
     val openCategory: (JournalCategory) -> Unit = { go("block/${block.id}?category=${it.id}") }
     val spacing = when {
         !root -> Modifier.topicBranch(entry, folded).animateContentSize(tween(180))
         belowCalendar -> Modifier.padding(top = 8.dp)
-        else -> Modifier.padding(top = 12.dp).drawBehind {
-            drawLine(palette.outlineVariant.copy(alpha = .52f), Offset.Zero, Offset(size.width, 0f), 1f)
-        }.padding(top = 12.dp)
+        else -> Modifier.padding(top = 24.dp)
     }
     Column(Modifier.fillMaxWidth().then(spacing).rowClick { go("block/" + block.id) }) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = if (root) Alignment.CenterVertically else Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                if (root) EntryMetadata(entry, categories, linkLabel, openCategory, Modifier.fillMaxWidth())
-                EntryTitle(block, title, titleStyle, root)
-                if (!root && (linkLabel.isNotEmpty() || categories.isNotEmpty())) {
-                    EntryMetadata(entry, categories, linkLabel, openCategory, Modifier.padding(start = inset, bottom = 6.dp))
+        val inlineCategories = categories.size <= 2
+        if (root) {
+            EntryTitle(block, title, MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium), root = true) {
+                Row(Modifier.alignByBaseline().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (inlineCategories) for (category in categories) CategorySymbol(category, openCategory)
+                    JournalListMeta(formatClock(block.at))
                 }
             }
-            if (entry.expandable) TopicToggle(folded, root, onToggle)
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    EntryTitle(block, title, MaterialTheme.typography.titleSmall.copy(
+                        lineHeight = topicLineHeight, fontWeight = FontWeight.Medium), root = false)
+                    EntryMetadata(categories, linkLabel, openCategory, Modifier.padding(start = inset, bottom = 6.dp))
+                }
+                if (entry.expandable) TopicToggle(folded, onToggle)
+            }
         }
         if (showBody) {
             val body = linkedText(preview.body, go)
             var remaining by remember(preview) { mutableStateOf(links.outsidePreview(title, body, body.length)) }
             if (body.isNotBlank() && body.text != title.text) {
-                val modifier = Modifier.fillMaxWidth().padding(start = inset, bottom = if (root) 0.dp else 7.dp)
-                val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 23.sp,
-                    color = palette.onSurfaceVariant)
+                val modifier = Modifier.fillMaxWidth().padding(start = inset, top = if (root) 4.dp else 0.dp,
+                    bottom = if (root) 0.dp else 7.dp)
+                val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = if (root) 22.sp else 23.sp,
+                    lineBreak = if (root) LineBreak.Paragraph else LineBreak.Simple, color = palette.onSurfaceVariant)
                 val maxLines = if (root) 3 else Int.MAX_VALUE
                 if (preview.body.links.isEmpty() && body.spanStyles.isEmpty()) {
                     Text(body.text, modifier, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
@@ -337,7 +364,11 @@ internal fun JournalRow(
                 }
             }
             if (remaining.isNotEmpty()) PagePills(remaining, go, Modifier.padding(start = inset))
-            if (root && entry.expandable && !folded) Spacer(Modifier.height(8.dp))
+        }
+        if (root) {
+            EntryMetadata(if (inlineCategories) emptyList() else categories, linkLabel, openCategory,
+                Modifier.padding(start = inset, top = 4.dp))
+            if (entry.expandable) JournalTopicButton(entry.children, folded, onToggle = onToggle)
         }
     }
 }
@@ -380,7 +411,7 @@ private fun RecordingPlaceLabel(block: JournalBlock) {
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { "" }
     }
-    if (nearby.isNotEmpty()) JournalMeta(appText(R.string.j_recorded_near, nearby))
+    if (nearby.isNotEmpty()) JournalListMeta(appText(R.string.j_recorded_near, nearby))
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -391,10 +422,10 @@ internal fun JournalDetail(
     val colors = MaterialTheme.colorScheme
     val inset = if (block.kind == "todo") 48.dp else 0.dp
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        EntryTitle(block, linkedText(block.title, links, go), MaterialTheme.typography.headlineSmall, root = true)
-        FlowRow(Modifier.fillMaxWidth().padding(start = inset).heightIn(min = if (inTimeline) 0.dp else 48.dp).wrapContentHeight(),
+        EntryTitle(block, linkedText(block.title, links, go, completed = block.done), MaterialTheme.typography.headlineSmall, root = true)
+        FlowRow(Modifier.fillMaxWidth().padding(start = inset, bottom = if (inTimeline) 0.dp else 6.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            if (!inTimeline) JournalMeta(formatDayTime(block.at, dot = true))
+            if (!inTimeline) JournalListMeta(formatDayTime(block.at, dot = true))
             RecordingPlaceLabel(block)
             if (block.parent != null && parentTitle != null) {
                 Row(Modifier.rowClick(label = appText(R.string.j_parent)) { go("block/" + block.parent) }
@@ -419,49 +450,10 @@ internal fun JournalEntryBody(block: JournalBlock, links: List<JournalPage>, go:
         style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 25.sp, color = MaterialTheme.colorScheme.onSurface))
 }
 
-@Composable
-internal fun JournalTopicsHeading(count: Int, folded: Boolean, onToggle: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(pluralStringResource(R.plurals.j_topics, count, count),
-            Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-        TopicToggle(folded, root = true, onToggle)
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PagePills(pages: List<JournalPage>, go: (String) -> Unit, modifier: Modifier = Modifier) {
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (page in pages) AppPill(page.name) { go("page/" + page.id) }
-    }
-}
-
-@Composable
-internal fun JournalReference(title: String, date: String, time: String, onClick: () -> Unit) {
-    val typography = MaterialTheme.typography
-    val measurer = rememberTextMeasurer()
-    val dateWidth = with(LocalDensity.current) {
-        maxOf(64.dp * fontScale.coerceAtLeast(1f),
-            measurer.measure(date, typography.bodySmall, softWrap = false).size.width.toDp(),
-            measurer.measure(time, typography.bodySmall, softWrap = false).size.width.toDp())
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth().rowClick(onClick = onClick).heightIn(min = 54.dp).padding(vertical = 8.dp)) {
-        val stacked = maxWidth < dateWidth + 40.dp + with(LocalDensity.current) { typography.bodyMedium.fontSize.toDp() * 10 }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!stacked) Column(Modifier.width(dateWidth)) {
-                JournalMeta(date)
-                JournalMeta(time)
-            }
-            Column(Modifier.weight(1f)) {
-                if (stacked) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    JournalMeta(date, Modifier.alignByBaseline())
-                    JournalMeta(time, Modifier.alignByBaseline())
-                }
-                Text(searchHighlight(title), style = typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 }

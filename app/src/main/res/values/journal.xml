@@ -96,12 +96,11 @@
     <string name="j_open_entry">View linked entries</string>
     <string name="j_auto_apply">Auto-apply all changes from chat</string>
     <string name="j_auto_apply_confirm">Apply changes from chat automatically?</string>
-    <string name="j_auto_apply_warning">The assistant will apply the changes you request to your journal, entities, categories, preferences and vocabulary. This includes deletions, merges, splits, batch edits and undo. Follow-up steps also run without confirmation. If the target is unclear or the data fails validation, the assistant skips that change and explains why.</string>
+    <string name="j_auto_apply_warning">The assistant will apply the changes you request to your journal, entities, categories, preferences and highlighted words. This includes deletions, merges, splits, batch edits and undo. Follow-up steps also run without confirmation. If the target is unclear or the data fails validation, the assistant skips that change and explains why.</string>
     <string name="j_auto_apply_failed">The target was ambiguous or the full record was unavailable. No change was made.</string>
     <string name="j_auto_apply_changed">This request was sent before auto-apply was enabled. No change was made.</string>
     <string name="j_auto_apply_enable">Enable</string>
     <string name="j_auto_apply_info">Apply requested changes and follow-up actions without asking for confirmation.</string>
-    <string name="j_confirm_changes">Apply these changes?</string>
     <string name="j_remove_entry">Delete entry</string>
     <string name="j_usage_hint">Chat and journal organization send relevant text to your provider. Audio stays on your device.</string>
     <string name="j_no_model">Download the voice model first</string>
@@ -118,9 +117,9 @@
     <string name="j_before">Before you begin</string>
     <string name="j_stop_record">Pause recording</string>
     <string name="j_continue_record">Resume recording</string>
-    <string name="custom_vocabulary_add">Add term</string>
-    <string name="custom_vocabulary_search">Search terms</string>
-    <string name="custom_vocabulary_no_results">No matching terms</string>
+    <string name="highlight_vocabulary_add">Add term</string>
+    <string name="highlight_vocabulary_search">Search terms</string>
+    <string name="highlight_vocabulary_no_results">No matching terms</string>
     <string name="j_find_pages">Search entities</string>
     <string name="j_find_journal">Search journal</string>
     <string name="j_find_semantic">Find related passages</string>
@@ -169,11 +168,9 @@
     <string name="j_cancel_remaining">Cancel all remaining</string>
 
     <string name="j_change_preferences">Update organization preferences</string>
-    <string name="j_change_terms">Change transcription vocabulary</string>
     <string name="j_change_highlight">Change highlighted words</string>
     <string name="j_change_one">Change title · %1$s</string>
     <string name="j_add_one">Add entry · %1$s</string>
-    <string name="j_batch_edit">Change entries · %1$s</string>
     <string name="j_replace_title">Title</string>
     <string name="j_replace_body">Body</string>
     <string name="j_replace_all">%1$s · Replace all</string>
@@ -183,10 +180,8 @@
     <string name="j_confirm_action">Confirm changes</string>
 
     <string name="j_extract_entities">Check entities</string>
-    <string name="j_link_entities">Link entities · %1$s</string>
     <string name="j_entity_create">Create and link “%1$s”</string>
     <string name="j_entity_link">Link “%1$s”</string>
-    <string name="j_entity_match_count">Journal entries (%1$d)</string>
     <string name="j_find_mentions">Find mentions</string>
     <string name="j_add_alias">Add “%2$s” as an alias for “%1$s”</string>
     <string name="j_add_alias_detail">Both names will find this entity. Its main name stays the same.</string>
@@ -203,16 +198,13 @@
     <string name="j_snapshot_info">This summary may include entries removed during an earlier update. Chat uses the current journal instead. Regenerating sends the day’s entries to your configured model.</string>
     <string name="j_snapshot_refresh">Regenerate from current entries</string>
     <string name="j_snapshot_queued">Queued for regeneration when the model is available.</string>
-    <plurals name="j_delete_entries">
-        <item quantity="one">Delete</item>
-        <item quantity="other">Delete %1$d entries</item>
-    </plurals>
-    <plurals name="j_confirm_with_deletions">
-        <item quantity="one">Apply changes including one deletion?</item>
-        <item quantity="other">Apply changes including %1$d deletions?</item>
-    </plurals>
     <string name="j_local_read_failed">Could not read local records. Try again.</string>
     <string name="j_fact_match">Previous version · %1$s</string>
     <string name="j_page_match">Linked entity · %1$s</string>
     <string name="j_fact_hide">Hide changes</string>
+    <string name="j_create_entity">Create entity · %1$s</string>
+    <string name="j_edit_entity">Update entity · %1$s</string>
+    <string name="j_create_todo">Create task · %1$s</string>
+    <string name="j_create_subtopic">Add subtopic · %1$s</string>
+    <string name="j_update_entry">Edit entry · %1$s</string>
 </resources>

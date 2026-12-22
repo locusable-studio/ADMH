@@ -88,20 +88,21 @@ internal object JournalExtraction {
             val previous = if (budget == HistoryBudget.FULL) preceding else preceding.takeLast(1)
             val material = rows + carriedRows
             val transcript = material.joinToString("\n") { entityText(it.text) }
-            val (catalog,categories) = SessionStore.readSnapshot(context) {
-                JournalStore.entityCatalog(it) to JournalCategories.list(it)
-            }
-            val relevantPages = catalog.select(transcript)
             if (querySize != size) {
                 queries = JournalRecall.queries(context,carriedRows + rows)
                 querySize = size
             }
-            val pages = relevantPages.take(budget.pageLimit)
-            val (history,refs) = SessionStore.readSnapshot(context) { db ->
-                val selected = JournalContext.select(db,start,firstAt,queries,budget)
-                selected to JournalInput(db,rows,selected,pages,categories,zone,carriedRows,previous)
+            val (catalog,categories,history) = SessionStore.readSnapshot(context) { db ->
+                Triple(JournalStore.entityCatalog(db),JournalCategories.list(db),JournalContext.select(db,start,firstAt,queries,budget))
             }
-            selectedHistory = history.existing.isNotEmpty() || preceding.isNotEmpty() || relevantPages.isNotEmpty()
+            val precedingIds = previous.mapTo(hashSetOf()) { it.id }
+            val adjacent = history.existing.values.filter { history.lastSources[it.id]?.id in precedingIds }
+                .flatMap { it.pages }.distinct()
+            val pages = catalog.select(transcript,semantic=JournalVectors.fuse(adjacent,history.recalledPages),limit=budget.pageLimit)
+            val refs = SessionStore.readSnapshot(context) { db ->
+                JournalInput(db,rows,history,pages,categories,zone,carriedRows,previous)
+            }
+            selectedHistory = history.existing.isNotEmpty() || preceding.isNotEmpty() || pages.isNotEmpty()
             val preferences = ConversationMemory.read(context).text
             val checkpoint = TaskCheckpoint(context)
             val fragments = rows.singleOrNull()?.let { JournalFragments(it,level - HistoryBudget.MINIMAL.level) }

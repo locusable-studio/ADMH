@@ -2,14 +2,12 @@ package com.locusable.admh.ui.memory
 
 import android.content.Context
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.*
 import com.locusable.admh.ui.components.*
 import androidx.compose.foundation.verticalScroll
@@ -24,7 +22,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.locusable.admh.ui.components.rowClick
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -60,15 +57,14 @@ private fun JournalReplacement.replacementText() = after.ifEmpty { appText(R.str
 
 internal fun JournalAgent.Answer.shouldAutoApply(enabledAtSend: Boolean, enabledNow: Boolean): Boolean {
     if (!autoApplyAllowed || choices.isNotEmpty() || enabledAtSend != enabledNow) return false
-    if (newNote) return true
-    return enabledNow && (confirmation != null || proposal.isNotBlank() || changes.isNotEmpty())
+    return confirmation != null && (enabledNow || confirmation.newNoteText != null)
 }
 
 private enum class ChatAction { REPLY, APPLY, REVIEW, BLOCKED }
 
 private fun JournalAgent.Answer.action(enabledAtSend: Boolean, enabledNow: Boolean, retrySave: Boolean): ChatAction {
     if (choices.isNotEmpty()) return if (enabledNow) ChatAction.REPLY else ChatAction.REVIEW
-    if (confirmation == null && proposal.isBlank() && changes.isEmpty()) return ChatAction.REPLY
+    if (confirmation == null) return ChatAction.REPLY
     if (!retrySave && shouldAutoApply(enabledAtSend, enabledNow)) return ChatAction.APPLY
     return if (enabledNow) ChatAction.BLOCKED else ChatAction.REVIEW
 }
@@ -85,11 +81,8 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
     var error by mutableStateOf<Int?>(null)
     var failedQuestion by mutableStateOf<String?>(null)
         private set
-    var edits by mutableStateOf(emptyList<JournalChange>())
     var confirmation by mutableStateOf<JournalProposal?>(null)
         private set
-    var proposal by mutableStateOf("")
-    var target by mutableStateOf<JournalBlock?>(null)
     var choices by mutableStateOf(emptyList<String>())
     var asking by mutableStateOf(false)
         private set
@@ -146,7 +139,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
     }
 
     private var lastReply = ""
-    private var pendingReply: JournalMessage? = null
+    private var pendingReceipt: JournalMessage? = null
     var deleting by mutableStateOf(false)
         private set
     private fun task(block: suspend () -> Unit) {
@@ -218,7 +211,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         }
     }
 
-    private val hasConfirmation get() = confirmation != null || edits.isNotEmpty() || proposal.isNotBlank()
+    private val hasConfirmation get() = confirmation != null
     val pendingConfirmation get() = turn?.takeIf { (hasConfirmation || choices.isNotEmpty()) && it.size > 1 }
 
     private suspend fun runPending(context: Context) {
@@ -275,7 +268,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
                 }
                 JournalTurn.Outcome("failed", failure)
             } else {
-                val action = answer.confirmation != null || answer.changes.isNotEmpty() || answer.proposal.isNotBlank()
+                val action = answer.confirmation != null
                 JournalTurn.Outcome(when {
                     action -> "applied"
                     else -> "answered"
@@ -295,13 +288,8 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
             return
         }
         if (action == ChatAction.APPLY) {
-            if (answer.newNote) {
-                saveNote(context, null, answer.proposal, answer, queries)
-            } else {
-                val changes = answer.target?.let { listOf(JournalChange(it, answer.proposal)) } ?: answer.changes
-                applyChanges(context, answer.confirmation, changes, queries, answer)
-                if (error != null) timeline.live = null
-            }
+            applyChange(context, requireNotNull(answer.confirmation), queries, answer)
+            if (error != null) timeline.live = null
             return
         }
         retryAnswer = answer to queries
@@ -323,19 +311,16 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
             return
         }
         confirmation=answer.confirmation
-        target=answer.target
         choices=answer.choices
         deleting=answer.deletion
-        edits=answer.changes
-        proposal=answer.proposal
-        pendingReply = reply.takeIf { hasConfirmation }
+        pendingReceipt = if (hasConfirmation) reply.copy(text = checkNotNull(answer.appliedText)) else null
     }
 
     private suspend fun commitAction(action: String, queries: List<String>, automatic: JournalAgent.Answer?,
         commit: suspend (android.database.sqlite.SQLiteDatabase.(List<String>) -> Unit) -> Unit) {
-        // An action updates activity on the original model reply, never its wording.
-        val prior = if (automatic == null) pendingReply else recoveredReply
-        val text = automatic?.text ?: checkNotNull(prior).text
+        // Publish the model's result in the same transaction as the change.
+        val prior = if (automatic == null) pendingReceipt else recoveredReply
+        val text = if (automatic == null) checkNotNull(prior).text else checkNotNull(automatic.appliedText)
         val steps = (if (automatic == null) checkNotNull(prior).steps else queries).let { if (action in it) it else it + action }
         timeline.commit(text) {
             var saved: JournalMessage? = null
@@ -346,15 +331,13 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
             }
             checkNotNull(saved)
         }
-        pendingReply = null
+        pendingReceipt = null
         recoveredReply = null
         lastReply = action
     }
 
     fun save(context: Context) = task {
-        if (!hasConfirmation) return@task
-        if (confirmation != null || edits.isNotEmpty()) applyChanges(context,confirmation,edits)
-        else saveNote(context, target, proposal)
+        applyChange(context,confirmation ?: return@task)
         if (error == null) {
             clarificationId = 0L
             turn?.complete(JournalTurn.Outcome("applied", lastReply))
@@ -373,13 +356,10 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
     }
 
     private fun clearConfirmation() {
-        pendingReply = null
+        pendingReceipt = null
         deleting = false
         choices = emptyList()
         confirmation = null
-        edits = emptyList()
-        target = null
-        proposal = ""
         error = null
     }
 
@@ -394,26 +374,17 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         }
     }
 
-    private suspend fun applyChanges(context: Context, plan: JournalProposal?, changes: List<JournalChange>,
+    private suspend fun applyChange(context: Context, plan: JournalProposal,
         queries: List<String> = emptyList(), automatic: JournalAgent.Answer? = null) {
         try {
-            if (plan != null) {
-                commitAction(plan.title,queries,automatic) { receipt ->
-                    plan.apply(context) { receipt(emptyList()) }
+            val action = buildString {
+                append(plan.title)
+                for (edit in plan.change?.replacements.orEmpty()) {
+                    append(" · " + edit.fieldLabel() + " " + edit.before.take(60) + " → " + edit.replacementText().take(60))
                 }
-            } else {
-                val label = appText(R.string.j_batch_edit, changes.joinToString { change ->
-                    val title = change.original.title.take(60)
-                    if (change.replacements.isEmpty()) title + " → " + (change.newTitle?.take(60) ?: appText(R.string.j_remove_entry))
-                    else title + " · " + change.replacements.joinToString { edit ->
-                        edit.fieldLabel() + " " + edit.before.take(60) + " → " + edit.replacementText().take(60)
-                    }
-                })
-                commitAction(label,queries,automatic) { receipt ->
-                    JournalStore.applyChanges(context,changes,label) { ids ->
-                        receipt(ids)
-                    }
-                }
+            }
+            commitAction(action,queries,automatic) { receipt ->
+                plan.apply(context) { receipt(listOfNotNull(plan.linkedBlock)) }
             }
         } catch (e: CancellationException) {
             throw e
@@ -425,21 +396,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
             return
         }
         confirmation = null
-        edits = emptyList()
         deleting = false
-    }
-    private suspend fun saveNote(context: Context, old: JournalBlock?, title: String,
-        automatic: JournalAgent.Answer? = null, queries: List<String> = emptyList()) {
-        val draft=if(old==null) EntryDraft(title) else EntryDraft(title,old.body,old.kind)
-        val label = if (old == null) appText(R.string.j_add_one,title.take(100))
-            else appText(R.string.j_change_one,old.title.take(60) + " → " + title.take(60))
-        commitAction(label,queries,automatic) { receipt ->
-            JournalStore.saveBlock(context,old,old?.at ?: System.currentTimeMillis(),draft,null,historyLabel=label) { id ->
-                receipt(listOf(id))
-            }
-        }
-        target=null
-        proposal=""
     }
     suspend fun clear(context: Context): Boolean {
         if (busy) return false
@@ -451,15 +408,12 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         }
         ++attempt
         retryAnswer = null
-        pendingReply = null
+        pendingReceipt = null
         deleting = false
         forgetTurn()
         lastReply = ""
         confirmation = null
-        edits=emptyList()
-        proposal=""
         choices=emptyList()
-        target=null
         failedQuestion=null
         error=null
         stopped=false
@@ -543,18 +497,22 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
             scroll.requestScrollToItem(0)
         } else if (awayFromLatest) unread = true
     }
-    LaunchedEffect(live?.request, model.choices, model.edits, model.confirmation) {
-        if (!readingHistory && (live != null || model.choices.isNotEmpty() || model.edits.isNotEmpty() || model.confirmation != null))
+    LaunchedEffect(live?.request, model.choices, model.confirmation) {
+        if (!readingHistory && (live != null || model.choices.isNotEmpty() || model.confirmation != null))
             scroll.requestScrollToItem(0)
     }
     val pending = model.pendingConfirmation
     val cancel = { model.cancelConfirmation() }
     val skip: (() -> Unit)? = if (pending?.hasNext == true) ({ model.skip(context.applicationContext) }) else null
     val progress = pending?.let { appText(R.string.j_task_progress, it.index + 1, it.size) }
-    if (model.proposal.isNotBlank() && (model.target != null || !model.busy)) {
+    val plan = model.confirmation
+    val titleEdit = plan?.change?.takeIf { it.newTitle != null && it.newTitle != it.original.title &&
+        it.newBody == it.original.body && it.done == null && it.replacements.isEmpty() }
+    val dialog = titleEdit != null || plan?.newNoteText != null
+    if (dialog && (titleEdit != null || !model.busy)) {
         com.locusable.admh.ui.components.AppDialog(
             title=appText(when {
-                model.target != null -> R.string.j_edit_confirm
+                titleEdit != null -> R.string.j_edit_confirm
                 model.error != null -> R.string.save_failed
                 else -> R.string.j_confirm_action
             }),
@@ -562,12 +520,12 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
             text={
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     progress?.let { Caption(it) }
-                    model.target?.let {
+                    titleEdit?.original?.let {
                         Text(it.title.displayJournalText(), style = MaterialTheme.typography.titleMedium)
                         Caption(appText(R.string.j_replace_title))
                     }
-                    Text(model.proposal.displayJournalText())
-                    if (model.target != null) model.error?.let { Text(appText(it),color=MaterialTheme.colorScheme.error) }
+                    Text((titleEdit?.newTitle ?: plan?.newNoteText.orEmpty()).displayJournalText())
+                    if (titleEdit != null) model.error?.let { Text(appText(it),color=MaterialTheme.colorScheme.error) }
                 }
             },
             dismissButton={
@@ -576,13 +534,13 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                 }
                 if (skip != null) TextButton(skip, enabled = !model.busy) { Text(appText(R.string.j_skip_task)) }
             },
-            confirmButton={ Button({ model.save(context.applicationContext) },enabled=!model.busy) { Text(appText(if (model.target == null && model.error != null) R.string.retry_action else R.string.save)) } }
+            confirmButton={ Button({ model.save(context.applicationContext) },enabled=!model.busy) { Text(appText(if (titleEdit == null && model.error != null) R.string.retry_action else R.string.save)) } }
         )
     }
     Column(Modifier.fillMaxSize().padding(padding)) {
         JournalHeader(R.string.j_chat, capture, go)
-        val showGuide = history != null && messages.isEmpty() && live == null && !model.busy &&
-            model.edits.isEmpty() && model.choices.isEmpty() && model.confirmation == null
+        val showGuide = !compactIme && history != null && messages.isEmpty() && live == null && !model.busy &&
+            model.choices.isEmpty() && model.confirmation == null
         if (!compactIme) JournalProgress(history == null && model.error == null && !model.busy)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize(), state = scroll, reverseLayout = true,
@@ -591,46 +549,24 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                 if (showGuide) item("guide") {
                     AppEmptyState(appText(R.string.j_guide), R.drawable.ic_chat)
                 }
-                model.confirmation?.let { plan ->
+                if (plan != null && !dialog) {
                     item("confirmation") {
                         AppPanel {
                             progress?.let { Caption(it) }
                             Text(appText(R.string.j_confirm_action), style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary)
                             Text(plan.title, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium)
+                            for (edit in plan.change?.replacements.orEmpty()) {
+                                Text(edit.fieldLabel(), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(edit.before + " → " + edit.replacementText(), style = MaterialTheme.typography.bodyMedium)
+                            }
                             if (plan.detail.isNotBlank()) Text(plan.detail, Modifier.padding(top = 6.dp),
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             EditorActions(enabled = !model.busy, busy = model.busy, cancel = cancel, skip = skip,
                                 deleteLabel = if (model.deleting) appText(R.string.delete) else null,
                                 save = { model.save(context.applicationContext) })
                         }
-                    }
-                }
-                if (model.edits.isNotEmpty()) item("changes") {
-                    AppPanel {
-                        progress?.let { Caption(it) }
-                        val removed = model.edits.count { it.newTitle == null }
-                        val mixed = removed in 1 until model.edits.size
-                        Text(if (mixed) pluralStringResource(R.plurals.j_confirm_with_deletions, removed, removed)
-                            else appText(R.string.j_confirm_changes), style = MaterialTheme.typography.titleMedium)
-                        for (change in model.edits) {
-                            val (original, title) = change
-                            TextButton({ go("block/" + original.id) }, shape = AppShapes.control) { Text(original.title.displayJournalText()) }
-                            if (change.replacements.isEmpty()) {
-                                Text(title?.displayJournalText() ?: appText(R.string.j_remove_entry),
-                                    color = if (title == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                            }
-                            for (edit in change.replacements) {
-                                Text(edit.fieldLabel(), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(edit.before + " → " + edit.replacementText(), style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                        EditorActions(enabled = !model.busy, busy = model.busy,
-                            cancel = cancel, skip = skip,
-                            deleteLabel = if (removed == 0 || mixed) null else
-                                pluralStringResource(R.plurals.j_delete_entries, removed, removed),
-                            save = { model.save(context.applicationContext) })
                     }
                 }
                 if (model.choices.isNotEmpty()) item("choices") {
@@ -684,7 +620,7 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                 }
             }
         }
-        if (!compactIme && model.proposal.isEmpty()) model.error?.let { error ->
+        if (!compactIme && !dialog) model.error?.let { error ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(appText(error), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error)
@@ -701,14 +637,13 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                 }
             }
         }
-        if (!compactIme && model.stopped && !model.busy && model.proposal.isEmpty()) {
+        if (!compactIme && model.stopped && !model.busy && !dialog) {
             AppSupportingText(appText(R.string.j_answer_stopped), Modifier.padding(top = 2.dp))
         }
         BoxWithConstraints(Modifier.fillMaxWidth().padding(top = if (compactIme) 0.dp else 8.dp)) {
             val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() }
             val lines = ((maxHeight / 2 - 32.dp) / lineHeight).toInt().coerceIn(1, 5)
-            val canSend = model.draft.isNotBlank() && !model.busy && model.proposal.isBlank() &&
-                model.edits.isEmpty() && model.confirmation == null
+            val canSend = model.draft.isNotBlank() && !model.busy && model.confirmation == null
             AppTextField(model.draft, model::updateDraft, Modifier.fillMaxWidth(),
                 maxLines = lines, shape = RoundedCornerShape(26.dp),
                 placeholder = {
@@ -758,7 +693,7 @@ internal fun ChatMessage(
                 ConversationMessageText(message.text, fromUser = true,
                     style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Paragraph))
             }
-            MessageTime(time, Modifier.padding(end = 5.dp))
+            JournalListMeta(time, Modifier.padding(top = 4.dp, end = 5.dp))
         }
     } else {
         AssistantReply(message.text, message.steps, expanded, running = running,
@@ -778,26 +713,16 @@ internal fun AssistantReply(
         if (text.isNotBlank()) {
             ConversationMessageText(text, fromUser = false, highlightVocabulary = true,
                 streaming = time == null, prepared = prepared)
-            MessageTime(time.orEmpty())
+            JournalListMeta(time.orEmpty(), Modifier.padding(top = 4.dp))
         }
     }
 }
 
 @Composable
-private fun MessageTime(time: String, modifier: Modifier = Modifier) {
-    Text(time, modifier.padding(top = 4.dp),
-        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-@Composable
 private fun ChatDaySeparator(at: Long) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
+    Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
         Text(formatChatDay(at), Modifier.semantics { heading() }, style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
     }
 }
 
@@ -805,26 +730,24 @@ private fun ChatDaySeparator(at: Long) {
 internal fun ExecutionDetails(steps: List<String>, expanded: Boolean, running: Boolean = false, interrupted: Boolean = false, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val description = appText(if (expanded) R.string.j_hide else R.string.j_expand)
-    val angle by animateFloatAsState(if (expanded) 180f else 0f, tween(180), label = "stepArrow")
     Column(Modifier.fillMaxWidth().animateContentSize(tween(180))) {
         Row(Modifier.heightIn(min = 48.dp)
             .then(if (steps.isEmpty()) Modifier else Modifier.semantics { stateDescription = appText(if (expanded) R.string.j_expanded else R.string.j_collapsed) }
                 .rowClick(role = Role.Button, label = description, onClick = toggle))
             .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            if (running) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
-            else if (!interrupted && !expanded) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
+            if (running) CircularProgressIndicator(Modifier.size(17.dp).padding(1.dp), strokeWidth = 2.dp)
+            else if (!interrupted) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
             AppSupportingText(if (steps.isEmpty()) appText(R.string.j_working) else appText(R.string.j_process) + " · " + steps.size,
                 Modifier.weight(1f, fill = false))
-            if (steps.isNotEmpty()) Icon(painterResource(R.drawable.ic_expand),
-                null, Modifier.size(17.dp).rotate(angle), tint = colors.onSurfaceVariant)
+            if (steps.isNotEmpty()) AppDropdownArrow(expanded, size = 17.dp, tint = colors.onSurfaceVariant)
         }
         if (expanded && steps.isNotEmpty()) {
             val dot = 9.dp
             val inset = with(LocalDensity.current) { (MaterialTheme.typography.bodySmall.lineHeight.toDp() - dot) / 2 }
             Column(Modifier.padding(start = 4.dp, bottom = 8.dp)) {
                 steps.forEachIndexed { index, label ->
-                    val last = running && index == steps.lastIndex
+                    val last = index == steps.lastIndex
                     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Column(Modifier.width(16.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                             Spacer(Modifier.height(inset))

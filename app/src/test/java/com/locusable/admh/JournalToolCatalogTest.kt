@@ -28,15 +28,15 @@ class JournalToolCatalogTest {
         val initial = chat.available()
         assertEquals(9, initial.size)
         val step = chat.step()
-        val rename = ToolCall("rename","rename_entity",JSONObject())
+        val rename = ToolCall("rename","update_entity",JSONObject())
         assertThrows(IllegalArgumentException::class.java) { step.admit(rename) }
         val skill = chat.tools.getValue("skill")
         val args = JSONObject().put("name","entity_correction")
         val result = skill.execute(args)
-        assertTrue(result.getJSONArray("available").toString().contains("rename_entity"))
+        assertTrue(result.getJSONArray("available").toString().contains("update_entity"))
         val loaded = chat.available()
         assertEquals(initial,loaded.take(initial.size))
-        assertEquals(6,loaded.size - initial.size)
+        assertEquals(9,loaded.size - initial.size)
         assertThrows(IllegalArgumentException::class.java) { step.admit(rename) }
         chat.step().admit(rename)
         assertFalse("undo_changes" in loaded)
@@ -52,13 +52,23 @@ class JournalToolCatalogTest {
         suspend fun load(vararg names: String) = loader.execute(JSONObject().put("names",JSONArray(names.toList())))
         assertTrue(runCatching { load("merge_entities","nonexistent") }.isFailure)
         assertEquals(initial,chat.available())
-        assertTrue(runCatching { load("list_changes","undo_changes") }.isFailure)
+        assertTrue(runCatching { load("search_changes","undo_changes") }.isFailure)
         assertEquals(initial, chat.available())
         chat.tools.getValue("skill").execute(JSONObject().put("name","change_history"))
-        load("undo_changes","list_changes","undo_changes")
-        assertEquals(initial + listOf("list_changes","undo_changes"), chat.available())
+        load("undo_changes","search_changes","undo_changes")
+        assertEquals(initial + listOf("search_changes","undo_changes"), chat.available())
         chat.tools.getValue("skill").execute(JSONObject().put("name","change_history"))
         assertEquals(initial.size+2,chat.available().size)
+    }
+
+    @Test fun editableRecordsExposeTheSameOperations() {
+        val names = catalog().tools.keys
+        for ((type, plural) in mapOf("journal" to "journal", "todo" to "todos", "subtopic" to "subtopics",
+            "entity" to "entities", "category" to "categories", "highlight_word" to "highlight_words")) {
+            assertTrue(type, "search_$plural" in names)
+            for (op in listOf("read", "create", "update", "delete")) assertTrue(type, "${op}_$type" in names)
+        }
+        assertFalse(names.any { it.startsWith("batch_") || it == "change_highlight_word" || it == "rename_entity" })
     }
 
     @Test fun everyDeferredToolCanBeDiscoveredThroughASkill() = runBlocking {

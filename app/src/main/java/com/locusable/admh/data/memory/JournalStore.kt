@@ -66,8 +66,6 @@ internal data class EntryDraft(
     }
 }
 
-internal val List<JournalChange>.isDangerous: Boolean
-    get() = size > 1 || any { it.newTitle == null }
 internal data class JournalMessage(val id: Long, val user: Boolean, val text: String, val links: List<String>,
     val steps: List<String>, val at: Long)
 internal val journalKinds = listOf("note","todo")
@@ -249,7 +247,7 @@ internal object JournalStore {
                 while (c.moveToNext()) add(JournalPage(c.getString(0),c.getString(1),c.getString(2),
                     aliases=aliases[c.getString(0)].orEmpty()))
             }
-        },com.locusable.admh.data.settings.CustomVocabulary::pronunciation)
+        },EntityVocabulary::pronunciation)
     }
 
     fun pages(db: SQLiteDatabase, includeUnlinked: Boolean = false, range: Pair<Long,Long>? = null,
@@ -355,7 +353,8 @@ internal object JournalStore {
         limit: Int = 101, offset: Int = 0, ascending: Boolean = false, recordedOnly: Boolean = false,
         descendantOf: String? = null, kind: String? = null, rootsOnly: Boolean = false,
         selfOnly: Boolean = false, category: String? = null, latestPerSubject: Boolean = false,
-        historyOf: JournalBlock? = null, done: Boolean? = null, totals: ((Int,Int) -> Unit)? = null): List<JournalBlock> {
+        historyOf: JournalBlock? = null, done: Boolean? = null, childrenOnly: Boolean = false,
+        totals: ((Int,Int) -> Unit)? = null): List<JournalBlock> {
         val args = mutableListOf(start.toString(),end.toString())
         val filter = buildString {
             if (done != null) {
@@ -376,6 +375,7 @@ internal object JournalStore {
                 args.add(category)
             }
             if (rootsOnly) append(" AND b.parent_id IS NULL")
+            if (childrenOnly) append(" AND b.parent_id IS NOT NULL")
             if (selfOnly) append(" AND " + selfSourceFilter)
             if (recordedOnly) append(" AND EXISTS (SELECT 1 FROM block_source s WHERE s.block_id=b.record_key)")
             if (parent != null) { append(" AND b.parent_id=?"); args.add(parent) }
@@ -501,7 +501,7 @@ internal object JournalStore {
         }
 
     internal fun put(db: SQLiteDatabase, old: JournalBlock?, at: Long, draft: EntryDraft, parent: String?,
-        automatic: Boolean = false, newId: String? = null): String = with(db) {
+        automatic: Boolean = false, newId: String? = null, done: Boolean? = null): String = with(db) {
         require(draft.title.isNotBlank() && draft.kind in journalKinds)
 
         val title = draft.title
@@ -514,6 +514,7 @@ internal object JournalStore {
                 put("title",title); put("body",body); put("kind",draft.kind)
                 put("revision",old.revision+1)
                 if (draft.kind != "todo") put("done",0)
+                else if (done != null) put("done", if (done) 1 else 0)
             }
             check(update("block",values,"record_key=? AND revision=?",arrayOf(id,old.revision.toString())) == 1)
             if (!automatic) invalidateSummary(old.at)
@@ -559,8 +560,12 @@ internal object JournalStore {
     }
 
     suspend fun saveBlock(context: Context, old: JournalBlock?, at: Long, draft: EntryDraft, parent: String?,
-        historyLabel: String? = null, onCommit: SQLiteDatabase.(String) -> Unit = {}) = write(context) {
-        val id = old?.id ?: UUID.randomUUID().toString()
+        historyLabel: String? = null, newId: String? = null, expectedParent: JournalBlock? = null,
+        onCommit: SQLiteDatabase.(String) -> Unit = {}) = write(context) {
+        if (expectedParent != null) check(parent == expectedParent.id && blocks(this,id=parent).singleOrNull() == expectedParent) {
+            "主事件已变化，请重新读取"
+        }
+        val id = old?.id ?: newId ?: UUID.randomUUID().toString()
         val summary = JournalEvents.managedParent(this,old?.parent ?: parent)
         fun save(): String {
             put(this,old,at,draft,parent,newId=id)
@@ -582,34 +587,40 @@ internal object JournalStore {
         execSQL("INSERT OR IGNORE INTO journal_dirty(occurred_at) VALUES(?)", arrayOf(at))
     }
 
-    suspend fun applyChanges(context: Context, changes: List<JournalChange>, label: String = changes.joinToString { it.original.title },
-        onCommit: SQLiteDatabase.(List<String>) -> Unit = {}) = write(context) {
-        require(changes.isNotEmpty() && changes.map { it.original.id }.distinct().size==changes.size)
-        val affected = changes.mapTo(mutableSetOf()) { it.original.id }
-        val drafts = changes.mapNotNull { (old,title,body) ->
-            if (title == null) return@mapNotNull null
-            require(title.length in 1..4000)
-            check(blocks(this,id=old.id).singleOrNull() == old) { "日记已变化，请重新核对" }
-            old to EntryDraft(title,body,old.kind)
-        }.toMap()
-        for ((old,title) in changes) if (title == null) {
-            blocks(this,parent=old.id,limit=Int.MAX_VALUE).mapTo(affected) { it.id }
-        }
-        val summaries = changes.mapNotNull { JournalEvents.managedParent(this,it.original.parent) }.toSet() - affected
-        recordDrafts(context,affected + summaries,drafts.values,label,changes.isDangerous) {
-            for ((old,title) in changes) {
-                if (title == null) deleteEntry(old)
-                else put(this,old,old.at,drafts.getValue(old),old.parent)
+    suspend fun applyChange(context: Context, change: JournalChange, label: String = change.original.title,
+        onCommit: SQLiteDatabase.() -> Unit = {}) = write(context) {
+        val (old,title,body) = change
+        check(blocks(this,id=old.id).singleOrNull() == old) { "日记已变化，请重新核对" }
+        if (title == old.title && body == old.body && change.done != null && change.done != old.done) {
+            JournalHistory.record(context,this,ChangeScope(blocks=setOf(old.id)),label,false) {
+                toggleTask(old.id,old.revision,old.done)
             }
-            for (id in summaries) JournalEvents.refreshEdited(this,id)
-            changes.filter { it.newTitle!=null }.map { it.original.id }
-        }.also { onCommit(it) }
+        } else {
+            val summary = JournalEvents.managedParent(this,old.parent)
+            val affected = mutableSetOf(old.id)
+            if (summary != null) affected.add(summary)
+            if (title == null) blocks(this,parent=old.id,limit=Int.MAX_VALUE).mapTo(affected) { it.id }
+            val draft = title?.let {
+                require(it.length in 1..4000)
+                EntryDraft(it,body,old.kind)
+            }
+            recordDrafts(context,affected,listOfNotNull(draft),label,title == null) {
+                if (draft == null) deleteEntry(old)
+                else put(this,old,old.at,draft,old.parent,done=change.done)
+                if (summary != null) JournalEvents.refreshEdited(this,summary)
+            }
+        }
+        onCommit()
     }
 
     suspend fun complete(context: Context, block: JournalBlock) =
         toggleTask(context, block.id, block.revision, block.done)
 
     suspend fun toggleTask(context: Context, id: String, revision: Int, wasDone: Boolean) = write(context) {
+        toggleTask(id,revision,wasDone)
+    }
+
+    private fun SQLiteDatabase.toggleTask(id: String, revision: Int, wasDone: Boolean) {
         val values = android.content.ContentValues().apply {
             put("done", if (wasDone) 0 else 1)
             put("revision", revision + 1)

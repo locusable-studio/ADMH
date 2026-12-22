@@ -2,55 +2,27 @@ package com.locusable.admh
 
 import com.locusable.admh.application.memory.JournalAgent
 import com.locusable.admh.application.memory.JournalSkills
+import com.locusable.admh.application.memory.JournalSubmission
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.application.memory.SearchWindow
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.ui.memory.shouldAutoApply
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class JournalToolsTest {
-    @Test fun historyMarksDeletionsAndBulkEditsAsDangerous() {
-        val first = JournalBlock("first", 1L, "note", "初稿", "", null, emptySet(), false, 0)
-        val second = first.copy(id = "second")
-        val rename = JournalChange(first, "修改稿")
-        assertFalse(emptyList<JournalChange>().isDangerous)
-        assertFalse(listOf(rename).isDangerous)
-        assertTrue(listOf(JournalChange(first, null)).isDangerous)
-        assertTrue(listOf(rename, JournalChange(second, "发布稿")).isDangerous)
-        assertTrue(listOf(rename, JournalChange(second, null)).isDangerous)
-    }
+    private val answer = JournalAgent.Answer("修改", emptyList(), autoApplyAllowed = true)
 
-    private val answer = JournalAgent.Answer("准备修改", emptyList(), "", null, emptyList(), emptyList(), autoApplyAllowed = true)
-
-    @Test fun oneSwitchCoversFullAndPartialJournalEditsAtSendAndExecution() {
-        val entry = JournalBlock("first", 1L, "note", "初稿", "请小林确认", null, emptySet(), false, 0)
-        val rename = JournalChange(entry, "终稿")
-        val title = JournalReplacement("title", "初", "终")
-        val body = JournalReplacement("body", "小林", "小琳")
-        for (edit in listOf(
-            answer.copy(target = entry, proposal = "终稿"),
-            answer.copy(changes = listOf(rename)),
-            answer.copy(changes = listOf(JournalChange.replace(entry, listOf(title)))),
-            answer.copy(changes = listOf(JournalChange.replace(entry, listOf(body)))),
-            answer.copy(changes = listOf(JournalChange.replace(entry, listOf(title, body)))),
-            answer.copy(changes = listOf(JournalChange(entry, null))),
-            answer.copy(changes = listOf(rename, JournalChange(entry.copy(id = "second"), "新标题"))),
-        )) {
-            assertTrue(edit.shouldAutoApply(true, true))
-            assertFalse(edit.shouldAutoApply(false, true))
-            assertFalse(edit.shouldAutoApply(true, false))
-            assertFalse(edit.shouldAutoApply(false, false))
-        }
+    @Test fun plainAnswersAndChoicesAreNeverApplied() {
         assertFalse(answer.shouldAutoApply(true, true))
         assertFalse(answer.copy(choices = listOf("周一", "周二")).shouldAutoApply(true, true))
-        assertFalse(answer.copy(autoApplyAllowed = false, proposal = "修改", target = entry).shouldAutoApply(true, true))
     }
 
     @Test fun newNotesRespectTheModeAtSendAndExecution() {
-        val note = answer.copy(proposal = "钥匙在书房")
+        val note = answer.copy(confirmation = JournalProposal("记录","",newNoteText="钥匙在书房") { _, _ -> })
         assertTrue(note.shouldAutoApply(false, false))
         assertTrue(note.shouldAutoApply(true, true))
         assertFalse(note.shouldAutoApply(false, true))
@@ -66,6 +38,26 @@ class JournalToolsTest {
         assertFalse(edit.shouldAutoApply(false, true))
         assertFalse(edit.shouldAutoApply(true, false))
         assertFalse(edit.copy(autoApplyAllowed = false).shouldAutoApply(true, true))
+    }
+
+    @Test fun aCommitmentMaySpanMultipleMatchedUtterancesButCannotBorrowOtherEvidence() {
+        val self = MemorySegment("a","room",1,2,"这部分我负责",com.locusable.admh.speaker.SpeakerMatch("self","matched",1f),
+            speakerIsSelf=true)
+        val rows = listOf(self, self.copy(id="b",text="周五前发给大家"),self.copy(id="other",speakerIsSelf=false),
+            self.copy(id="unknown",speaker=self.speaker.copy(status="unknown")),self.copy(id="outside"))
+        val result = JSONObject("""{"events":[{"topics":[{"title":"周五前发材料","merge_into":"","related":[],"body":"",
+            "kind":"todo","pages":[],"sources":["a","b","other","unknown"],"people":[]}]}],"page_descriptions":[]}""")
+        val topic = result.getJSONArray("events").getJSONObject(0).getJSONArray("topics").getJSONObject(0)
+        fun kind(vararg ids: String): String {
+            topic.put("commitment_sources",JSONArray(ids.toList()))
+            JsonSchema.validate("organize_journal",JournalSubmission.organizationSchema(),result,"args")
+            return JournalAgent.parse(result,rows,emptyList()).single().kind
+        }
+        assertEquals("note",JournalAgent.parse(result,rows,emptyList()).single().kind)
+        assertEquals("todo",kind("a","b"))
+        assertEquals("note",kind("a","other"))
+        assertEquals("note",kind("a","unknown"))
+        assertEquals("note",kind("a","outside"))
     }
 
     @Test fun namedRequestIsAMentionEvenWithoutAPageDescriptionOrSpeakerMatch() {

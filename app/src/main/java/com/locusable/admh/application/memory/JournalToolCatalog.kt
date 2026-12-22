@@ -17,7 +17,7 @@ internal fun journalTools(context: Context, time: ConversationTime,
         processingTools(context,time,progress),
         conversationTools(context,time,read,details,progress),
         journalSearchTools(context,time,read,pages,current,clarification,authorizePlace,progress),
-        changes.tools(time,read),
+        changes.tools(time,read,details),
     )
 
 internal class JournalToolCatalog(

@@ -6,12 +6,43 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.locusable.admh.R
+import com.locusable.admh.appText
+import com.locusable.admh.ui.common.AppIcon
+
+@Composable
+internal fun AppSearchField(
+    query: String, hint: String, modifier: Modifier = Modifier, autoFocus: Boolean = false, onQuery: (String) -> Unit,
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    val input = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (autoFocus && query.isEmpty()) input.requestFocus() }
+    AppTextField(query, onQuery, modifier.focusRequester(input),
+        placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        trailingIcon = {
+            if (query.isNotEmpty()) IconButton({ onQuery(""); input.requestFocus(); keyboard?.show() }) {
+                AppIcon(R.drawable.ic_close, appText(R.string.j_close_search))
+            } else AppIcon(R.drawable.ic_search)
+        })
+}
 
 @Composable
 internal fun AppTextField(

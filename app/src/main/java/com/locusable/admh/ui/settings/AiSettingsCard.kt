@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -14,6 +15,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import com.locusable.admh.R
@@ -32,6 +34,53 @@ internal fun rememberAiEditor(profile: AiProfile = AiProfile.GENERAL): AiSetting
 }
 
 @Composable
+internal fun AiProviderField(
+    provider: AiProvider, baseUrl: String, endpointPath: String, enabled: Boolean,
+    onEdit: (String) -> Unit, onSelect: (AiProvider) -> Unit,
+) {
+    val focus = LocalFocusManager.current
+    val label = appText(R.string.ai_base_url)
+    var expanded by remember(enabled, provider) { mutableStateOf(false) }
+    fun chooseProvider() {
+        focus.clearFocus()
+        expanded = true
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (provider == AiProvider.CUSTOM) {
+            val suffix = "/$endpointPath"
+            val hasSuffix = baseUrl.trim().trimEnd('/').endsWith(suffix)
+            AppTextField(value = baseUrl, onValueChange = onEdit,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+                enabled = enabled, singleLine = true,
+                suffix = if (hasSuffix) null else ({ Text(suffix, maxLines = 1) }),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                trailingIcon = {
+                    IconButton(::chooseProvider, enabled = enabled) { AppDropdownArrow(expanded, label, 20.dp) }
+                })
+        } else {
+            Surface(onClick = ::chooseProvider, enabled = enabled, shape = AppShapes.control,
+                color = settingsContainerColor(), contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(baseUrl, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { AppDropdownArrow(expanded, label, 20.dp) }
+                }
+            }
+        }
+        if (expanded) AppChoiceDropdown(maxWidth, provider.ordinal, { expanded = false }) {
+            items(AiProvider.entries) { option ->
+                AppChoiceRow(option.label ?: appText(R.string.ai_custom_provider), option == provider,
+                    description = option.baseUrl) {
+                    expanded = false
+                    if (option != provider) onSelect(option)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
     val editor = rememberAiEditor(profile)
     val focus = LocalFocusManager.current
@@ -46,41 +95,8 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
         }
         val fieldLabel = Modifier.padding(top = 16.dp, bottom = 6.dp)
         SettingsLabel(appText(R.string.ai_base_url), fieldLabel)
-        Box {
-            var expanded by remember { mutableStateOf(false) }
-            fun chooseProvider() {
-                focus.clearFocus()
-                expanded = true
-            }
-            val custom = editor.provider == AiProvider.CUSTOM
-            val label = appText(R.string.ai_base_url)
-            if (custom) {
-                val endpointSuffix = "/${profile.endpointPath}"
-                val hasEndpointSuffix = editor.baseUrl.trim().trimEnd('/').endsWith(endpointSuffix)
-                AppTextField(value = editor.baseUrl, onValueChange = { editor.edit(url = it) },
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
-                    enabled = enabled, singleLine = true,
-                    suffix = if (hasEndpointSuffix) null else ({ Text(endpointSuffix, maxLines = 1) }),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Next),
-                    trailingIcon = {
-                        IconButton(::chooseProvider, enabled = enabled) { AppIcon(R.drawable.ic_expand, label) }
-                    })
-            } else {
-                Surface(onClick = ::chooseProvider, enabled = enabled, shape = AppShapes.control,
-                    color = settingsContainerColor(), contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(editor.baseUrl, Modifier.weight(1f))
-                        AppIcon(R.drawable.ic_expand, label)
-                    }
-                }
-            }
-            if (expanded) SettingsChoiceDialog(
-                label, AiProvider.entries.map { it.label ?: appText(R.string.ai_custom_provider) },
-                editor.provider.ordinal, { expanded = false },
-            ) { editor.selectProvider(AiProvider.entries[it]) }
-        }
+        AiProviderField(editor.provider, editor.baseUrl, profile.endpointPath, enabled,
+            onEdit = { editor.edit(url = it) }, onSelect = editor::selectProvider)
         SettingsLabel(appText(R.string.model_name), fieldLabel)
         AppTextField(value = editor.model, onValueChange = { editor.edit(name = it) },
             singleLine = true, enabled = enabled,

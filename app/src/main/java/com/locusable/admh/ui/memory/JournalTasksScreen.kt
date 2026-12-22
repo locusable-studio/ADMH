@@ -14,6 +14,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -115,14 +116,18 @@ internal fun JournalTasksScreen(today: LocalDate, zone: ZoneId, term: String, go
     val toggle = rememberTaskToggle(notices) { retry++ }
     val page = result
     Column(Modifier.fillMaxSize()) {
-        val open = appText(R.string.j_task_open) + (counts?.let { "  ${it.first}" } ?: "")
-        val done = appText(R.string.j_completed) + (counts?.let { "  ${it.second}" } ?: "")
-        PrimaryTabRow(selectedTabIndex = if (completed) 1 else 0, containerColor = MaterialTheme.colorScheme.surface) {
-            for ((index, label) in listOf(open,done).withIndex()) {
-                val active = completed == (index == 1)
-                Tab(selected = active, onClick = { completed = index == 1; focus.clearFocus() },
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
-                    Text(label, Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.labelLarge)
+        if (!LocalCompactIme.current) {
+            val open = appText(R.string.j_task_open) + (counts?.let { "  ${it.first}" } ?: "")
+            val done = appText(R.string.j_completed) + (counts?.let { "  ${it.second}" } ?: "")
+            PrimaryTabRow(selectedTabIndex = if (completed) 1 else 0,
+                containerColor = MaterialTheme.colorScheme.surface, divider = {}) {
+                for ((index, label) in listOf(open, done).withIndex()) {
+                    val active = completed == (index == 1)
+                    Tab(selected = active, onClick = { completed = index == 1; focus.clearFocus() },
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
+                        Text(label, Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                    }
                 }
             }
         }
@@ -169,18 +174,19 @@ private fun TaskRow(task: JournalTask, zone: ZoneId, toggle: () -> Unit, open: (
     val colors = MaterialTheme.colorScheme
     val title = task.title
     val term = LocalSearchQuery.current
-    val detail = task.eventTitle?.let { previewText(it, term) } ?: listOf(
-        formatClock(task.at, zone), previewText(task.description, term)
-    ).filter { it.isNotBlank() }.joinToString(" · ")
+    val detail = previewText(task.eventTitle ?: task.description, term)
     Row(Modifier.fillMaxWidth().rowClick(onClick = open)) {
         Checkbox(task.done, { toggle() }, Modifier.semantics {
             contentDescription = appText(if (task.done) R.string.j_task_reopen else R.string.j_task_mark, title)
         })
-        Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(searchHighlight(title), style = MaterialTheme.typography.titleMedium,
-                color = if (task.done) colors.onSurfaceVariant else colors.onSurface,
-                textDecoration = if (task.done) TextDecoration.LineThrough else null)
-            Text(searchHighlight(detail), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+        Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(searchHighlight(title), Modifier.weight(1f).alignByBaseline(), style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium, color = if (task.done) colors.onSurfaceVariant else colors.onSurface,
+                    textDecoration = if (task.done) TextDecoration.LineThrough else null)
+                JournalListMeta(formatClock(task.at, zone), Modifier.alignByBaseline())
+            }
+            if (detail.isNotBlank()) Text(searchHighlight(detail), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                 maxLines = if (term.isNotEmpty() && detail.contains(term, true)) 2 else 1,
                 overflow = TextOverflow.Ellipsis)
             task.matchExcerpt?.let {

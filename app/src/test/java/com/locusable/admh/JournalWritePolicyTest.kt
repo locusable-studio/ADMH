@@ -5,9 +5,7 @@ import com.locusable.admh.application.memory.JournalAgent
 import com.locusable.admh.application.memory.JournalTurn
 import com.locusable.admh.application.memory.JournalWritePolicy
 import com.locusable.admh.data.memory.JournalBlock
-import com.locusable.admh.data.memory.JournalChange
 import com.locusable.admh.data.memory.JournalProposal
-import com.locusable.admh.data.memory.JournalReplacement
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.tools.ToolDefinition
 import com.locusable.admh.domain.usage.TokenUsageCategory
@@ -22,15 +20,18 @@ import java.io.IOException
 class JournalWritePolicyTest {
     private val row = JournalBlock("id1", 123, "note", "Work", "Meet at noon", null, emptySet(), false, 1)
     private val known = mapOf(row.id to row)
-    private val rename = JournalChange(row, "Seminar")
-    private val answer = JournalAgent.Answer("preview", emptyList(), "", null, emptyList(), listOf(rename))
+    private val answer = JournalAgent.Answer("preview", emptyList(), confirmation = JournalProposal("修改", "") { _, _ -> })
 
-    @Test fun everyEditInABatchNeedsAReadAndUnambiguousTarget() {
-        fun allowed(turn: JournalTurn, change: JournalChange = rename, unique: Boolean = true,
-                    read: Map<String, JournalBlock> = known, full: Map<String, JournalBlock> = known): Boolean {
-            val policy = JournalWritePolicy(turn, read, full) { unique }
-            return policy.validate("", answer.copy(changes = listOf(change))).autoApplyAllowed
-        }
+    private suspend fun JournalWritePolicy.entry(operation: String = "update_journal"): JournalAgent.Answer {
+        val tool = ToolDefinition(JsonSchema.obj(), "write") { JSONObject().put("action_id","entry") }
+        guard(mapOf(operation to tool)).getValue(operation).execute(JSONObject().put("block_id",row.id))
+        return validate("entry",answer)
+    }
+
+    @Test fun eachEditNeedsAReadAndUnambiguousTarget() = runBlocking {
+        suspend fun allowed(turn: JournalTurn, operation: String = "update_journal", unique: Boolean = true,
+                    read: Map<String, JournalBlock> = known, full: Map<String, JournalBlock> = known) =
+            JournalWritePolicy(turn, read, full) { unique }.entry(operation).autoApplyAllowed
         val turn = JournalTurn("Rename Work to Seminar", true)
         assertTrue(allowed(turn))
         assertFalse(allowed(JournalTurn(turn.question, false)))
@@ -39,26 +40,51 @@ class JournalWritePolicyTest {
         assertFalse(allowed(turn, full = emptyMap()))
         assertFalse(allowed(turn, read = emptyMap()))
         assertFalse(allowed(turn, read = mapOf(row.id to row.copy(revision = 2))))
-        assertFalse(allowed(turn, JournalChange(row, null), full = emptyMap()))
+        assertFalse(allowed(turn, "delete_journal", full = emptyMap()))
         assertTrue(allowed(JournalTurn("Rename id1 to Seminar", true), unique = false))
 
-        val other = row.copy(id = "id2", title = "Other")
-        val batch = answer.copy(changes = listOf(rename, JournalChange(other, null)))
-        val both = known + (other.id to other)
-        val edits = JournalTurn("Rename Work to Seminar and delete Other", true)
-        assertFalse(JournalWritePolicy(edits, both, known) { true }.validate("", batch).autoApplyAllowed)
-        val checked = JournalWritePolicy(edits, both, both) { true }.validate("", batch)
-        assertTrue(checked.autoApplyAllowed)
-        assertTrue(checked.deletion)
+        val deletion = JournalWritePolicy(turn, known, known) { true }.entry("delete_journal")
+        assertTrue(deletion.autoApplyAllowed)
+        assertTrue(deletion.deletion)
+    }
+
+    @Test fun uniqueSearchCanDisambiguateSameTitleOnlyForTheReadVersion() = runBlocking {
+        suspend fun allowed(tool: String, count: Int, stale: Boolean = false, auto: Boolean = true): Boolean {
+            val read = known.toMutableMap()
+            val policy = JournalWritePolicy(JournalTurn("把昨天的 Work 改成 Seminar", auto), read, known) { false }
+            val lookup = ToolDefinition(JsonSchema.obj(), "query") {
+                val items = JSONArray().put(JSONObject().put("id", row.id))
+                if (tool == "search_category_entries") JSONObject().put("entry_count",count)
+                    .put("subject_count",1).put("entries",items)
+                else JSONObject().put("total",count).put("blocks",items)
+            }
+            policy.guard(mapOf(tool to lookup)).getValue(tool).execute(JSONObject())
+            if (stale) read[row.id] = row.copy(revision=2)
+            return policy.entry().autoApplyAllowed
+        }
+        for (tool in listOf("search_journal","search_todos","search_subtopics","search_category_entries")) {
+            assertTrue(allowed(tool,1))
+            assertFalse(allowed(tool,2))
+            assertFalse(allowed(tool,1,stale=true))
+            assertFalse(allowed(tool,1,auto=false))
+        }
+        assertFalse(allowed("semantic_journal",1))
+    }
+
+    @Test fun aModelGeneratedTaskCannotSupplyUserAuthorization() = runBlocking {
+        val turn = JournalTurn("查一下刚才那两条日记", true)
+        turn.planner {}.execute(JSONObject().put("tasks", JSONArray(listOf("Rename id1 to Seminar", "查看第二条日记"))))
+        val policy = JournalWritePolicy(turn, known, known) { false }
+        assertFalse(policy.entry().autoApplyAllowed)
     }
 
     @Test fun preparedChangesMustMatchTheCurrentPlanAndReadSnapshot() = runBlocking {
         val read = known.toMutableMap()
         val policy = JournalWritePolicy(JournalTurn("关联 Work 和林檎", true), read, emptyMap()) { true }
-        val tool = ToolDefinition(JsonSchema.obj(), "link") { JSONObject().put("confirmation_id", "plan") }
+        val tool = ToolDefinition(JsonSchema.obj(), "link") { JSONObject().put("action_id", "plan") }
         val link = policy.guard(mapOf("link_journal_entities" to tool)).getValue("link_journal_entities")
-        val args = JSONObject().put("assignments", JSONArray().put(JSONObject().put("block_id", row.id)))
-        val proposal = answer.copy(changes = emptyList(), confirmation = JournalProposal("关联", "") { _, _ -> })
+        val args = JSONObject().put("block_id", row.id)
+        val proposal = answer.copy(confirmation = JournalProposal("关联", "") { _, _ -> })
         link.execute(args)
         assertFalse(policy.validate("unknown", proposal).autoApplyAllowed)
         read[row.id] = row.copy(revision = 2)
@@ -68,14 +94,20 @@ class JournalWritePolicyTest {
         assertFalse(policy.validate("plan", proposal).autoApplyAllowed)
     }
 
-    @Test fun replacementsStillRequireAFullRead() {
-        val turn = JournalTurn("Move the Work meeting to 3 PM", true)
-        val edit = JournalChange.replace(row, listOf(JournalReplacement("body", "noon", "3 PM", true)))
-        val proposal = answer.copy(changes = listOf(edit))
-        val missing = JournalWritePolicy(turn, known, emptyMap()) { true }
-        assertThrows(IllegalArgumentException::class.java) { missing.validate("", proposal) }
-        val policy = JournalWritePolicy(turn, known, known) { true }
-        assertEquals(proposal.copy(autoApplyAllowed = true), policy.validate("", proposal))
+    @Test fun highlightingOnlyFlagsDeletionWhenRemovingAWord() = runBlocking {
+        val tool = ToolDefinition(JsonSchema.obj(), "highlight") { JSONObject().put("action_id","plan") }
+        val proposal = answer.copy(confirmation = JournalProposal("高亮", "") { _, _ -> })
+        for (enabled in listOf(false,true)) {
+            val policy = JournalWritePolicy(JournalTurn("修改高亮词",enabled),emptyMap(),emptyMap()) { false }
+            for (op in listOf("create","update","delete")) {
+                val name = "${op}_highlight_word"
+                val change = policy.guard(mapOf(name to tool)).getValue(name)
+                change.execute(JSONObject().put("term","原型"))
+                val result = policy.validate("plan",proposal)
+                assertEquals(op == "delete",result.deletion)
+                assertEquals(enabled,result.autoApplyAllowed)
+            }
+        }
     }
 
     @Test fun onlyTheManualModeNewNoteExceptionUsesAnIntentCheck() = runBlocking {

@@ -85,6 +85,31 @@ class JournalProcessingTest {
         response("organize_journal",args)
     }
 
+    @Test fun categoryExtractionKeepsTheRuleInThePromptAndTheCurrentDescriptionInInput() = runBlocking {
+        val prefixes = mutableSetOf<String>()
+        val rules = listOf("正文只写跑步距离", "正文只写跑步用时")
+        for ((i, rule) in rules.withIndex()) {
+            val catalog = JournalCategories.list(db)
+            JournalCategories.save(context, catalog, catalog.find { it.name == "跑步" }, "跑步", rule, "heart").apply(context)
+            val start = at + i * 60_000L
+            MemoryStore.save(context, MemorySegment("run$i", "track", start, start + 2000, "跑了五公里，用时半小时，周末去看展。"))
+            assertFalse(JournalAgent.organize(context, Long.MAX_VALUE, config, {}) { _, _, request ->
+                val instructions = request.getString("instructions")
+                assertTrue(instructions.contains("按照匹配分类的 description 生成 title 和 body"))
+                assertTrue(instructions.contains("不要添加无关内容"))
+                assertFalse(instructions.contains(rule))
+                prefixes.add(instructions + request.getJSONArray("tools"))
+                val settings = JSONObject(request.getJSONArray("input").getJSONObject(0).getString("content"))
+                val categories = settings.getJSONArray("categories")
+                val running = List(categories.length(), categories::getJSONObject).single { it.getString("name") == "跑步" }
+                assertEquals(rule, running.getString("description"))
+                response("organize_journal", result())
+            })
+        }
+        assertEquals(2, calls)
+        assertEquals(1, prefixes.size)
+    }
+
     @Test fun aShortMeetingCanPassSixtySegmentsWithoutSplitting() = runBlocking {
         seed(79)
         assertFalse(JournalWork.full(db))
@@ -380,7 +405,7 @@ class JournalProcessingTest {
         MemoryStore.saveSegments(context,previous)
         JournalStore.commit(context,previous,previous.map { EntryDraft(it.text,sources=setOf(it.id)) })
         val edited = JournalStore.blocks(db).single { it.title == "校对说明书" }
-        JournalStore.applyChanges(context,listOf(JournalChange(edited,"用户修订的说明书")))
+        JournalStore.applyChange(context,JournalChange(edited,"用户修订的说明书"))
         MemoryStore.save(context,MemorySegment("next","one",at+60000,at+61000,"展会筹备会开始"))
         assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,request ->
             val batch = payload(request)
@@ -928,12 +953,12 @@ class JournalProcessingTest {
         val number = JournalId.BLOCK.codes(db,listOf(initial.id)).getValue(initial.id)
         val before = JournalEvents.history(db,initial.id)
         assertEquals(1,before.size)
-        JournalStore.applyChanges(context,listOf(JournalChange(initial,"手动修订")))
+        JournalStore.applyChange(context,JournalChange(initial,"手动修订"))
         assertFalse(JournalEvents.state(db,JournalStore.blocks(db).single())!!.editable)
         JournalHistory.undo(JournalHistory.list(db,0).first(),"撤销").apply(context)
         assertEquals(before,JournalEvents.history(db,initial.id))
         assertTrue(JournalEvents.state(db,JournalStore.blocks(db).single())!!.editable)
-        JournalStore.applyChanges(context,listOf(JournalChange(initial,null)))
+        JournalStore.applyChange(context,JournalChange(initial,null))
         assertEquals(0L,count("journal_fact"))
         val unrelated = JournalStore.saveBlock(context,null,at+4000,EntryDraft("其他安排"),null)
         assertNotEquals(number,JournalId.BLOCK.codes(db,listOf(unrelated)).getValue(unrelated))

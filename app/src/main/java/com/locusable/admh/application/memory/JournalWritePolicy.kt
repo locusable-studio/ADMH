@@ -1,7 +1,6 @@
 package com.locusable.admh.application.memory
 
 import com.locusable.admh.data.memory.JournalBlock
-import com.locusable.admh.data.memory.JournalChange
 import com.locusable.admh.data.memory.mentionsEntity
 import com.locusable.admh.tools.ToolDefinition
 import org.json.JSONObject
@@ -17,55 +16,57 @@ internal class JournalWritePolicy(
         // Bind each prepared operation to the records its tool validated, regardless of the lookup path.
         val targets = buildSet<String> {
             arguments.optString("block_id").takeIf(String::isNotEmpty)?.let(::add)
-            for (field in listOf("block_ids","root_ids")) {
-                arguments.optJSONArray(field)?.journalIds()?.let(::addAll)
-            }
-            arguments.optJSONArray("assignments")?.let { rows ->
-                for (i in 0 until rows.length()) add(rows.getJSONObject(i).getString("block_id"))
-            }
+            arguments.optString("parent_id").takeIf(String::isNotEmpty)?.let(::add)
+            arguments.optJSONArray("root_ids")?.journalIds()?.let(::addAll)
         }.associateWith { read[it] }
 
-        val deletion = operation in setOf("delete_entity", "delete_category", "remove_entity_alias") ||
-            operation == "change_vocabulary" && arguments.optString("operation") == "delete"
+        val deletion = operation.startsWith("delete_")
     }
 
     private val plans = mutableMapOf<String, Plan>()
+    private val uniqueMatches = mutableMapOf<String, JournalBlock>()
+
+    private fun rememberMatch(output: JSONObject, count: String, items: String) {
+        if (output.optInt(count, -1) != 1 || output.optBoolean("has_more")) return
+        val rows = output.optJSONArray(items) ?: return
+        if (rows.length() != 1) return
+        val id = rows.getJSONObject(0).getString("id")
+        read[id]?.let { uniqueMatches[id] = it }
+    }
 
     fun guard(tools: Map<String, ToolDefinition<JSONObject>>) = tools.mapValues { (name, tool) ->
-        if (!JournalToolRegistry.isProposal(name)) tool else tool.copy(execute = { args ->
-            val output = tool.execute(args)
-            if (output.has("confirmation_id")) {
-                plans[output.getString("confirmation_id")] = Plan(name, args, read)
-            }
-            output
-        })
+        when {
+            name in setOf("search_journal", "search_todos", "search_subtopics") -> tool.copy(execute = { args ->
+                tool.execute(args).also { rememberMatch(it, "total", "blocks") }
+            })
+            name == "search_category_entries" -> tool.copy(execute = { args ->
+                tool.execute(args).also { rememberMatch(it, "entry_count", "entries") }
+            })
+            JournalToolRegistry.isProposal(name) -> tool.copy(execute = { args ->
+                tool.execute(args).also { output ->
+                    if (output.has("action_id")) {
+                        plans[output.getString("action_id")] = Plan(name, args, read)
+                    }
+                }
+            })
+            else -> tool
+        }
     }
 
     fun validate(id: String, answer: JournalAgent.Answer): JournalAgent.Answer {
         val plan = plans.remove(id)
-        val edits = answer.target?.let { listOf(JournalChange(it, answer.proposal)) } ?: answer.changes
-        val unchecked = answer.copy(autoApplyAllowed = false, deletion = plan?.deletion == true || edits.any { it.newTitle == null })
-        for (edit in edits) {
-            if (edit.replacements.isNotEmpty()) {
-                require(details[edit.original.id] == edit.original) { "请先用 read_journal 读取目标的完整正文，再提交替换。" }
-            }
+        val unchecked = answer.copy(autoApplyAllowed = false, deletion = plan?.deletion == true)
+        if (answer.choices.isNotEmpty() || !turn.autoApplyAtSend || answer.confirmation == null || plan == null) return unchecked
+        fun verified(row: JournalBlock): Boolean {
+            if (read[row.id] != row || details[row.id] != row) return false
+            if (uniqueMatches[row.id] == row || uniqueTitle(row)) return true
+            val code = turn.sources.blockCode(row.id) ?: row.id
+            return mentionsEntity(turn.question, code) || mentionsEntity(turn.clarification.orEmpty(), code)
         }
-        if (answer.choices.isNotEmpty() || !turn.autoApplyAtSend) return unchecked
-        when {
-            answer.confirmation != null -> {
-                if (plan == null || plan.targets.any { (id, row) -> row == null || read[id] != row }) return unchecked
-                if (plan.operation == "reorganize_events" && plan.targets.any { (id, row) -> details[id] != row }) return unchecked
-            }
-            edits.isNotEmpty() -> {
-                for (edit in edits) {
-                    val row = edit.original
-                    if (read[row.id] != row || details[row.id] != row) return unchecked
-                    if (!uniqueTitle(row) && !mentionsEntity(turn.current, row.id) &&
-                        !mentionsEntity(turn.clarification.orEmpty(), row.id)) return unchecked
-                }
-            }
-            !answer.newNote -> return unchecked
-        }
+        if (plan.targets.any { (id, row) -> row == null || read[id] != row }) return unchecked
+        if (plan.operation.substringAfter('_') in setOf("journal","todo","subtopic") &&
+            plan.targets.values.any { it == null || !verified(it) }) return unchecked
+        if (plan.operation == "reorganize_events" && plan.targets.any { (id, row) -> details[id] != row }) return unchecked
         return unchecked.copy(autoApplyAllowed = true)
     }
 }

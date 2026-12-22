@@ -4,7 +4,6 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.R
 import com.locusable.admh.appText
-import com.locusable.admh.data.ContentIndex
 import com.locusable.admh.data.memory.JournalStore.ensurePage
 import com.locusable.admh.domain.memory.MemorySegment
 
@@ -110,7 +109,7 @@ internal class EntityBatch(
             output.add(id)
             if (d.addAlias && raw != key && raw !in created && raw !in aliases && owners.isEmpty() &&
                 choices.getValue(raw).all { entityKey(it.name) == key && it.addAlias } &&
-                descriptionUnchanged(id) && safeAlias(d,owner)) {
+                descriptionUnchanged(id) && safeAlias(d,owner,ids)) {
                 val scope = ChangeScope(aliasOwner=id,aliasName=d.mention)
                 JournalHistory.record(context,db,scope,appText(R.string.j_add_alias,d.name,d.mention),false) {
                     db.execSQL("INSERT INTO page_alias(page_id,name,created_at) VALUES(?,?,?)",
@@ -122,23 +121,10 @@ internal class EntityBatch(
         return output - blocked
     }
 
-    private fun safeAlias(d: EntityDecision, owner: JournalPage?): Boolean {
+    private fun safeAlias(d: EntityDecision, owner: JournalPage?, ids: Set<String>): Boolean {
         val raw = d.mention
-        if (raw.count(Char::isLetterOrDigit) < 4 || !closeSpelling(raw,d.name) ||
-            raw.contains(d.name,true) || d.name.contains(raw,true)) return false
-        if (catalog.pages.any { p -> p.id != owner?.id && p.names.any { catalog.similar(raw,it) } }) return false
-        val evidence = d.sources.map(texts::getValue)
-        val terms = ContentIndex.terms(owner?.description.orEmpty()).filter {
-            it.length >= 2 && !raw.contains(it,true) && !d.name.contains(it,true)
-        }
-        if (evidence.none { text ->
-            val hits = terms.filter { mentionsEntity(text,it) }
-            if (mentionsEntity(text,d.name)) {
-                listOf("又名","也叫","又称","别名是").any { marker ->
-                    text.contains(raw + marker + d.name,true) || text.contains(d.name + marker + raw,true)
-                }
-            } else hits.size >= 2 || hits.any { it.length >= 3 }
-        }) return false
+        val named = ids.any { catalog.grounded(d.name,texts.getValue(it),declared) }
+        if (!named && (owner == null || d.pageId != owner.id || owner.description.isBlank())) return false
         // Respect a user's earlier removal or undo even when a later batch proposes the spelling again.
         return !db.rawQuery("SELECT scope FROM journal_change WHERE instr(lower(scope),lower(?))>0",
             arrayOf(raw)).use { c ->

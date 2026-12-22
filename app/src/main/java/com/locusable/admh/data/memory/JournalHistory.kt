@@ -7,13 +7,13 @@ import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.data.inTransaction
 import com.locusable.admh.data.memory.JournalStore.invalidateSummary
 import com.locusable.admh.data.session.SessionStore
-import com.locusable.admh.data.settings.CustomVocabulary
 import com.locusable.admh.data.settings.HighlightVocabulary
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal class JournalProposal(val title: String, val detail: String,
+    val linkedBlock: String? = null, val newNoteText: String? = null, val change: JournalChange? = null,
     private val commit: suspend (Context, SQLiteDatabase.() -> Unit) -> Unit) {
     suspend fun apply(context: Context, onCommit: SQLiteDatabase.() -> Unit = {}) = commit(context,onCommit)
 }
@@ -143,7 +143,8 @@ internal object JournalHistory {
             data.put("children", Rows("block","record_key,parent_id","parent_id IN (${ids.joinToString(",") { "?" }})",ids).read(db))
         }
         if (scope.vocabulary.isNotBlank()) {
-            val entries = vocabulary(context,scope.vocabulary)
+            require(scope.vocabulary == "highlight")
+            val entries = HighlightVocabulary.load(context)
             val terms = JSONObject()
             for (word in scope.words.sorted()) terms.put(word, entries[word] ?: JSONObject.NULL)
             data.put("terms",terms)
@@ -151,15 +152,9 @@ internal object JournalHistory {
         return data
     }
 
-    fun vocabulary(context: Context, name: String): Map<String,String> = when (name) {
-        "custom" -> CustomVocabulary.load(context).associateWith { "" }
-        "highlight" -> HighlightVocabulary.load(context)
-        else -> error("Unknown vocabulary")
-    }
-
-    fun saveWords(context: Context, name: String, entries: Map<String,String>) {
-        require(CustomVocabulary.fits(entries.keys) && entries.keys.all(CustomVocabulary::validTerm))
-        check(if (name == "custom") CustomVocabulary.save(context, entries.keys) else HighlightVocabulary.save(context, entries))
+    fun saveWords(context: Context, entries: Map<String,String>) {
+        require(HighlightVocabulary.fits(entries.keys) && entries.keys.all(HighlightVocabulary::validTerm))
+        check(HighlightVocabulary.save(context, entries))
     }
 
     fun <T> record(context: Context, db: SQLiteDatabase, scope: ChangeScope, label: String, dangerous: Boolean,
@@ -217,14 +212,14 @@ internal object JournalHistory {
     private suspend fun write(context: Context, scope: ChangeScope, change: SQLiteDatabase.() -> Unit) {
         val name = scope.vocabulary
         if (name.isEmpty()) return JournalStore.write(context, index = !scope.preference, action = change)
+        require(name == "highlight")
         // Vocabulary uses a separate atomic preferences file. Compensate if the SQLite commit fails.
         SessionStore.locked(context) { db ->
-            val lock: Any = if (name == "highlight") HighlightVocabulary else CustomVocabulary
-            synchronized(lock) {
-                val before = vocabulary(context,name)
+            synchronized(HighlightVocabulary) {
+                val before = HighlightVocabulary.load(context)
                 try { db.inTransaction(change) }
                 catch (error: Exception) {
-                    if (vocabulary(context,name) != before) saveWords(context,name,before)
+                    if (HighlightVocabulary.load(context) != before) saveWords(context,before)
                     throw error
                 }
             }
@@ -245,21 +240,25 @@ internal object JournalHistory {
             c.getInt(4)!=0,ChangeScope.decode(c.getString(5)))) }
     }
 
-    fun undo(record: ChangeRecord, title: String) = JournalProposal(title,record.label) { context, onCommit ->
-        write(context,record.scope) {
-            rawQuery("SELECT scope,previous,applied,dangerous FROM journal_change WHERE id=? AND undone_at IS NULL",
-                arrayOf(record.id.toString())).use { c ->
-                check(c.moveToFirst())
-                val scope = ChangeScope.decode(c.getString(0))
-                check((c.getInt(3) != 0) == record.dangerous)
-                val previous = JSONObject(c.getString(1))
-                val applied = c.getString(2)
-                val current = snapshot(context,this,scope).toString()
-                check(scope == record.scope && (current == applied ||
-                    keepNewParent(scope,previous,JSONObject(applied),current))) { "已有后续更改，无法直接撤销" }
-                restore(context,this,scope,previous)
-                execSQL("UPDATE journal_change SET undone_at=? WHERE id=?",arrayOf(System.currentTimeMillis(),record.id))
-                onCommit()
+    fun undo(record: ChangeRecord, title: String): JournalProposal {
+        require(!record.undone) { "该修改已经撤销" }
+        require(record.scope.vocabulary != "custom") { "旧版转写词表已停用，无法撤销这条历史修改。" }
+        return JournalProposal(title,record.label) { context, onCommit ->
+            write(context,record.scope) {
+                rawQuery("SELECT scope,previous,applied,dangerous FROM journal_change WHERE id=? AND undone_at IS NULL",
+                    arrayOf(record.id.toString())).use { c ->
+                    check(c.moveToFirst())
+                    val scope = ChangeScope.decode(c.getString(0))
+                    check((c.getInt(3) != 0) == record.dangerous)
+                    val previous = JSONObject(c.getString(1))
+                    val applied = c.getString(2)
+                    val current = snapshot(context,this,scope).toString()
+                    check(scope == record.scope && (current == applied ||
+                        keepNewParent(scope,previous,JSONObject(applied),current))) { "已有后续更改，无法直接撤销" }
+                    restore(context,this,scope,previous)
+                    execSQL("UPDATE journal_change SET undone_at=? WHERE id=?",arrayOf(System.currentTimeMillis(),record.id))
+                    onCommit()
+                }
             }
         }
     }
@@ -286,10 +285,10 @@ internal object JournalHistory {
 
     private fun restore(context: Context, db: SQLiteDatabase, scope: ChangeScope, previous: JSONObject) = with(db) {
         if (scope.vocabulary.isNotEmpty()) {
-            val next = vocabulary(context,scope.vocabulary).toMutableMap()
+            val next = HighlightVocabulary.load(context).toMutableMap()
             val terms = previous.getJSONObject("terms")
             for (word in scope.words) if (terms.isNull(word)) next.remove(word) else next[word] = terms.getString(word)
-            saveWords(context,scope.vocabulary,next)
+            saveWords(context,next)
             return@with
         }
         val tables = tables(scope)

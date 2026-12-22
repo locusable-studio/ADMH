@@ -4,6 +4,7 @@ import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
+import com.locusable.admh.data.memory.EntityVocabulary
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -46,7 +47,7 @@ object SenseVoiceEngine {
             return@withContext TimedTranscript("", emptyList(), true)
         }
         val requested = android.os.SystemClock.elapsedRealtime()
-        mutex.withLock {
+        val transcript = mutex.withLock {
             ensureActive()
             releaseJob?.cancel()
             try {
@@ -60,17 +61,17 @@ object SenseVoiceEngine {
                     engine.decode(stream)
                     ensureActive()
                     val result = engine.getResult(stream)
-                    val transcript = timedTranscript(result.text.trim(), result.tokens, result.timestamps, samples.size).copy(
+                    timedTranscript(result.text.trim(), result.tokens, result.timestamps, samples.size).copy(
                         audioTags = com.locusable.admh.domain.memory.AudioTags.fromModel(result.emotion, result.event))
-                    try { com.locusable.admh.data.settings.CustomVocabulary.correct(models.applicationContext, transcript) }
-                    catch (error: CancellationException) { throw error }
-                    catch (_: Exception) { transcript }
                 } finally {
                     stream.release()
                     android.util.Log.i("SpeechInference", "audioMs=${samples.size / 16} waitMs=${acquired - requested} loadMs=${loaded - acquired} decodeMs=${android.os.SystemClock.elapsedRealtime() - loaded}")
                 }
             } finally { scheduleRelease() }
         }
+        try { EntityVocabulary.correct(models.applicationContext, transcript) }
+        catch (error: CancellationException) { throw error }
+        catch (_: Exception) { transcript }
     }
 
 

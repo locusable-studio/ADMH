@@ -1,7 +1,6 @@
 package com.locusable.admh.ui.memory
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +25,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,10 +49,10 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun CategorySymbol(category: JournalCategory, open: (JournalCategory) -> Unit) {
-    Icon(painterResource(CategoryIcons.byKey(category.icon).drawable), category.name,
-        Modifier.background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .48f), AppShapes.control)
-            .rowClick(label = category.name) { open(category) }.padding(horizontal = 10.dp, vertical = 5.dp).size(17.dp),
-        tint = MaterialTheme.colorScheme.primary)
+    Box(Modifier.rowClick(label = category.name) { open(category) }.size(32.dp, 24.dp), contentAlignment = Alignment.Center) {
+        Icon(painterResource(CategoryIcons.byKey(category.icon).drawable), category.name,
+            Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable
@@ -126,7 +127,7 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
             if (!failed) JournalProgress(true)
             return@Column
         }
-        if (categories.isNotEmpty()) {
+        if (categories.isNotEmpty() && !LocalCompactIme.current) {
             Spacer(Modifier.height(8.dp))
             CategoryTabs(categories, index) { id ->
                 focus.clearFocus()
@@ -164,52 +165,48 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
 private fun CategoryTabs(categories: List<JournalCategory>, selectedIndex: Int, onSelect: (String) -> Unit) {
     val tasks = appText(R.string.j_todo)
     val labels = remember(tasks, categories) { listOf(tasks) + categories.map { it.name } }
-    AppSectionTabs(labels, selectedIndex, overflow = {
+    AppSectionTabs(labels, selectedIndex, overflow = { content ->
         val index = selectedIndex - 1
         val current = categories.getOrNull(index)
         val single = categories.singleOrNull()
-        val displayed = current ?: single
-        val colors = MaterialTheme.colorScheme
         val focus = LocalFocusManager.current
-        var choosing by rememberSaveable { mutableStateOf(false) }
-        val choose = appText(R.string.cat_choose)
-        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(Modifier.choiceFeedback(current == null, true, Role.Tab) { onSelect("") }
-                .defaultMinSize(minWidth = 88.dp, minHeight = 48.dp).padding(horizontal = 20.dp, vertical = 9.dp),
-                contentAlignment = Alignment.Center) {
-                Text(tasks, style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (current == null) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (current == null) colors.onPrimaryContainer else colors.onSurface)
-            }
-            Row(Modifier.weight(1f).choiceFeedback(current != null, true, Role.Tab) {
+        var choosing by remember(single == null) { mutableStateOf(false) }
+        Row(content.fillMaxWidth().selectableGroup().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            CategoryTab(tasks, current == null) { onSelect("") }
+            CategoryTab((current ?: single)?.name ?: appText(R.string.cat_choose), current != null,
+                expanded = if (single == null) choosing else null) {
                 focus.clearFocus()
                 if (single != null) onSelect(single.id) else choosing = true
-            }.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically) {
-                val tint = if (current != null) colors.onPrimaryContainer else colors.onSurface
-                if (displayed != null) Icon(painterResource(CategoryIcons.byKey(displayed.icon).drawable),
-                    null, Modifier.size(18.dp), tint = tint)
-                Text(displayed?.name ?: choose, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (current != null) FontWeight.SemiBold else FontWeight.Normal,
-                    color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (single == null) Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp).rotate(90f), tint = tint)
             }
         }
-        if (choosing) AppDialog(choose, { choosing = false }, text = {
-            LazyColumn(Modifier.selectableGroup(), state = rememberLazyListState(index.coerceAtLeast(0)),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(categories, key = { it.id }) { category ->
-                    AppChoiceRow(category.name, category.id == current?.id, CategoryIcons.byKey(category.icon).drawable) {
-                        choosing = false
-                        onSelect(category.id)
-                    }
+        if (choosing) AppChoiceDropdown(minOf(maxWidth, 296.dp), index, { choosing = false }, alignEnd = true) {
+            items(categories, key = { it.id }) { category ->
+                AppChoiceRow(category.name, category.id == current?.id, CategoryIcons.byKey(category.icon).drawable) {
+                    choosing = false
+                    onSelect(category.id)
                 }
             }
-        }, confirmButton = {
-            TextButton({ choosing = false }) { Text(appText(R.string.cat_cancel)) }
-        })
+        }
     }) { next -> onSelect(categories.getOrNull(next - 1)?.id.orEmpty()) }
+}
+
+@Composable
+private fun RowScope.CategoryTab(label: String, selected: Boolean, expanded: Boolean? = null, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val tint = if (selected) colors.onPrimaryContainer else colors.onSurface
+    val state = if (expanded == null) Modifier else Modifier.semantics {
+        stateDescription = appText(if (expanded) R.string.j_expanded else R.string.j_collapsed)
+    }
+    Row(Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+        .choiceFeedback(selected, true, Role.Tab, onClick).then(state).padding(horizontal = 10.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (expanded != null) AppDropdownArrow(expanded, tint = tint)
+    }
 }
 
 @Composable
@@ -317,8 +314,9 @@ internal fun JournalHistoryRow(
         Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
             val meta = listOfNotNull(time,if (current) appText(R.string.cat_current) else null,
                 relation?.let { appText(it) }).joinToString(" · ")
-            Text(meta,Modifier.weight(1f),style = if (current) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodySmall,
-                lineHeight = 20.sp, color = if (current) colors.primary else colors.onSurfaceVariant)
+            Text(meta, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                lineHeight = 20.sp, fontWeight = if (current) FontWeight.Medium else FontWeight.Normal,
+                color = if (current) colors.primary else colors.onSurfaceVariant)
             if (sourceCount > 0) Icon(painterResource(R.drawable.ic_chevron),null,Modifier.size(16.dp),
                 tint = colors.onSurfaceVariant)
         }

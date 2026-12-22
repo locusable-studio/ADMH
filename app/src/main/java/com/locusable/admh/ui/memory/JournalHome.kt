@@ -22,12 +22,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
@@ -292,7 +289,7 @@ private fun JournalScreen(route: String, stateKey: String, day: MemoryDay, today
             if (requested.isNotEmpty() && requested != query) delay(160)
             val q = requested
             val rows = SessionStore.readSnapshot(context) { db ->
-                val pages = JournalStore.pages(db)
+                val pages = JournalStore.pages(db,includeUnlinked=true)
                 val selected = if (type == "block")
                     JournalStore.blocks(db,id=id).firstOrNull() else null
                 val parentTitle = selected?.parent?.let { parent ->
@@ -585,7 +582,9 @@ private fun JournalScreen(route: String, stateKey: String, day: MemoryDay, today
                         }
                     }
                     "summary" -> item {
-                        JournalMeta(formatSummaryDate(day.date) + " · " + appText(R.string.j_summary_until, formatClock(data.summaryCutoff ?: day.summaryTime.toInstant().toEpochMilli(), day.zone)), Modifier.padding(bottom = 8.dp))
+                        JournalListMeta(formatSummaryDate(day.date) + " · " + appText(R.string.j_summary_until,
+                            formatClock(data.summaryCutoff ?: day.summaryTime.toInstant().toEpochMilli(), day.zone)),
+                            Modifier.padding(bottom = 8.dp))
                         if (data.archived) {
                             JournalMeta(appText(R.string.j_snapshot_info))
                             val scope = rememberCoroutineScope()
@@ -672,7 +671,7 @@ private fun JournalScreen(route: String, stateKey: String, day: MemoryDay, today
                     }
                     val topics = blocks.count { it.parent == id }
                     if (topics > 0) item(key = "topics/$id") {
-                        JournalTopicsHeading(topics, current.id in collapsed) { toggle(current.id) }
+                        JournalTopicButton(topics, current.id in collapsed, Modifier.semantics { heading() }) { toggle(current.id) }
                     }
                     items(visible, key = { it.block.id }) { child ->
                         JournalRow(child, pagesById, go, collapsed = child.block.id in collapsed,
@@ -690,8 +689,8 @@ private fun JournalScreen(route: String, stateKey: String, day: MemoryDay, today
                         if (links.isNotEmpty()) item { Caption(appText(label)) }
                         items(links, key = { "ref/${it.id}" }) { entry ->
                             val date = Instant.ofEpochMilli(entry.at).atZone(day.zone).toLocalDate()
-                            JournalReference(entry.title, formatSelectedDay(date, today),
-                                formatClock(entry.at, day.zone)) { go("block/${entry.id}") }
+                            val time = formatSelectedDay(date, today) + " · " + formatClock(entry.at, day.zone)
+                            JournalPreviewRow(entry.title, time) { go("block/${entry.id}") }
                         }
                     }
                 }
@@ -704,9 +703,10 @@ private fun JournalScreen(route: String, stateKey: String, day: MemoryDay, today
                     val block = entry.block
                     if(type=="summary" || type=="page" || type=="search") {
                         val preview = remember(block, pagesById) { block.preview(pagesById) }
-                        ContentRow(preview.title.text,
-                            time = if (type == "summary") formatClock(block.at) else formatDayTime(block.at, dot = true),
-                            summary = preview.excerpt(term, data.factMatches[block.id]), subtopic = block.parent != null) { go("block/" + block.id) }
+                        JournalPreviewRow(preview.title.text,
+                            metadata = if (type == "summary") formatClock(block.at) else formatDayTime(block.at, dot = true),
+                            description = preview.excerpt(term, data.factMatches[block.id]),
+                            maxTitleLines = 3, subtopic = block.parent != null) { go("block/" + block.id) }
                     } else {
                         JournalRow(entry, pagesById, go, collapsed = block.id in collapsed,
                             categories = data.categoriesFor(block.id),
@@ -776,20 +776,7 @@ private fun JournalDateSelector(
 
 @Composable
 internal fun JournalSearchField(query: String, hint: String, modifier: Modifier, onQuery: (String) -> Unit) {
-    val keyboard = LocalSoftwareKeyboardController.current
-    val focus = LocalFocusManager.current
-    val input = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (query.isEmpty()) input.requestFocus() }
-    AppTextField(query, { onQuery(it.take(300)) }, modifier.focusRequester(input),
-        placeholder = { Text(hint, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-        singleLine = true,
-        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
-        trailingIcon = {
-            if (query.isNotEmpty()) IconButton({ onQuery(""); input.requestFocus(); keyboard?.show() }) {
-                AppIcon(R.drawable.ic_close, appText(R.string.j_close_search))
-            } else AppIcon(R.drawable.ic_search)
-        })
+    AppSearchField(query, hint, modifier, autoFocus = true) { onQuery(it.take(300)) }
 }
 
 private val capturePillMaxWidth = 148.dp

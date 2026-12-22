@@ -28,6 +28,7 @@ internal class JournalContext private constructor(
     val evidence: Map<String,List<String>>,
     val memberships: Map<String,Map<String,String>>,
     val lastSources: Map<String,MemorySegment?>,
+    val recalledPages: List<String>,
     private val start: Long,
     private val budget: HistoryBudget,
 ) {
@@ -74,7 +75,7 @@ internal class JournalContext private constructor(
             val evidence = selected.mapValues { JournalStore.aiSourceIds(db,it.key) }
             val last = evidence.mapValues { (_,ids) -> ids.lastOrNull()?.let { MemoryStore.readForAi(db,it) } }
             return JournalContext(families,selected,states,evidence,JournalCategories.links(db,selected.keys),
-                last,start,budget)
+                last,JournalRecall.pages(db,queries),start,budget)
         }
     }
 }

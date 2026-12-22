@@ -27,7 +27,8 @@ internal class JournalRefs {
         }
     }
 
-    fun code(type: JournalId, id: String): String = checkNotNull(codes[type]?.get(id)) { "记录已变更，请重新读取" }
+    fun knownCode(type: JournalId, id: String) = codes[type]?.get(id)
+    fun code(type: JournalId, id: String): String = checkNotNull(knownCode(type,id)) { "记录已变更，请重新读取" }
     fun resolve(type: JournalId, code: String): String =
         requireNotNull(keys[code]?.takeIf { code.startsWith(type.prefix) }) { "请使用本次提供的 ${type.prefix} 编号" }
 
@@ -55,7 +56,7 @@ internal class JournalInput(
         val segments = rows + carried + preceding
         refs.include(db,JournalId.SOURCE,segments.map { it.id } + evidence.values.flatMap { it.takeLast(4) })
         refs.include(db,JournalId.BLOCK,history.existing.keys)
-        refs.include(db,JournalId.PAGE,pages.map { it.id } + history.existing.values.flatMap { it.pages })
+        refs.include(db,JournalId.PAGE,pages.map { it.id })
         refs.include(db,JournalId.CATEGORY,categories.map { it.id })
         refs.include(db,JournalId.SESSION,segments.map { it.sessionId } + history.lastSources.values.mapNotNull { it?.sessionId })
         refs.include(db,JournalId.SPEAKER,segments.mapNotNull { it.speaker.id })
@@ -89,7 +90,8 @@ internal class JournalInput(
         put("body",block.body)
         put("revision",block.revision)
         put("parent_id",block.parent?.let { refs.code(JournalId.BLOCK,it) } ?: JSONObject.NULL)
-        if (block.pages.isNotEmpty()) put("page_ids",JSONArray(block.pages.sorted().map { refs.code(JournalId.PAGE,it) }))
+        val visible = block.pages.sorted().mapNotNull { refs.knownCode(JournalId.PAGE,it) }
+        if (visible.isNotEmpty()) put("page_ids",JSONArray(visible))
         val (excluded,active) = memberships.keys.sorted().partition { memberships[it] == "excluded" }
         if (active.isNotEmpty()) put("category_ids",JSONArray(active.map { refs.code(JournalId.CATEGORY,it) }))
         if (excluded.isNotEmpty()) put("excluded_category_ids",JSONArray(excluded.map { refs.code(JournalId.CATEGORY,it) }))
@@ -179,6 +181,7 @@ internal class JournalInput(
                     refs("pages",JournalId.PAGE)
                     if (has("category_ids")) refs("category_ids",JournalId.CATEGORY)
                     refs("sources",JournalId.SOURCE)
+                    if (has("commitment_sources")) refs("commitment_sources",JournalId.SOURCE)
                     each("previous") { ref("source",JournalId.SOURCE) }
                     each("entities") {
                         ref("page_id",JournalId.PAGE)

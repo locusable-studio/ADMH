@@ -8,9 +8,7 @@ import com.locusable.admh.data.memory.JournalFacts
 import com.locusable.admh.data.memory.JournalCategories
 import com.locusable.admh.data.memory.JournalStore
 import com.locusable.admh.data.memory.MemoryStore
-import com.locusable.admh.data.session.ConversationMemory
 import com.locusable.admh.data.session.SessionStore
-import com.locusable.admh.data.settings.CustomVocabulary
 import com.locusable.admh.data.settings.HighlightVocabulary
 import com.locusable.admh.domain.memory.*
 import com.locusable.admh.tools.JsonSchema
@@ -49,6 +47,45 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
     fun query() = JsonSchema.string().put("maxLength",300)
     fun offset() = number().put("minimum",0).put("maximum",100000)
     fun requiredId() = JsonSchema.string().put("minLength",1)
+    fun readEntry(type: String?) = ToolDefinition(JsonSchema.obj("id" to requiredId(),"offset" to offset(), required=listOf("id")),
+            "按日记 ID 读取当前正文、变更历史、原文 ID、所属实体、父子记录、引用和反向引用。offset 同步翻页，历史按发言时间排序。") { args ->
+            progress(appText(R.string.j_detail))
+            SessionStore.readSnapshot(context) { db ->
+                val block = requireNotNull(JournalStore.blocks(db,id=args.getString("id")).singleOrNull()) { "记录不存在" }
+                require(type == null || block.entryType() == type) { "记录类型不符" }
+                read[block.id] = block
+                details[block.id] = block
+                val start = args.optInt("offset")
+                val children = JournalStore.blocks(db,parent=block.id,ascending=true,limit=11,offset=start)
+                val references = JournalStore.related(db,block.id,false,limit=11,offset=start)
+                val backlinks = JournalStore.related(db,block.id,true,limit=11,offset=start)
+                val history = JournalFacts.history(db,block.id,limit=11,offset=start)
+                val size = maxOf(children.size,references.size,backlinks.size,history.size)
+                fun links(rows: Map<String,String>) = JSONArray(rows.entries.take(10).map {
+                    JSONObject().put("id",it.key).put("title",it.value.take(200))
+                })
+                JSONObject().put("id",block.id).put("revision",block.revision).put("title",block.title).put("body",block.body)
+                    .put("kind",block.kind).put("done",block.done)
+                    .apply {
+                        if (history.isNotEmpty() && (start > 0 || history.size > 1 || history.first().second != block.body))
+                            put("fact_history", JSONArray(history.take(10).map { (at,content) ->
+                                JSONObject().put("time",time.local(at)).put("content",content)
+                            }))
+                    }
+                    .put("time",time.local(block.at)).put("parent_id",block.parent)
+                    .put("source_ids",JSONArray(JournalStore.aiSourceIds(db,block.id)))
+                    .put("entity_ids",JSONArray(block.pages))
+                    .put("category_ids",JSONArray(JournalCategories.links(db,listOf(block.id))[block.id].orEmpty()
+                        .filterValues { it != "excluded" }.keys.sorted()))
+                    .put("references",links(references)).put("backlinks",links(backlinks))
+                    .put("entities",JSONArray(JournalStore.pages(db).filter { it.id in block.pages }.map { it.name }))
+                    .put("children",JSONArray(children.take(10).map {
+                        read[it.id] = it
+                        JSONObject().put("id",it.id).put("title",it.title).put("kind",it.kind)
+                            .put("source_ids",JSONArray(JournalStore.aiSourceIds(db,it.id)))
+                    })).put("has_more",size>10).put("next_offset",start+minOf(10,size))
+            }
+        }
     return mapOf(
         "read_daily_summaries" to ToolDefinition(JsonSchema.obj("offset" to offset(), required = emptyList()),
             "按本地日期倒序读取已有全天总结，每次最多 3 天。没有总结时可另查日记。") { args ->
@@ -119,45 +156,10 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
                     .put("sources",JSONObject().put("count",visible).put("latest",latest?.let(time::local)))
             }
         },
-        "read_journal" to ToolDefinition(JsonSchema.obj("id" to requiredId(),"offset" to offset(), required=listOf("id")),
-            "按日记 ID 读取当前正文、变更历史、原文 ID、所属实体、父子记录、引用和反向引用。offset 同步翻页，历史按发言时间排序。") { args ->
-            progress(appText(R.string.j_detail))
-            SessionStore.readSnapshot(context) { db ->
-                val block = requireNotNull(JournalStore.blocks(db,id=args.getString("id")).singleOrNull()) { "记录不存在" }
-                read[block.id] = block
-                details[block.id] = block
-                val start = args.optInt("offset")
-                val children = JournalStore.blocks(db,parent=block.id,ascending=true,limit=11,offset=start)
-                val references = JournalStore.related(db,block.id,false,limit=11,offset=start)
-                val backlinks = JournalStore.related(db,block.id,true,limit=11,offset=start)
-                val history = JournalFacts.history(db,block.id,limit=11,offset=start)
-                val size = maxOf(children.size,references.size,backlinks.size,history.size)
-                fun links(rows: Map<String,String>) = JSONArray(rows.entries.take(10).map {
-                    JSONObject().put("id",it.key).put("title",it.value.take(200))
-                })
-                JSONObject().put("id",block.id).put("revision",block.revision).put("title",block.title).put("body",block.body)
-                    .put("kind",block.kind).put("done",block.done)
-                    .apply {
-                        if (history.isNotEmpty() && (start > 0 || history.size > 1 || history.first().second != block.body))
-                            put("fact_history", JSONArray(history.take(10).map { (at,content) ->
-                                JSONObject().put("time",time.local(at)).put("content",content)
-                            }))
-                    }
-                    .put("time",time.local(block.at)).put("parent_id",block.parent)
-                    .put("source_ids",JSONArray(JournalStore.aiSourceIds(db,block.id)))
-                    .put("entity_ids",JSONArray(block.pages))
-                    .put("category_ids",JSONArray(JournalCategories.links(db,listOf(block.id))[block.id].orEmpty()
-                        .filterValues { it != "excluded" }.keys.sorted()))
-                    .put("references",links(references)).put("backlinks",links(backlinks))
-                    .put("entities",JSONArray(JournalStore.pages(db).filter { it.id in block.pages }.map { it.name }))
-                    .put("children",JSONArray(children.take(10).map {
-                        read[it.id] = it
-                        JSONObject().put("id",it.id).put("title",it.title).put("kind",it.kind)
-                            .put("source_ids",JSONArray(JournalStore.aiSourceIds(db,it.id)))
-                    })).put("has_more",size>10).put("next_offset",start+minOf(10,size))
-            }
-        },
-        "recall_conversation" to ToolDefinition(JsonSchema.obj("query" to query(),"offset" to offset(),
+        "read_journal" to readEntry(null),
+        "read_todo" to readEntry("todo"),
+        "read_subtopic" to readEntry("subtopic"),
+        "search_conversation" to ToolDefinition(JsonSchema.obj("query" to query(),"offset" to offset(),
             "message_id" to JSONObject().put("type","integer").put("minimum",1),required=emptyList()),
             "只检索用户与助手之间的聊天记录。仅用于回看消息或消解追问指代，截断处传 message_id。实体创建查 search_entities，日记查 search_journal，录音原话查 search_sources。") { args ->
             progress(searchStep(R.string.j_recall, args.optString("query").takeUnless { args.has("message_id") }))
@@ -173,20 +175,14 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
                     .put("truncated",!args.has("message_id") && it.text.length > 1500)
             })).put("has_more",rows.size>10).put("next_offset",start+minOf(10,rows.size))
         },
-        "read_long_term_memory" to ToolDefinition(JsonSchema.obj(),"查看用户设置的整理偏好。事实查原文，操作授权以本轮用户请求为准。") {
-            progress(appText(R.string.long_term_memory))
-            val value = ConversationMemory.read(context)
-            JSONObject().put("preferences",value.text).put("revision",value.revision)
-        },
-        "search_vocabulary" to ToolDefinition(JsonSchema.obj("query" to query(),"offset" to offset(),required=emptyList()),
-            "按名称查询自定义词汇和高亮词汇，核对拼写。人物身份查原文。") { args ->
-            progress(searchStep(R.string.custom_vocabulary_search, args.optString("query")))
+        "search_highlight_words" to ToolDefinition(JsonSchema.obj("query" to query(),"offset" to offset(),required=emptyList()),
+            "按名称查询高亮词汇和颜色。实体名称用 search_entities 查询。") { args ->
+            progress(searchStep(R.string.highlight_vocabulary_search, args.optString("query")))
             val start = args.optInt("offset")
-            val custom = CustomVocabulary.load(context).toSet()
             val marked = HighlightVocabulary.load(context)
-            val words = (custom + marked.keys).filter { it.contains(args.optString("query"),true) }.sorted().drop(start)
+            val words = marked.keys.filter { it.contains(args.optString("query"),true) }.sorted().drop(start)
             JSONObject().put("words",JSONArray(words.take(30).map {
-                JSONObject().put("word",it).put("custom",it in custom).put("highlight",it in marked).put("color",marked[it])
+                JSONObject().put("word",it).put("color",marked[it])
             })).put("has_more",words.size>30).put("next_offset",start+minOf(30,words.size))
         },
     )

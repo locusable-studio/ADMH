@@ -80,20 +80,35 @@ class JournalTurnTest {
         }
     }
 
-    @Test fun onlyVerbatimOrderedRequestsCanBecomeTasks() = runBlocking {
-        val turn = JournalTurn("先查日记，然后不要记下地址")
-        val tool = turn.planner {}
-        for (args in listOf(parts("先查日记"), parts("先查日记","记下地址"),
-            parts("先查日记", "不要", "记下地址"), parts("不要记下地址", "先查日记"), parts("删除日记"))) {
-            assertTrue(runCatching { tool.execute(args) }.isFailure)
-            assertFalse(turn.planned)
-        }
-        tool.execute(parts("先查日记，然后", "不要记下地址"))
-        assertTrue(runCatching { tool.execute(parts("先查日记，然后", "不要记下地址")) }.isFailure)
+    @Test fun modelCanExpandAFollowUpAndRefineOnlyTheCurrentStep() = runBlocking {
+        val turn = JournalTurn("把刚才提到的都处理好，再告诉我结果", true)
+        val planner = turn.planner {}
+        planner.execute(parts("清理上轮列出的分类描述", "汇总实际修改"))
+        planner.execute(parts("移除收纳分类的冗余说明", "保留阅读分类的排除规则并清理其余说明"))
+        assertEquals(3, turn.size)
+        assertEquals("移除收纳分类的冗余说明", turn.current)
+        turn.complete(Outcome("applied", "ok"))
+        val saved = turn.checkpoint()
+        assertFalse(saved.has("ranges"))
+        val resumed = JournalTurn.resume(turn.question, saved)
+        assertFalse(resumed.autoApplyAtSend)
+        assertEquals("保留阅读分类的排除规则并清理其余说明", resumed.current)
+        val tasks = resumed.state()!!.getJSONArray("tasks")
+        assertEquals("applied", tasks.getJSONObject(0).getString("status"))
+        assertEquals("汇总实际修改", tasks.getJSONObject(2).getString("action"))
+        assertEquals("pending", tasks.getJSONObject(2).getString("status"))
+    }
+
+    @Test fun duplicateOrBlankStepsCannotReplaceAPendingPlan() = runBlocking {
+        val turn = JournalTurn("分开处理刚才那两项")
+        val planner = turn.planner {}
+        planner.execute(parts("先检查库存", "再核对账单"))
         turn.complete(Outcome("answered", "ok"))
-        assertEquals("不要记下地址", turn.current)
-        val negative = JournalTurn("先查日记，不要再记下地址")
-        assertTrue(runCatching { negative.planner {}.execute(parts("先查日记，", "再记下地址")) }.isFailure)
+        for (bad in listOf(parts("账单", "  "), parts("核对金额", " 核对金额 "), parts("先检查库存", "核对账单"))) {
+            assertTrue(runCatching { planner.execute(bad) }.isFailure)
+            assertEquals(2, turn.size)
+            assertEquals("再核对账单", turn.current)
+        }
     }
 
     @Test fun explicitListsCannotCollapseToOneButPlainQuestionsNeedNoPlanningRound() = runBlocking {

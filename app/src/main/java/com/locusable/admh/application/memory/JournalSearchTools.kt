@@ -81,12 +81,11 @@ internal fun journalSearchTools(context: Context, time: ConversationTime, read: 
             require(range != null || basis == EntityDateBasis.JOURNAL) { "先用 resolve_search_date_range 选定日期" }
             var incomplete = false
             val matches = SessionStore.readSnapshot(context) { db ->
-                val all = JournalStore.pages(db,range=range,basis=basis)
+                val all = JournalStore.pages(db,includeUnlinked=range == null || basis == EntityDateBasis.CREATED,range=range,basis=basis)
                 if (basis == EntityDateBasis.CREATED && range != null && range.first < range.second) {
                     // For legacy entities an update is an upper bound, never a creation timestamp.
-                    incomplete = db.rawQuery("""SELECT 1 FROM page p WHERE p.created_at IS NULL AND p.updated_at>=?
-                        AND EXISTS (SELECT 1 FROM block_page l WHERE l.page_id=p.record_key AND l.origin!='excluded')
-                        LIMIT 1""", arrayOf(range.first.toString())).use { it.moveToFirst() }
+                    incomplete = db.rawQuery("SELECT 1 FROM page WHERE created_at IS NULL AND updated_at>=? LIMIT 1",
+                        arrayOf(range.first.toString())).use { it.moveToFirst() }
                 }
                 if (semantic) {
                     val byId = all.associateBy { it.id }
@@ -117,7 +116,7 @@ internal fun journalSearchTools(context: Context, time: ConversationTime, read: 
             }
         }
     }
-    fun journalSearch(semantic: Boolean): ToolDefinition<JSONObject> {
+    fun journalSearch(semantic: Boolean, type: String? = null): ToolDefinition<JSONObject> {
         val schema = JsonSchema.obj(
             "query" to keyword().apply { if (semantic) put("minLength",1) },
             "entity_id" to JsonSchema.string().put("description","限定与实体的关联，日期仍按日记记录时间，与实体创建时间、说话人无关"),
@@ -127,13 +126,24 @@ internal fun journalSearchTools(context: Context, time: ConversationTime, read: 
             "self_only" to JSONObject().put("type","boolean").put("description","筛选至少一段来源匹配本人声纹的记录，行动者按原文判断"),
             required = if (semantic) listOf("query") else emptyList())
         if (!semantic) SearchWindow.schema(schema).getJSONObject("properties").put("offset",offset())
-        return ToolDefinition(schema, if (semantic) "按语义找相关日记、事件或议题，支持范围、关联实体和类型筛选。最多 10 个候选，不能用于计数或排序。"
+        if (type != null) with(schema.getJSONObject("properties")) {
+            remove("kind")
+            remove("roots_only")
+            if (type == "subtopic") remove("done")
+            put("parent_id",JsonSchema.string().put("minLength",1))
+        }
+        return ToolDefinition(schema, if (type != null) JournalToolRegistry.directory.getValue("search_${type}s")
+            else if (semantic) "按语义找相关日记、事件或议题，支持范围、关联实体和类型筛选。最多 10 个候选，不能用于计数或排序。"
             else "按记录时间、关联实体、类型、来源和关键词精确查日记。无参数时按最新在前，每页 10 条。") { args ->
             val q = args.optString("query").trim()
             require(!semantic || q.isNotEmpty())
             val window = SearchWindow.from(args)
             val page = args.optString("entity_id").takeIf(String::isNotBlank)
-            val kind = args.optString("kind").takeIf(String::isNotBlank)
+            val kind = when (type) {
+                "todo" -> "todo"
+                "subtopic" -> "note"
+                else -> args.optString("kind").takeIf(String::isNotBlank)
+            }
             val done = if (args.has("done")) args.getBoolean("done") else null
             require(done == null || kind == null || kind == "todo") { "done 仅适用于待办" }
             val roots = args.optBoolean("roots_only")
@@ -146,7 +156,9 @@ internal fun journalSearchTools(context: Context, time: ConversationTime, read: 
                 val rows = if (semantic) JournalVectors.rank(db,false,q,vector,range,page,kind,roots,self,done)
                     .take(10).mapNotNull { JournalStore.blocks(db,id=it).singleOrNull() }
                 else JournalStore.blocks(db,range.first,range.second,page,q,limit=window.size+1,offset=window.offset,
-                    ascending=window.ascending,kind=kind,rootsOnly=roots,selfOnly=self,done=done,totals={ count,_ -> total=count })
+                    ascending=window.ascending,kind=kind,rootsOnly=roots,selfOnly=self,done=done,
+                    parent=args.optString("parent_id").takeIf(String::isNotBlank),childrenOnly=type=="subtopic",
+                    totals={ count,_ -> total=count })
                 val batch = rows.take(window.size)
                 val query = if (semantic) "" else q
                 val history = JournalFacts.matchHistory(db,batch,query)
@@ -167,5 +179,6 @@ internal fun journalSearchTools(context: Context, time: ConversationTime, read: 
     }
     return mapOf("search_entities" to pageSearch(false),"semantic_entities" to pageSearch(true),
         "search_recording_places" to recordingPlaceTool(context, time, currentRequest, clarification, authorizePlace, progress),
+        "search_todos" to journalSearch(false,"todo"),"search_subtopics" to journalSearch(false,"subtopic"),
         "search_journal" to journalSearch(false),"semantic_journal" to journalSearch(true))
 }

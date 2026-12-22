@@ -1,7 +1,6 @@
 package com.locusable.admh.application.memory
 
 import android.content.Context
-import com.locusable.admh.R
 import com.locusable.admh.prompts.AppPrompts
 import com.locusable.admh.appText
 import com.locusable.admh.ai.AiConfig
@@ -49,31 +48,9 @@ internal object JournalAgent {
     suspend fun writeSummary(day: MemoryDay, blocks: List<JournalBlock>,
         write: suspend (JSONArray, StructuredResultTool<String>) -> String) = DailyJournal.writeSummary(day,blocks,write)
 
-    data class Answer(val text: String, val links: List<String>, val proposal: String,
-        val target: JournalBlock?, val choices: List<String>, val changes: List<JournalChange>,
-        val confirmation: JournalProposal? = null, val autoApplyAllowed: Boolean = false, val deletion: Boolean = false) {
-        val newNote get() = target == null && proposal.isNotBlank() && confirmation == null && changes.isEmpty()
-    }
-
-    internal fun parseChanges(edits: JSONArray, read: Map<String,JournalBlock>): List<JournalChange> =
-        List(edits.length(), edits::getJSONObject).groupBy { it.getString("id") }.map { (id, group) ->
-            val original = requireNotNull(read[id]) { "请先读取要修改的日记" }
-            if (group.all { it.getString("action") == "replace" }) {
-                JournalChange.replace(original,group.map { edit ->
-                    require(edit.optString("title").isEmpty()) { "局部替换不要提交整条标题" }
-                    JournalReplacement(edit.getString("field"),edit.getString("before"),
-                        edit.getString("after"),edit.optBoolean("all"))
-                })
-            } else {
-                require(group.size == 1) { "同一条记录不能同时替换、重命名或删除" }
-                val edit = group.single()
-                require(listOf("field","before","after","all").none(edit::has)) { "局部替换请用 replace" }
-                val title = edit.optString("title").trim()
-                val delete = edit.getString("action") == "delete"
-                require(if (delete) title.isEmpty() else edit.getString("action") == "rename" && title.length in 1..4000)
-                JournalChange(original,if (delete) null else title)
-            }
-        }
+    data class Answer(val text: String, val links: List<String>, val choices: List<String> = emptyList(),
+        val confirmation: JournalProposal? = null, val autoApplyAllowed: Boolean = false, val deletion: Boolean = false,
+        val appliedText: String? = null)
 
     // With automation off, only an explicitly requested new note can skip manual confirmation.
     internal suspend fun checkNewNote(config: AiConfig, turn: JournalTurn, text: String,
@@ -98,7 +75,7 @@ internal object JournalAgent {
         } catch (_: Exception) {
             null
         }
-        require(decision != "not_requested") { "当前请求未要求新增笔记，请按原话回答，留空 proposal。" }
+        require(decision != "not_requested") { "当前请求未要求新增笔记，请按原话回答，不要提交 action_id。" }
         return decision == "explicit"
     }
 
@@ -139,37 +116,32 @@ internal object JournalAgent {
         val policy = JournalWritePolicy(turn,read,details) { row ->
             JournalStore.hasUniqueTitle(RecordingDatabase.get(context).readableDatabase, row)
         }
-        val schema = JsonSchema.obj("answer" to JsonSchema.string(),"links" to journalStrings(),"proposal" to JsonSchema.string(),
+        val schema = JsonSchema.obj("answer" to JsonSchema.string().put("description","直接回答问题。涉及写入时只描述相关内容，不预告流程或声称成功。"),
+            "applied_answer" to JsonSchema.string().put("description","有写入时必填。仅在写入成功后展示的完整回复，自然说明本项的实际结果。"),
+            "links" to journalStrings(),
             "task_number" to JSONObject().put("type","integer").put("description","有任务清单时填当前 in_progress 项的 number"),
-            "confirmation_id" to JsonSchema.string().put("description","当前任务准备好的修改方案编号"),
-            "edit_id" to JsonSchema.string(),"choices" to journalStrings(),
-            "changes" to JsonSchema.array(JsonSchema.obj("id" to JsonSchema.string(),
-                "action" to JsonSchema.string("delete","rename","replace"),"title" to JsonSchema.string(),
-                "field" to JsonSchema.string("title","body"),
-                "before" to JsonSchema.string().put("minLength",1).put("maxLength",4000),
-                "after" to JsonSchema.string().put("maxLength",4000),
-                "all" to JSONObject().put("type","boolean"),required=listOf("id","action"))),
-            required=listOf("answer","links","proposal"))
-        val actions = JournalChangeTools(context,question,read,knownPages,{ turn.current },{ turn.clarification },progress)
+            "action_id" to JsonSchema.string().put("description","当前任务的写入工具返回的操作编号"),
+            "choices" to journalStrings(),required=listOf("answer","links"))
+        val actions = JournalChangeTools(context,question,read,knownPages,progress)
         val tool = JournalSkills.result("answer_journal","提交当前任务的回答和相关记录。由应用执行并继续下一项，不向用户索要确认。",AppPrompts.Journal.answer,schema) { result ->
             val it = turn.sources.restore(result)
             turn.validateAnswer(it)
             val links = it.getJSONArray("links").journalIds()
             require(read.keys.containsAll(links) && it.getString("answer").isNotBlank())
-            val target = it.optString("edit_id").takeIf(String::isNotBlank)?.let { id -> requireNotNull(read[id]) }
-            val proposal = it.getString("proposal").trim()
             val choices = it.optJSONArray("choices")?.journalIds().orEmpty().filter { choice -> choice.length in 1..100 }.take(4)
-            require(proposal.length<=4000 && (target==null || proposal.isNotEmpty()))
-            require(choices.isEmpty() || proposal.isEmpty())
-            val edits=it.optJSONArray("changes") ?: JSONArray()
-            require(edits.length()==0 || (proposal.isEmpty() && choices.isEmpty()))
-            val changes = parseChanges(edits,read)
-            val id = it.optString("confirmation_id")
-            require(id.isBlank() || (changes.isEmpty() && choices.isEmpty() && proposal.isEmpty() && target == null))
+            val id = it.optString("action_id")
+            require(id.isBlank() || choices.isEmpty())
+            val appliedText = if (id.isNotBlank()) {
+                it.optString("applied_answer").also { text ->
+                    require(text.isNotBlank()) { "请在 applied_answer 中写出本项执行成功后给用户的答复。" }
+                }
+            } else null
             val confirmation = actions.select(id,clarifying=choices.isNotEmpty())
-            val answer = Answer(it.getString("answer"),links.toList(),proposal,target,choices,changes,confirmation)
-            if (!turn.autoApplyAtSend && answer.newNote) {
-                answer.copy(autoApplyAllowed = checkNewNote(config, turn, proposal, request))
+            val answer = Answer(it.getString("answer"),links.toList(),choices,confirmation,
+                appliedText = appliedText)
+            val note = confirmation?.newNoteText
+            if (!turn.autoApplyAtSend && note != null) {
+                answer.copy(autoApplyAllowed = checkNewNote(config, turn, note, request))
             } else policy.validate(id, answer)
         }
         val recent = turn.history ?: SessionStore.read(context) { JournalStore.messages(it,limit=11) }.also { turn.history = it }
@@ -184,11 +156,11 @@ internal object JournalAgent {
                     .put("truncated",it.text.length > 1200).put("message_id",it.id).put("time",time.local(it.at))
             }))
         } + JSONObject().put("question", question).put("auto_apply", turn.autoApplyAtSend).put("now", now.toString()).put("weekday",now.dayOfWeek.name).put("task_list", turn.state())
-        val handlers = journalTools(context,time,read,details,knownPages,actions,{ turn.current },{ turn.clarification },
+        val handlers = journalTools(context,time,read,details,knownPages,actions,{ turn.question },{ turn.clarification },
             authorizePlace = { scope -> allowRecordingPlace(config,scope.put("question",question),request) }, progress=progress)
         val catalog = JournalToolCatalog(policy.guard(handlers)) { progress(appText(it)) }
         fun taskStarted(count: Int) {
-            if (count > 1) progress(turn.action.ifBlank { appText(R.string.j_task_progress, turn.index + 1, count) })
+            if (count > 1) progress(turn.current)
         }
         if (turn.planned) taskStarted(turn.size)
         val planner = turn.planner { count ->
@@ -198,7 +170,7 @@ internal object JournalAgent {
         runTaskAgent(config,journalInput(*conversation.toTypedArray()),tool,request=request,maxRequests=16,
             scope={ "${turn.planned}:${turn.size}:${time.scopeKey()}:${JournalStore.changes.value}:${MemoryStore.changes.value}" },
             onCompact={ call ->
-                if (call.name == "read_journal") details.remove(turn.sources.restore(call.arguments,call.name).getString("id"))
+                if (call.name in setOf("read_journal","read_todo","read_subtopic")) details.remove(turn.sources.restore(call.arguments,call.name).getString("id"))
             },
             tools=turn.sources.tools(context,catalog.tools) + (JournalTurn.PLAN to planner),
             availableTools = { listOf(JournalTurn.PLAN) + catalog.available() })

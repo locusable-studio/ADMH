@@ -27,7 +27,8 @@ internal object JournalSubmission {
                 "source" to JsonSchema.string(), "quote" to JsonSchema.string().put("maxLength",500))),
             "category_ids" to journalStrings().put("description","符合分类描述的 C 编号"),
             "same_occurrence" to JSONObject().put("type","boolean"),
-            "self_commitment" to JsonSchema.string(),
+            "commitment_sources" to journalStrings().put("minItems",1)
+                .put("description","仅待办填写。本人明确承诺的直接原文 S 编号，可跨多段，须属于本议题 sources。"),
             "pages" to journalStrings(), "new_pages" to journalStrings(),
             "people" to personNamesSchema(), "entities" to entityDecisionsSchema(),
             "related" to journalStrings().put("maxItems",MAX_AUTO_LINKS)
@@ -46,6 +47,7 @@ internal object JournalSubmission {
             "page_descriptions" to JsonSchema.array(JsonSchema.obj(
                 "id" to JsonSchema.string(), "name" to JsonSchema.string(),
                 "description" to JsonSchema.string().put("minLength", 1).put("maxLength", 200),
+                required=listOf("description"),
             )),
             "carry" to journalStrings().put("maxItems",6),
             required=listOf("events","page_descriptions"))
@@ -129,10 +131,10 @@ internal object JournalSubmission {
                 }
                 require(draft.title.length in 1..300 && draft.body.length <= 4000 && draft.kind in journalKinds)
                 require(allowed.keys.containsAll(draft.pages))
-                val commitment = b.optString("self_commitment").trim()
-                val unsupportedTask = draft.kind == "todo" && (commitment.isBlank() || draft.sources.none { id ->
-                    val source = sources.getValue(id)
-                    source.speakerIsSelf && source.speaker.status == "matched" && source.text.contains(commitment)
+                val commitments = b.optJSONArray("commitment_sources")?.journalIds().orEmpty()
+                val unsupportedTask = draft.kind == "todo" && (commitments.isEmpty() || commitments.any { id ->
+                    val source = sources[id]
+                    id !in ids || source == null || !source.speakerIsSelf || source.speaker.status != "matched"
                 })
                 require(!unsupportedTask || draft.mergeInto == null) { "更新待办需有本人明确承诺的依据" }
                 parsed.add(if (unsupportedTask) draft.copy(kind = "note") else draft)
@@ -178,15 +180,12 @@ internal object JournalSubmission {
             val handled = draft.entities.mapTo(hashSetOf()) { entityKey(it.mention) }
             groundedEntities(names(draft).filterNot { entityKey(it) in handled },draft.sources.mapNotNull { sourceById[it]?.text })
         }.map(::canonicalName).distinctBy(::normalizedName)
-        val acceptedNew = accepted { it.newPages }
-        val people = (accepted { it.people } + resolved).mapTo(hashSetOf(),::normalizedName)
+        val wanted = (existing + accepted { it.newPages } + accepted { it.people } + resolved)
+            .mapTo(hashSetOf(),::normalizedName)
 
         val canonical = linkedMapOf<String, String>()
         existing.forEach { canonical.putIfAbsent(normalizedName(it), it) }
         declaredNew.forEach { canonical.putIfAbsent(normalizedName(it), it) }
-        val wanted = linkedMapOf<String, String>()
-        existing.forEach { wanted[normalizedName(it)] = it }
-        acceptedNew.forEach { wanted.putIfAbsent(normalizedName(it), it) }
 
         val descriptions = linkedMapOf<String, String>()
         val array = json.optJSONArray("page_descriptions") ?: JSONArray()
@@ -201,19 +200,17 @@ internal object JournalSubmission {
             val key = if (id.isNotEmpty()) {
                 val page = byId[id] ?: throw IllegalArgumentException("page_descriptions[$index].id 不是已知实体")
                 val key = normalizedName(page.name)
-                require(key in wanted || key in people) { "page_descriptions 只能写本次议题引用或新建的实体" }
-                require(normalizedName(canonicalName(name)) == key) { "page_descriptions[$index].name 与实体 ID 对应的名称不一致" }
+                require(key in wanted) { "page_descriptions 只能写本次议题引用或新建的实体" }
+                require(name.isEmpty() || normalizedName(canonicalName(name)) == key) { "page_descriptions[$index].name 与实体 ID 对应的名称不一致" }
                 key
             } else {
                 val key = normalizedName(canonicalName(name))
                 require(key in canonical) { "page_descriptions[$index].name 不是本次涉及或 new_pages 声明的实体名称" }
                 key
             }
-            if (key !in wanted && key !in people) continue
+            if (key !in wanted) continue
             require(descriptions.put(key, description) == null) { "同一实体在 page_descriptions 中只能出现一次" }
         }
-        val missing = wanted.filterKeys { it !in descriptions }.values
-        require(missing.isEmpty()) { "page_descriptions 缺少本次涉及实体的描述：${missing.joinToString("、")}" }
         return descriptions.entries.associate { (key, description) -> canonical.getValue(key) to description }
     }
 }

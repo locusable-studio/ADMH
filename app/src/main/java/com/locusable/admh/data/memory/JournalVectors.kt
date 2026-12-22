@@ -61,6 +61,13 @@ internal object JournalVectors {
             ON v.type='$type' AND v.owner=b.record_key AND v.version=? WHERE $filter"""
     }
 
+    fun indexedPages(db: SQLiteDatabase, visit: (String,ByteArray) -> Unit) {
+        val sql = documents("page","b.record_key,v.embedding") + " AND v.embedding IS NOT NULL ORDER BY b.record_key"
+        db.rawQuery(sql,arrayOf(VERSION)).use { rows ->
+            while (rows.moveToNext()) visit(rows.getString(0),rows.getBlob(1))
+        }
+    }
+
     fun progress(db: SQLiteDatabase): Pair<Int,Int> {
         var indexed = 0
         var total = 0

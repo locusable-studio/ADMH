@@ -28,8 +28,8 @@ internal class TaskReceipts(private val onCompact: (ToolCall) -> Unit = {}) {
             return JSONObject().put("status", "already_loaded").put("previous_call_id", previous.call.id)
                 .put("instruction", "沿用前次结果，继续下一步或提交回答。")
         }
-        val output = if (previous == null || call.name == "read_journal") execute() else previous.output
-        if (!output.has("error") && !output.has("confirmation_id")) receipts[call.id] = Receipt(call, key, output)
+        val output = if (previous == null || call.name in setOf("read_journal","read_todo","read_subtopic")) execute() else previous.output
+        if (!output.has("error") && !output.has("action_id")) receipts[call.id] = Receipt(call, key, output)
         return output
     }
 

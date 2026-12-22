@@ -64,15 +64,32 @@ internal object JournalOrganization {
         require(pages.all { current[it.id] == it }) { "实体已变化，请重新查询" }
     }
 
-    suspend fun renamePage(context: Context, page: JournalPage, value: String): JournalProposal {
+    suspend fun createPage(context: Context, value: String, description: String): JournalProposal {
+        val name = requireNotNull(entityName(value)) { "请提供具体的实体名称" }
+        require(description.length <= 4000)
+        val id = UUID.randomUUID().toString()
+        return JournalHistory.propose(context,appText(R.string.j_create_entity,name),description,
+            ChangeScope(pages=setOf(id)),false,{ db ->
+                require(JournalStore.pages(db,true).none { it.name.equals(name,true) || it.aliases.any { alias -> alias.equals(name,true) } }) {
+                    "该名称或别名已经存在"
+                }
+            }) { insertPage(id,name,description) }
+    }
+
+    suspend fun renamePage(context: Context, page: JournalPage, value: String, description: String = page.description): JournalProposal {
         val name = requireNotNull(entityName(value)) { "请提供 1–80 字的具体新名称" }
-        require(name != page.name) { "已经是该名称，无需修改" }
+        val describe = description != page.description
+        require(name != page.name || describe) { "实体没有变化" }
+        require(!describe || description.length <= 4000)
         val promoted = page.aliases.firstOrNull { it.equals(name,true) }
         val keepOld = !page.name.equals(name,true)
-        val scope = ChangeScope(pages=setOf(page.id),renameNames=setOf(page.name,promoted ?: name))
-        val title = appText(R.string.j_entity_rename,page.name,name)
-        val detail = if (keepOld) appText(R.string.j_entity_rename_detail,page.name)
-            else appText(R.string.j_entity_rename_case)
+        val scope = ChangeScope(pages=setOf(page.id),renameNames=if (describe) emptySet() else setOf(page.name,promoted ?: name))
+        val title = if (name == page.name) appText(R.string.j_edit_entity,page.name) else appText(R.string.j_entity_rename,page.name,name)
+        val detail = listOfNotNull(
+            if (keepOld) appText(R.string.j_entity_rename_detail,page.name)
+            else if (name != page.name) appText(R.string.j_entity_rename_case) else null,
+            if (describe) page.description + " → " + description.ifEmpty { appText(R.string.j_clear_text) } else null
+        ).joinToString("\n")
         return JournalHistory.propose(context,title,detail,scope,false,{ db ->
             val pages = JournalStore.pages(db,true)
             require(pages.singleOrNull { it.id == page.id } == page) { "实体已变化，请重新查询" }
@@ -82,9 +99,24 @@ internal object JournalOrganization {
         }) {
             val now = System.currentTimeMillis()
             if (promoted != null) check(delete("page_alias","page_id=? AND name=?",arrayOf(page.id,promoted)) == 1)
-            execSQL("UPDATE page SET name=?,updated_at=? WHERE record_key=?",arrayOf<Any>(name,now,page.id))
+            execSQL("UPDATE page SET name=?,description=?,updated_at=? WHERE record_key=?",arrayOf<Any>(name,description,now,page.id))
             if (keepOld) execSQL("INSERT INTO page_alias(page_id,name,created_at) VALUES(?,?,?)",
                 arrayOf<Any>(page.id,page.name,now))
+        }
+    }
+
+    suspend fun updateAlias(context: Context, page: JournalPage, value: String, replacement: String): JournalProposal {
+        val old = requireNotNull(page.aliases.singleOrNull { it.equals(value.trim(),true) }) { "该别名不存在" }
+        val next = requireNotNull(entityName(replacement))
+        require(next != old)
+        return JournalHistory.propose(context,appText(R.string.j_edit_entity,page.name),"$old → $next",
+            ChangeScope(pages=setOf(page.id)),false,{ db ->
+                db.ensureCurrent(listOf(page))
+                require(JournalStore.pages(db,true).none { other ->
+                    other.name.equals(next,true) || other.aliases.any { it.equals(next,true) && (other.id != page.id || it != old) }
+                }) { "名称已被占用" }
+            }) {
+            execSQL("UPDATE page_alias SET name=? WHERE page_id=? AND name=?",arrayOf(next,page.id,old))
         }
     }
 
@@ -154,40 +186,35 @@ internal object JournalOrganization {
         }
     }
 
-    suspend fun correctLinks(context: Context, blocks: List<JournalBlock>, remove: JournalPage?, add: JournalPage?,
+    suspend fun correctLink(context: Context, block: JournalBlock, remove: JournalPage?, add: JournalPage?,
         newName: String, description: String): JournalProposal {
         val create = newName.isNotBlank()
-        require(blocks.size in 1..50 && blocks.distinctBy { it.id }.size == blocks.size)
         require(remove != null || add != null)
         require(remove?.id != add?.id && (!create || (add == null && remove != null)))
         require(!create || (newName.length <= 80 && newName.none { it == '[' || it == ']' || it.isISOControl() } &&
             description.isNotBlank())) { "同名消歧须提供独立名称与识别依据" }
         val pages = listOfNotNull(remove,add)
         val id = if (create) UUID.randomUUID().toString() else add?.id
-        val scope = ChangeScope(blocks.mapTo(mutableSetOf()) { it.id },if (create) setOf(requireNotNull(id)) else emptySet())
+        val scope = ChangeScope(setOf(block.id),if (create) setOf(requireNotNull(id)) else emptySet())
         val title = appText(R.string.j_correct_links,remove?.name ?: "—",add?.name ?: newName.ifBlank { "—" })
-        val detail = listOf(if (create) description else "",blocks.joinToString("\n") { it.title })
+        val detail = listOf(if (create) description else "",block.title)
             .filter(String::isNotBlank).joinToString("\n")
-        return JournalHistory.propose(context,title,detail,scope,blocks.size > 1,{ db ->
+        return JournalHistory.propose(context,title,detail,scope,false,{ db ->
             db.ensureCurrent(pages)
             if (create) require(JournalStore.pages(db,true).none { p ->
                 p.name.equals(newName,true) || p.aliases.any { it.equals(newName,true) }
             }) { "名称已被使用，请明确区分同名人物" }
-            for (b in blocks) {
-                require(JournalStore.blocks(db,id=b.id).singleOrNull() == b)
-                require(remove == null || remove.id in b.pages)
-                require(remove != null || id !in b.pages)
-            }
+            require(JournalStore.blocks(db,id=block.id).singleOrNull() == block)
+            require(remove == null || remove.id in block.pages)
+            require(remove != null || id !in block.pages)
         }) {
             if (create) insertPage(requireNotNull(id),newName,description)
-            for (b in blocks) {
-                if (remove != null) execSQL("UPDATE block_page SET origin='excluded' WHERE block_id=? AND page_id=?",
-                    arrayOf(b.id,remove.id))
-                if (id != null) execSQL("""INSERT INTO block_page(block_id,page_id,origin) VALUES(?,?,'confirmed')
-                    ON CONFLICT(block_id,page_id) DO UPDATE SET origin=excluded.origin""",arrayOf(b.id,id))
-                execSQL("UPDATE block SET revision=revision+1 WHERE record_key=?",arrayOf(b.id))
-                invalidateSummary(b.at)
-            }
+            if (remove != null) execSQL("UPDATE block_page SET origin='excluded' WHERE block_id=? AND page_id=?",
+                arrayOf(block.id,remove.id))
+            if (id != null) execSQL("""INSERT INTO block_page(block_id,page_id,origin) VALUES(?,?,'confirmed')
+                ON CONFLICT(block_id,page_id) DO UPDATE SET origin=excluded.origin""",arrayOf(block.id,id))
+            execSQL("UPDATE block SET revision=revision+1 WHERE record_key=?",arrayOf(block.id))
+            invalidateSummary(block.at)
         }
     }
 

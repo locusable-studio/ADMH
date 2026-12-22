@@ -66,6 +66,25 @@ internal object JournalRecall {
         }
     }
 
+    private fun nearest(rankings: List<Ranking>): List<String> {
+        val ranked = rankings.map { it.scores.entries.sortedByDescending { pair -> pair.value } }
+        val nearest = linkedSetOf<String>()
+        for (i in 0 until NEAREST) for (list in ranked) {
+            if (nearest.size < NEAREST) list.getOrNull(i)?.let { nearest.add(it.key) }
+        }
+        return nearest.toList()
+    }
+
+    fun pages(db: SQLiteDatabase, queries: List<FloatArray>): List<String> {
+        if (queries.isEmpty()) return emptyList()
+        val rankings = queries.map { Ranking() }
+        JournalVectors.indexedPages(db) { id,bytes ->
+            val vector = decode(bytes) ?: return@indexedPages
+            for (i in queries.indices) rankings[i].offer(id,ContentIndex.cosine(queries[i],vector))
+        }
+        return nearest(rankings)
+    }
+
     fun candidates(db: SQLiteDatabase, start: Long, firstAt: Long, queries: List<FloatArray>): List<String> {
         val recent = linkedSetOf<String>()
         // A newly extended event may have an old start time and no rebuilt vector yet.
@@ -94,14 +113,9 @@ internal object JournalRecall {
                 for (i in queries.indices) rankings[i].offer(id,ContentIndex.cosine(queries[i],vector))
             }
         }
-        val ranked = rankings.map { it.scores.entries.sortedByDescending { pair -> pair.value } }
-        val nearest = linkedSetOf<String>()
-        for (i in 0 until NEAREST) for (list in ranked) {
-            if (nearest.size < NEAREST) list.getOrNull(i)?.let { nearest.add(it.key) }
-        }
         val ordered = linkedSetOf<String>()
         val current = recent.toList()
-        val semantic = nearest.toList()
+        val semantic = nearest(rankings)
         for (i in 0 until maxOf(current.size,semantic.size)) {
             current.getOrNull(i)?.let(ordered::add)
             semantic.getOrNull(i)?.let(ordered::add)

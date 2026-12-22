@@ -8,6 +8,13 @@ import org.json.JSONObject
 
 internal object HighlightVocabulary {
     private const val KEY = "highlight-terms"
+    const val MAX_TERMS = 500
+
+    fun validTerm(term: String) = term.length in 2..64 && term.any(Char::isLetter) &&
+        term.none(Char::isISOControl) && term == term.trim()
+
+    fun fits(words: Set<String>) = words.size <= MAX_TERMS &&
+        words.sumOf { it.length } + (words.size - 1).coerceAtLeast(0) <= 20_000
 
     private fun load(preferences: SharedPreferences): Map<String, String> {
         val terms = JSONObject(preferences.getString(KEY, "{}").orEmpty())

@@ -116,13 +116,13 @@ class BlockLinksTest {
         val a = note(1000,"讨论改期")
         val b = note(2000,"确认改期")
         val stale = BlockLinks.next(db)!!
-        JournalStore.applyChanges(context,listOf(JournalChange(block(a),"提出改期")))
+        JournalStore.applyChange(context,JournalChange(block(a),"提出改期"))
         BlockLinks.commit(context,stale,setOf(BlockLink(b,a)))
         assertTrue(outgoing(b).isEmpty())
         link("确认改期" to "提出改期")
         JournalHistory.undo(JournalHistory.list(db,0).first(),"undo").apply(context)
         assertEquals("讨论改期",block(a).title)
-        JournalStore.applyChanges(context,listOf(JournalChange(block(a),"超市购物")))
+        JournalStore.applyChange(context,JournalChange(block(a),"超市购物"))
         assertTrue(runCatching { BlockLinker.run(context,config,{}) { _,_,_ -> error("network") } }.isFailure)
         assertEquals(setOf(a),outgoing(b))
         link()
@@ -130,7 +130,7 @@ class BlockLinksTest {
         assertTrue(outgoing(b).isEmpty())
         JournalHistory.undo(JournalHistory.list(db,0).first(),"undo").apply(context)
         link("确认改期" to "讨论改期")
-        JournalStore.applyChanges(context,listOf(JournalChange(block(a),null)))
+        JournalStore.applyChange(context,JournalChange(block(a),null))
         assertTrue(outgoing(b).isEmpty())
         assertEquals(0,db.rawQuery("PRAGMA foreign_key_check",null).use { it.count })
     }
@@ -142,7 +142,7 @@ class BlockLinksTest {
         db.execSQL("INSERT INTO block_reference(source,target) VALUES(?,?)",arrayOf(latest,fixed))
         fun picked(indices: List<Int>) = indices.mapTo(mutableSetOf()) { BlockLink(latest,targets[it]) }
         BlockLinks.commit(context,BlockLinks.next(db)!!,picked(listOf(0,1,2)))
-        JournalStore.applyChanges(context,listOf(JournalChange(block(targets.last()),"项目排期修订")))
+        JournalStore.applyChange(context,JournalChange(block(targets.last()),"项目排期修订"))
         val batch = BlockLinks.next(db)!!
         assertEquals(listOf(targets.last()),batch.pending)
         val all = picked(targets.indices.toList())
@@ -208,7 +208,7 @@ class BlockLinksTest {
         assertTrue(BlockLinker.run(context,config,{}) { _,_,_ -> error("repeated historical pair") })
         assertEquals(setOf("b0"),outgoing("b1"))
         assertEquals(setOf("b1"),outgoing("b2"))
-        JournalStore.applyChanges(context,listOf(JournalChange(block("b1"),"去超市")))
+        JournalStore.applyChange(context,JournalChange(block("b1"),"去超市"))
         link()
         assertEquals(setOf("b0"),outgoing("b1"))
         assertTrue(incoming("b1").isEmpty())
@@ -257,7 +257,7 @@ class BlockLinksTest {
         assertTrue(outgoing(b).isEmpty())
         BlockLinks.commit(context,BlockLinks.next(db,limit=100)!!,emptySet())
         assertNull(BlockLinks.next(db))
-        JournalStore.applyChanges(context,listOf(JournalChange(block(a),"讨论新版界面")))
+        JournalStore.applyChange(context,JournalChange(block(a),"讨论新版界面"))
         link("定稿上线" to "讨论新版界面")
         assertEquals(setOf(b),incoming(a))
     }

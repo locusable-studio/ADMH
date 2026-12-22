@@ -59,7 +59,9 @@ internal fun SetupPage(step: Int, permissionsReady: Boolean, navigate: (Int) -> 
         Column(Modifier.fillMaxSize().padding(padding)) {
             SettingsPageTitle(appText(titles[step]), secondary = step == 0)
             key(step) {
-                val body = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                val body = Modifier.fillMaxWidth().weight(1f)
+                    .padding(bottom = if (LocalCompactIme.current) 0.dp else 12.dp)
+                    .verticalScroll(rememberScrollState())
                 when (step) {
                     0 -> {
                         Column(body, verticalArrangement = Arrangement.Center) { WelcomeContent(narrow) }
@@ -85,7 +87,7 @@ internal fun SetupPage(step: Int, permissionsReady: Boolean, navigate: (Int) -> 
                     }
                     3 -> {
                         val editor = rememberAiEditor()
-                        Column(body.padding(bottom = 12.dp)) {
+                        Column(body) {
                             AiSettingsCard()
                             if (!editor.loading && !editor.verified && editor.action == null) {
                                 AppSupportingText(appText(R.string.j_setup_later), Modifier.padding(top = 8.dp))

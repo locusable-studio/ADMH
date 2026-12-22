@@ -9,11 +9,14 @@ internal fun entityDecisionsSchema(): JSONObject {
     fun name() = JsonSchema.string().put("maxLength",80)
     return JsonSchema.array(JsonSchema.obj(
         "mention" to name().put("minLength",1),
-        "action" to JsonSchema.string("reuse","create","uncertain"),
+        "action" to JsonSchema.string("reuse","create","correct","uncertain")
+            .put("description","已有实体用 reuse 填 page_id。新实体用 create，主名默认取 mention。原文明显误转且上下文能唯一确定正确写法时才用 correct 填 canonical_name。仅字音相近或证据不足用 uncertain。"),
         "page_id" to JsonSchema.string(), "canonical_name" to name(),
         "sources" to JsonSchema.array(JsonSchema.string()).put("minItems",1),
-        "add_alias" to JSONObject().put("type","boolean"),
-    )).put("description","逐项处理异写、纠错、歧义和补充实体。sources 始终填直接原文 ID。")
+        "add_alias" to JSONObject().put("type","boolean")
+            .put("description","仅在证据足以将该称呼长期归属此实体时为 true。临时指代或只需关联当前记录填 false。"),
+        required=listOf("mention","action","sources")
+    )).put("description","逐项处理异写、纠错、歧义和补充实体。mention 为原文中的称呼，sources 填出现该称呼的 S 编号。")
 }
 
 internal fun EntityDecision.json() = JSONObject().put("mention",mention)
@@ -31,20 +34,22 @@ internal fun JSONObject.entityDecisions(sources: Set<String>, texts: Map<String,
         require(ids.isNotEmpty() && ids.all { id ->
             id in sources && mentionsEntity(entityText(texts.getValue(id)),mention) && seen.add(entityKey(mention) to id)
         }) { "entities[$i] 请逐字引用本条直接原文的称呼和 ID，同一处仅判断一次" }
-        val id = item.getString("page_id").trim()
-        val name = item.getString("canonical_name").trim()
-        val alias = item.getBoolean("add_alias")
-        when (item.getString("action")) {
+        val id = item.optString("page_id").trim()
+        val name = item.optString("canonical_name").trim()
+        val alias = item.optBoolean("add_alias")
+        when (val action = item.getString("action")) {
             "reuse" -> {
                 val page = requireNotNull(pages[id]) { "只能使用当前 pages 目录中的实体 ID，不确定时用 uncertain" }
                 require(name.isEmpty() || entityKey(name) == entityKey(page.name)) { "请使用实体当前主名" }
                 EntityDecision(mention,page.name,id,ids,alias)
             }
-            "create" -> {
+            "create", "correct" -> {
                 require(id.isEmpty()) { "新实体的 page_id 留空" }
-                val canonical = requireNotNull(entityName(name)) { "请填写具体主名" }
-                require(closeSpelling(mention,canonical) || ids.any { mentionsEntity(entityText(texts.getValue(it)),canonical) }) {
-                    "新主名须有直接原文或明确的转写近误作为依据，不确定时用 uncertain"
+                val canonical = requireNotNull(entityName(if (action == "create") name.ifBlank { mention } else name)) {
+                    "请填写具体主名"
+                }
+                require(action == "correct" || sources.any { mentionsEntity(entityText(texts.getValue(it)),canonical) }) {
+                    "创建实体的主名须来自本议题原文。纠正明确的转写错误用 correct，不确定用 uncertain"
                 }
                 EntityDecision(mention,canonical,"",ids,alias)
             }
@@ -68,7 +73,7 @@ internal class EntityLookup(private val catalog: EntityCatalog, pages: List<Jour
             draft.copy(entities=draft.entities.map { decision ->
                 if (decision.pageId.isEmpty() && decision.name.isNotEmpty() &&
                     listOf(decision.mention,decision.name).any { name ->
-                        catalog.ambiguous(name) && catalog.candidates(name).any { it.id !in visible }
+                        catalog.ambiguous(name,visible)
                     }) decision.copy(name="",addAlias=false)
                 else decision
             })

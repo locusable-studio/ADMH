@@ -46,7 +46,7 @@ internal object JournalCategories {
         val rule = description.trim()
         require(title.length in 1..40 && title.none(Char::isISOControl) && rule.length in 1..500)
         require(!title.equals("待办",true) && !title.equals("Tasks",true) && !title.equals("To-do",true) && !title.equals("todo",true) &&
-            !title.equals(appText(R.string.j_todo),true) && expected.none { it.id!=old?.id && it.name.equals(title,true) }) {
+            !title.equals(appText(R.string.j_todo),true)) {
             "分类名称重复或属于固定待办"
         }
         require(old == null || old in expected)
@@ -56,7 +56,11 @@ internal object JournalCategories {
         val detail = listOfNotNull(old?.name?.takeIf { it != title }?.let { "$it → $title" },
             appText(symbol.label),rule).joinToString("\n")
         return JournalHistory.propose(context,label,detail,ChangeScope(categories=setOf(id),categoryContents=old==null),
-            false,{ verify(it,expected) }) {
+            false,{ db ->
+                val current = list(db)
+                require(if (old == null) current == expected else old in current) { "分类已变化，请重新查看" }
+                require(current.none { it.id != id && it.name.equals(title,true) }) { "分类名称重复" }
+            }) {
             if (old == null) execSQL("""INSERT INTO journal_category(record_key,name,description,icon,position)
                 SELECT ?,?,?,?,coalesce(max(position),-1)+1 FROM journal_category""",arrayOf(id,title,rule,icon))
             else execSQL("UPDATE journal_category SET name=?,description=?,icon=? WHERE record_key=?",arrayOf(title,rule,icon,id))

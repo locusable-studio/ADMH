@@ -68,6 +68,27 @@ class JournalEntityResolutionTest {
         assertThrows(IllegalArgumentException::class.java) { parse() }
     }
 
+    @Test fun correctionsAreExplicitAndExistingEntitiesNeedOnlyTheirId() {
+        val rows = listOf(MemorySegment("s","room",1,2,"这部电影的导演是保罗范火文"))
+        val decision = JSONObject("""{"mention":"保罗范火文","action":"correct","canonical_name":"保罗·范霍文","sources":["s"]}""")
+        val topic = JSONObject("""{"title":"电影导演","body":"","merge_into":"","related":[],"kind":"note",
+            "pages":[],"people":[],"sources":["s"]}""").put("entities",JSONArray().put(decision))
+        val result = JSONObject().put("events",JSONArray().put(JSONObject().put("topics",JSONArray().put(topic))))
+            .put("page_descriptions",JSONArray())
+        fun parse(pages: List<JournalPage>): List<EntryDraft> {
+            JsonSchema.validate("organize_journal",JournalSubmission.organizationSchema(),result,"args")
+            return JournalAgent.parse(result,rows,pages)
+        }
+        assertEquals(director.name,parse(emptyList()).single().entities.single().name)
+        decision.put("action","create")
+        assertThrows(IllegalArgumentException::class.java) { parse(emptyList()) }
+        decision.put("action","reuse").put("page_id",director.id).remove("canonical_name")
+        result.getJSONArray("page_descriptions").put(JSONObject().put("id",director.id).put("description","电影导演"))
+        val drafts = parse(catalog.pages)
+        assertEquals(director.name,drafts.single().entities.single().name)
+        assertEquals(mapOf(director.name to "电影导演"),JournalAgent.parsePageDescriptions(result,rows,drafts,catalog.pages))
+    }
+
     @Test fun decisionsCannotDisagreeAboutOneSource() {
         val lookup = EntityLookup(EntityCatalog(emptyList()),emptyList())
         val corrected = EntityDecision("刀梦空间","盗梦空间","",setOf("a"),false)

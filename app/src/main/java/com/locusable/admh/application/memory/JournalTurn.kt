@@ -13,16 +13,13 @@ import java.time.ZonedDateTime
 internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = false) {
     val sources = ChatSources()
     private var tasks = listOf(question)
-    private var actions = listOf("")
     private val outcomes = mutableListOf<Outcome>()
     var history: List<JournalMessage>? = null
     var now: ZonedDateTime? = null
-    var planned = false
-        private set
+    val planned get() = tasks.size > 1
     val index get() = outcomes.size
     val size get() = tasks.size
     val current get() = tasks[index]
-    val action get() = actions[index]
     val finished get() = index == size
     val hasNext get() = index + 1 < size
 
@@ -40,25 +37,16 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
         clarification = text
     }
 
-    // Persist positions in the original message, never a runnable proposal or an authorization.
-    fun checkpoint(): JSONObject {
-        var from = 0
-        val ranges = tasks.map { task ->
-            val start = question.indexOf(task,from)
-            check(start >= 0)
-            from = start + task.length
-            JSONArray().put(start).put(from)
-        }
-        return JSONObject().put("ranges",JSONArray(ranges)).put("planned",planned)
-            .put("completed",JSONArray(outcomes.map { it.status })).put("now",now?.toString())
-    }
+    // A recovered plan is for navigation only. Never persist a proposal or its authorization.
+    fun checkpoint(): JSONObject = JSONObject()
+        .put("tasks", if (planned) JSONArray(tasks) else null)
+        .put("completed", JSONArray(outcomes.map { it.status })).put("now", now?.toString())
 
     fun state(): JSONObject? {
         if (!planned && outcomes.isEmpty() && clarification == null) return null
         return JSONObject().put("tasks", JSONArray(tasks.mapIndexed { i, text ->
             val result = outcomes.getOrNull(i)
-            JSONObject().put("number", i + 1).put("request", text)
-                .put("action", actions[i].takeIf(String::isNotBlank))
+            JSONObject().put("number", i + 1).put("action", text)
                 .put("clarification",clarification?.takeIf { i == index })
                 .put("status", result?.status ?: if (i == index) "in_progress" else "pending")
                 .put("result", result?.result)
@@ -66,35 +54,17 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
     }
 
     fun planner(started: (Int) -> Unit) = ToolDefinition(
-        JsonSchema.obj("tasks" to JsonSchema.array(JsonSchema.string().put("minLength", 1))
-            .put("minItems", 2).put("maxItems", 12),
-            "actions" to JsonSchema.array(JsonSchema.string().put("minLength",1).put("maxLength",120))
-                .put("description","逐项概括要做的动作和对象，补全共用动词，顺序与 tasks 一致。"),
-            required=listOf("tasks")),
-        "仅多个独立任务时调用。tasks 按原文顺序完整分段，保留条件、否定和连接词。actions 可补全共用动作。已有计划时仅细分当前项。"
+        JsonSchema.obj("tasks" to JsonSchema.array(JsonSchema.string().put("minLength", 1).put("maxLength", MAX_TASK_LENGTH))
+            .put("minItems", 2).put("maxItems", MAX_TASKS)),
+        "根据用户目标、上下文和已查证的对象规划可独立执行的步骤。每项简述动作、对象和限制。已有计划时只细分当前项，保留原有顺序和其他任务。"
     ) { args ->
-        val source = current
         val parts = args.getJSONArray("tasks")
         val entries = List(parts.length()) { parts.getString(it).trim() }
-        require(entries.size >= 2 && size - 1 + entries.size <= 12 && entries.none { it.isEmpty() })
-        val labels = args.optJSONArray("actions")?.let { names ->
-            require(names.length() == entries.size) { "actions 和 tasks 需要逐项对应" }
-            List(names.length()) { names.getString(it).trim() }
-        } ?: List(entries.size) { "" }
-        // Model-selected spans must cover the entire original request in order.
-        var end = 0
-        for (part in entries) {
-            val start = source.indexOf(part,end)
-            require(start >= 0 && source.substring(end,start).isBlank()) {
-                "请按顺序逐字切分，包含标点和连接词，不能遗漏或改写原文。"
-            }
-            end = start + part.length
-        }
-        require(source.substring(end).isBlank()) { "还有未列出的请求，请保留到最后一项。" }
-        fun <T> List<T>.refine(values: List<T>) = take(index) + values + drop(index + 1)
-        tasks = tasks.refine(entries)
-        actions = actions.refine(labels)
-        planned = true
+        require(entries.size >= 2 && size - 1 + entries.size <= MAX_TASKS) { "每项只处理一个对象，任务清单限 2 至 $MAX_TASKS 项。" }
+        require(entries.all { it.isNotEmpty() && it.length <= MAX_TASK_LENGTH }) { "请简述每项具体任务。" }
+        val revised = tasks.take(index) + entries + tasks.drop(index + 1)
+        require(revised.distinct().size == revised.size) { "计划中有重复任务，请合并或区分对象。" }
+        tasks = revised
         started(size)
         requireNotNull(state())
     }
@@ -117,20 +87,27 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
 
     companion object {
         fun resume(question: String, saved: JSONObject, autoApplyAtSend: Boolean = false): JournalTurn = JournalTurn(question, autoApplyAtSend).apply {
-            val ranges = saved.getJSONArray("ranges")
-            require(ranges.length() in 1..12)
-            tasks = List(ranges.length()) { i ->
-                val span = ranges.getJSONArray(i)
-                question.substring(span.getInt(0),span.getInt(1))
+            val plan = saved.optJSONArray("tasks")
+            if (plan != null) {
+                require(plan.length() in 2..MAX_TASKS)
+                tasks = List(plan.length(), plan::getString)
+            } else if (saved.optBoolean("planned")) {
+                // Pending turns saved before semantic planning used offsets in the user message.
+                val ranges = saved.getJSONArray("ranges")
+                require(ranges.length() in 2..MAX_TASKS)
+                tasks = List(ranges.length()) { i ->
+                    val span = ranges.getJSONArray(i)
+                    question.substring(span.getInt(0), span.getInt(1))
+                }
             }
-            actions = List(tasks.size) { "" }
-            planned = saved.getBoolean("planned")
             val done = saved.getJSONArray("completed")
             require(done.length() < tasks.size)
             repeat(done.length()) { complete(Outcome(done.getString(it),"")) }
             now = saved.optString("now").takeIf(String::isNotEmpty)?.let(ZonedDateTime::parse)
         }
 
+        private const val MAX_TASKS = 12
+        private const val MAX_TASK_LENGTH = 240
         const val PLAN = "plan_tasks"
     }
 }

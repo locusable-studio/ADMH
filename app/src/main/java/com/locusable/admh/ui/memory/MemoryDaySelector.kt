@@ -1,8 +1,6 @@
 package com.locusable.admh.ui.memory
 
 import android.graphics.Paint
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -16,7 +14,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
@@ -29,18 +26,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.StrokeCap
 import com.locusable.admh.AppLanguage
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.memory.CalendarMarker
 import com.locusable.admh.ui.common.AppIcon
+import com.locusable.admh.ui.components.AppDropdownArrow
+import com.locusable.admh.ui.components.AppDropdownPopup
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -58,7 +51,6 @@ internal fun MemoryDaySelector(
     val focus = LocalFocusManager.current
     var expanded by remember(day) { mutableStateOf(false) }
     var month by remember(day) { mutableStateOf(YearMonth.from(day)) }
-    val rotation by animateFloatAsState(if (expanded) 180f else 0f, tween(160), label = "calendar")
     val colors = MaterialTheme.colorScheme
     val locale = remember(LocalConfiguration.current) { AppLanguage.locale() }
     val fullDate = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
@@ -108,7 +100,7 @@ internal fun MemoryDaySelector(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(selectedLabel, Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.titleMedium)
-                    Icon(painterResource(R.drawable.ic_expand), null, Modifier.size(16.dp).graphicsLayer { rotationZ = rotation })
+                    AppDropdownArrow(expanded)
                 }
             }
             trailing?.invoke()
@@ -131,7 +123,7 @@ internal fun MemoryDaySelector(
                 weekday.fontSize * ((cell.toPx() - 2) / widest).coerceIn(.1f, 1f)
             }
         }
-        CalendarPopup(expanded, menuWidth, { expanded = false }) {
+        if (expanded) AppDropdownPopup(menuWidth, { expanded = false }) {
             Column(Modifier.fillMaxWidth().testTag("journal_month")
                 .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -161,26 +153,6 @@ internal fun MemoryDaySelector(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun BoxScope.CalendarPopup(
-    expanded: Boolean, width: Dp, onDismiss: () -> Unit, content: @Composable () -> Unit,
-) {
-    val density = LocalDensity.current
-    val height = LocalWindowInfo.current.containerSize.height
-    var top by remember { mutableIntStateOf(0) }
-    Box(Modifier.align(Alignment.BottomStart).onGloballyPositioned { top = it.positionInWindow().y.toInt() }) {
-        if (expanded) Popup(onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
-            val available = with(density) { (height - top).coerceAtLeast(0).toDp() }
-            Surface(
-                Modifier.width(width).heightIn(max = (available - 16.dp).coerceAtLeast(144.dp)),
-                shape = RoundedCornerShape(24.dp), shadowElevation = 8.dp,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                content = content,
-            )
         }
     }
 }

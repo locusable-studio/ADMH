@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 internal object StoragePreferences {
     private val files = ConcurrentHashMap<String, SharedPreferences>()
     private val allowed = setOf("language", "ambient-capture", "appearance",
-        "onboarding", "assistant-options", "custom-vocabulary", "memory-display", "speaker-recognition")
+        "onboarding", "assistant-options", "memory-display", "speaker-recognition")
     fun get(context: Context, name: String): SharedPreferences {
         require(name in allowed)
         val path = File(AppStorage.directory(context, "settings"), "$name.json")

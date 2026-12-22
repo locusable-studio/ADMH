@@ -10,6 +10,9 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.locusable.admh.application.memory.EventPlanner
 import com.locusable.admh.application.memory.JournalAgent
+import com.locusable.admh.application.memory.JournalChangeTools
+import com.locusable.admh.application.memory.ConversationTime
+import com.locusable.admh.application.memory.proposal
 import com.locusable.admh.data.RecordingDatabase
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.domain.memory.MemorySegment
@@ -462,16 +465,21 @@ class JournalTest {
     @Test fun newChatNotesSaveImmediatelyAndSingleTitleEditsWait() = runBlocking {
         val model = JournalChatModel()
         val db = RecordingDatabase.get(context).readableDatabase
-        val answer = JournalAgent.Answer("答复", emptyList(), "", null, emptyList(), emptyList())
+        val answer = JournalAgent.Answer("答复", emptyList())
         model.handleAnswer(context, answer)
         assertTrue(JournalStore.blocks(db).isEmpty())
-        model.handleAnswer(context, answer.copy(proposal = "护照放在书房", autoApplyAllowed = true))
+        val tools = JournalChangeTools(context,"记下护照的位置",emptyMap(),emptyMap()) {}
+        val action = tools.tools(ConversationTime(java.time.ZonedDateTime.now())).getValue("create_journal")
+            .execute(JSONObject().put("title","护照放在书房"))
+        model.handleAnswer(context, answer.copy(confirmation = tools.select(action.getString("action_id")), autoApplyAllowed = true, appliedText = "记下了，护照在书房。"))
+        assertEquals("记下了，护照在书房。", JournalStore.messages(db).first().text)
         val saved = JournalStore.blocks(db).single()
         assertEquals("护照放在书房", saved.title)
-        assertTrue(model.proposal.isEmpty())
-        model.handleAnswer(context, answer.copy(proposal = "护照放在抽屉", target = saved))
+        assertNull(model.confirmation)
+        model.handleAnswer(context, answer.copy(confirmation = JournalChange(saved,"护照放在抽屉").proposal(), appliedText = "护照的位置改成了抽屉。"))
+        assertEquals(answer.text, JournalStore.messages(db).first().text)
         assertEquals(saved, JournalStore.blocks(db).single())
-        assertEquals("护照放在抽屉", model.proposal)
+        assertEquals("护照放在抽屉", model.confirmation?.change?.newTitle)
     }
 
     @Test fun legacyPermissionStillRequiresConfirmationAndAutoApplyChecksRevisions() = runBlocking {
@@ -482,31 +490,32 @@ class JournalTest {
         val db=RecordingDatabase.get(context).writableDatabase
         val id=JournalStore.saveBlock(context,null,1000,EntryDraft("Before"),null)
         val old=JournalStore.blocks(db,id=id).single()
-        val delete=listOf(JournalChange(old,null))
+        val delete=JournalChange(old,null).proposal()
         try {
             val model = JournalChatModel()
-            val answer = JournalAgent.Answer("删除日记",emptyList(),"",null,emptyList(),delete,autoApplyAllowed=true)
+            val answer = JournalAgent.Answer("删除日记",emptyList(),confirmation=delete,autoApplyAllowed=true,
+                appliedText="这篇日记已删除。")
             assertFalse(permissions.autoApplyDangerous(isolated))
             isolated.getSharedPreferences("journal-actions",Context.MODE_PRIVATE).edit().putBoolean("destructive",true).apply()
             assertFalse(permissions.autoApplyDangerous(isolated))
             model.handleAnswer(isolated,answer)
-            assertEquals(delete,model.edits)
+            assertEquals(delete,model.confirmation)
             assertEquals(old,JournalStore.blocks(db,id=id).single())
             permissions.setAutoApplyDangerous(isolated,true)
             model.onAutomationEnabled()
-            assertTrue(model.edits.isEmpty())
+            assertNull(model.confirmation)
             model.handleAnswer(isolated,answer,autoApplyAtSend=false)
             assertEquals(R.string.j_auto_apply_changed, model.error)
-            assertTrue(model.edits.isEmpty())
+            assertNull(model.confirmation)
             assertEquals(old,JournalStore.blocks(db,id=id).single())
-            JournalStore.applyChanges(isolated,listOf(JournalChange(old,"After")))
+            JournalStore.applyChange(isolated,JournalChange(old,"After"))
             model.handleAnswer(isolated,answer)
             assertEquals(R.string.j_conflict,model.error)
             val current=JournalStore.blocks(db,id=id).single()
             assertEquals("After",current.title)
             val retry = JournalChatModel()
-            retry.handleAnswer(isolated,answer.copy(changes=listOf(JournalChange(current,null))))
-            assertTrue(retry.edits.isEmpty())
+            retry.handleAnswer(isolated,answer.copy(confirmation=JournalChange(current,null).proposal()))
+            assertNull(retry.confirmation)
             assertTrue(JournalStore.blocks(db,id=id).isEmpty())
         } finally { app.deleteSharedPreferences("test-"+root.name) }
     }
@@ -567,8 +576,8 @@ class JournalTest {
         }
         assertTrue(runCatching { parse(draft().put("sources",JSONArray().put("unknown"))) }.isFailure)
         assertEquals("note",parse(draft()).last().kind)
-        assertEquals("note",parse(draft().put("self_commitment","I will send it")).last().kind)
-        val drafts = parse(draft().put("self_commitment",row.text))
+        assertEquals("note",parse(draft().put("commitment_sources",JSONArray().put("outside"))).last().kind)
+        val drafts = parse(draft().put("commitment_sources",JSONArray().put(row.id)))
         JournalStore.commit(context,rows,drafts)
         assertTrue(runCatching { JournalStore.commit(context,rows,drafts) }.isFailure)
         assertEquals(3,JournalStore.blocks(db,page=page).size)
@@ -785,7 +794,7 @@ class JournalTest {
         assertFalse(before.getJSONArray("input").getJSONObject(0).getString("content").contains("segment-"))
     }
 
-    @Test fun pageDescriptionsMustCoverEveryTouchedPage() {
+    @Test fun pageDescriptionsCanOmitUnchangedPagesButCannotEditUnrelatedOnes() {
         val row = MemorySegment("pd-source", "session", 1, 2, "ADMH 有新进展，新页面也提到")
         val page = JournalPage("existing", "ADMH", "旧描述")
         val drafts = listOf(
@@ -798,9 +807,9 @@ class JournalTest {
         val fresh = JSONObject().put("id", "").put("name", "新页面").put("description", "新页面当前进展")
         assertEquals(mapOf("ADMH" to "ADMH 项目进展", "新页面" to "新页面当前进展"),
             JournalAgent.parsePageDescriptions(descriptions(existing, fresh), listOf(row), drafts, listOf(page)))
-        assertTrue(runCatching {
-            JournalAgent.parsePageDescriptions(descriptions(existing), listOf(row), drafts, listOf(page))
-        }.isFailure)
+        assertEquals(mapOf("新页面" to "新页面当前进展"),
+            JournalAgent.parsePageDescriptions(descriptions(fresh), listOf(row), drafts, listOf(page)))
+        assertTrue(JournalAgent.parsePageDescriptions(descriptions(), listOf(row), drafts, listOf(page)).isEmpty())
         assertTrue(runCatching {
             JournalAgent.parsePageDescriptions(descriptions(existing, fresh,
                 JSONObject().put("id", "other").put("name", "无关").put("description", "不应更新")),
@@ -821,7 +830,7 @@ class JournalTest {
             val reply = JournalAgent.ask(context, question, com.locusable.admh.ai.AiConfig(baseUrl=url,model="replay-only"),
                 request={ _,_,request ->
                     requests.add(request)
-                    resultResponse("answer_journal", JSONObject().put("answer", "答复 $i").put("links", JSONArray()).put("proposal",""))
+                    resultResponse("answer_journal", JSONObject().put("answer", "答复 $i").put("links", JSONArray()))
                 }, progress={})
             JournalStore.message(context,false,reply.text)
         }
@@ -850,7 +859,7 @@ class JournalTest {
         MemoryStore.save(context,row)
         val code = fixtureCode(context,JournalId.PAGE,p)
         val payload = blockOutput(JSONObject().put("title","Prototype")
-            .put("category_ids",JSONArray()).put("kind","todo").put("self_commitment",row.text).put("body","Send the prototype")
+            .put("category_ids",JSONArray()).put("kind","todo").put("commitment_sources",JSONArray().put(fixtureCode(context,JournalId.SOURCE,"m1"))).put("body","Send the prototype")
             .put("sources",JSONArray().put(fixtureCode(context,JournalId.SOURCE,"m1"))).put("people",JSONArray()).put("pages",JSONArray().put(code)))
             .put("page_descriptions",JSONArray().put(JSONObject().put("id",code).put("name","Work")
                 .put("description","原型设计与交付进度")))
@@ -933,8 +942,8 @@ class JournalTest {
                 val (tool, args) = when (turn++) {
                     0 -> "search_entities" to JSONObject()
                     1 -> {
-                        assertEquals(1, output().getInt("total"))
-                        assertFalse(output().getJSONArray("entities").toString().contains("书房"))
+                        assertEquals(2, output().getInt("total"))
+                        assertTrue(output().getJSONArray("entities").toString().contains("书房"))
                         "search_entities" to JSONObject().put("query", "随身")
                     }
                     2 -> {
@@ -952,7 +961,7 @@ class JournalTest {
                         val blocks = output().getJSONArray("blocks")
                         assertEquals(1, blocks.length())
                         assertEquals(fixtureCode(context,JournalId.BLOCK,id), blocks.getJSONObject(0).getString("id"))
-                        "answer_journal" to JSONObject().put("answer", "确定布局").put("links", JSONArray().put(blocks.getJSONObject(0).getString("id"))).put("proposal", "")
+                        "answer_journal" to JSONObject().put("answer", "确定布局").put("links", JSONArray().put(blocks.getJSONObject(0).getString("id")))
                     }
                 }
                 resultResponse(tool, args).replace("test-call", "test-call-$turn")
@@ -966,7 +975,7 @@ class JournalTest {
         MemoryStore.save(context,segment)
         JournalStore.commit(context,listOf(segment),listOf(EntryDraft("Share the prototype",pages=setOf(page),sources=setOf(segment.id))))
         val id=JournalStore.blocks(RecordingDatabase.get(context).readableDatabase).single().id
-        val question="What is linked to Design?"
+        val question="Rename the entry linked to Design to Draft."
         JournalStore.message(context,true,question)
         var calls=0
         val result=JournalAgent.ask(context,question,com.locusable.admh.ai.AiConfig(model="replay-only"),
@@ -984,17 +993,26 @@ class JournalTest {
                     assertFalse(request.toString().contains(segment.id))
                     assertTrue(request.toString().contains(fixtureCode(context,JournalId.SOURCE,segment.id)))
                 }
-                val args = if(first) JSONObject().put("query","Design") else JSONObject()
-                    .put("answer","Share the prototype").put("links",JSONArray().put(fixtureCode(context,JournalId.BLOCK,id))).put("proposal","Draft")
-                    .put("edit_id",fixtureCode(context,JournalId.BLOCK,id))
+                val code = fixtureCode(context,JournalId.BLOCK,id)
+                val (name,args) = when (calls) {
+                    1 -> "search_journal" to JSONObject().put("query","Design")
+                    2 -> "skill" to JSONObject().put("name","journal")
+                    3 -> "read_journal" to JSONObject().put("id",code)
+                    4 -> "update_journal" to JSONObject().put("block_id",code).put("title","Draft")
+                    else -> {
+                        val input = request.getJSONArray("input")
+                        val action = JSONObject(input.getJSONObject(input.length()-1).getString("output"))
+                        "answer_journal" to JSONObject().put("answer","Share the prototype").put("links",JSONArray().put(code))
+                            .put("applied_answer","The entry is now titled Draft.").put("action_id",action.getString("action_id"))
+                    }
+                }
                 JSONObject().put("status","completed").put("output",JSONArray().put(JSONObject()
-                    .put("type","function_call").put("name",if(first) "search_journal" else "answer_journal")
+                    .put("type","function_call").put("name",name)
                     .put("call_id","chat-$calls").put("arguments",args.toString()))).toString()
             },progress={})
-        assertEquals(2,calls)
+        assertEquals(5,calls)
         assertEquals(listOf(id),result.links)
-        assertEquals("Draft",result.proposal)
-        assertEquals(id,result.target?.id)
+        assertEquals("Share the prototype → Draft",requireNotNull(result.confirmation).detail)
         JournalStore.clear(context)
         val db=RecordingDatabase.get(context).readableDatabase
         assertEquals(1,JournalStore.blocks(db).size)
