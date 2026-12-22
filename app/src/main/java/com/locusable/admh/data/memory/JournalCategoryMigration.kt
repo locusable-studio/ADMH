@@ -19,6 +19,7 @@ internal fun SQLiteDatabase.migrateJournalCategories() {
         revision=revision+1 WHERE kind='item'""")
 
     // Dropping the parent cascades to its dependants. Restore them before enabling indexing triggers.
+    val blockColumns = "id,occurred_at,kind,title,body,parent_id,done,revision"
     val dependants = listOf("block_reference","block_page","block_source","block_link_pending")
     for (name in listOf("page_add","page_edit","page_remove")) execSQL("DROP TRIGGER block_link_$name")
     execSQL("CREATE TEMP TABLE saved_block AS SELECT rowid AS original_row,$blockColumns FROM block")

@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.retain.retain
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -28,8 +29,25 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+// Keep completed samples in memory across rotation, never in a saved-state bundle.
+private class EnrollmentDraft {
+    var profileTime: Long? = null
+    var recordingMode by mutableStateOf(true)
+    var recordings by mutableStateOf(emptyList<FloatArray>())
+    var vector by mutableStateOf<FloatArray?>(null)
+
+    fun bind(profile: SpeakerProfile?) {
+        if (profileTime == profile?.createdAt) return
+        profileTime = profile?.createdAt
+        recordingMode = profile == null || profile.embedding.isEmpty()
+        recordings = emptyList()
+        vector = null
+    }
+}
+
 @Composable
 internal fun SpeakersScreen(padding: PaddingValues, onModel: () -> Unit) {
+    val draft = retain { EnrollmentDraft() }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val revision by SpeakerStore.changes.collectAsState()
@@ -41,7 +59,12 @@ internal fun SpeakersScreen(padding: PaddingValues, onModel: () -> Unit) {
     var deletingBusy by remember { mutableStateOf(false) }
     var deleteFailed by remember { mutableStateOf(false) }
     LaunchedEffect(revision, retry) {
-        try { profile = SpeakerStore.currentSelf(context); loaded = true; loadFailed = false }
+        try {
+            profile = SpeakerStore.currentSelf(context)
+            draft.bind(profile)
+            loaded = true
+            loadFailed = false
+        }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { loadFailed = true }
     }
@@ -54,7 +77,7 @@ internal fun SpeakersScreen(padding: PaddingValues, onModel: () -> Unit) {
         }
         if (loadFailed) AppRetryButton { retry++ }
         else if (loaded) key(profile?.id, profile?.createdAt) {
-            SpeakerEditor(profile, onDelete = if (profile == null) null else { {
+            SpeakerEditor(profile, draft, onDelete = if (profile == null) null else { {
                 deleteFailed = false
                 deleting = true
             } })
@@ -86,7 +109,7 @@ internal fun SpeakersScreen(padding: PaddingValues, onModel: () -> Unit) {
 }
 
 @Composable
-private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
+private fun SpeakerEditor(profile: SpeakerProfile?, draft: EnrollmentDraft, onDelete: (() -> Unit)?) {
     val passages = remember {
         listOf(
             R.string.speaker_passage_1_source to R.string.speaker_passage_1,
@@ -97,10 +120,10 @@ private fun SpeakerEditor(profile: SpeakerProfile?, onDelete: (() -> Unit)?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val owner = LocalLifecycleOwner.current
-    var recordingMode by remember { mutableStateOf(profile == null || profile.embedding.isEmpty()) }
+    var recordingMode by draft::recordingMode
     var recordedAudio by remember { mutableStateOf<FloatArray?>(null) }
-    var recordings by remember { mutableStateOf(emptyList<FloatArray>()) }
-    var vector by remember { mutableStateOf<FloatArray?>(null) }
+    var recordings by draft::recordings
+    var vector by draft::vector
     var error by remember { mutableStateOf<String?>(null) }
     var session by remember { mutableStateOf<SpeakerEnrollment.Session?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }

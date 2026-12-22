@@ -1,28 +1,12 @@
 package com.locusable.admh.speaker
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import com.locusable.admh.data.inTransaction
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.session.SessionStore
 import org.json.JSONObject
 
-internal fun SQLiteDatabase.createSpeakerTables() {
-    execSQL("CREATE TABLE speaker_profile(id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, embedding TEXT NOT NULL, model_version TEXT NOT NULL, is_self INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)")
-    execSQL("CREATE INDEX speaker_name ON speaker_profile(name)")
-    execSQL("ALTER TABLE ambient_memory ADD COLUMN speaker_id TEXT REFERENCES speaker_profile(id) ON DELETE SET NULL")
-    execSQL("ALTER TABLE ambient_memory ADD COLUMN speaker_status TEXT NOT NULL DEFAULT 'disabled'")
-    execSQL("ALTER TABLE ambient_memory ADD COLUMN speaker_score REAL NOT NULL DEFAULT 0")
-    addSpeakerCoverageColumn()
-    execSQL("CREATE INDEX ambient_memory_speaker_time ON ambient_memory(speaker_id,started_at,id)")
-    execSQL("CREATE INDEX ambient_memory_session_time ON ambient_memory(session_id,started_at,id)")
-}
-
 internal data class SpeakerProfile(val id: String, val name: String, val embedding: FloatArray, val isSelf: Boolean, val createdAt: Long)
-internal fun SQLiteDatabase.addSpeakerCoverageColumn() {
-    execSQL("ALTER TABLE ambient_memory ADD COLUMN speaker_self_coverage REAL")
-}
-
 internal data class SpeakerMatch(
     val id: String? = null,
     val status: String = "disabled",
@@ -52,7 +36,7 @@ internal object SpeakerStore {
         cached?.takeIf { it.path == path && it.revision == revision }?.let { return it.profile }
         val record = SessionStore.locked(context) { db ->
             db.rawQuery(
-                "SELECT name,embedding,created_at FROM speaker_profile WHERE id=? AND model_version=?",
+                "SELECT name,embedding,created_at FROM speaker_profile WHERE record_key=? AND model_version=?",
                 arrayOf(SELF_ID, SpeakerModelStore.VERSION),
             ).use { c ->
                 if (c.moveToFirst()) Triple(c.getString(0), c.getString(1), c.getLong(2)) else null
@@ -69,8 +53,8 @@ internal object SpeakerStore {
         require(SpeakerMath.normalize(embedding) != null)
         SessionStore.locked(context) { db ->
             db.execSQL(
-                """INSERT INTO speaker_profile(id,name,embedding,model_version,is_self,created_at) VALUES(?,?,?,?,1,?)
-                   ON CONFLICT(id) DO UPDATE SET name=excluded.name,embedding=excluded.embedding,
+                """INSERT INTO speaker_profile(record_key,name,embedding,model_version,is_self,created_at) VALUES(?,?,?,?,1,?)
+                   ON CONFLICT(record_key) DO UPDATE SET name=excluded.name,embedding=excluded.embedding,
                    model_version=excluded.model_version,is_self=1,created_at=excluded.created_at""",
                 arrayOf<Any>(SELF_ID, name, SpeakerCipher.encrypt(SELF_ID, embedding), SpeakerModelStore.VERSION, System.currentTimeMillis()),
             )
@@ -84,7 +68,7 @@ internal object SpeakerStore {
         val id = SELF_ID
         SessionStore.locked(context) { db -> db.inTransaction {
             execSQL("UPDATE ambient_memory SET speaker_id=NULL,speaker_status='unidentified',speaker_score=0,speaker_self_coverage=NULL WHERE speaker_id=?", arrayOf(id))
-            execSQL("DELETE FROM speaker_profile WHERE id=?", arrayOf(id))
+            execSQL("DELETE FROM speaker_profile WHERE record_key=?", arrayOf(id))
         } }
         changes.value++
         MemoryStore.changes.value++

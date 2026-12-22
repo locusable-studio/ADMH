@@ -20,7 +20,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,6 +75,12 @@ internal fun JournalMeta(text: String, modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+@Composable
+internal fun JournalListMeta(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier, style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
 internal fun Modifier.bubbleWidth(self: Boolean): Modifier =
     fillMaxWidth(.88f)
         .wrapContentWidth(if (self) Alignment.End else Alignment.Start)
@@ -127,11 +132,10 @@ internal fun TranscriptRow(
                 if (showTags) segment.audioTags?.let { AudioTagLabels(it) }
             }
             MessageBubble(self, interaction = if (singleLink != null) interaction else null) {
-                val name = SpanStyle(color = if (self) colors.onPrimaryContainer else colors.primary,
-                    fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
-                val hint = SpanStyle(color = LocalContentColor.current.copy(alpha = .72f),
+                val name = entityLinkStyle(colors.primary)
+                val hint = name.copy(color = LocalContentColor.current.copy(alpha = .72f),
                     fontSize = MaterialTheme.typography.bodySmall.fontSize, fontWeight = FontWeight.Normal)
-                val styled = searchHighlight(display.text)
+                val styled = searchHighlight(display.text, transcript = true)
                 val annotated = remember(display, styled, name, hint, go) { display.linked(styled, name, hint, go) }
                 EntityText(annotated,
                     style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Paragraph))
@@ -157,10 +161,7 @@ private fun TranscriptHeader(time: String, self: Boolean, linked: Boolean, label
         FlowRow(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(8.dp, side),
             verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             if (self) labels()
-            Text(if (self) time + "  " + appText(R.string.speaker_me) else time,
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                fontWeight = if (self) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (self) colors.primary else colors.onSurfaceVariant)
+            JournalListMeta(if (self) time + "  " + appText(R.string.speaker_me) else time)
             if (!self) labels()
         }
         if (linked) Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp),
@@ -227,37 +228,26 @@ internal fun JournalSummaryRow(summary: DailySummary, archived: Boolean = false,
 }
 
 @Composable
-internal fun ContentRow(
-    title: String,
-    time: String,
-    summary: String,
-    subtopic: Boolean,
-    onClick: () -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().rowClick(onClick = onClick).heightIn(min = 48.dp).padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        JournalMeta(if (subtopic) time + "  ·  " + appText(R.string.j_subtopic) else time)
-        Text(searchHighlight(title),
-            style = if (subtopic) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
-            maxLines = 3, overflow = TextOverflow.Ellipsis)
-        EntryExcerpt(summary)
-    }
-}
-
-@Composable
 internal fun PageRow(name: String, count: Int, description: String, onClick: () -> Unit) {
-    JournalPreviewRow(name, pluralStringResource(R.plurals.j_count, count, count), description, onClick)
+    JournalPreviewRow(name, pluralStringResource(R.plurals.j_count, count, count), description,
+        wrapMetadata = true, onClick = onClick)
 }
 
 @Composable
-internal fun JournalPreviewRow(name: String, metadata: String, description: String, onClick: () -> Unit) {
+internal fun JournalPreviewRow(
+    name: String, metadata: String, description: String = "", maxTitleLines: Int = 2,
+    subtopic: Boolean = false, wrapMetadata: Boolean = false, onClick: () -> Unit,
+) {
     Column(Modifier.fillMaxWidth().rowClick(onClick = onClick).heightIn(min = 48.dp).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(searchHighlight(name), Modifier.padding(end = 12.dp).alignByBaseline(), style = MaterialTheme.typography.titleMedium,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-            JournalMeta(metadata, Modifier.alignByBaseline())
+            val title = if (wrapMetadata) Modifier else Modifier.weight(1f)
+            Text(searchHighlight(name), title.padding(end = 12.dp).alignByBaseline(),
+                style = if (subtopic) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium, maxLines = maxTitleLines, overflow = TextOverflow.Ellipsis)
+            JournalListMeta(if (subtopic) metadata + " · " + appText(R.string.j_subtopic) else metadata,
+                Modifier.alignByBaseline())
         }
         EntryExcerpt(description)
     }
@@ -268,7 +258,7 @@ private fun EntryExcerpt(summary: String) {
     if (summary.isBlank()) return
     val query = LocalSearchQuery.current
     val preview = remember(summary, query) { previewText(summary, query) }
-    Text(searchHighlight(preview), style = MaterialTheme.typography.bodyMedium,
+    Text(searchHighlight(preview), style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Paragraph),
         fontSize = 14.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
@@ -276,12 +266,12 @@ private fun EntryExcerpt(summary: String) {
 @Composable
 internal fun MessageResult(preview: String, user: Boolean, time: String, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().rowClick(onClick = onClick).padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(appText(if (user) R.string.speaker_me else R.string.j_assistant), Modifier.alignByBaseline(),
-                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium,
                 color = if (user) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-            JournalMeta(time, Modifier.alignByBaseline())
+            JournalListMeta(time, Modifier.alignByBaseline())
         }
         Text(searchHighlight(preview), style = MaterialTheme.typography.bodyMedium,
             maxLines = 3, overflow = TextOverflow.Ellipsis)

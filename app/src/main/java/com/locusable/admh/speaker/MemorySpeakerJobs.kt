@@ -177,14 +177,14 @@ internal object MemorySpeakerJobs {
             if (SpeakerRecognitionPreferences.enabledSince(context) != enabledSince) return@inTransaction false
             var changed = false
             for ((id, match) in matches) {
-                val valid = match.id?.takeIf { key -> rawQuery("SELECT 1 FROM speaker_profile WHERE id=?", arrayOf(key)).use { it.moveToFirst() } }
+                val valid = match.id?.takeIf { key -> rawQuery("SELECT 1 FROM speaker_profile WHERE record_key=?", arrayOf(key)).use { it.moveToFirst() } }
                 val status = if (match.status == "matched" && valid == null) "unidentified" else match.status
                 val updated = update("ambient_memory", ContentValues().apply {
                     put("speaker_id", valid)
                     put("speaker_status", status)
                     put("speaker_score", match.score)
                     put("speaker_self_coverage", match.selfCoverage)
-                }, "id=? AND speaker_status='disabled'", arrayOf(id)) > 0
+                }, "record_key=? AND speaker_status='disabled'", arrayOf(id)) > 0
                 if (updated) changed = true
             }
             changed

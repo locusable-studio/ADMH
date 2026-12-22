@@ -28,14 +28,18 @@ internal suspend fun runMemoryAgentWork(
         return Result.success()
     }
     if (!AppStorage.available()) return retry()
+    var service: String? = null
     return try {
         if (!AiSettings.ready(context)) return Result.success()
-        if (!SessionStore.read(context) { JournalWork.ready(it,JournalWork.PROVIDER) }) {
+        val revision = AiSettings.changes.value
+        val config = AiSettings.load(context)
+        val provider = (config.endpoint() + "\n" + config.model.trim()).toByteArray()
+        val key = java.security.MessageDigest.getInstance("SHA-256").digest(provider).joinToString("") { "%02x".format(it) }
+        service = "provider/$tag/$key"
+        if (!SessionStore.read(context) { JournalWork.ready(it,service) }) {
             JournalRetryWorker.schedulePending(context)
             return Result.success()
         }
-        val revision = AiSettings.changes.value
-        val config = AiSettings.load(context)
         suspend fun checkConfig() {
             check(revision == AiSettings.changes.value && AiSettings.ready(context))
         }
@@ -54,8 +58,8 @@ internal suspend fun runMemoryAgentWork(
     } catch (error: Exception) {
         Log.w(tag, "Agent work failed: ${error.javaClass.simpleName}")
         val delay = serviceDelay(error)
-        if (delay != null) {
-            SessionStore.locked(context) { JournalWork.defer(it,JournalWork.PROVIDER,System.currentTimeMillis(),delay) }
+        if (delay != null && service != null) {
+            SessionStore.locked(context) { JournalWork.defer(it,service,System.currentTimeMillis(),delay) }
             JournalRetryWorker.schedulePending(context)
             Result.success()
         } else if (error is AiHttpException && error.status in setOf(401,403,404)) {

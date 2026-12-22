@@ -14,6 +14,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+
+internal val LocalCompactIme = androidx.compose.runtime.compositionLocalOf { false }
 
 @Composable
 internal fun AppDescription(text: String, modifier: Modifier = Modifier) {
@@ -24,10 +28,12 @@ internal fun AppDescription(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun AppEmptyState(title: String, @DrawableRes icon: Int? = null,
     verticalPadding: Dp = if (icon == null) 28.dp else 0.dp) {
+    val compact = LocalCompactIme.current
+    val short = compact || LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 420.dp.roundToPx() }
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = verticalPadding),
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (compact) 0.dp else verticalPadding),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (icon != null) {
+        if (icon != null && !short) {
             Box(Modifier.size(56.dp).background(colors.primaryContainer.copy(alpha = .62f), AppShapes.container),
                 contentAlignment = Alignment.Center) {
                 Icon(painterResource(icon), null, Modifier.size(26.dp), tint = colors.primary)

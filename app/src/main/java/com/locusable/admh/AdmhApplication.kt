@@ -9,12 +9,15 @@ import com.locusable.admh.application.memory.MemoryProcessingWorker
 import com.locusable.admh.capture.AmbientRecorder
 import com.locusable.admh.capture.MemoryVectorWorker
 import com.locusable.admh.data.memory.MemoryStore
+import com.locusable.admh.data.memory.JournalWork
+import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.data.settings.AssistantOptions
 import com.locusable.admh.data.settings.AssistantPreferences
 import com.locusable.admh.speech.*
 import com.locusable.admh.speech.ModelState
 import com.locusable.admh.speech.SpeechModelStore
 import com.locusable.admh.symbols.*
+import com.locusable.admh.ui.theme.ThemePreference
 import com.locusable.admh.update.AppUpdateCoordinator
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -22,6 +25,9 @@ import kotlinx.coroutines.flow.*
 class AdmhApplication : Application() {
     internal val appUpdate by lazy { AppUpdateCoordinator(this) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal fun refreshLocalizedWidgets() {
+        scope.launch { com.locusable.admh.widget.refreshJournalWidgets(this@AdmhApplication) }
+    }
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level != TRIM_MEMORY_UI_HIDDEN) {
@@ -55,7 +61,9 @@ class AdmhApplication : Application() {
             AmbientRecorder.observeTranscriptionModel(this@AdmhApplication)
         }
         scope.launch {
-            com.locusable.admh.data.memory.JournalStore.changes.debounce(500).collect {
+            val app = this@AdmhApplication
+            combine(com.locusable.admh.data.memory.JournalStore.changes.debounce(500),
+                ThemePreference.modeState(app), ThemePreference.state(app)) { _, _, _ -> Unit }.collect {
                 com.locusable.admh.widget.refreshJournalWidgets(this@AdmhApplication)
             }
         }
@@ -91,7 +99,16 @@ class AdmhApplication : Application() {
             }
         }
         scope.launch {
-            MemoryStore.changes.filter { it > 0 }.debounce(45_000).collect {
+            MemoryStore.journalArrivals.filter { it > 0 }.debounce(JournalWork.QUIET_MILLIS).collect {
+                if (AiSettings.ready(this@AdmhApplication)) MemoryProcessingWorker.recover(this@AdmhApplication)
+            }
+        }
+        scope.launch {
+            MemoryStore.journalArrivals.filter { it > 0 }.map {
+                try { SessionStore.read(this@AdmhApplication,JournalWork::fullHead) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { null }
+            }.distinctUntilChanged().filter { it != null }.collect {
                 if (AiSettings.ready(this@AdmhApplication)) MemoryProcessingWorker.recover(this@AdmhApplication)
             }
         }

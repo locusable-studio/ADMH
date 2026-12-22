@@ -22,14 +22,4 @@ internal object CategoryIcons {
     )
 
     fun byKey(key: String) = requireNotNull(all.find { it.key == key }) { "请选择图标目录中的 icon_key" }
-
-    fun suggest(name: String, description: String): CategoryIcon {
-        fun match(text: String) = all.flatMap { icon ->
-            (icon.key+" "+icon.hints).split(' ').map { it to icon }
-        }.filter { (word,_) ->
-            if (word.first() in 'a'..'z') text.split(Regex("[^A-Za-z]+")).any { it.equals(word,true) }
-            else text.contains(word)
-        }.maxByOrNull { it.first.length }?.second
-        return match(name) ?: match(description) ?: byKey("tag")
-    }
 }

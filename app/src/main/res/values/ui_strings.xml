@@ -20,7 +20,7 @@
     <string name="audio_event_cough">Cough</string>
     <string name="clear_chat_history">Clear all chats</string>
     <string name="clear_chat_history_confirm">Clear all chats?</string>
-    <string name="clear_chat_history_warning">Cleared chats cannot be recovered. Journal entries and pages will be kept.</string>
+    <string name="clear_chat_history_warning">Cleared chats cannot be recovered. Journal entries and entities will be kept.</string>
     <string name="clear_chat_history_done">All chats cleared</string>
     <string name="language">Language</string>
     <string name="system_language">System default</string>
@@ -131,11 +131,9 @@
     <string name="memory_capture_label">All-day recording</string>
     <string name="chat_haptics">Haptic feedback</string>
     <string name="chat_haptics_hint">Vibrate when you send a message and when the assistant finishes replying.</string>
-    <string name="vocabulary_settings">Vocabulary</string>
     <string name="speaker_model_settings_summary">Recognize my voice</string>
     <string name="embedding_model_settings_summary">Semantic search</string>
-    <string name="custom_vocabulary">Custom vocabulary</string>
-    <string name="highlight_vocabulary">Highlight vocabulary</string>
+    <string name="highlight_vocabulary">Highlighted words</string>
     <string name="highlight_vocabulary_hint">Highlight matching terms in transcripts and journal entries.</string>
     <string name="highlight_red">Red</string>
     <string name="highlight_orange">Orange</string>
@@ -144,16 +142,15 @@
     <string name="highlight_blue">Blue</string>
     <string name="highlight_indigo">Indigo</string>
     <string name="highlight_purple">Purple</string>
-    <string name="custom_vocabulary_hint">Add names, companies, or technical terms to improve future transcripts.</string>
-    <string name="custom_vocabulary_placeholder">Names, companies, or technical terms</string>
-    <string name="custom_vocabulary_invalid">Enter one term with 2–64 characters, including letters or Chinese characters.</string>
-    <string name="custom_vocabulary_limit">The vocabulary list is full. Shorten or remove an existing term.</string>
+    <string name="highlight_vocabulary_placeholder">Names, companies, or technical terms</string>
+    <string name="highlight_vocabulary_invalid">Enter one term with 2–64 characters, including letters or Chinese characters.</string>
+    <string name="highlight_vocabulary_limit">The vocabulary list is full. Shorten or remove an existing term.</string>
     <string name="save_failed">Could not save. Try again.</string>
     <string name="delete_failed">Could not delete. Try again.</string>
     <string name="warm_embedding_model">Preload embedding model</string>
-    <string name="custom_vocabulary_edit">Edit term</string>
+    <string name="highlight_vocabulary_edit">Edit term</string>
     <string name="delete">Delete</string>
-    <string name="custom_vocabulary_duplicate">This term already exists</string>
+    <string name="highlight_vocabulary_duplicate">This term already exists</string>
     <string name="storage_access_title">All files access</string>
     <string name="storage_access_description">Keep local models, recordings and journals after uninstalling.</string>
     <string name="permission_optional">Optional</string>
@@ -203,4 +200,6 @@
     <string name="chat_settings">Chat settings</string>
     <string name="settings_section_appearance">Appearance &amp; language</string>
     <string name="dynamic_colors_hint">Use colors from your system wallpaper.</string>
+    <string name="preferences_latest">Latest saved preferences</string>
+    <string name="preferences_use_latest">Use saved version</string>
 </resources>

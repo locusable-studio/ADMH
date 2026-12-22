@@ -20,7 +20,7 @@ internal fun hasTranscriptContent(text: String): Boolean = !punctuationOnly.matc
 
 /**
  * Short isolated fillers and likely ASR hallucinations (for example "Yeah", "嗯。" or short kana) are
- * hidden by default. Nearby replies remain available as conversation context.
+ * hidden by default and kept out of AI requests.
  * Rules stay conservative so a short fragment with real information ("就20分") is not discarded.
  */
 internal fun isLowInformationTranscript(text: String): Boolean {

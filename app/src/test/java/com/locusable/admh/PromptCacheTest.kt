@@ -69,7 +69,7 @@ class PromptCacheTest {
         val requests = mutableListOf<JSONObject>()
         val sequence = listOf("plan","hidden","read",result.id)
         runTaskAgent(astra,input("多项请求"),result,tools=tools,maxRequests=sequence.size,
-            availableTools={ listOf("read") }, requiredTool={ "plan".takeUnless { planned } },
+            availableTools={ listOf(if (planned) "read" else "plan") },
             request={ _,_,body ->
                 val index = requests.size
                 requests.add(body)
@@ -78,7 +78,7 @@ class PromptCacheTest {
                 assertEquals("required",choice.getString("mode"))
                 val names = choice.getJSONArray("tools")
                 val expected = when(index) {
-                    0 -> listOf("plan")
+                    0 -> listOf(result.id,"plan")
                     sequence.lastIndex -> listOf(result.id)
                     else -> listOf(result.id,"read")
                 }
@@ -122,10 +122,10 @@ class PromptCacheTest {
     }
 
     @Test fun stableSchemasStillEnforceActualBatchBoundaries() = runBlocking {
-        val small=BlockLinker.tool(listOf("a","b"),mapOf("b" to listOf("a")))
-        val large=BlockLinker.tool(listOf("a","b","c"),mapOf("b" to listOf("a"),"c" to listOf("a")))
+        val small=BlockLinker.tool(mapOf("B3" to "a","B8" to "b"),mapOf("b" to listOf("a")))
+        val large=BlockLinker.tool(mapOf("B3" to "a","B8" to "b","B13" to "c"),mapOf("b" to listOf("a"),"c" to listOf("a")))
         assertEquals(small.schema.toString(),large.schema.toString())
-        val links=JSONObject("""{"links":[{"source":1,"targets":[0]}]}""")
+        val links=JSONObject("""{"links":[{"source":"B8","targets":["B3"]}]}""")
         assertEquals(1,small.prepare(links).size)
         assertTrue(runCatching { large.prepare(links) }.exceptionOrNull() is IllegalArgumentException)
     }

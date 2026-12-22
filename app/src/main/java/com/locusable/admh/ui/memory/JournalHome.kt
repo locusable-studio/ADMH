@@ -22,11 +22,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
@@ -94,17 +93,21 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
     val listReselected = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val route = stack.lastOrNull() ?: listOf("journal","raw","pages","chat")[root]
     val stateKey = if (stack.isEmpty()) route else "level:${stack.size}:$route"
-    val back: () -> Unit = {
+    val openedStack = stack
+    val back: () -> Unit = back@{
+        if (stack !== openedStack) return@back
         focus.clearFocus()
         if (stack.isNotEmpty()) {
             holder.removeState(stateKey)
+            tabSnapshots.remove(stateKey)
             stack = ArrayList(stack.dropLast(1))
         } else root = 0
     }
-    val go: (String) -> Unit = { next ->
+    val go: (String) -> Unit = go@{ next ->
+        if (stack !== openedStack || next == route) return@go
         focus.clearFocus()
         val previous = stack.getOrNull(stack.lastIndex - 1)
-        if (next.startsWith("block/") && (next == previous || !next.contains('?') && next == previous?.substringBefore('?'))) {
+        if (next == previous || next.startsWith("block/") && !next.contains('?') && next == previous?.substringBefore('?')) {
             back()
         } else if (next.startsWith("date/")) {
             date = next.substringAfter('/')
@@ -112,6 +115,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
             val (_, at, id) = next.split('/', limit = 3)
             date = Instant.ofEpochMilli(at.toLong()).atZone(zone).toLocalDate().toString()
             stack.forEachIndexed { i, item -> holder.removeState("level:${i + 1}:$item") }
+            tabSnapshots.keys.removeAll { it.startsWith("level:") }
             stack = arrayListOf()
             root = 0
             locateTask = id
@@ -124,6 +128,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
         if (recorder.error.isNotBlank()) notices.showSnackbar(recorder.error)
     }
     val showTabs = stack.isEmpty() && !WindowInsets.isImeVisible
+    var barHeight by remember { mutableIntStateOf(0) }
     SettingsScaffold(onBack = back.takeIf { stack.isNotEmpty() }, hasTabBar = showTabs) { padding ->
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
@@ -134,14 +139,18 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                         SettingsContent(profile,target.takeIf { it.isNotBlank() && profile == null },padding,
                             rememberScrollState(),
                             { go("settings/$it") },{ go("settings/profile:"+it.name) },checkUpdate,chat.busy,
-                            { chat.clear(context) })
+                            { chat.clear(context) }, chat::onAutomationEnabled)
                     } else if (route == "chat") JournalChat(chat,padding,go,chatReselected,capture)
                     else if (route == "categories") JournalCategoriesScreen(today,zone,padding,go)
-                    else JournalScreen(route,day,today,padding,capture,go,listReselected,tabSnapshots,locateTask) {
-                        locateTask = null
+                    else {
+                        val displayedDay = if (route.startsWith("summary/"))
+                            MemoryDay(LocalDate.parse(route.substringAfter('/')), zone) else day
+                        JournalScreen(route,stateKey,displayedDay,today,padding,capture,go,listReselected,tabSnapshots,locateTask) {
+                            locateTask = null
+                        }
                     }
                 }
-                if (stack.isEmpty()) SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
+                SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
             }
             if (showTabs) {
                 val palette = MaterialTheme.colorScheme
@@ -158,7 +167,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                             labels.all { measurer.measure(it,candidate,softWrap=false).size.width < width }
                         }
                     } ?: style.copy(fontSize = 9.sp)
-                    NavigationBar(containerColor = palette.surfaceContainerLow) {
+                    NavigationBar(Modifier.onSizeChanged { barHeight = it.height }, containerColor = palette.surfaceContainerLow) {
                         tabs.forEachIndexed { index, (title, icon) ->
                             NavigationBarItem(
                                 selected = root == index,
@@ -176,7 +185,9 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                                     Text(labels[index],
                                         modifier = Modifier.fillMaxWidth().then(if (compact)
                                             Modifier.semantics { contentDescription = appText(title) } else Modifier),
-                                        style = navStyle, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                        style = navStyle, fontWeight = if (root == index) androidx.compose.ui.text.font.FontWeight.SemiBold
+                                            else androidx.compose.ui.text.font.FontWeight.Medium,
+                                        maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                                 },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = palette.primary,
@@ -187,13 +198,16 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                         }
                     }
                 }
+            } else if (stack.isEmpty()) {
+                // The keyboard replaces the tab bar instead of pushing the composer down first.
+                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets(bottom = barHeight)))
             }
         }
     }
 }
 
 private data class TabSnapshot(
-    val day: MemoryDay, val showLowInfo: Boolean,
+    val day: MemoryDay?, val showLowInfo: Boolean,
     val revision: Long, val rawRevision: Long?, val data: Snapshot,
 )
 
@@ -206,6 +220,10 @@ private data class Snapshot(
     val parentTitle: String? = null,
     val sourceCounts: Map<String, Int> = emptyMap(),
     val openTaskCount: Int? = null,
+    val term: String = "",
+    val factMatches: Map<String,String> = emptyMap(),
+    val summaryStart: Long? = null,
+    val summaryCutoff: Long? = null,
     val categories: List<JournalCategory> = emptyList(),
     val categoryLinks: Map<String, Map<String,String>> = emptyMap(),
     val history: List<JournalBlock> = emptyList(),
@@ -225,7 +243,7 @@ private data class Snapshot(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, padding: PaddingValues, capture: (Boolean) -> Unit,
+private fun JournalScreen(route: String, stateKey: String, day: MemoryDay, today: LocalDate, padding: PaddingValues, capture: (Boolean) -> Unit,
     go: (String) -> Unit, listReselected: Flow<Unit>, tabSnapshots: MutableMap<String, TabSnapshot>,
     locateTask: String?, onLocated: () -> Unit) {
     val context = LocalContext.current
@@ -233,39 +251,45 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
     val target = route.substringAfter('/',"")
     val id = if (type == "block") target.substringBefore('?') else target
     val search = if (type == "search") rememberSaveable { mutableStateOf(id) } else null
-    val query = search?.value.orEmpty()
-    var limit by rememberSaveable(route,day.date.toString(),query) { mutableIntStateOf(80) }
-    var rawLimit by rememberSaveable(route,day.date.toString(),query) { mutableIntStateOf(80) }
-    var chatLimit by rememberSaveable(route,query) { mutableIntStateOf(80) }
-    val showLowInfo = !rememberFilterLowInformation()
+    val requested = search?.value.orEmpty().trim()
     val timeline = type == "journal" || type == "raw"
+    val scopeDay = day.takeIf { timeline || type == "summary" }
+    val showLowInfo = !rememberFilterLowInformation()
     val rawIncludesLowInfo = type == "raw" && showLowInfo
-    val state = key(route, day.start, query, rawIncludesLowInfo) {
+    var limit by rememberSaveable(scopeDay?.start,requested) { mutableIntStateOf(80) }
+    var rawLimit by rememberSaveable(scopeDay?.start,requested,rawIncludesLowInfo) { mutableIntStateOf(80) }
+    var chatLimit by rememberSaveable(requested) { mutableIntStateOf(80) }
+    val revision by JournalStore.changes.collectAsState()
+    val rawRevision = when (type) {
+        "raw","sources","search" -> MemoryStore.changes.collectAsState().value
+        else -> null
+    }
+    var snapshot by remember(scopeDay,route,rawIncludesLowInfo) {
+        mutableStateOf(tabSnapshots[stateKey]?.takeIf {
+            it.day == scopeDay && it.showLowInfo == rawIncludesLowInfo && it.data.term == requested &&
+                it.revision == revision && it.rawRevision == rawRevision
+        }?.data)
+    }
+    // Keep the list, highlighting and scroll position on the same completed search.
+    val query = snapshot?.term ?: requested
+    val state = key(route, scopeDay?.start, query, rawIncludesLowInfo) {
         if (type == "journal") {
             val window = remember { LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 1f) }
             rememberLazyListState(cacheWindow = window)
         } else rememberLazyListState()
     }
     var followHead by remember(state) { mutableStateOf(false) }
-    var collapsed by rememberSaveable(route, day.date.toString()) { mutableStateOf(arrayListOf<String>()) }
-    val revision by JournalStore.changes.collectAsState()
-    val rawRevision = if (type == "journal") null else MemoryStore.changes.collectAsState().value
-    var snapshot by remember(day,route,query,showLowInfo) {
-        mutableStateOf(tabSnapshots[route]?.takeIf {
-            it.day == day && it.showLowInfo == showLowInfo &&
-                it.revision == revision && it.rawRevision == rawRevision
-        }?.data)
-    }
-    var error by remember(day,route,query,showLowInfo) { mutableStateOf<Int?>(null) }
+    var collapsed by rememberSaveable(route, scopeDay?.start) { mutableStateOf(arrayListOf<String>()) }
+    var error by remember(scopeDay,route,requested,rawIncludesLowInfo) { mutableStateOf<Int?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
-    LaunchedEffect(route,day,revision,rawRevision,query,limit,rawLimit,chatLimit,retry,showLowInfo) {
+    LaunchedEffect(route,scopeDay,revision,rawRevision,requested,limit,rawLimit,chatLimit,retry,rawIncludesLowInfo) {
         loading = true
-        if (query.isNotBlank() && snapshot == null) delay(160)
         try {
-            val q = query.trim()
+            if (requested.isNotEmpty() && requested != query) delay(160)
+            val q = requested
             val rows = SessionStore.readSnapshot(context) { db ->
-                val pages = JournalStore.pages(db)
+                val pages = JournalStore.pages(db,includeUnlinked=true)
                 val selected = if (type == "block")
                     JournalStore.blocks(db,id=id).firstOrNull() else null
                 val parentTitle = selected?.parent?.let { parent ->
@@ -273,8 +297,11 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                         entry.title.journalDisplay(pages.filter { it.id in entry.pages }).text
                     }
                 }
+                val saved = if (type == "journal" || type == "summary") JournalStore.visibleSummary(db,day) else null
                 val blocks = when (type) {
-                    "journal","summary" -> JournalStore.blocks(db,day.start,day.end,ascending=true,limit=Int.MAX_VALUE)
+                    "journal" -> JournalStore.blocks(db,day.start,day.end,ascending=true,limit=Int.MAX_VALUE)
+                    "summary" -> if (saved == null) emptyList() else JournalStore.blocks(db,saved.start,saved.cutoff,
+                        ascending=true,limit=Int.MAX_VALUE)
                     "block" -> JournalStore.blocks(db,descendantOf=id,ascending=true,limit=Int.MAX_VALUE)
                     "page" -> JournalStore.blocks(db,page=id,limit=limit+1)
                     "search" -> if (q.isBlank()) emptyList() else JournalStore.blocks(db,query=q,limit=limit+1)
@@ -288,21 +315,12 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     else -> emptyList()
                 }
                 val messages = if (type=="message") JournalStore.messages(db,id=id.toLong()) else if (type=="search" && q.isNotBlank()) JournalStore.messages(db,q,chatLimit+1) else emptyList()
-                var archived = false
-                var refreshPending = false
-                val summary = if (type=="journal" || type=="summary") db.rawQuery(
-                    """SELECT content, a.day_start, d.occurred_at FROM journal_summary s
-                        LEFT JOIN journal_snapshot a ON a.day_start=s.day_start
-                        LEFT JOIN journal_dirty d ON d.occurred_at=s.day_start
-                        WHERE s.day_start=? AND (a.day_start IS NOT NULL OR d.occurred_at IS NULL)""",
-                    arrayOf(day.start.toString())).use {
-                    if (it.moveToFirst()) {
-                        archived = !it.isNull(1)
-                        refreshPending = !it.isNull(2)
-                        val linked = blocks.flatMapTo(hashSetOf()) { block -> block.pages }
-                        DailySummary.parse(it.getString(0).summaryDisplay(pages.filter { page -> page.id in linked }))
-                    } else null
-                } else null
+                val summary = saved?.let { record ->
+                    val included = if (type == "journal" && record.start != day.start)
+                        JournalStore.blocks(db,record.start,record.cutoff,limit=Int.MAX_VALUE) else blocks
+                    val linked = included.asSequence().filter { it.at < record.cutoff }.flatMap { it.pages }.toSet()
+                    DailySummary.parse(record.content.summaryDisplay(pages.filter { it.id in linked }))
+                }
                 val showCategories = type == "journal" || type == "block"
                 val categoryLinks = if (showCategories)
                     JournalCategories.links(db,blocks.map { it.id }+listOfNotNull(selected?.id)) else emptyMap()
@@ -319,8 +337,10 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 val linkCounts = if (type == "journal" || type == "block") JournalStore.linkCounts(db, blocks) else emptyMap()
                 val origins = JournalStore.transcriptLinks(db, raw.map { it.id }, pages, id.takeIf { type == "sources" })
                 Snapshot(pages,blocks,selected,raw,messages,summary,related,origins,linkCounts,parentTitle,
-                    archived = archived, refreshPending = refreshPending,
-                    sourceCounts = JournalStore.sourceCounts(db, history.ifEmpty { listOfNotNull(selected) }),
+                    archived = saved?.archived == true, refreshPending = saved?.pending == true,
+                    summaryStart = saved?.start, summaryCutoff = saved?.cutoff,
+                    term = q, factMatches = JournalFacts.matches(db,blocks,q),
+                    sourceCounts = JournalStore.sourceCounts(db, (history + listOfNotNull(selected)).distinctBy { it.id }),
                     openTaskCount = if (type == "journal") JournalStore.openTaskCount(db) else null,
                     categories = categories, activeCategory = active, categoryLinks = categoryLinks, history = history)
             }
@@ -336,7 +356,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 },
             )
             if (timeline) {
-                val previous = tabSnapshots[route]?.takeIf {
+                val previous = tabSnapshots[stateKey]?.takeIf {
                     it.day == day && (type != "raw" || it.showLowInfo == showLowInfo)
                 }?.data
                 val index = state.firstVisibleItemIndex
@@ -369,13 +389,14 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     }
                 }
             }
-            if (route == "journal" || route == "raw" || route == "pages") {
-                tabSnapshots[route] = TabSnapshot(day, showLowInfo, revision, rawRevision, ready)
-            }
+            tabSnapshots[stateKey] = TabSnapshot(scopeDay, rawIncludesLowInfo, revision, rawRevision, ready)
             snapshot = ready
             error = null
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { error = R.string.j_failed }
+        catch (_: Exception) {
+            if (requested != query) snapshot = null
+            error = R.string.j_failed
+        }
         finally { loading = false }
     }
     if (followHead) LaunchedEffect(state) {
@@ -399,7 +420,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
             "block" -> {
                 val heading = if (data == null && loading) ""
                     else data?.categoryTitle() ?: appText(title)
-                val count = data?.takeIf { it.history.isEmpty() }?.sourceCounts?.get(id) ?: 0
+                val count = data?.takeUnless { it.history.take(limit).any { row -> row.id == id } }?.sourceCounts?.get(id) ?: 0
                 SettingsPageTitle(heading, secondary = true, actions = if (count > 0) ({
                     JournalSourcesAction(count) { go("sources/$id") }
                 }) else null)
@@ -408,13 +429,18 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
             else -> SettingsPageTitle(appText(title))
         }
         if (search != null) {
-            JournalSearchField(query, appText(R.string.j_search_hint), Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                search.value = it
+            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (LocalCompactIme.current) {
+                    IconButton(checkNotNull(LocalPageBack.current)) { AppIcon(R.drawable.ic_back, appText(R.string.back)) }
+                }
+                JournalSearchField(search.value, appText(R.string.j_search_hint), Modifier.weight(1f)) {
+                    search.value = it
+                }
             }
         }
         JournalProgress(loading && data == null)
         if (timeline) {
-            JournalDateSelector(day, today, revision,
+            JournalDateSelector(day, today, revision, showLowInfo,
                 trailing = if (type == "journal") ({
                     CategoriesButton(data?.openTaskCount) { go("categories") }
                 }) else null) { go("date/$it") }
@@ -439,20 +465,20 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
         val inHistory = remember(historyRows) { historyRows.mapTo(hashSetOf()) { it.id } }
         val relatedIds = remember(data.related) { data.related.mapTo(hashSetOf()) { it.id } }
         var located by rememberSaveable(route) { mutableStateOf(false) }
-        if (!located && data.history.isNotEmpty() && !loading && error == null) {
+        if ((!located || id !in inHistory) && data.history.isNotEmpty() && !loading && error == null) {
             LaunchedEffect(data.history,limit) {
                 val index = historyRows.indexOfFirst { it.id == id }
                 if (index < 0 && data.history.size > limit) {
                     limit *= 2
                 } else {
-                    if (index > 0) state.requestScrollToItem(index + 2)
+                    if (!located && index > 0) state.requestScrollToItem(index + 2)
                     located = true
                 }
             }
         }
         val pagesById = data.pagesById
         val entities = if (data.raw.isEmpty()) null else remember(data.pages) { TranscriptEntities(data.pages) }
-        val term = query.trim()
+        val term = query
         val matches = remember(type, data.pages, term) {
             when {
                 type == "pages" -> data.pages
@@ -492,7 +518,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
             }
             onLocated()
         }
-        if (!loading && error == null) {
+        if (!loading && error == null && requested == query) {
             val edges = remember(data, limit, chatLimit, rawLimit) {
                 buildMap<String, String> {
                     if (type in listOf("search","page") && blocks.size > limit)
@@ -548,30 +574,33 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 when (type) {
                     "journal" -> {
                         if (data.summary != null) item(key = "summary:${day.start}") {
-                            JournalSummaryRow(data.summary, data.archived) { go("summary") }
+                            JournalSummaryRow(data.summary, data.archived) { go("summary/${day.date}") }
+                            if (blocks.isNotEmpty()) Spacer(Modifier.height(8.dp))
                         }
                         if (blocks.isEmpty() && data.summary == null) item {
                             AppEmptyState(appText(R.string.j_noentries), R.drawable.ic_notebook_text)
                         }
                     }
                     "summary" -> item {
-                        JournalMeta(formatSummaryDate(day.date) + " · " + appText(R.string.j_summary_until, formatClock(day.summaryTime.toInstant().toEpochMilli(), day.zone)), Modifier.padding(bottom = 8.dp))
+                        JournalListMeta(formatSummaryDate(day.date) + " · " + appText(R.string.j_summary_until,
+                            formatClock(data.summaryCutoff ?: day.summaryTime.toInstant().toEpochMilli(), day.zone)),
+                            Modifier.padding(bottom = 8.dp))
                         if (data.archived) {
                             JournalMeta(appText(R.string.j_snapshot_info))
                             val scope = rememberCoroutineScope()
-                            val cutoff = day.summaryTime.toInstant().toEpochMilli()
+                            val cutoff = data.summaryCutoff ?: day.summaryTime.toInstant().toEpochMilli()
                             if (data.refreshPending) JournalMeta(appText(R.string.j_snapshot_queued))
                             else if (blocks.any { it.at < cutoff }) TextButton(onClick = {
                                 scope.launch {
                                     try {
-                                        JournalStore.requestSummaryRefresh(context, day)
+                                        JournalStore.requestSummaryRefresh(context, day, data.summaryStart ?: day.start)
                                         MemoryProcessingWorker.recover(context)
                                     } catch (e: CancellationException) { throw e }
                                     catch (_: Exception) { error = R.string.j_failed }
                                 }
                             }) { Text(appText(R.string.j_snapshot_refresh)) }
                         }
-                        data.markdown?.let { SummaryMarkdown(it) }
+                        data.markdown?.let { SummaryMarkdown(it) } ?: AppEmptyState(appText(R.string.no_results))
                         if (visible.isNotEmpty()) Caption(appText(R.string.j_related))
                     }
                     "pages","search" -> {
@@ -608,9 +637,10 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 }
                 if(type=="block" && current!=null) {
                     val linkedPages = data.pages.filter { it.id in current.pages }
-                    val inTimeline = data.history.isNotEmpty()
+                    val inTimeline = id in inHistory
                     item(key = "entry/$id") {
                         JournalDetail(current, data.parentTitle, linkedPages, inTimeline, go)
+                        FactHistory(current)
                         if (current.kind == "todo") TextButton(onClick = { go("locate/${current.at}/$id") }) {
                             Icon(painterResource(R.drawable.ic_calendar_days), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -641,7 +671,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     }
                     val topics = blocks.count { it.parent == id }
                     if (topics > 0) item(key = "topics/$id") {
-                        JournalTopicsHeading(topics, current.id in collapsed) { toggle(current.id) }
+                        JournalTopicButton(topics, current.id in collapsed, Modifier.semantics { heading() }) { toggle(current.id) }
                     }
                     items(visible, key = { it.block.id }) { child ->
                         JournalRow(child, pagesById, go, collapsed = child.block.id in collapsed,
@@ -659,8 +689,8 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                         if (links.isNotEmpty()) item { Caption(appText(label)) }
                         items(links, key = { "ref/${it.id}" }) { entry ->
                             val date = Instant.ofEpochMilli(entry.at).atZone(day.zone).toLocalDate()
-                            JournalReference(entry.title, formatSelectedDay(date, today),
-                                formatClock(entry.at, day.zone)) { go("block/${entry.id}") }
+                            val time = formatSelectedDay(date, today) + " · " + formatClock(entry.at, day.zone)
+                            JournalPreviewRow(entry.title, time) { go("block/${entry.id}") }
                         }
                     }
                 }
@@ -672,24 +702,17 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                     contentType = { if (type == "journal") it.depth == 0 else null }) { entry ->
                     val block = entry.block
                     if(type=="summary" || type=="page" || type=="search") {
-                        val linked = remember(block.pages, pagesById) { block.pages.mapNotNull(pagesById::get) }
-                        val detail = remember(block, term, linked) {
-                            val body = block.body.journalDisplay(linked).text
-                            if (term.isEmpty() || body.contains(term, true)) body
-                            else linked.firstOrNull { page ->
-                                    page.name.contains(term, true) || page.aliases.any { it.contains(term, true) }
-                                }?.name
-                                ?: body
-                        }
-                        ContentRow(remember(block.title, linked) { block.title.journalDisplay(linked).text },
-                            time = if (type == "summary") formatClock(block.at) else formatDayTime(block.at, dot = true),
-                            summary = detail, subtopic = block.parent != null) { go("block/" + block.id) }
+                        val preview = remember(block, pagesById) { block.preview(pagesById) }
+                        JournalPreviewRow(preview.title.text,
+                            metadata = if (type == "summary") formatClock(block.at) else formatDayTime(block.at, dot = true),
+                            description = preview.excerpt(term, data.factMatches[block.id]),
+                            maxTitleLines = 3, subtopic = block.parent != null) { go("block/" + block.id) }
                     } else {
                         JournalRow(entry, pagesById, go, collapsed = block.id in collapsed,
                             categories = data.categoriesFor(block.id),
                             onToggle = { toggle(block.id) },
                             linkCounts = data.linkCounts[block.id],
-                            belowCalendar = data.summary == null && entry == visible.first())
+                            belowCalendar = entry == visible.first())
                         if (entry === visible.last()) JumpClearance(jumpHeight)
                     }
                 }
@@ -723,7 +746,7 @@ private fun JournalScreen(route: String, day: MemoryDay, today: LocalDate, paddi
                 val raw = type == "raw"
                 val first = if (raw) data.raw.firstOrNull()?.let { TimelineHead(it.id, it.startedAt) }
                     else visible.firstOrNull()?.block?.let { TimelineHead(it.id, it.at) }
-                TimelineJump(state, first, data.summary != null, raw, error == null, jumpHeight,
+                TimelineJump(state, first, data.summary != null, raw, error == null && notices.currentSnackbarData == null, jumpHeight,
                     Modifier.align(Alignment.BottomCenter)) { seen ->
                     if (raw) data.raw.any { it.id == seen } else blocks.any { it.id == seen }
                 }
@@ -740,32 +763,20 @@ private fun JumpClearance(height: State<Int>) {
 
 @Composable
 private fun JournalDateSelector(
-    day: MemoryDay, today: LocalDate, revision: Long, trailing: (@Composable () -> Unit)?,
+    day: MemoryDay, today: LocalDate, revision: Long, showLowInfo: Boolean, trailing: (@Composable () -> Unit)?,
     onSelect: (LocalDate) -> Unit,
 ) {
     val context = LocalContext.current
     val rawRevision by MemoryStore.changes.collectAsState()
-    MemoryDaySelector(day.date, today, Triple(revision, rawRevision, day.zone),
+    MemoryDaySelector(day.date, today, Triple(revision, rawRevision, day.zone to showLowInfo),
         loadMarkers = { start, end ->
-            SessionStore.read(context) { db -> JournalStore.markedDays(db, start, end, day.zone) }
+            SessionStore.read(context) { db -> JournalStore.markedDays(db, start, end, day.zone, showLowInfo) }
         }, trailing = trailing, onSelect = onSelect)
 }
 
 @Composable
 internal fun JournalSearchField(query: String, hint: String, modifier: Modifier, onQuery: (String) -> Unit) {
-    val focus = LocalFocusManager.current
-    val input = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (query.isEmpty()) input.requestFocus() }
-    AppTextField(query, { onQuery(it.take(300)) }, modifier.focusRequester(input),
-        placeholder = { Text(hint, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-        singleLine = true,
-        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
-        trailingIcon = {
-            if (query.isNotEmpty()) IconButton({ onQuery(""); input.requestFocus() }) {
-                AppIcon(R.drawable.ic_close, appText(R.string.j_close_search))
-            } else AppIcon(R.drawable.ic_search)
-        })
+    AppSearchField(query, hint, modifier, autoFocus = true) { onQuery(it.take(300)) }
 }
 
 private val capturePillMaxWidth = 148.dp

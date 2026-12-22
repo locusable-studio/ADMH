@@ -1,10 +1,27 @@
 <resources>
-    <color name="widget_surface">#F9FBFE</color>
-    <color name="widget_foreground">#19212B</color>
-    <color name="widget_secondary">#536173</color>
-    <color name="widget_accent">#0961C3</color>
-    <color name="widget_icon_surface">#D6E8FF</color>
-    <color name="widget_feedback">#200961C3</color>
+    <color name="widget_surface_light">#F9FBFE</color>
+    <color name="widget_foreground_light">#19212B</color>
+    <color name="widget_secondary_light">#536173</color>
+    <color name="widget_accent_light">#0961C3</color>
+    <color name="widget_icon_surface_light">#D6E8FF</color>
+    <color name="widget_surface_dark">#1D242D</color>
+    <color name="widget_foreground_dark">#E7EDF5</color>
+    <color name="widget_secondary_dark">#B5C1D1</color>
+    <color name="widget_accent_dark">#9CCAFF</color>
+    <color name="widget_icon_surface_dark">#183F6D</color>
+    <color name="widget_surface">@color/widget_surface_light</color>
+    <color name="widget_foreground">@color/widget_foreground_light</color>
+    <color name="widget_secondary">@color/widget_secondary_light</color>
+    <color name="widget_accent">@color/widget_accent_light</color>
+    <color name="widget_icon_surface">@color/widget_icon_surface_light</color>
+    <color name="widget_feedback">#26808080</color>
+    <item type="drawable" name="widget_panel">@drawable/widget_panel_light</item>
+    <item type="drawable" name="widget_icon_panel">@drawable/widget_icon_panel_light</item>
+    <!-- Android 11 needs a fresh XML inflation when returning to host colors. -->
+    <item type="layout" name="memory_widget_fixed">@layout/memory_widget</item>
+    <item type="layout" name="memory_widget_compact_fixed">@layout/memory_widget_compact</item>
+    <item type="layout" name="memory_widget_row_fixed">@layout/memory_widget_row</item>
+    <item type="layout" name="memory_widget_row_stacked_fixed">@layout/memory_widget_row_stacked</item>
     <string name="widget_journal">ADMH Journal</string>
     <string name="widget_journal_description">Today’s journal, grouped by event. Tap an entry to open it.</string>
     <string name="widget_journal_sample_one">Product review</string>

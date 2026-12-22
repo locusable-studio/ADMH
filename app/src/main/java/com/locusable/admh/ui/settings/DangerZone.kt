@@ -17,7 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun DangerZone(clearInProgress: Boolean, onClearConversation: suspend () -> Boolean) {
+internal fun DangerZone(clearInProgress: Boolean, onClearConversation: suspend () -> Boolean, onAutomationEnabled: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var confirmingEnable by remember { mutableStateOf(false) }
@@ -45,6 +45,7 @@ internal fun DangerZone(clearInProgress: Boolean, onClearConversation: suspend (
             confirmButton = {
                 Button(onClick = {
                     JournalPermissions.setAutoApplyDangerous(context, true)
+                    onAutomationEnabled()
                     autoApply = true
                     confirmingEnable = false
                 }, colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)) {

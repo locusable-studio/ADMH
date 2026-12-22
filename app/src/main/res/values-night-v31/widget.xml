@@ -1,0 +1,4 @@
+<resources>
+    <color name="widget_dynamic_accent">@color/widget_dynamic_accent_dark</color>
+    <color name="widget_dynamic_icon">@color/widget_dynamic_icon_dark</color>
+</resources>

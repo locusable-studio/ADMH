@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import com.locusable.admh.ui.components.LocalCompactIme
 
 @Composable
 internal fun compactSettingsWindow(): Boolean =
@@ -20,6 +21,7 @@ internal fun compactSettingsWindow(): Boolean =
 
 internal val LocalPageBack = staticCompositionLocalOf<(() -> Unit)?> { null }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsScaffold(
     onBack: (() -> Unit)? = null,
@@ -36,9 +38,12 @@ internal fun SettingsScaffold(
             LocalContentColor provides MaterialTheme.colorScheme.onSurface,
             LocalPageBack provides onBack,
         ) {
-            Box(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            BoxWithConstraints(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 val side = if (compactSettingsWindow()) 14.dp else 20.dp
-                content(PaddingValues(start = side, end = side, bottom = 16.dp))
+                val compact = maxHeight < 180.dp && WindowInsets.isImeVisible
+                CompositionLocalProvider(LocalCompactIme provides compact) {
+                    content(PaddingValues(start = side, end = side, bottom = if (compact) 0.dp else 16.dp))
+                }
             }
         }
     }
@@ -63,7 +68,7 @@ internal fun SettingsPage(
         ),
     ) {
         SettingsPageTitle(title, onBack, actions = actions)
-        if (fixedHeader != null) {
+        if (fixedHeader != null && !LocalCompactIme.current) {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), content = fixedHeader)
         }
         Column(

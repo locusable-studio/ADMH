@@ -1,34 +1,12 @@
 package com.locusable.admh.domain.memory
 
-import java.time.DayOfWeek
 import java.time.LocalTime
 import java.time.ZonedDateTime
-import java.time.temporal.TemporalAdjusters
 
-internal val searchScopes = arrayOf("today", "yesterday", "day_before_yesterday", "this_week", "last_week",
-    "this_month", "last_month", "recent_days", "recent_weeks", "all")
-
-internal fun searchBounds(now: ZonedDateTime, scope: String, count: Int?, date: String, end: String): Pair<Long, Long> {
-    require(scope.isBlank() || (date.isBlank() && end.isBlank())) { "相对范围和具体日期不能同时指定" }
-    require(count == null || (scope in listOf("recent_days","recent_weeks") && count in 1..10000)) { "count 仅用于最近 N 天或周" }
-    val today = now.toLocalDate()
-    val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-    val month = today.withDayOfMonth(1)
+internal fun searchBounds(now: ZonedDateTime, date: String = "", end: String = ""): Pair<Long, Long> {
+    val (start, until) = journalDateRange(date,end,now.zone)
     val stop = now.toInstant().toEpochMilli() + 1
-    fun start(day: java.time.LocalDate) = day.atStartOfDay(now.zone).toInstant().toEpochMilli().coerceAtLeast(0)
-    return when (scope) {
-        "", "all" -> journalDateRange(date, end, now.zone).let { minOf(it.first, stop) to minOf(it.second, stop) }
-        "today" -> start(today) to stop
-        "yesterday" -> start(today.minusDays(1)) to start(today)
-        "day_before_yesterday" -> start(today.minusDays(2)) to start(today.minusDays(1))
-        "this_week" -> start(monday) to stop
-        "last_week" -> start(monday.minusWeeks(1)) to start(monday)
-        "this_month" -> start(month) to stop
-        "last_month" -> start(month.minusMonths(1)) to start(month)
-        "recent_days" -> start(today.minusDays((count ?: 3) - 1L)) to stop
-        "recent_weeks" -> start(today.minusDays((count ?: 3) * 7L - 1)) to stop
-        else -> throw IllegalArgumentException("无法识别时间范围")
-    }
+    return start.coerceIn(0,stop) to until.coerceIn(0,stop)
 }
 
 internal fun resolveJournalTime(base: ZonedDateTime, date: String, days: Int?, clock: String, minutes: Int?): String {

@@ -20,7 +20,7 @@
     <string name="audio_event_cough">咳嗽</string>
     <string name="clear_chat_history">清除所有对话</string>
     <string name="clear_chat_history_confirm">清除所有对话？</string>
-    <string name="clear_chat_history_warning">对话清除后无法恢复。日记和页面不会受影响。</string>
+    <string name="clear_chat_history_warning">对话清除后无法恢复。日记和实体不会受影响。</string>
     <string name="clear_chat_history_done">已清除所有对话</string>
     <string name="language">语言</string>
     <string name="system_language">跟随系统</string>
@@ -131,10 +131,8 @@
     <string name="memory_capture_label">全天记录</string>
     <string name="chat_haptics">触感反馈</string>
     <string name="chat_haptics_hint">发送消息和助手回复完成时震动。</string>
-    <string name="vocabulary_settings">词汇</string>
     <string name="speaker_model_settings_summary">识别我的声音</string>
     <string name="embedding_model_settings_summary">语义检索</string>
-    <string name="custom_vocabulary">自定义词汇</string>
     <string name="highlight_vocabulary">高亮词汇</string>
     <string name="highlight_vocabulary_hint">在原文和日记中高亮显示匹配词汇。</string>
     <string name="highlight_red">红色</string>
@@ -144,16 +142,15 @@
     <string name="highlight_blue">蓝色</string>
     <string name="highlight_indigo">靛蓝色</string>
     <string name="highlight_purple">紫色</string>
-    <string name="custom_vocabulary_hint">添加容易识别错误的人名、公司名或专业术语，用于后续转写纠正。</string>
-    <string name="custom_vocabulary_placeholder">人名、公司名或专业术语</string>
-    <string name="custom_vocabulary_invalid">请输入一个 2–64 字符的词汇，包含中文或字母。</string>
-    <string name="custom_vocabulary_limit">词汇列表已达容量上限，请缩短或删除已有词汇。</string>
+    <string name="highlight_vocabulary_placeholder">人名、公司名或专业术语</string>
+    <string name="highlight_vocabulary_invalid">请输入一个 2–64 字符的词汇，包含中文或字母。</string>
+    <string name="highlight_vocabulary_limit">词汇列表已达容量上限，请缩短或删除已有词汇。</string>
     <string name="save_failed">保存失败，请重试。</string>
     <string name="delete_failed">删除失败，请重试。</string>
     <string name="warm_embedding_model">提前加载向量模型</string>
-    <string name="custom_vocabulary_edit">编辑词汇</string>
+    <string name="highlight_vocabulary_edit">编辑词汇</string>
     <string name="delete">删除</string>
-    <string name="custom_vocabulary_duplicate">这个词汇已存在</string>
+    <string name="highlight_vocabulary_duplicate">这个词汇已存在</string>
     <string name="storage_access_title">所有文件访问权限</string>
     <string name="storage_access_description">模型、录音和日记保存在本机，卸载后仍保留。</string>
     <string name="permission_optional">可选</string>
@@ -203,4 +200,6 @@
     <string name="chat_settings">对话设置</string>
     <string name="settings_section_appearance">外观与语言</string>
     <string name="dynamic_colors_hint">使用系统壁纸配色。</string>
+    <string name="preferences_latest">最新保存的偏好</string>
+    <string name="preferences_use_latest">使用最新版本</string>
 </resources>

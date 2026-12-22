@@ -8,8 +8,10 @@ import com.locusable.admh.domain.memory.MEMORY_BATCHES_PER_RUN
 
 private const val RUN_SLICE_NANOS = 90_000_000_000L
 
-internal fun Exception.isMemorySizeLimit() =
-    this is OutputLimitException || this is RequestContextLimitException || (this is AiHttpException && code == "context_length_exceeded")
+private fun Exception.isContextLimit() =
+    this is RequestContextLimitException || (this is AiHttpException && code == "context_length_exceeded")
+
+internal fun Exception.isMemorySizeLimit() = this is OutputLimitException || isContextLimit()
 
 internal fun Exception.canReduceMemoryBatch() =
     this is AgentRequestLimitException || isMemorySizeLimit()
@@ -19,6 +21,7 @@ internal suspend fun processSummaryPrefix(
     onSingleLimit: suspend (Exception) -> Unit = { throw it },
     onReduce: suspend (Int) -> Unit = {},
     onInvalid: suspend (Int) -> Unit = {},
+    reduceContext: suspend () -> Boolean = { false },
     process: suspend (Int) -> Unit,
 ) {
     require(count > 0)
@@ -29,6 +32,7 @@ internal suspend fun processSummaryPrefix(
             return
         } catch (error: Exception) {
             if (!error.canReduceMemoryBatch()) throw error
+            if (error.isContextLimit() && reduceContext()) continue
             if (size == 1) return onSingleLimit(error)
             if (error.isMemorySizeLimit()) {
                 size /= 2

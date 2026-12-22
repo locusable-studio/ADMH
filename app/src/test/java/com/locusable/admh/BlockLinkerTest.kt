@@ -10,14 +10,14 @@ import org.junit.Test
 
 class BlockLinkerTest {
     @Test fun requiresOneExplicitDecisionPerSourceAndOnlyOfferedPairs() = runBlocking {
-        val tool = BlockLinker.tool(listOf("a","b","c"),mapOf("c" to listOf("b"),"b" to listOf("a")))
+        val tool = BlockLinker.tool(mapOf("B3" to "a","B8" to "b","B13" to "c"),mapOf("c" to listOf("b"),"b" to listOf("a")))
         suspend fun submit(rows: String) = tool.prepare(JSONObject("""{"links":[$rows]}"""))
-        val last = """{"source":2,"targets":[1]}"""
-        val skip = """{"source":1,"targets":[]}"""
+        val last = """{"source":"B13","targets":["B8"]}"""
+        val skip = """{"source":"B8","targets":[]}"""
         assertEquals(setOf(BlockLink("c","b")),submit("$last,$skip"))
-        for (invalid in listOf(last,"$last,$last", """$skip,{"source":2,"targets":[0]}""",
-            """$skip,{"source":2,"targets":[1,1]}""", """$skip,{"source":2,"targets":[2]}""",
-            """$skip,{"source":0,"targets":[1]}""", """$skip,{"source":2,"targets":[9]}""")) {
+        for (invalid in listOf(last,"$last,$last", """$skip,{"source":"B13","targets":["B3"]}""",
+            """$skip,{"source":"B13","targets":["B8","B8"]}""", """$skip,{"source":"B13","targets":["B13"]}""",
+            """$skip,{"source":"B3","targets":["B8"]}""", """$skip,{"source":"B13","targets":["B99"]}""")) {
             assertTrue(invalid,runCatching { submit(invalid) }.isFailure)
         }
         assertEquals(TokenUsageCategory.BLOCK_LINKS,TokenUsageCategory.fromPurpose("background:link_blocks"))

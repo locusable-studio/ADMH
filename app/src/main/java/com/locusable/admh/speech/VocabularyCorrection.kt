@@ -1,29 +1,54 @@
 package com.locusable.admh.speech
 
+import com.locusable.admh.data.memory.entityBoundary
+import com.locusable.admh.data.memory.entityOffsets
+import com.locusable.admh.data.memory.entityText
+
 internal class VocabularyCorrection(words: List<String>, private val sound: (Char) -> String) {
-    private val entries = words.distinct().groupBy { word -> word.map(sound) }
-    private val lengths = entries.keys.map { it.size }.distinct().sortedDescending()
+    private class Node {
+        val next = mutableMapOf<String, Node>()
+        var name: String? = null
+        var ambiguous = false
+    }
+
+    private val root = Node()
+
+    init {
+        for (word in words) {
+            val name = entityText(word)
+            if (name.length < 2) continue
+            var node = root
+            for (c in name) node = node.next.getOrPut(sound(c)) { Node() }
+            if (node.name != null && node.name != name) node.ambiguous = true
+            node.name = name
+        }
+    }
 
     fun correct(text: String): String {
-        if (entries.isEmpty()) return text
-        val sounds = text.map(sound)
-        val result = StringBuilder(text.length)
-        var position = 0
-        while (position < text.length) {
-            var consumed = 0
-            for (length in lengths) {
-                if (position + length > text.length) continue
-                val candidates = entries[sounds.subList(position, position + length)] ?: continue
-                val original = text.substring(position, position + length)
-                fun latinWord(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c.isDigit() || c == '_'
-                if ((latinWord(original.first()) && position > 0 && latinWord(text[position - 1])) ||
-                    (latinWord(original.last()) && position + length < text.length && latinWord(text[position + length]))) continue
-                result.append(if (original in candidates || candidates.size != 1) original else candidates.single())
-                consumed = length
-                break
+        if (root.next.isEmpty()) return text
+        val source = entityText(text)
+        val offsets = entityOffsets(text, source)
+        val sounds = source.map(sound)
+        val result = StringBuilder(text)
+        var start = 0
+        while (start < source.length) {
+            var node = root
+            var match: Node? = null
+            for (i in start until source.length) {
+                node = node.next[sounds[i]] ?: break
+                val name = node.name ?: continue
+                if (entityBoundary(source, name, start)) match = node
             }
-            if (consumed == 0) { result.append(text[position]); consumed = 1 }
-            position += consumed
+            val name = match?.name
+            if (name == null) {
+                start++
+                continue
+            }
+            // An ambiguous longer name also protects its shorter prefixes from replacement.
+            if (!match.ambiguous) for (i in name.indices) {
+                result.setCharAt(offsets?.get(start + i) ?: (start + i), name[i])
+            }
+            start += name.length
         }
         return result.toString()
     }

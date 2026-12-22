@@ -115,7 +115,7 @@ class AmbientCapturePowerTest {
     @Test fun speakersRemainSeparateInJournalInput() = runBlocking {
         SpeakerRecognitionPreferences.setEnabled(context, true)
         SessionStore.locked(context) {
-            it.execSQL("INSERT INTO speaker_profile VALUES(?, '我', '', ?, 1, 0)",
+            it.execSQL("INSERT INTO speaker_profile(record_key,name,embedding,model_version,is_self,created_at) VALUES(?, '我', '', ?, 1, 0)",
                 arrayOf(SpeakerStore.SELF_ID, SpeakerModelStore.VERSION))
         }
         val capture = Capture()

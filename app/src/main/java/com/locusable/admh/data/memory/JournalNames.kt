@@ -41,10 +41,10 @@ internal fun SQLiteDatabase.namesForBlocks(ids: Collection<String>): Map<String,
     for (batch in ids.distinct().chunked(500)) {
         val marks = batch.joinToString(",") { "?" }
         rawQuery("""
-            SELECT l.block_id,p.id,p.name,a.name FROM block_page l
-            JOIN page p ON p.id=l.page_id LEFT JOIN page_alias a ON a.page_id=p.id
+            SELECT l.block_id,p.record_key,p.name,a.name FROM block_page l
+            JOIN page p ON p.record_key=l.page_id LEFT JOIN page_alias a ON a.page_id=p.record_key
             WHERE l.block_id IN ($marks) AND l.origin!='excluded'
-            ORDER BY l.block_id,p.id,a.created_at,a.name
+            ORDER BY l.block_id,p.record_key,a.created_at,a.name
         """, batch.toTypedArray()).use { rows ->
             val blocks = mutableMapOf<String, MutableList<JournalPage>>()
             var aliases = mutableListOf<String>()

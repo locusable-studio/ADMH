@@ -18,15 +18,15 @@ internal fun JournalStore.openTaskCount(db: SQLiteDatabase): Int =
 
 // A task may be nested below multiple topics. Follow its ancestors to the original event.
 private const val eventId = """(
-    WITH RECURSIVE chain(id,parent_id) AS (
-        SELECT id,parent_id FROM block WHERE id=t.parent_id
-        UNION SELECT b.id,b.parent_id FROM block b JOIN chain c ON b.id=c.parent_id
-    ) SELECT id FROM chain WHERE parent_id IS NULL
+    WITH RECURSIVE chain(record_key,parent_id) AS (
+        SELECT record_key,parent_id FROM block WHERE record_key=t.parent_id
+        UNION SELECT b.record_key,b.parent_id FROM block b JOIN chain c ON b.record_key=c.parent_id
+    ) SELECT record_key FROM chain WHERE parent_id IS NULL
 )"""
 
 private const val description = """CASE WHEN t.parent_id IS NULL AND trim(t.body)='' THEN coalesce((
-    SELECT substr(m.text,1,160) FROM block_source s JOIN ambient_memory m ON s.memory_id=m.id
-    WHERE s.block_id=t.id AND trim(m.text)<>'' ORDER BY m.started_at,m.id LIMIT 1
+    SELECT substr(m.text,1,160) FROM block_source s JOIN ambient_memory m ON s.memory_id=m.record_key
+    WHERE s.block_id=t.record_key AND trim(m.text)<>'' ORDER BY m.started_at,m.record_key LIMIT 1
 ),'') ELSE t.body END"""
 
 internal fun JournalTask.forDisplay(pages: List<JournalPage>, eventPages: List<JournalPage>, term: String): JournalTask? {
@@ -64,7 +64,7 @@ internal fun JournalStore.taskPage(db: SQLiteDatabase, done: Boolean, query: Str
           OR instr(replace(replace($description,'[[',''),']]',''), ?1) > 0
           OR instr(replace(replace(e.title,'[[',''),']]',''), ?1) > 0
           OR EXISTS (SELECT 1 FROM block_page l JOIN page_alias a ON a.page_id=l.page_id
-              WHERE l.block_id IN (t.id,e.id) AND l.origin!='excluded'))
+              WHERE l.block_id IN (t.record_key,e.record_key) AND l.origin!='excluded'))
         """
     }
     val args = when {
@@ -74,8 +74,8 @@ internal fun JournalStore.taskPage(db: SQLiteDatabase, done: Boolean, query: Str
     }
     val tasks = mutableListOf<JournalTask>()
     db.rawQuery("""
-        SELECT t.id,t.occurred_at,t.title,$description AS description,e.title AS event_title,t.revision,t.done,e.id AS event_id
-        FROM block t LEFT JOIN block e ON e.id=$eventId
+        SELECT t.record_key,t.occurred_at,t.title,$description AS description,e.title AS event_title,t.revision,t.done,e.record_key AS event_id
+        FROM block t LEFT JOIN block e ON e.record_key=$eventId
         WHERE t.kind='todo' $filter
         ORDER BY t.occurred_at DESC,coalesce(e.rowid,t.rowid) DESC,t.rowid ASC
         ${if (searching) "" else "LIMIT ?"}

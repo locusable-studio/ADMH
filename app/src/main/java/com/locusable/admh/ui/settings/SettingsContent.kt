@@ -19,6 +19,7 @@ internal fun SettingsContent(
     onPage: (String) -> Unit, onProfile: (AiProfile) -> Unit, onCheckUpdate: (() -> Unit)? = null,
     clearConversationInProgress: Boolean,
     onClearConversation: suspend () -> Boolean,
+    onAutomationEnabled: () -> Unit,
 ) {
     val context = LocalContext.current
     val destination = SettingsDestination.forRoute(displayPage)
@@ -28,7 +29,7 @@ internal fun SettingsContent(
         }
         destination == PREFERENCES -> ConversationMemoryPage(padding)
         destination == VOICEPRINTS -> SpeakersScreen(padding) { onPage(SPEAKER_MODEL.route) }
-        destination == VOCABULARY -> CustomVocabularyPage(padding)
+        destination == VOCABULARY -> HighlightVocabularyPage(padding)
         destination == ABOUT -> AboutSettingsPage(padding, onCheckUpdate = onCheckUpdate)
         destination == TOKEN_USAGE -> TokenUsagePage(padding)
         displayPage != null -> SettingsPage(settingLabel(displayPage), padding) {
@@ -42,7 +43,7 @@ internal fun SettingsContent(
                 }
                 CHAT -> {
                     SettingsGroup { ChatHapticsSetting() }
-                    DangerZone(clearConversationInProgress, onClearConversation)
+                    DangerZone(clearConversationInProgress, onClearConversation, onAutomationEnabled)
                 }
                 PERMISSIONS -> SetupPermissionsPage()
                 APPEARANCE -> {

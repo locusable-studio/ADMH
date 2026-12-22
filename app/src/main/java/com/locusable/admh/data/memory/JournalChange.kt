@@ -7,17 +7,26 @@ internal data class JournalChange private constructor(
     val newTitle: String?,
     val newBody: String,
     val replacements: List<JournalReplacement>,
+    val done: Boolean? = null,
 ) {
     constructor(original: JournalBlock, newTitle: String?) : this(original, newTitle, original.body, emptyList())
 
     companion object {
-        fun replace(original: JournalBlock, edits: List<JournalReplacement>): JournalChange {
+        fun update(original: JournalBlock, title: String, body: String, done: Boolean?): JournalChange {
+            require(title.isNotBlank() && title.length <= 4000 && (body == original.body || body.length <= 4000))
+            require(done == null || original.kind == "todo")
+            require(title != original.title || body != original.body || done != null && done != original.done) { "记录没有变化" }
+            return JournalChange(original, title, body, emptyList(), done)
+        }
+
+        fun replace(original: JournalBlock, edits: List<JournalReplacement>, done: Boolean? = null): JournalChange {
+            require(done == null || original.kind == "todo")
             require(edits.isNotEmpty() && edits.all { it.field == "title" || it.field == "body" })
             val title = replaceText(original.title, edits.filter { it.field == "title" })
             val body = replaceText(original.body, edits.filter { it.field == "body" })
             require(title.isNotBlank()) { "修改后标题不能为空" }
             require(title != original.title || body != original.body) { "修改前后没有变化" }
-            return JournalChange(original, title, body, edits)
+            return JournalChange(original, title, body, edits, done)
         }
 
         // Locate every match in the original, so edits cannot change what later edits match.

@@ -43,14 +43,22 @@ internal fun Modifier.choiceFeedback(
 }
 
 @Composable
-internal fun AppChoiceRow(label: String, selected: Boolean, onSelect: () -> Unit) {
+internal fun AppChoiceRow(
+    label: String, selected: Boolean, icon: Int? = null, description: String? = null, onSelect: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().choiceFeedback(selected, true, onSelect = onSelect)
         .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) colors.onPrimaryContainer else colors.onSurface)
+        if (icon != null) Icon(painterResource(icon), null, Modifier.size(20.dp),
+            tint = if (selected) colors.onPrimaryContainer else colors.primary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) colors.onPrimaryContainer else colors.onSurface)
+            if (!description.isNullOrBlank()) Text(description, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall,
+                color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant)
+        }
         if (selected) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(18.dp), tint = colors.onPrimaryContainer)
     }
 }
@@ -58,14 +66,18 @@ internal fun AppChoiceRow(label: String, selected: Boolean, onSelect: () -> Unit
 @Composable
 internal fun AppSectionTabs(
     labels: List<String>, selectedIndex: Int, enabled: Boolean = true,
-    preview: (@Composable (Int) -> Unit)? = null, singleLine: Boolean = false, onSelect: (Int) -> Unit,
+    preview: (@Composable (Int) -> Unit)? = null, overflow: (@Composable BoxWithConstraintsScope.(Modifier) -> Unit)? = null,
+    onSelect: (Int) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth(), shape = AppShapes.container, color = colors.surfaceContainerLow) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(4.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val inset = 4.dp
+            val content = Modifier.padding(inset)
             val minWidth = (if (labels.size > 3) 56.dp else 76.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
-            val available = maxWidth
-            val tabWidth = if (singleLine) {
+            val available = maxWidth - inset * 2
+            val singleLine = overflow != null
+            val tabWidth = if (singleLine && labels.size <= 3) {
                 val measurer = rememberTextMeasurer()
                 val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                 val widest = remember(labels, measurer, style) {
@@ -74,19 +86,19 @@ internal fun AppSectionTabs(
                 maxOf(minWidth, with(LocalDensity.current) { widest.toDp() } + 16.dp)
             } else minWidth
             val scrollable = available < tabWidth * labels.size + 4.dp * (labels.size - 1)
+            if (overflow != null && (labels.size > 3 || scrollable)) {
+                overflow(content)
+                return@BoxWithConstraints
+            }
             val selectedTab = remember { BringIntoViewRequester() }
             if (scrollable) LaunchedEffect(selectedIndex, available, labels, tabWidth) {
                 selectedTab.bringIntoView()
             }
-            val layout = if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth()
+            val layout = if (scrollable) content.horizontalScroll(rememberScrollState()) else content.fillMaxWidth()
             Row(layout.selectableGroup().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 labels.forEachIndexed { index, label ->
                     val selected = index == selectedIndex
-                    val width = when {
-                        !scrollable -> Modifier.weight(1f)
-                        singleLine -> Modifier.widthIn(min = minOf(minWidth, available), max = available)
-                        else -> Modifier.widthIn(min = minWidth)
-                    }
+                    val width = if (scrollable) Modifier.widthIn(min = minWidth) else Modifier.weight(1f)
                     Column(width.fillMaxHeight().heightIn(min = 48.dp)
                         .then(if (scrollable && selected) Modifier.bringIntoViewRequester(selectedTab) else Modifier)
                         .choiceFeedback(selected, enabled, if (preview == null) Role.Tab else Role.RadioButton) {

@@ -7,6 +7,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import com.locusable.admh.data.memory.entityOffsets
+import com.locusable.admh.data.memory.entityText
 
 internal val LocalSearchQuery = compositionLocalOf { "" }
 
@@ -22,12 +24,19 @@ internal fun literalMatchRanges(text: String, query: String): List<IntRange> {
     return ranges
 }
 
+internal fun transcriptMatchRanges(text: String, query: String): List<IntRange> {
+    val normalized = entityText(text)
+    val matches = literalMatchRanges(normalized,entityText(query))
+    val offsets = entityOffsets(text,normalized) ?: return matches
+    return matches.map { offsets[it.first]..offsets[it.last] }
+}
+
 @Composable
-internal fun searchHighlight(text: String): AnnotatedString {
+internal fun searchHighlight(text: String, transcript: Boolean = false): AnnotatedString {
     val query = LocalSearchQuery.current
     val terms = LocalHighlightVocabulary.current
     if (text.isEmpty() || (query.isBlank() && terms.isEmpty())) return AnnotatedString(text)
-    val ranges = literalMatchRanges(text, query)
+    val ranges = if (transcript && query.isNotBlank()) transcriptMatchRanges(text,query) else literalMatchRanges(text, query)
     val darkTheme = highlightDarkTheme()
     val highlight = SpanStyle(background = MaterialTheme.colorScheme.tertiaryContainer,
         color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.SemiBold)

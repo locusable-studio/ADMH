@@ -33,16 +33,21 @@ internal class EntityCatalog(val pages: List<JournalPage>, private val sound: (S
     fun similar(a: String, b: String) = closeSpelling(a,b) ||
         (a.length == b.length && a.length >= 2 && pronunciation(a) == pronunciation(b))
 
-    fun select(text: String, required: Set<String> = emptySet()): List<JournalPage> {
+    fun select(text: String, required: Set<String> = emptySet(), semantic: List<String> = emptyList(),
+        limit: Int = Int.MAX_VALUE): List<JournalPage> {
         val normalized = entityText(text)
         val terms = ContentIndex.terms(normalized)
         val (direct,others) = pages.partition { page ->
             page.id in required || page.names.any { mentionsEntity(normalized,entityText(it)) }
         }
+        if (direct.size >= limit) return direct.take(limit).sortedBy { it.id }
         val ranked = others.map { page ->
             page to ContentIndex.terms((page.names + page.description).joinToString(" ")).sumOf { if (it in terms) it.length else 0 }
         }.filter { it.second > 0 }.sortedByDescending { it.second }
-        return (direct + ranked.take((50-direct.size).coerceAtLeast(0)).map { it.first }).sortedBy { it.id }
+        val directIds = direct.mapTo(hashSetOf()) { it.id }
+        val related = JournalVectors.fuse(ranked.map { it.first.id },semantic.filterNot(directIds::contains))
+            .mapNotNull(byId::get).take((minOf(50,limit) - direct.size).coerceAtLeast(0))
+        return (direct + related).sortedBy { it.id }
     }
 
     /** Similarity is only a reason to inspect a candidate. It never proves identity. */
@@ -68,8 +73,8 @@ internal class EntityCatalog(val pages: List<JournalPage>, private val sound: (S
             .take(5).map { it.first }
     }
 
-    fun ambiguous(name: String) = owners(name).isEmpty() && pages.any { page ->
-        page.names.any { alternative ->
+    fun ambiguous(name: String, visible: Set<String> = emptySet()) = owners(name).isEmpty() && pages.any { page ->
+        page.id !in visible && page.names.any { alternative ->
             similar(name,alternative) || (name.length >= 2 && alternative.length > name.length &&
                 mentionsEntity(alternative,name))
         }

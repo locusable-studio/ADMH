@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.isDialog
 import androidx.test.core.app.ApplicationProvider
 import com.locusable.admh.data.RecordingDatabase
+import com.locusable.admh.data.settings.JournalPermissions
 import com.locusable.admh.ui.settings.DangerZone
 import java.nio.file.Files
 import androidx.compose.runtime.mutableStateOf
@@ -31,11 +32,32 @@ class AgentInteractionTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun journalPermissionsExplainConfirmationScope() {
-        compose.setContent {
-            AdmhTheme { DangerZone(clearInProgress = false, onClearConversation = { false }) }
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val key = "auto-apply-" + java.util.UUID.randomUUID()
+        val context = object : ContextWrapper(app) {
+            override fun getSharedPreferences(name: String, mode: Int) = app.getSharedPreferences(key, mode)
         }
-        compose.onNodeWithText(appText(R.string.j_auto_apply_info)).assertIsDisplayed()
-        compose.onNodeWithText(appText(R.string.clear_chat_history)).assertIsDisplayed()
+        var enabled = 0
+        try {
+            compose.setContent {
+                AdmhTheme { CompositionLocalProvider(LocalContext provides context) {
+                    DangerZone(clearInProgress = false, onClearConversation = { false }, onAutomationEnabled = { enabled++ })
+                } }
+            }
+            compose.onNodeWithText(appText(R.string.clear_chat_history)).assertIsDisplayed()
+            val toggle = compose.onNodeWithText(appText(R.string.j_auto_apply_info))
+            toggle.assertIsDisplayed().performClick()
+            compose.onNodeWithText(appText(R.string.j_auto_apply_warning)).assertIsDisplayed()
+            compose.onNodeWithText(appText(R.string.j_auto_apply_enable)).assertIsDisplayed().performClick()
+            compose.runOnIdle {
+                assertEquals(true, JournalPermissions.autoApplyDangerous(context))
+                assertEquals(1, enabled)
+            }
+            toggle.performClick()
+            compose.runOnIdle { assertEquals(false, JournalPermissions.autoApplyDangerous(context)) }
+        } finally {
+            app.deleteSharedPreferences(key)
+        }
     }
 
     @Test fun clearChatNeedsConfirmationAndMentionsPreservedContent() {
@@ -48,7 +70,7 @@ class AgentInteractionTest {
         try {
             compose.setContent {
                 AdmhTheme { CompositionLocalProvider(LocalContext provides context) {
-                    if (visible.value) DangerZone(clearInProgress = clearing.value, onClearConversation = { clears++; true })
+                    if (visible.value) DangerZone(clearInProgress = clearing.value, onClearConversation = { clears++; true }, onAutomationEnabled = {})
                 } }
             }
             val title = appText(R.string.clear_chat_history)

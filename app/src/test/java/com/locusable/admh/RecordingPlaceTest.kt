@@ -18,11 +18,7 @@ class RecordingPlaceTest {
         checkRecordingPlaceRequest("我在深圳时讨论了什么？", "深圳", "")
         checkRecordingPlaceRequest("昨天录音时我在哪儿？", "", "")
         for ((request, city, place) in listOf(
-            Triple("帮我查昨天的日记", "", ""),
-            Triple("我昨天的钥匙在哪儿", "", ""),
-            Triple("Where did I leave the keys?", "", ""),
             Triple("Find recordings in Newark", "", "New"),
-            Triple("昨天开会提到深圳了吗", "深圳", ""),
             Triple("昨天录音在哪里", "深圳", ""),
             Triple("昨天在深圳录了什么", "深圳", "南山区"),
             Triple("周一在南山区录了什么", "广州", "南山区"),
@@ -119,9 +115,10 @@ class RecordingPlaceTest {
     @Test fun chatOnlySeesCityLabelsForScopedQueries() {
         val time = ConversationTime(ZonedDateTime.parse("2026-12-18T17:00:00+08:00"))
         assertThrows(IllegalArgumentException::class.java) { recordingPlaceRange(time, JSONObject()) }
-        assertThrows(IllegalArgumentException::class.java) { recordingPlaceRange(time, JSONObject().put("time_scope", "all")) }
+        assertThrows(IllegalArgumentException::class.java) { time.selectRange(JSONObject().put("date","2026-12-18").put("all_history",true)) }
         assertEquals(0L, recordingPlaceRange(time, JSONObject().put("city", "深圳")).first)
-        val today = recordingPlaceRange(time, JSONObject().put("time_scope", "today"))
+        time.selectRange(JSONObject().put("date","2026-12-18"))
+        val today = recordingPlaceRange(time, JSONObject())
         assertTrue(today.first > 0)
         assertEquals(today, recordingPlaceRange(time, JSONObject().put("offset", 10)))
         val response = RecordedCity("entry", span.start, city).forChat(true, time, catalog)

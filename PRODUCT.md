@@ -10,7 +10,7 @@ On Monday, Nina suggests starting Sunday’s film at 6 PM. On Thursday, the club
 | --- | --- | --- |
 | **Journal** | What happened on Thursday? | The club agreed to start at 7 PM. Keep Monday’s suggestion available as context. |
 | **Transcripts** | What did people actually say? | The timestamped passages from each conversation, so the reader can compare the proposal with the decision. |
-| **Pages** | How did the plan change? | The film club’s page connects both entries. Nina’s page links to her Monday suggestion. Only link her to Thursday’s decision if there is evidence she took part. |
+| **Entities** | How did the plan change? | The film club links both entries. Nina links to her Monday suggestion. Only link her to Thursday’s decision if there is evidence she took part. |
 | **Chat** | What time is the film, and why did it move? | “The club settled on 7 PM on Thursday. The transcript gives no reason for the change.” |
 
 All four tabs draw on the same records. A correction to the screening time should carry through wherever that entry appears. The transcript should still show what people said.
@@ -23,7 +23,7 @@ Distinguish the person mentioned, the person speaking, and the person who agreed
 
 ### Make organization automatic
 
-The assistant should group conversations, name pages, classify entries, and prepare summaries in the background. If the model service is unavailable, keep the transcripts and resume when it returns. Users should never have to clear a queue, approve routine filing decisions, or add tags to make their journal useful.
+The assistant should group conversations, identify entities, classify entries, and prepare summaries in the background. If the model service is unavailable, keep the transcripts and resume when it returns. Users should never have to clear a queue, approve routine filing decisions, or add tags to make their journal useful.
 
 ### Link what helps people remember
 
@@ -33,11 +33,11 @@ Prioritize links between a proposal, a decision, and its follow-up. A passing me
 
 Users decide when to record, whether to keep audio, and which model service to connect. Make it clear what stays on the device and what text goes to the provider.
 
-Keep browsing focused on recall. People can check off a task or ask for a correction in Chat without managing categories or links. Keep classification forms out of the reading flow. Save explicitly requested new notes directly. By default, ask before changing existing entries, entities, aliases, or links. When users [enable automatic changes](README.md#changes-made-through-chat), apply clear requests directly. If the target is unclear, ask which record they mean.
+Keep browsing focused on recall. People can check off a task or ask for a correction in Chat without managing categories or links. Keep classification forms out of the reading flow. Save explicitly requested new notes directly. By default, ask before changing existing entries, entities, aliases, or links. When users [enable automatic changes](README.md#changes-made-through-chat), apply clear requests directly. With automation on, never request confirmation for any operation or follow-up step. If the target is unclear, leave it unchanged and explain what is missing inline.
 
 ## The one-week test
 
-After setup, imagine someone spends a week recording and reviewing conversations. They never write a note, create a page, maintain a link, or start a processing job. Can they still answer these questions?
+After setup, imagine someone spends a week recording and reviewing conversations. They never write a note, create an entity, maintain a link, or start a processing job. Can they still answer these questions?
 
 - What happened today?
 - What did we decide last week, and how did that differ from the original proposal?

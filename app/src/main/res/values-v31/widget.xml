@@ -1,3 +1,9 @@
 <resources>
     <item type="dimen" name="widget_outer_radius">@android:dimen/system_app_widget_background_radius</item>
+    <color name="widget_dynamic_accent_light">@android:color/system_accent1_600</color>
+    <color name="widget_dynamic_accent_dark">@android:color/system_accent1_200</color>
+    <color name="widget_dynamic_icon_light">@android:color/system_accent1_100</color>
+    <color name="widget_dynamic_icon_dark">@android:color/system_accent1_700</color>
+    <color name="widget_dynamic_accent">@color/widget_dynamic_accent_light</color>
+    <color name="widget_dynamic_icon">@color/widget_dynamic_icon_light</color>
 </resources>

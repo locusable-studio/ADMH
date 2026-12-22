@@ -6,11 +6,43 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.locusable.admh.R
+import com.locusable.admh.appText
+import com.locusable.admh.ui.common.AppIcon
+
+@Composable
+internal fun AppSearchField(
+    query: String, hint: String, modifier: Modifier = Modifier, autoFocus: Boolean = false, onQuery: (String) -> Unit,
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    val input = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (autoFocus && query.isEmpty()) input.requestFocus() }
+    AppTextField(query, onQuery, modifier.focusRequester(input),
+        placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        trailingIcon = {
+            if (query.isNotEmpty()) IconButton({ onQuery(""); input.requestFocus(); keyboard?.show() }) {
+                AppIcon(R.drawable.ic_close, appText(R.string.j_close_search))
+            } else AppIcon(R.drawable.ic_search)
+        })
+}
 
 @Composable
 internal fun AppTextField(
@@ -28,6 +60,7 @@ internal fun AppTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     isError: Boolean = false,
+    shape: Shape = AppShapes.control,
 ) {
     val interactions = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused = interactions.collectIsFocusedAsState().value
@@ -35,10 +68,11 @@ internal fun AppTextField(
         !enabled -> MaterialTheme.colorScheme.outlineVariant
         isError -> MaterialTheme.colorScheme.error
         focused -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.outline
+        else -> MaterialTheme.colorScheme.outlineVariant
     }
     TextField(
-        value = value, onValueChange = onValueChange, modifier = modifier.border(1.dp, borderColor, AppShapes.control),
+        value = value, onValueChange = onValueChange,
+        modifier = modifier.border(if (focused) 1.5.dp else 1.dp, borderColor, shape),
         interactionSource = interactions,
         enabled = enabled, singleLine = singleLine, isError = isError,
         placeholder = placeholder, trailingIcon = trailingIcon, suffix = suffix,
@@ -46,7 +80,7 @@ internal fun AppTextField(
         minLines = minLines, maxLines = maxLines,
         visualTransformation = visualTransformation,
         keyboardOptions = keyboardOptions, keyboardActions = keyboardActions,
-        shape = AppShapes.control,
+        shape = shape,
         colors = TextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surface,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,

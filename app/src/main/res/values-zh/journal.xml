@@ -1,12 +1,13 @@
 <resources>
+    <string name="j_fact_history">查看变更记录</string>
     <string name="j_journal">日记</string>
     <string name="j_image">图片</string>
     <string name="j_image_link">查看图片 · %1$s（%2$s）</string>
     <string name="j_image_failed">图片加载失败</string>
-    <string name="j_pages">页面</string>
+    <string name="j_pages">实体</string>
     <string name="j_chat">对话</string>
-    <string name="j_links">关联页面</string>
-    <string name="j_empty">助手会从转写中自动创建页面，关联相关日记。</string>
+    <string name="j_links">关联实体</string>
+    <string name="j_empty">助手会从原文中识别人物、项目和地点，并关联相关日记。</string>
     <string name="j_detail">记录详情</string>
     <string name="j_raw">原文</string>
     <string name="j_search">统一搜索</string>
@@ -39,7 +40,9 @@
     <string name="j_view_new_entries">查看新日记</string>
     <string name="j_view_new_transcripts">查看新原文</string>
     <string name="j_new_answer">有新回答</string>
+    <string name="j_answer_interrupted">上次请求中断，可重试未完成的操作。</string>
     <string name="j_answer_stopped">回答已停止。</string>
+    <string name="j_retry_save">重试保存</string>
     <string name="j_process">执行过程</string>
     <string name="j_ai_missing">请先到「模型管理」中测试大语言模型连接。</string>
     <string name="j_guide">可以问「今天讨论了什么？」</string>
@@ -69,7 +72,7 @@
     <string name="j_clear_places">清除历史录音位置</string>
     <string name="j_clear_places_hint">永久删除本机已保存的录音位置，保留录音、原文和日记。</string>
     <string name="j_recorded_near">录音位置 · %1$s 附近</string>
-    <string name="j_find_places">查询录音位置</string>
+    <string name="j_find_places">查录音地点</string>
     <string name="j_resume">自动恢复录音</string>
     <string name="j_resume_hint">录音意外中断后，重新打开应用时继续。手动暂停后不会恢复。</string>
     <string name="j_recording_settings">录音</string>
@@ -88,14 +91,15 @@
     <string name="j_rebuild_failed">无法重建索引，请重试。</string>
     <string name="j_indexed">已索引 %1$d / %2$d 条内容</string>
     <string name="j_completed">已完成</string>
-    <string name="j_process_done">已生成回答</string>
+
     <string name="j_open_entry">查看关联记录</string>
     <string name="j_auto_apply">自动执行对话中的所有修改</string>
     <string name="j_auto_apply_confirm">自动执行对话中的修改？</string>
-    <string name="j_auto_apply_warning">助手会直接执行你明确要求的修改，包括日记、实体、分类、整理偏好和词库的删除、合并、拆分、批量修改及撤销。每次自动执行前，应用会将你的请求和修改方案单独发给模型核对。核对不清或失败时，仍需你确认。</string>
+    <string name="j_auto_apply_warning">助手会直接执行你明确要求的修改，包括日记、实体、分类、整理偏好和高亮词汇的删除、合并、拆分、批量修改及撤销。后续步骤也无需确认。目标不明确或数据校验失败时，会跳过该项并说明原因。</string>
+    <string name="j_auto_apply_failed">无法唯一确定修改目标或缺少完整记录，未执行。</string>
+    <string name="j_auto_apply_changed">这项请求在开启自动执行前已发出，未执行。</string>
     <string name="j_auto_apply_enable">确认开启</string>
-    <string name="j_auto_apply_info">模型核对修改方案符合你的要求后，应用会自动执行。</string>
-    <string name="j_confirm_changes">确认以下修改？</string>
+    <string name="j_auto_apply_info">直接执行你要求的修改和后续操作，无需逐项确认。</string>
     <string name="j_remove_entry">删除记录</string>
     <string name="j_usage_hint">问答和自动整理会向服务商发送相关文本，录音留在本机。</string>
     <string name="j_no_model">请先下载声纹模型</string>
@@ -112,20 +116,19 @@
     <string name="j_before">开始之前</string>
     <string name="j_stop_record">暂停记录</string>
     <string name="j_continue_record">继续记录</string>
-    <string name="custom_vocabulary_add">添加词汇</string>
-    <string name="custom_vocabulary_search">搜索词汇</string>
-    <string name="custom_vocabulary_no_results">没有匹配的词汇</string>
-    <string name="j_find_pages">搜索页面 · %1$s</string>
-    <string name="j_find_journal">搜索日记 · %1$s</string>
-    <string name="j_recent_records">最近记录</string>
-    <string name="j_find_semantic">查找相关原文 · %1$s</string>
-    <string name="j_find_source">搜索原文 · %1$s</string>
-    <string name="j_read_source">核对原文 · %1$s</string>
+    <string name="highlight_vocabulary_add">添加词汇</string>
+    <string name="highlight_vocabulary_search">搜索词汇</string>
+    <string name="highlight_vocabulary_no_results">没有匹配的词汇</string>
+    <string name="j_find_pages">搜索实体</string>
+    <string name="j_find_journal">搜索日记</string>
+    <string name="j_find_semantic">查找相关原文</string>
+    <string name="j_find_source">搜索原文</string>
+    <string name="j_read_source">核对原文</string>
     <string name="j_working">正在思考…</string>
     <string name="j_hide">收起</string>
     <string name="j_expand">展开</string>
-    <string name="j_search_hint">搜索日记、页面、对话和原文</string>
-    <string name="j_search_empty">输入关键词，搜索日记、页面、对话和原文。</string>
+    <string name="j_search_hint">搜索日记、实体、对话和原文</string>
+    <string name="j_search_empty">输入关键词，搜索日记、实体、对话和原文。</string>
     <plurals name="j_transcript_count">
         <item quantity="other">%1$d 条原文</item>
     </plurals>
@@ -138,35 +141,33 @@
     <string name="j_request_failed">暂时无法回答，请检查网络和模型配置。</string>
     <string name="j_expanded">已展开</string>
     <string name="j_collapsed">已收起</string>
-    <string name="j_time_range">确定查询时间范围</string>
-    <string name="j_time_resolve">核对发言时间</string>
+    <string name="j_time_range">确定日期范围</string>
+    <string name="j_time_resolve">核对时间</string>
     <string name="j_overview">统计日记和原文</string>
-    <string name="j_recall">查找历史对话</string>
-    <string name="j_skill">加载专项规则</string>
-    <string name="j_load_tools">加载相关工具</string>
-    <string name="j_source_context">核对原文前后文</string>
+    <string name="j_recall">搜索对话</string>
+    <string name="j_skill">加载技能</string>
+    <string name="j_load_tools">加载工具</string>
+    <string name="j_source_context">核对上下文</string>
     <string name="j_daily_summaries">读取全天总结</string>
     <plurals name="j_topics">
         <item quantity="other">%1$d 个议题</item>
     </plurals>
-    <string name="j_merge_pages">合并页面「%1$s」到「%2$s」</string>
+    <string name="j_merge_pages">合并实体「%1$s」到「%2$s」</string>
     <string name="j_merge_page_detail">迁移 %1$d 条关联，保留别名 %2$s。原文不变。</string>
     <string name="j_correct_links">调整关联 · %1$s → %2$s</string>
     <string name="j_regroup_events">重新整理事件 · %1$d 条 → %2$d 条</string>
     <string name="j_history">查看修改历史</string>
     <string name="j_undo">撤销这次修改</string>
     <string name="j_task_progress">处理第 %1$d 项，共 %2$d 项</string>
-    <string name="j_task_cancelled">已取消第 %1$d 项</string>
+
     <string name="j_skip_task">跳过此项</string>
-    <string name="j_task_skipped">已跳过第 %1$d 项</string>
+
     <string name="j_cancel_remaining">取消全部剩余项</string>
-    <string name="j_remaining_cancelled">已取消第 %1$d 项及后续请求</string>
+
     <string name="j_change_preferences">更新整理偏好</string>
-    <string name="j_change_terms">修改自定义词汇</string>
     <string name="j_change_highlight">修改高亮词汇</string>
     <string name="j_change_one">修改标题 · %1$s</string>
     <string name="j_add_one">新增日记 · %1$s</string>
-    <string name="j_batch_edit">修改日记 · %1$s</string>
     <string name="j_replace_title">标题</string>
     <string name="j_replace_body">正文</string>
     <string name="j_replace_all">%1$s · 全部替换</string>
@@ -174,13 +175,11 @@
     <string name="j_conflict">内容已变化，请重新查询后再试。</string>
     <string name="j_clear_text">清空内容</string>
     <string name="j_confirm_action">确认修改</string>
-    <string name="j_action_saved">已完成 · %1$s</string>
-    <string name="j_extract_entities">核对日记和原文中的实体</string>
-    <string name="j_link_entities">补充关联 · %1$s</string>
+
+    <string name="j_extract_entities">核对实体</string>
     <string name="j_entity_create">新建并关联「%1$s」</string>
     <string name="j_entity_link">关联「%1$s」</string>
-    <string name="j_entity_match_count">关联记录（%1$d）</string>
-    <string name="j_find_mentions">查找「%1$s」的相关记录</string>
+    <string name="j_find_mentions">查找提及</string>
     <string name="j_add_alias">为「%1$s」增加别名「%2$s」</string>
     <string name="j_add_alias_detail">主名称保持不变。两个名称都能找到这个实体。</string>
     <string name="j_remove_alias">移除「%1$s」的别名「%2$s」</string>
@@ -196,11 +195,13 @@
     <string name="j_snapshot_info">此总结可能包含先前升级时移除的记录。聊天会查阅当前日记。重新生成会将当天的日记条目发送给已配置的模型。</string>
     <string name="j_snapshot_refresh">根据当前日记重新生成</string>
     <string name="j_snapshot_queued">已加入队列，模型可用时会重新生成。</string>
-    <plurals name="j_delete_entries">
-        <item quantity="other">删除 %1$d 条日记</item>
-    </plurals>
-    <plurals name="j_confirm_with_deletions">
-        <item quantity="other">确认修改并删除 %1$d 条日记？</item>
-    </plurals>
     <string name="j_local_read_failed">无法读取本地记录，请重试。</string>
+    <string name="j_fact_match">历史内容 · %1$s</string>
+    <string name="j_page_match">关联实体 · %1$s</string>
+    <string name="j_fact_hide">收起变更记录</string>
+    <string name="j_create_entity">新建实体 · %1$s</string>
+    <string name="j_edit_entity">修改实体 · %1$s</string>
+    <string name="j_create_todo">新建待办 · %1$s</string>
+    <string name="j_create_subtopic">新增子议题 · %1$s</string>
+    <string name="j_update_entry">修改记录 · %1$s</string>
 </resources>

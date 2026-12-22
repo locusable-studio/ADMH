@@ -30,11 +30,10 @@ class JournalTurnTest {
             val input = JSONObject().put("question", it.question).put("task_list", it.state())
             val output = runTaskAgent(AiConfig(model = "test"), JSONArray().put(input), result,
                 tools = mapOf(JournalTurn.PLAN to it.planner { assertEquals(2, it) }),
-                availableTools = { emptyList() },
-                requiredTool = { JournalTurn.PLAN.takeIf { turn.needsPlan } },
                 request = { _, _, request ->
-                    val name = request.getJSONArray("tools").getJSONObject(0).getString("name")
                     val step = calls.size
+                    val name = if (step == 0) JournalTurn.PLAN else result.id
+                    assertTrue(request.getJSONArray("tools").toString().contains(name))
                     calls.add(name)
                     if (step == 1) assertTrue(request.toString().contains("pending"))
                     if (step == 2) assertTrue(request.toString().contains("task_number"))
@@ -42,7 +41,7 @@ class JournalTurnTest {
                         assertTrue(request.toString().contains("昨天开了周会"))
                         assertEquals("帮我记下护照在书房", turn.current)
                     }
-                    val args = if (step == 0) parts("查昨天的日记", "帮我记下护照在书房")
+                    val args = if (step == 0) parts("查昨天的日记，然后", "帮我记下护照在书房")
                         else JSONObject().put("task_number", if (step == 2) 1 else 2)
                     val call = JSONObject().put("type","function_call").put("name",name)
                         .put("call_id","call-$step").put("arguments",args.toString())
@@ -52,14 +51,14 @@ class JournalTurnTest {
             if (it.index == 0) Outcome("answered", "昨天开了周会") else Outcome("applied", "已保存")
         }
         assertEquals(listOf("plan_tasks", "answer_journal", "answer_journal", "answer_journal"), calls)
-        assertEquals(listOf("查昨天的日记", "帮我记下护照在书房"), finished)
+        assertEquals(listOf("查昨天的日记，然后", "帮我记下护照在书房"), finished)
         assertTrue(turn.finished)
     }
 
     @Test fun confirmationPausesAndRetryOnlyRepeatsTheUnfinishedRequest() = runBlocking {
         for (status in listOf("cancelled", "applied", "failed")) {
             val turn = JournalTurn("给小康加别名小康哥；查今天的日记", true)
-            turn.planner {}.execute(parts("给小康加别名小康哥", "查今天的日记"))
+            turn.planner {}.execute(parts("给小康加别名小康哥；", "查今天的日记"))
             val attempts = mutableListOf<Int>()
             turn.runPending { attempts.add(it.index); null }
             assertEquals(0, turn.index)
@@ -81,26 +80,40 @@ class JournalTurnTest {
         }
     }
 
-    @Test fun onlyVerbatimOrderedRequestsCanBecomeTasks() = runBlocking {
-        val turn = JournalTurn("先查日记，然后不要记下地址")
-        val tool = turn.planner {}
-        for (args in listOf(parts("先查日记"), parts("先查日记","记下地址"),
-            parts("先查日记", "不要", "记下地址"), parts("不要记下地址", "先查日记"), parts("删除日记"))) {
-            assertTrue(runCatching { tool.execute(args) }.isFailure)
-            assertFalse(turn.planned)
-        }
-        tool.execute(parts("先查日记", "不要记下地址"))
-        assertTrue(runCatching { tool.execute(parts("先查日记", "不要记下地址")) }.isFailure)
+    @Test fun modelCanExpandAFollowUpAndRefineOnlyTheCurrentStep() = runBlocking {
+        val turn = JournalTurn("把刚才提到的都处理好，再告诉我结果", true)
+        val planner = turn.planner {}
+        planner.execute(parts("清理上轮列出的分类描述", "汇总实际修改"))
+        planner.execute(parts("移除收纳分类的冗余说明", "保留阅读分类的排除规则并清理其余说明"))
+        assertEquals(3, turn.size)
+        assertEquals("移除收纳分类的冗余说明", turn.current)
+        turn.complete(Outcome("applied", "ok"))
+        val saved = turn.checkpoint()
+        assertFalse(saved.has("ranges"))
+        val resumed = JournalTurn.resume(turn.question, saved)
+        assertFalse(resumed.autoApplyAtSend)
+        assertEquals("保留阅读分类的排除规则并清理其余说明", resumed.current)
+        val tasks = resumed.state()!!.getJSONArray("tasks")
+        assertEquals("applied", tasks.getJSONObject(0).getString("status"))
+        assertEquals("汇总实际修改", tasks.getJSONObject(2).getString("action"))
+        assertEquals("pending", tasks.getJSONObject(2).getString("status"))
+    }
+
+    @Test fun duplicateOrBlankStepsCannotReplaceAPendingPlan() = runBlocking {
+        val turn = JournalTurn("分开处理刚才那两项")
+        val planner = turn.planner {}
+        planner.execute(parts("先检查库存", "再核对账单"))
         turn.complete(Outcome("answered", "ok"))
-        assertEquals("不要记下地址", turn.current)
-        val negative = JournalTurn("先查日记，不要再记下地址")
-        assertTrue(runCatching { negative.planner {}.execute(parts("先查日记，不要", "再记下地址")) }.isFailure)
+        for (bad in listOf(parts("账单", "  "), parts("核对金额", " 核对金额 "), parts("先检查库存", "核对账单"))) {
+            assertTrue(runCatching { planner.execute(bad) }.isFailure)
+            assertEquals(2, turn.size)
+            assertEquals("再核对账单", turn.current)
+        }
     }
 
     @Test fun explicitListsCannotCollapseToOneButPlainQuestionsNeedNoPlanningRound() = runBlocking {
         val question = "1. 查询原文\n2. 查上周的日记"
         val turn = JournalTurn(question)
-        assertTrue(turn.needsPlan)
         assertTrue(runCatching { turn.planner {}.execute(parts(question)) }.isFailure)
         turn.planner {}.execute(parts("1. 查询原文", "2. 查上周的日记"))
         val inline = JournalTurn("1. 查询原文 2. 帮我记下护照在书房")
@@ -108,12 +121,13 @@ class JournalTurnTest {
         inline.complete(Outcome("answered", "ok"))
         assertEquals("2. 帮我记下护照在书房", inline.current)
         val single = JournalTurn("小康昨天说了什么？")
-        assertFalse(single.needsPlan)
         single.validateAnswer(JSONObject())
         assertNull(single.state())
-        assertFalse(JournalTurn("我们增加 小林 的实体和关联").needsPlan)
-        assertTrue(JournalTurn("把小康改名为康明并加别名康哥").needsPlan)
-        assertTrue(JournalTurn("Search today's entries and add a note").needsPlan)
+        for (title in listOf("战争与和平","Search and Rescue","然后，继续")) {
+            val lookup = JournalTurn("查《$title》昨天的记录")
+            lookup.validateAnswer(JSONObject())
+            assertNull(lookup.state())
+        }
     }
 
     @Test fun compactingAConversationRetainsAllPendingTasks() = runBlocking {

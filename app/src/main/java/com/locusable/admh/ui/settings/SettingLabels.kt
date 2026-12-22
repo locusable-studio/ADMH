@@ -15,7 +15,7 @@ internal enum class SettingsDestination(
     PREFERENCES("整理偏好", R.string.long_term_memory, R.drawable.ic_sliders_horizontal),
     CHAT("danger", R.string.chat_settings, R.drawable.ic_chat),
     APPEARANCE("外观", R.string.settings_section_appearance, R.drawable.ic_appearance),
-    VOCABULARY("词汇", R.string.vocabulary_settings, R.drawable.ic_book_a),
+    VOCABULARY("词汇", R.string.highlight_vocabulary, R.drawable.ic_book_a),
     VOICEPRINTS("声纹设置", R.string.speakers, R.drawable.ic_nav_profile),
     MODELS("模型设置", R.string.models, R.drawable.ic_boxes),
     TOKEN_USAGE("Token 用量", R.string.token_usage, R.drawable.ic_ledger),

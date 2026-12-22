@@ -33,9 +33,11 @@ internal fun ConversationMemoryPage(padding: PaddingValues) {
     var draftRevision by rememberSaveable { mutableStateOf<Long?>(null) }
     var loadFailed by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
-    var conflict by remember { mutableStateOf(false) }
+    var conflict by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    LaunchedEffect(context) {
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(context, retry) {
+        loadFailed = false
         try {
             saved = withContext(Dispatchers.IO) { ConversationMemory.read(context) }
         } catch (error: CancellationException) {
@@ -108,5 +110,16 @@ internal fun ConversationMemoryPage(padding: PaddingValues) {
             else -> null
         }
         if (message != null) Text(appText(message), color = MaterialTheme.colorScheme.error)
+        if (loadFailed) com.locusable.admh.ui.components.AppRetryButton { retry++ }
+        if (conflict && saved != null && text != saved?.text) {
+            SettingsLabel(appText(R.string.preferences_latest))
+            Text(saved?.text.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = {
+                draft = null
+                draftRevision = null
+                conflict = false
+                saveFailed = false
+            }, enabled = !saving) { Text(appText(R.string.preferences_use_latest)) }
+        }
     }
 }

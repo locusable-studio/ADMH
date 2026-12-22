@@ -41,48 +41,27 @@ class JournalEntityBatchTest {
         root.deleteRecursively()
     }
 
-    @Test fun automaticLookupRequiresDisambiguationAndKeepsTheTranscriptAndUndoHistory() = runBlocking {
+    @Test fun onePassDisambiguationKeepsTheTranscriptAndUndoHistory() = runBlocking {
         val id = page("冯德莱恩","欧盟委员会主席")
         val second = page("林澈")
         val row = segment("r",1000,"欧盟委员会主席彭德莱恩发表讲话，林彻提到了这场讲话")
         MemoryStore.save(context,row)
         val payload = blockOutput(JSONObject("""{"title":"欧盟委员会主席的讲话","body":"林澈提到冯德莱恩",
-            "kind":"note","sources":["${LocalIds("S").code(row.id)}"],"pages":[],"category_ids":[],"people":["彭德莱恩","林彻"]}"""))
+            "kind":"note","sources":["${fixtureCode(context,JournalId.SOURCE,row.id)}"],"pages":[],"category_ids":[],"people":["彭德莱恩","林彻"]}"""))
         var calls = 0
-        var schema = ""
-        var instructions = ""
         JournalAgent.organize(context,3000,config,{}) { _,_,body ->
-            val tools = body.getJSONArray("tools").toString()
-            assertTrue(tools.contains("lookup_entities"))
-            val input = body.getJSONArray("input")
-            if (calls == 0) {
-                schema = tools
-                instructions = body.getString("instructions")
-            }
-            assertEquals(schema,tools)
-            assertEquals(instructions,body.getString("instructions"))
-            assertTrue(instructions.contains("禁止添加任何免责声明"))
-            assertFalse(instructions.contains(row.text))
-            when (++calls) {
-                1 -> call(calls,"organize_journal",payload)
-                2 -> {
-                    val error = input.getJSONObject(input.length()-1).getString("output")
-                    assertTrue(error,error.contains("彭德莱恩") && error.contains("林彻"))
-                    call(calls,"lookup_entities",JSONObject("""{"names":["彭德莱恩","林彻"]}"""))
-                }
-                else -> {
-                    val response = JSONObject(input.getJSONObject(input.length()-1).getString("output"))
-                    val results = response.getJSONArray("matches")
-                    assertEquals(LocalIds("P").code(id),results.getJSONObject(0).getJSONArray("page_ids").getString(0))
-                    assertEquals(LocalIds("P").code(second),results.getJSONObject(1).getJSONArray("page_ids").getString(0))
-                    payload.getJSONArray("blocks").getJSONObject(0).put("entities",JSONArray()
-                        .put(EntityDecision("彭德莱恩","冯德莱恩",LocalIds("P").code(id),setOf(LocalIds("S").code(row.id)),true).json())
-                        .put(EntityDecision("林彻","林澈",LocalIds("P").code(second),setOf(LocalIds("S").code(row.id)),true).json()))
-                    call(calls,"organize_journal",payload)
-                }
-            }
+            assertEquals(1,body.getJSONArray("tools").length())
+            val input = body.getJSONArray("input").toString()
+            assertTrue(input.contains(fixtureCode(context,JournalId.PAGE,id)))
+            assertTrue(input.contains(fixtureCode(context,JournalId.PAGE,second)))
+            assertTrue(body.getString("instructions").contains("禁止添加任何免责声明"))
+            assertFalse(body.getString("instructions").contains(row.text))
+            payload.getJSONArray("events").getJSONObject(0).getJSONArray("topics").getJSONObject(0).put("entities",JSONArray()
+                .put(EntityDecision("彭德莱恩","冯德莱恩",fixtureCode(context,JournalId.PAGE,id),setOf(fixtureCode(context,JournalId.SOURCE,row.id)),true).json())
+                .put(EntityDecision("林彻","林澈",fixtureCode(context,JournalId.PAGE,second),setOf(fixtureCode(context,JournalId.SOURCE,row.id)),true).json()))
+            call(++calls,"organize_journal",payload)
         }
-        assertEquals(3,calls)
+        assertEquals(1,calls)
         assertEquals(row.text,MemoryStore.read(db,row.id)?.text)
         assertEquals(setOf(id,second),JournalStore.blocks(db).single().pages)
         assertEquals(2,JournalStore.pages(db,true).size)
@@ -105,18 +84,18 @@ class JournalEntityBatchTest {
         val id = page("卡娅·卡拉斯","外交事务")
         repeat(55) { page("欧洲事务$it","欧洲讨论") }
         val catalog = JournalStore.entityCatalog(db)
-        val lookup = EntityLookup(catalog,catalog.select("欧洲讨论"))
-        assertEquals(50,lookup.pages.size)
-        assertFalse(lookup.pages.any { it.id == id })
+        val visible = catalog.select("欧洲讨论")
+        assertEquals(50,visible.size)
+        assertFalse(visible.any { it.id == id })
         val source = segment("m",1000,"欧洲讨论卡雅卡拉斯的发言")
         val decision = EntityDecision("卡雅卡拉斯","卡娅·卡拉斯",id,setOf("m"),false)
         val item = JSONObject("""{"title":"发言","body":"","kind":"note","pages":[],"sources":["m"],
-            "category_ids":[],"people":["卡雅卡拉斯"],"parent":-1}""").put("entities",JSONArray().put(decision.json()))
+            "category_ids":[],"people":["卡雅卡拉斯"]}""").put("entities",JSONArray().put(decision.json()))
         val output = blockOutput(item)
-        assertTrue(runCatching { JournalAgent.parse(output,listOf(source),lookup.pages) }.isFailure)
-        val result = lookup.tool(context).second.execute(JSONObject("""{"names":["卡雅卡拉斯","卡拉斯"]}"""))
-        assertEquals(1,result.getJSONArray("pages").length())
-        val drafts = JournalAgent.parse(output,listOf(source),lookup.pages)
+        assertTrue(runCatching { JournalAgent.parse(output,listOf(source),visible) }.isFailure)
+        val candidates = catalog.candidates("卡雅卡拉斯")
+        assertEquals(listOf(id),candidates.map { it.id })
+        val drafts = JournalAgent.parse(output,listOf(source),candidates)
         MemoryStore.save(context,source)
         JournalStore.commit(context,listOf(source),drafts,expected=catalog)
         assertEquals(setOf(id),JournalStore.blocks(db).single().pages)
@@ -125,7 +104,7 @@ class JournalEntityBatchTest {
 
     @Test fun batchCorrectionsAreOrderIndependentAndUncertainPeopleStayUnlinked() = runBlocking {
         val project = page("Luna")
-        db.execSQL("INSERT INTO page_alias VALUES(?,?,?)",arrayOf<Any>(project,"露娜",1L))
+        db.execSQL("INSERT INTO page_alias(page_id,name,created_at) VALUES(?,?,?)",arrayOf<Any>(project,"露娜",1L))
         page("保罗·范霍文","导演")
         val row = segment("s",1000,"讨论露 娜项目，又聊到刀梦空间，保罗的身份还不清楚，律师提到了孩子们")
         MemoryStore.save(context,row)
@@ -149,12 +128,12 @@ class JournalEntityBatchTest {
         val row = segment("a",1000,"保罗谈到迪克森堡又名迪克森保的由来，小林负责记录")
         MemoryStore.save(context,row)
         val output = blockOutput(JSONObject("""{"title":"地名由来","body":"小林负责记录","kind":"note",
-            "pages":[],"sources":["${LocalIds("S").code(row.id)}"],"category_ids":[],"people":["保罗","小林"]}"""))
-        output.getJSONArray("blocks").getJSONObject(0).put("entities",JSONArray()
-            .put(EntityDecision("迪克森保","迪克森堡","",setOf(LocalIds("S").code(row.id)),true).json()))
+            "pages":[],"sources":["${fixtureCode(context,JournalId.SOURCE,row.id)}"],"category_ids":[],"people":["保罗","小林"]}"""))
+        output.getJSONArray("events").getJSONObject(0).getJSONArray("topics").getJSONObject(0).put("entities",JSONArray()
+            .put(EntityDecision("迪克森保","迪克森堡","",setOf(fixtureCode(context,JournalId.SOURCE,row.id)),true).json()))
         var calls = 0
         JournalAgent.organize(context,3000,config,{}) { _,_,_ -> call(++calls,"organize_journal",output) }
-        assertEquals(2,calls)
+        assertEquals(1,calls)
         assertTrue(JournalStore.pending(db,3000,1).isEmpty())
         val catalog = JournalStore.entityCatalog(db)
         assertNull(catalog.exact("保罗"))
@@ -171,7 +150,7 @@ class JournalEntityBatchTest {
         val row = segment("a",3000,"星河项目确认上线")
         MemoryStore.save(context,row)
         val expected = JournalStore.entityCatalog(db)
-        db.execSQL("UPDATE page SET name='星河项目' WHERE id=?",arrayOf(id))
+        db.execSQL("UPDATE page SET name='星河项目' WHERE record_key=?",arrayOf(id))
         val draft = EntryDraft("上线",pages=setOf(id),sources=setOf("a"))
         assertTrue(runCatching { JournalStore.commit(context,listOf(row),listOf(draft),expected=expected) }.isFailure)
         assertEquals("a",JournalStore.pending(db,5000,1).single().id)

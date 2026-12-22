@@ -5,6 +5,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JournalAnswerStreamTest {
+    @Test fun successTextNeverStreamsBeforeTheWrite() {
+        for (json in listOf(
+            """{"applied_answer":"改好了","answer":"两处名称"}""",
+            """{"answer":"两处名称","applied_answer":"改好了"}"""
+        )) {
+            val updates = mutableListOf<String>()
+            val stream = JournalAnswerStream { updates.add(it) }
+            json.forEach { stream.append(it.toString()) }
+            assertEquals("两处名称", updates.last())
+            assertTrue(updates.all { "两处名称".startsWith(it) })
+        }
+    }
+
     @Test fun onlyAnswerIsVisibleBeforeCompletion() {
         val updates = mutableListOf<String>()
         val stream = JournalAnswerStream { updates.add(it) }

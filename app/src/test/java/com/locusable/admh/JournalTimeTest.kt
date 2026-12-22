@@ -8,16 +8,14 @@ import org.junit.Test
 class JournalTimeTest {
     private val base = ZonedDateTime.parse("2026-12-16T23:45:00+08:00[Asia/Shanghai]")
     private fun start(day: String) = java.time.LocalDate.parse(day).atStartOfDay(base.zone).toInstant().toEpochMilli()
-    private fun range(scope: String, count: Int? = null) = searchBounds(base,scope,count,"","")
 
     @Test fun calendarBoundaries() {
-        assertEquals(start("2026-12-15") to start("2026-12-16"),range("yesterday"))
-        assertEquals(start("2026-12-07") to start("2026-12-14"),range("last_week"))
-        assertEquals(start("2026-11-01") to start("2026-12-01"),range("last_month"))
-        assertEquals(start("2026-12-14"),range("this_week").first)
-        assertEquals(start("2026-12-14"),range("recent_days").first)
-        assertEquals(start("2026-12-03"),range("recent_weeks",2).first)
-        assertEquals(base.toInstant().toEpochMilli()+1,range("today").second)
+        assertEquals(start("2026-12-15") to start("2026-12-16"),searchBounds(base,"2026-12-15"))
+        assertEquals(start("2026-12-07") to start("2026-12-14"),searchBounds(base,"2026-12-07","2026-12-13"))
+        assertEquals(base.toInstant().toEpochMilli()+1,searchBounds(base,"2026-12-16","2026-12-20").second)
+        val ny = base.withZoneSameInstant(java.time.ZoneId.of("America/New_York"))
+        val (from,until) = searchBounds(ny,"2026-03-08")
+        assertEquals(23L*3600000,until-from)
     }
 
     @Test fun sourceRelativeTimeDoesNotInventClockOrRollForward() {
@@ -33,8 +31,8 @@ class JournalTimeTest {
         assertThrows(IllegalArgumentException::class.java) { resolveJournalTime(ny,"2026-11-01",null,"01:30",null) }
     }
 
-    @Test fun rejectsConflictingScopes() {
-        assertThrows(IllegalArgumentException::class.java) { searchBounds(base,"today",null,"2026-01-01","") }
-        assertThrows(IllegalArgumentException::class.java) { range("recent_weeks",0) }
+    @Test fun rejectsIncompleteOrReversedRanges() {
+        assertThrows(IllegalArgumentException::class.java) { searchBounds(base,"","2026-01-01") }
+        assertThrows(IllegalArgumentException::class.java) { searchBounds(base,"2026-12-16","2026-12-14") }
     }
 }

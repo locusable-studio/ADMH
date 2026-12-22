@@ -16,7 +16,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -30,7 +29,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
-import com.locusable.admh.data.settings.CustomVocabulary
 import com.locusable.admh.data.settings.HighlightVocabulary
 import com.locusable.admh.ui.components.*
 import kotlinx.coroutines.Dispatchers
@@ -38,27 +36,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun CustomVocabularyPage(padding: PaddingValues) {
-    var highlight by rememberSaveable { mutableStateOf(false) }
-    val focus = LocalFocusManager.current
-    SettingsPage(appText(R.string.vocabulary_settings), padding, scroll = null, fixedHeader = {
-        AppSectionTabs(listOf(appText(R.string.custom_vocabulary), appText(R.string.highlight_vocabulary)),
-            if (highlight) 1 else 0) {
-            focus.clearFocus()
-            highlight = it == 1
-        }
-    }) {
-        rememberSaveableStateHolder().SaveableStateProvider(highlight) { VocabularyTerms(highlight) }
+internal fun HighlightVocabularyPage(padding: PaddingValues) {
+    SettingsPage(appText(R.string.highlight_vocabulary), padding, scroll = null) {
+        VocabularyTerms()
     }
 }
 
 @Composable
-private fun VocabularyTerms(highlight: Boolean) {
+private fun VocabularyTerms() {
     val context = LocalContext.current
-    var terms by remember(context, highlight) {
-        mutableStateOf(if (highlight) HighlightVocabulary.load(context)
-            else CustomVocabulary.load(context).associateWith { "" })
-    }
+    var terms by remember(context) { mutableStateOf(HighlightVocabulary.load(context)) }
     val words = terms.keys
     val darkTheme = highlightDarkTheme()
     val focus = LocalFocusManager.current
@@ -78,12 +65,9 @@ private fun VocabularyTerms(highlight: Boolean) {
         scope.launch {
             try {
                 val (success, latest) = withContext(Dispatchers.IO) {
-                    if (highlight) synchronized(HighlightVocabulary) {
+                    synchronized(HighlightVocabulary) {
                         val current = HighlightVocabulary.load(context)
                         (current == original && HighlightVocabulary.save(context, next)) to current
-                    } else synchronized(CustomVocabulary) {
-                        val current = CustomVocabulary.load(context).associateWith { "" }
-                        (current == original && CustomVocabulary.save(context, next.keys)) to current
                     }
                 }
                 if (success) {
@@ -107,7 +91,6 @@ private fun VocabularyTerms(highlight: Boolean) {
         }
     }
     val visible = remember(terms, query) { words.filter { it.contains(query.trim(), ignoreCase = true) } }
-    val hint = if (highlight) R.string.highlight_vocabulary_hint else R.string.custom_vocabulary_hint
     fun edit(word: String) {
         focus.clearFocus()
         editing = word
@@ -117,27 +100,24 @@ private fun VocabularyTerms(highlight: Boolean) {
     }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AppTextField(query, {
+        AppSearchField(query, appText(R.string.highlight_vocabulary_search), Modifier.weight(1f)) {
             query = it
             list.requestScrollToItem(0)
-        }, Modifier.weight(1f), singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-            placeholder = { Text(appText(R.string.custom_vocabulary_search)) })
-        TextButton(enabled = !saving && words.size < CustomVocabulary.MAX_TERMS, onClick = { edit("") }) {
-            Text(appText(R.string.custom_vocabulary_add))
+        }
+        TextButton(enabled = !saving && words.size < HighlightVocabulary.MAX_TERMS, onClick = { edit("") }) {
+            Text(appText(R.string.highlight_vocabulary_add))
         }
     }
     if (editing == null) persistenceError?.let { Text(appText(it), color = MaterialTheme.colorScheme.error) }
     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AppSupportingText(appText(hint), Modifier.weight(1f).alignByBaseline())
-                AppSupportingText("${words.size} / ${CustomVocabulary.MAX_TERMS}", Modifier.alignByBaseline())
+                AppSupportingText(appText(R.string.highlight_vocabulary_hint), Modifier.weight(1f).alignByBaseline())
+                AppSupportingText("${words.size} / ${HighlightVocabulary.MAX_TERMS}", Modifier.alignByBaseline())
             }
         }
         if (words.isNotEmpty() && visible.isEmpty()) item {
-            AppEmptyState(appText(R.string.custom_vocabulary_no_results))
+            AppEmptyState(appText(R.string.highlight_vocabulary_no_results))
         }
         itemsIndexed(visible, key = { _, word -> word }) { index, word ->
             SettingsGroup(shape = AppShapes.groupedItem(index, visible.size)) {
@@ -148,16 +128,16 @@ private fun VocabularyTerms(highlight: Boolean) {
     }
     editing?.let { original ->
         val term = draft.trim()
-        val duplicate = words.any { it != original && it.equals(term, ignoreCase = highlight) }
-        val value = if (highlight) draftColor else ""
+        val duplicate = words.any { it != original && it.equals(term, ignoreCase = true) }
+        val value = draftColor
         val next = if (original.isEmpty()) linkedMapOf(term to value) + terms else terms.entries.associate {
             if (it.key == original) term to value else it.key to it.value
         }
         val error = when {
             term.isEmpty() -> null
-            duplicate -> R.string.custom_vocabulary_duplicate
-            !CustomVocabulary.validTerm(term) -> R.string.custom_vocabulary_invalid
-            !CustomVocabulary.fits(next.keys) -> R.string.custom_vocabulary_limit
+            duplicate -> R.string.highlight_vocabulary_duplicate
+            !HighlightVocabulary.validTerm(term) -> R.string.highlight_vocabulary_invalid
+            !HighlightVocabulary.fits(next.keys) -> R.string.highlight_vocabulary_limit
             else -> null
         }
         val valid = term.isNotEmpty() && error == null
@@ -165,7 +145,7 @@ private fun VocabularyTerms(highlight: Boolean) {
         fun save() { if (valid && changed && !saving) persist(next) }
         val dismiss: () -> Unit = { if (!saving) { editing = null; persistenceError = null } }
         val title = appText(if (original.isEmpty())
-            R.string.custom_vocabulary_add else R.string.custom_vocabulary_edit)
+            R.string.highlight_vocabulary_add else R.string.highlight_vocabulary_edit)
         val editor: @Composable () -> Unit = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
@@ -176,13 +156,13 @@ private fun VocabularyTerms(highlight: Boolean) {
                 AppTextField(draft, { draft = it.replace(Regex("[\r\n]+"), " ") },
                     Modifier.fillMaxWidth().focusRequester(editorFocus),
                     enabled = !saving, singleLine = true, isError = error != null,
-                    placeholder = { Text(appText(R.string.custom_vocabulary_placeholder)) },
+                    placeholder = { Text(appText(R.string.highlight_vocabulary_placeholder)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { save() }))
                 error?.let {
                     Text(appText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
-                if (highlight) HighlightColorPicker(draftColor, !saving, darkTheme) { draftColor = it }
+                HighlightColorPicker(draftColor, !saving, darkTheme) { draftColor = it }
                 persistenceError?.let {
                     Text(appText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }

@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal fun SQLiteDatabase.createTokenUsageTables() {
-    execSQL("""CREATE TABLE token_usage (
+    execSQL("""CREATE TABLE token_usage (ID INTEGER PRIMARY KEY AUTOINCREMENT,
         at INTEGER NOT NULL, category TEXT NOT NULL, input_tokens INTEGER, output_tokens INTEGER,
         cached_tokens INTEGER, total_tokens INTEGER
     )""".trimIndent())

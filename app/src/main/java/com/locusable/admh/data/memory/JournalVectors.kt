@@ -11,9 +11,9 @@ import com.locusable.admh.symbols.SymbolMatcher
 import kotlinx.coroutines.CancellationException
 import java.nio.ByteBuffer
 
-internal val selfSourceFilter = """EXISTS (SELECT 1 FROM block_source s JOIN ambient_memory m ON m.id=s.memory_id
-    JOIN speaker_profile p ON p.id=m.speaker_id WHERE s.block_id=b.id AND m.speaker_status='matched'
-    AND p.id='${SpeakerStore.SELF_ID}' AND p.model_version='${SpeakerModelStore.VERSION}' AND p.is_self=1)"""
+internal val selfSourceFilter = """EXISTS (SELECT 1 FROM block_source s JOIN ambient_memory m ON m.record_key=s.memory_id
+    JOIN speaker_profile p ON p.record_key=m.speaker_id WHERE s.block_id=b.record_key AND m.speaker_status='matched'
+    AND p.record_key='${SpeakerStore.SELF_ID}' AND p.model_version='${SpeakerModelStore.VERSION}' AND p.is_self=1)"""
 
 internal fun SQLiteDatabase.createJournalAssistant() {
     execSQL("""CREATE TABLE journal_change(id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL,
@@ -21,8 +21,12 @@ internal fun SQLiteDatabase.createJournalAssistant() {
         dangerous INTEGER NOT NULL, undone_at INTEGER)""")
     execSQL("""CREATE TABLE journal_vector(type TEXT NOT NULL, owner TEXT NOT NULL, version TEXT NOT NULL,
         embedding BLOB NOT NULL, PRIMARY KEY(type,owner)) WITHOUT ROWID""")
-    createBlockVectorTriggers()
-    createVectorTriggers("page","name,description")
+    createJournalVectorTriggers("id")
+}
+
+internal fun SQLiteDatabase.createJournalVectorTriggers(key: String) {
+    createVectorTriggers("block","title,body",key)
+    createVectorTriggers("page","name,description",key)
     for ((operation, ids) in listOf("insert" to "NEW.page_id", "delete" to "OLD.page_id", "update" to "OLD.page_id,NEW.page_id")) {
         execSQL("""CREATE TRIGGER alias_vector_$operation AFTER $operation ON page_alias BEGIN
             DELETE FROM journal_vector WHERE type='page' AND owner IN ($ids); END""")
@@ -31,28 +35,37 @@ internal fun SQLiteDatabase.createJournalAssistant() {
 
 internal fun SQLiteDatabase.createBlockVectorTriggers() = createVectorTriggers("block","title,body")
 
-private fun SQLiteDatabase.createVectorTriggers(table: String, fields: String) {
+private fun SQLiteDatabase.createVectorTriggers(table: String, fields: String, key: String = "id") {
     execSQL("""CREATE TRIGGER ${table}_vector_update AFTER UPDATE OF $fields ON $table BEGIN
-        DELETE FROM journal_vector WHERE type='$table' AND owner=OLD.id; END""")
+        DELETE FROM journal_vector WHERE type='$table' AND owner=OLD.$key; END""")
     execSQL("""CREATE TRIGGER ${table}_vector_delete AFTER DELETE ON $table BEGIN
-        DELETE FROM journal_vector WHERE type='$table' AND owner=OLD.id; END""")
+        DELETE FROM journal_vector WHERE type='$table' AND owner=OLD.$key; END""")
 }
 
 internal data class JournalDocument(val type: String, val id: String, val text: String)
 
 internal object JournalVectors {
     val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
-    const val VERSION = "journal-v1:" + EmbeddingModelStore.VERSION
-    private const val blockText = "trim(b.title||' '||b.body)"
+    const val VERSION = "journal-v2:" + EmbeddingModelStore.VERSION
+    private const val blockText = """trim(b.title||' '||b.body||' '||coalesce(
+        (SELECT group_concat(f.content,' ') FROM journal_fact f
+         WHERE f.block_id=b.record_key AND instr(b.body,f.content)=0),''))"""
     private const val pageText = """trim(b.name||' '||b.description||' '||coalesce(
-        (SELECT group_concat(name,' ') FROM page_alias WHERE page_id=b.id),''))"""
-    private const val linked = "EXISTS (SELECT 1 FROM block_page l WHERE l.page_id=b.id AND l.origin!='excluded')"
+        (SELECT group_concat(name,' ') FROM page_alias WHERE page_id=b.record_key),''))"""
+    private const val linked = "EXISTS (SELECT 1 FROM block_page l WHERE l.page_id=b.record_key AND l.origin!='excluded')"
 
     private fun documents(type: String, fields: String): String {
         require(type == "page" || type == "block")
         val filter = if (type == "page") linked else "1"
         return """SELECT $fields FROM $type b LEFT JOIN journal_vector v
-            ON v.type='$type' AND v.owner=b.id AND v.version=? WHERE $filter"""
+            ON v.type='$type' AND v.owner=b.record_key AND v.version=? WHERE $filter"""
+    }
+
+    fun indexedPages(db: SQLiteDatabase, visit: (String,ByteArray) -> Unit) {
+        val sql = documents("page","b.record_key,v.embedding") + " AND v.embedding IS NOT NULL ORDER BY b.record_key"
+        db.rawQuery(sql,arrayOf(VERSION)).use { rows ->
+            while (rows.moveToNext()) visit(rows.getString(0),rows.getBlob(1))
+        }
     }
 
     fun progress(db: SQLiteDatabase): Pair<Int,Int> {
@@ -71,7 +84,7 @@ internal object JournalVectors {
     suspend fun pending(context: Context) = SessionStore.readSnapshot(context) { db ->
         buildList {
             for ((type, text) in listOf("page" to pageText, "block" to blockText)) {
-                val sql = documents(type, "b.id,$text") + " AND v.owner IS NULL LIMIT 16"
+                val sql = documents(type, "b.record_key,$text") + " AND v.owner IS NULL LIMIT 16"
                 db.rawQuery(sql,arrayOf(VERSION)).use { rows ->
                     while (rows.moveToNext()) add(JournalDocument(type, rows.getString(0), rows.getString(1)))
                 }
@@ -84,8 +97,9 @@ internal object JournalVectors {
         val bytes = ByteBuffer.allocate(vector.size * 4).apply { vector.forEach { putFloat(it) } }.array()
         SessionStore.locked(context) { db ->
             val text = if (doc.type == "page") pageText else blockText
-            val sql = documents(doc.type, "?,b.id,?,?") + " AND b.id=? AND $text=?"
-            db.execSQL("INSERT OR REPLACE INTO journal_vector(type,owner,version,embedding) $sql",
+            val sql = documents(doc.type, "?,b.record_key,?,?") + " AND b.record_key=? AND $text=?"
+            db.execSQL("""INSERT INTO journal_vector(type,owner,version,embedding) $sql
+                ON CONFLICT(type,owner) DO UPDATE SET version=excluded.version,embedding=excluded.embedding""",
                 arrayOf(doc.type, VERSION, bytes, VERSION, doc.id, doc.text))
             MemoryVectors.changes.value++
         }
@@ -100,19 +114,20 @@ internal object JournalVectors {
     }
 
     fun rank(db: SQLiteDatabase, pages: Boolean, query: String, vector: FloatArray?, range: Pair<Long,Long>,
-        page: String? = null, kind: String? = null, roots: Boolean = false, selfOnly: Boolean = false): List<String> {
+        page: String? = null, kind: String? = null, roots: Boolean = false, selfOnly: Boolean = false, done: Boolean? = null): List<String> {
         val args = mutableListOf(VERSION)
-        val sql = if (pages) documents("page","b.id,$pageText,v.embedding") + " ORDER BY b.updated_at DESC,b.id"
+        val sql = if (pages) documents("page","b.record_key,$pageText,v.embedding") + " ORDER BY b.updated_at DESC,b.record_key"
         else buildString {
-            append(documents("block","b.id,$blockText,v.embedding"))
+            append(documents("block","b.record_key,$blockText,v.embedding"))
             append(" AND b.occurred_at>=? AND b.occurred_at<?")
             args.add(range.first.toString())
             args.add(range.second.toString())
             if (page != null) {
-                append(" AND EXISTS (SELECT 1 FROM block_page l WHERE l.block_id=b.id AND l.page_id=? AND l.origin!='excluded')")
+                append(" AND EXISTS (SELECT 1 FROM block_page l WHERE l.block_id=b.record_key AND l.page_id=? AND l.origin!='excluded')")
                 args.add(page)
             }
             if (kind != null) { append(" AND b.kind=?"); args.add(kind) }
+            if (done != null) { append(" AND b.kind='todo' AND b.done=?"); args.add(if (done) "1" else "0") }
             if (roots) append(" AND b.parent_id IS NULL")
             if (selfOnly) append(" AND $selfSourceFilter")
             append(" ORDER BY b.occurred_at DESC,b.rowid DESC")
