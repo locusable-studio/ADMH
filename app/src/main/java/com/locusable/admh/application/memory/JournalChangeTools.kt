@@ -28,7 +28,7 @@ internal class JournalChangeTools(
 
     fun select(id: String, clarifying: Boolean = false): JournalProposal? {
         if (clarifying && id.isBlank()) return null
-        require(!multiplePlans) { "当前项有多个修改方案。用 plan_tasks 细分后重新核对各项，或用 choices 澄清。" }
+        require(!multiplePlans) { "当前项有多个修改方案。先加载 task_planning 技能，按用户要求拆解后重新核对每项操作。" }
         if (id.isBlank()) {
             require(plans.isEmpty()) { "还有未提交的修改，请提交对应的 action_id，或用 choices 澄清。" }
             return null

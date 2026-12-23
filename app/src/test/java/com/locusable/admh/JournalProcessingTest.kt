@@ -169,6 +169,29 @@ class JournalProcessingTest {
         assertEquals(2L,count("block"))
     }
 
+    @Test fun aMissingEventOverviewIsCorrectedByTheModelBeforeSaving() = runBlocking {
+        val first = MemorySegment("a","one",at,at+300,"展厅开放时间改成十点")
+        val next = MemorySegment("b","one",at+500,at+800,"首班接驳车提前十分钟到")
+        MemoryStore.saveSegments(context,listOf(first,next))
+        val overview = "展厅十点开放，首班接驳车会在开门前十分钟到达。"
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+            val rows = segments(body)
+            val event = event(topic(rows.getJSONObject(0),"开门时间"),topic(rows.getJSONObject(1),"车辆"))
+                .put("title","展厅开放安排")
+            if (calls == 1) {
+                assertTrue(body.toString().contains("overview"))
+                assertEquals(0L,count("block"))
+                event.put("overview",overview)
+            }
+            response("organize_journal",result(event))
+        })
+        assertEquals(2,calls)
+        val root = JournalStore.blocks(db,rootsOnly=true).single()
+        assertEquals(overview,root.body)
+        assertEquals(2,JournalStore.blocks(db,parent=root.id).size)
+        assertEquals(listOf("a","b"),JournalStore.sourceIds(db,root.id))
+    }
+
     @Test fun aNewAspectCanContinueAnUngroupedNoteWithoutAnExtraParent() = runBlocking {
         seed(3)
         assertFalse(JournalAgent.organize(context,at+1999,config,{}) { _,_,body ->
@@ -180,7 +203,7 @@ class JournalProcessingTest {
             val prior = (0 until input.length()).map { JSONObject(input.getJSONObject(it).getString("content")) }
                 .single { it.has("existing_blocks") }.getJSONArray("existing_blocks").getJSONObject(0)
             val item = topic(segments(body).getJSONObject(0),"回滚条件")
-            response("organize_journal",result(event(item).put("continue_root",prior.getString("id"))))
+            response("organize_journal",result(event(item).put("continue_root",prior.getString("id")).put("overview","星河发布已确定回滚条件")))
         })
         val blocks = JournalStore.blocks(db)
         assertEquals(2,calls)
@@ -325,7 +348,7 @@ class JournalProcessingTest {
             val source = batch.getJSONArray("segments").getJSONObject(0).getString("id")
             update.put("merge_into",id).put("sources",JSONArray().put(source))
             topic.put("sources",JSONArray().put(source))
-            response("organize_journal",result(event(update,topic).put("continue_root",id)))
+            response("organize_journal",result(event(update,topic).put("continue_root",id).put("overview","周五上线，问卷月底截止。")))
         }
         val blocks = JournalStore.blocks(db,recordedOnly=true)
         assertEquals(3,blocks.size)
@@ -344,11 +367,126 @@ class JournalProcessingTest {
         assertEquals(1,calls)
     }
 
+    @Test fun tenMinutesOfSilenceSplitsTheQueueAndExpiresUnfinishedSpeech() = runBlocking {
+        val first = MemorySegment("before","one",at,at+3000,"展会开幕的时间暂时安排在")
+        val next = MemorySegment("after","one",at+603000,at+604000,"周末去参观美术馆")
+        MemoryStore.saveSegments(context,listOf(first,next))
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+            val rows = segments(body)
+            assertEquals(1,rows.length())
+            response("organize_journal",result().put("carry",JSONArray().put(rows.getJSONObject(0).getString("id"))))
+        })
+        assertEquals(1L,count("journal_pending"))
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+            assertEquals(0,payload(body).getJSONArray("carried").length())
+            response("organize_journal",result(event(topic(segments(body).getJSONObject(0),"看展"))))
+        })
+        assertEquals(listOf(next.id),JournalStore.sourceIds(db,JournalStore.blocks(db).single().id))
+        assertEquals(0L,count("journal_pending"))
+    }
+
+    @Test fun anExpiredMeetingIsReadOnlyEvenWhenTheModelTriesToContinueIt() = runBlocking {
+        val first = MemorySegment("first","one",at,at+2000,"展会场地周五开放")
+        MemoryStore.save(context,first)
+        JournalStore.commit(context,listOf(first),listOf(EntryDraft("展会场地",sources=setOf(first.id))))
+        val root = JournalStore.blocks(db).single()
+        val next = MemorySegment("next","one",at+602000,at+605000,"展会场地已经订好")
+        MemoryStore.save(context,next)
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+            val history = payload(body).getJSONArray("existing_blocks").getJSONObject(0)
+            assertTrue(history.getBoolean("read_only"))
+            val id = history.getString("id")
+            val item = topic(segments(body).getJSONObject(0),"场地预订")
+            val proposed = if (calls == 0) event(item).put("continue_root",id).put("overview","周五开放的场地已经订好。")
+                else event(item.put("related",JSONArray().put(id)))
+            response("organize_journal",result(proposed))
+        })
+        assertEquals(2,calls)
+        val saved = JournalStore.blocks(db,rootsOnly=true)
+        assertEquals(2,saved.size)
+        assertEquals(root,saved.single { it.id == root.id })
+        assertEquals(setOf(root.id),JournalStore.related(db,saved.single { it.id != root.id }.id,false).keys)
+        assertEquals(0L,count("journal_pending"))
+    }
+
+    @Test fun unrelatedSpeechCannotBridgeAGapInsideOneSubmission() = runBlocking {
+        val first = MemorySegment("first","one",at,at+2000,"展会场地周五开放")
+        val other = MemorySegment("other","one",at+301000,at+302000,"周末徒步去山顶")
+        val next = MemorySegment("next","one",at+602000,at+605000,"展会嘉宾已收到邀请")
+        MemoryStore.saveSegments(context,listOf(first,other,next))
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+            val rows = segments(body)
+            val a = topic(rows.getJSONObject(0),"展会场地")
+            val b = topic(rows.getJSONObject(2),"嘉宾邀请")
+            val walk = event(topic(rows.getJSONObject(1),"徒步"))
+            val proposed = if (calls == 0) result(event(b,a).put("title","展会筹备").put("overview","周五开放场地，邀请已发出。"),walk)
+                else result(event(a),walk,event(b))
+            response("organize_journal",proposed)
+        })
+        assertEquals(2,calls)
+        assertEquals(3,JournalStore.blocks(db,rootsOnly=true).size)
+        assertEquals(0L,count("journal_pending"))
+    }
+
+    @Test fun anUnrelatedBatchHeadCannotKeepAnOldSubtopicWritable() = runBlocking {
+        val first = MemorySegment("first","one",at,at+2000,"展会周五开放，嘉宾周四报到")
+        MemoryStore.save(context,first)
+        val original = listOf(EntryDraft("展会",sources=setOf(first.id)),
+            EntryDraft("报到时间",parentIndex=0,sources=setOf(first.id)))
+        JournalStore.commit(context,listOf(first),original,batch=EventBatch())
+        val family = JournalStore.blocks(db)
+        val child = family.single { it.parent != null }
+        val other = MemorySegment("other","one",at+301000,at+302000,"周末徒步去山顶")
+        val next = MemorySegment("next","one",at+602000,at+605000,"嘉宾改为周三报到")
+        MemoryStore.saveSegments(context,listOf(other,next))
+        val invalid = EntryDraft("报到时间",next.text,mergeInto=child,sources=setOf(next.id))
+        val rejected = runCatching {
+            JournalStore.commit(context,listOf(other,next),listOf(invalid),batch=EventBatch())
+        }.exceptionOrNull()
+        assertTrue(rejected is IllegalArgumentException && "10 分钟" in rejected.message.orEmpty())
+        assertEquals(2L,count("journal_pending"))
+        assertEquals(family,JournalStore.blocks(db))
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+            val prior = payload(body).getJSONArray("existing_blocks")
+            val old = List(prior.length(),prior::getJSONObject).single { !it.isNull("parent_id") }
+            assertFalse(old.getBoolean("read_only"))
+            val item = topic(segments(body).getJSONObject(1),"报到改期")
+            if (calls == 0) item.put("merge_into",old.getString("id")).put("replace",true)
+            else item.put("related",JSONArray().put(old.getString("id")))
+            response("organize_journal",result(event(item).put("overview","嘉宾周三报到。")))
+        })
+        assertEquals(2,calls)
+        assertEquals(child,JournalStore.blocks(db,id=child.id).single())
+        assertEquals(2,JournalStore.blocks(db,rootsOnly=true).size)
+        assertEquals(0L,count("journal_pending"))
+    }
+
+    @Test fun aMeetingCanContinueUntilTenMinutesAfterItsLatestSpeechEnds() = runBlocking {
+        val first = MemorySegment("first","one",at,at+14000,"讨论展厅布置和交通安排")
+        val overlap = MemorySegment("overlap","one",at+1000,at+2000,"展厅布置已完成")
+        MemoryStore.saveSegments(context,listOf(first,overlap))
+        JournalStore.commit(context,listOf(first,overlap),listOf(
+            EntryDraft("展厅布置",sources=setOf(first.id,overlap.id))),batch=EventBatch())
+        val root = JournalStore.blocks(db).single()
+        MemoryStore.save(context,MemorySegment("next","two",at+613999,at+616000,"接着说接驳车，订了两辆"))
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+            val prior = payload(body).getJSONArray("existing_blocks").getJSONObject(0)
+            assertFalse(prior.getBoolean("read_only"))
+            val item = topic(segments(body).getJSONObject(0),"接驳车辆")
+            response("organize_journal",result(event(item).put("continue_root",prior.getString("id")).put("overview","展厅已布置完毕，接驳车订了两辆。")))
+        })
+        assertEquals(1,calls)
+        assertEquals(root.id,JournalStore.blocks(db,rootsOnly=true).single().id)
+        assertEquals(2,JournalStore.blocks(db,parent=root.id).size)
+        assertEquals(listOf("first","overlap","next"),JournalStore.sourceIds(db,root.id))
+    }
+
     @Test fun rotatingReportsKeepOneMeetingAcrossAFullBatchAndPreserveEachSource() = runBlocking {
         val reports = listOf("展厅布置","接驳车辆","餐点安排","嘉宾邀请")
         val rows = List(275) { i ->
             val text = when (i) {
                 0 -> "展会筹备会开始，先说展厅布置"
+                128 -> "展厅入口的指引牌也布置好了"
                 255 -> "下一位汇报接驳车辆，已定两辆巴士"
                 256 -> "我这边接着说餐点安排"
                 274 -> "最后看嘉宾邀请，周四发出请柬"
@@ -369,9 +507,13 @@ class JournalProcessingTest {
                 val batch = payload(request)
                 val current = batch.getJSONArray("segments")
                 assertEquals(if (pass == 0) 256 else 19,current.length())
-                val meeting = event(topic(current.getJSONObject(0), reports[pass*2]),
+                val opening = topic(current.getJSONObject(0),reports[pass*2])
+                if (pass == 0) opening.getJSONArray("sources").put(current.getJSONObject(128).getString("id"))
+                val meeting = event(opening,
                     topic(current.getJSONObject(current.length()-1),reports[pass*2+1]))
                     .put("title","展会筹备会")
+                    .put("overview",if (pass == 0) "指引牌已布置，接驳巴士订了两辆。"
+                        else "展厅和两辆接驳巴士已安排好，请柬周四发出。")
                 if (pass == 0) {
                     assertFalse(batch.has("recent_root_ids"))
                 } else {
@@ -392,7 +534,8 @@ class JournalProcessingTest {
         assertEquals("展会筹备会",root.title)
         val topics = blocks.filter { it.parent == root.id }.sortedBy { it.at }
         assertEquals(reports,topics.map { it.title })
-        assertEquals(listOf("r0","r255","r256","r274"),topics.map { JournalStore.sourceIds(db,it.id).single() })
+        assertEquals(listOf(listOf("r0","r128"),listOf("r255"),listOf("r256"),listOf("r274")),
+            topics.map { JournalStore.sourceIds(db,it.id) })
         assertEquals(0L,count("journal_pending"))
     }
 
@@ -461,6 +604,8 @@ class JournalProcessingTest {
                     val history = (0 until prior.length()).map(prior::getJSONObject)
                     val root = history.single { it.isNull("parent_id") }
                     assertEquals(labels.first(),root.getString("title"))
+                    group.put("overview",if (i == 1) "星河新版周五先开放一成，错误率超百分之一就回滚。"
+                        else "星河新版周五先开放一成，改成超过百分之二才回滚。")
                     if (i == 1) group.put("continue_root",root.getString("id"))
                     else {
                         val child = history.single { it.getString("title") == labels[i] }
@@ -924,8 +1069,9 @@ class JournalProcessingTest {
             assertEquals(28,children.size)
             assertEquals(topics.map { it.title to it.body }.toSet(),
                 children.map { it.getString("title") to it.getString("body") }.toSet())
-            val changed = children.single { it.getString("title")=="独立方面0" }
-            val update = topic(segments(body).getJSONObject(0),"独立方面0")
+            val changed = children.single { !it.getBoolean("read_only") }
+            assertEquals("独立方面27",changed.getString("title"))
+            val update = topic(segments(body).getJSONObject(0),"独立方面27")
                 .put("merge_into",changed.getString("id")).put("replace",true)
             response("organize_journal",result(event(update).put("title","展馆试开放安排")
                 .put("overview","开放两成名额，其他安排继续执行")))
@@ -943,8 +1089,8 @@ class JournalProcessingTest {
         seed(2)
         JournalStore.commit(context,JournalStore.pending(db,Long.MAX_VALUE,60),
             listOf(EntryDraft("展馆开放","开放一成",sources=setOf("s1","s2")),
-                EntryDraft("范围","一成",sources=setOf("s1"),parentIndex=0),
-                EntryDraft("排队","半小时",sources=setOf("s2"),parentIndex=0)),batch=EventBatch())
+                EntryDraft("排队","半小时",sources=setOf("s1"),parentIndex=0),
+                EntryDraft("范围","一成",sources=setOf("s2"),parentIndex=0)),batch=EventBatch())
         val old = JournalStore.blocks(db)
         val parent = old.single { it.parent == null }
         val target = old.single { it.title=="范围" }
@@ -963,9 +1109,11 @@ class JournalProcessingTest {
         assertEquals("十分钟",JournalStore.blocks(db,id=sibling.id).single().body)
         assertEquals(1L,count("journal_pending"))
         val updated = JournalStore.blocks(db,id=parent.id).single()
-        assertTrue(updated.body.contains("十分钟"))
+        assertTrue(updated.body.isEmpty())
+        assertEquals(sibling.id,JournalStore.blocks(db,parent=parent.id).single { it.title=="手动标题" }.id)
         val latest = listOf(updated)+JournalStore.blocks(db,descendantOf=parent.id)
-        JournalStore.commit(context,listOf(next),listOf(update.copy(change=EventChange(replace=true))),
+        JournalStore.commit(context,listOf(next),listOf(update.copy(change=EventChange(replace=true,
+            overview="手动标题调整为十分钟，开放范围扩大到两成。"))),
             batch=EventBatch(families=mapOf(parent.id to latest)))
         val summary = JournalStore.blocks(db,id=parent.id).single().body
         assertTrue(summary.contains("两成"))
@@ -1012,7 +1160,7 @@ class JournalProcessingTest {
         }
     }
 
-    @Test fun oneSubmissionGroupsOnlyExplicitAspectsAndPreservesOtherEvents() = runBlocking {
+    @Test fun aSeparateDiscussionBreaksAnEventEvenWithinSecondsInOneBatch() = runBlocking {
         val texts = listOf("开放一成","改成两成","周五检修咖啡机","超过半小时暂停放号")
         MemoryStore.saveSegments(context,texts.mapIndexed { i,text ->
             MemorySegment("e$i","session",at+i*1000,at+i*1000+500,text)
@@ -1025,19 +1173,145 @@ class JournalProcessingTest {
             a.put("previous",JSONArray().put(JSONObject().put("source",old).put("quote","开放一成")))
             val b = topic(rows.getJSONObject(2),"周五检修咖啡机")
             val c = topic(rows.getJSONObject(3),"排队处理")
-            response("organize_journal",result(event(a,c).put("title","展馆试开放"),event(b)))
+            val proposed = if (calls == 0) result(event(a,c).put("title","展馆试开放").put("overview","名额两成，排队半小时暂停。"),event(b))
+                else result(event(a),event(b),event(c.put("related",JSONArray().put("T1"))))
+            response("organize_journal",proposed)
         })
         val all = JournalStore.blocks(db)
-        val root = all.single { it.title=="展馆试开放" }
-        assertEquals(setOf("名额","排队处理"),all.filter { it.parent==root.id }.map { it.title }.toSet())
-        assertNull(all.single { it.title=="周五检修咖啡机" }.parent)
-        assertEquals(1,calls)
-        assertEquals(4,all.size)
+        assertEquals(2,calls)
+        assertEquals(listOf("名额","周五检修咖啡机","排队处理"),all.sortedBy { it.at }.map { it.title })
+        assertTrue(all.all { it.parent == null })
         val quota = all.single { it.title == "名额" }
+        assertEquals(setOf(quota.id),JournalStore.related(db,all.single { it.title=="排队处理" }.id,false).keys)
         assertEquals("改成两成",quota.body)
         assertEquals(listOf("开放一成","改成两成"),JournalEvents.history(db,quota.id).map { it.second })
         assertEquals(4L,db.compileStatement("SELECT count(DISTINCT memory_id) FROM block_source").simpleQueryForLong())
         assertEquals(0L,count("block_link_pending"))
+    }
+
+    @Test fun returningToAnEarlierAgendaItemDoesNotCombineItsSeparateTurns() = runBlocking {
+        val texts = listOf("先确认展厅入口在东边","接下来安排接驳车","再说入口，东门需要放指引牌")
+        MemoryStore.saveSegments(context,texts.mapIndexed { i,text ->
+            MemorySegment("r$i","meeting",at+i*2000,at+i*2000+500,text)
+        })
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+            val rows = segments(body)
+            val a = topic(rows.getJSONObject(0),"展厅入口")
+            val b = topic(rows.getJSONObject(1),"接驳车")
+            val c = topic(rows.getJSONObject(2),"入口指引")
+            val meeting = if (calls == 0) {
+                a.getJSONArray("sources").put(rows.getJSONObject(2).getString("id"))
+                event(a,b)
+            } else event(a,b,c)
+            response("organize_journal",result(meeting.put("title","展会筹备会").put("overview","东门将放置指引牌，接驳车另行安排。")))
+        })
+        assertEquals(2,calls)
+        val root = JournalStore.blocks(db,rootsOnly=true).single()
+        val children = JournalStore.blocks(db,parent=root.id,ascending=true)
+        assertEquals(listOf("展厅入口","接驳车","入口指引"),children.map { it.title })
+        assertEquals(listOf("r0","r1","r2"),children.map { JournalStore.sourceIds(db,it.id).single() })
+    }
+
+    @Test fun earlierEventAndItsUnfinishedSpeechCannotResumeAcrossAnotherSavedEvent() = runBlocking {
+        val rows = listOf("展馆周五开放","展馆的开放比例改成","咖啡机周六检修","展馆入口在东门").mapIndexed { i,text ->
+            MemorySegment("p$i","one",at+i*2000,at+i*2000+500,text)
+        }
+        MemoryStore.saveSegments(context,rows)
+        JournalStore.commit(context,rows.take(2),listOf(EntryDraft("展馆开放",sources=setOf("p0"))),
+            batch=EventBatch(hold=setOf("p1")))
+        val original = JournalStore.blocks(db).single()
+        JournalStore.commit(context,listOf(rows[2]),listOf(EntryDraft("咖啡机检修",sources=setOf("p2"))),batch=EventBatch())
+        val latest = JournalStore.blocks(db,ascending=true).last()
+        val failed = runCatching {
+            JournalStore.commit(context,listOf(rows[3]),listOf(EntryDraft("入口",existingRoot=original,sources=setOf("p3"))),
+                batch=EventBatch(families=mapOf(original.id to listOf(original))))
+        }.exceptionOrNull()
+        assertTrue(failed is IllegalStateException)
+        assertEquals(1L,count("journal_pending"))
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+            val batch = payload(body)
+            assertEquals(0,batch.getJSONArray("carried").length())
+            val prior = batch.getJSONArray("existing_blocks")
+            val history = List(prior.length(),prior::getJSONObject)
+            val old = history.single { it.getString("title")==original.title }
+            val current = history.single { it.getString("title")==latest.title }
+            assertTrue(old.getBoolean("read_only"))
+            assertFalse(current.getBoolean("read_only"))
+            assertEquals(setOf(current.getString("id")),batch.getJSONArray("recent_root_ids").journalIds())
+            val item = topic(segments(body).getJSONObject(0),"入口")
+            val id = old.getString("id")
+            val proposed = if (calls == 0) event(item).put("continue_root",id).put("overview","展馆入口在东门。")
+                else event(item.put("related",JSONArray().put(id)))
+            response("organize_journal",result(proposed))
+        })
+        assertEquals(2,calls)
+        val saved = JournalStore.blocks(db,rootsOnly=true,ascending=true)
+        assertEquals(listOf("展馆开放","咖啡机检修","入口"),saved.map { it.title })
+        assertEquals(setOf(original.id),JournalStore.related(db,saved.last().id,false).keys)
+    }
+
+    @Test fun newDiscussionAtTheHeadOfTheBatchClosesThePreviouslyActiveEvent() = runBlocking {
+        val rows = listOf("开放范围定为一成","周末徒步去山顶","展馆开放扩大到两成").mapIndexed { i,text ->
+            MemorySegment("s$i","one",at+i*2000,at+i*2000+500,text)
+        }
+        MemoryStore.saveSegments(context,rows)
+        JournalStore.commit(context,rows.take(1),listOf(EntryDraft("展馆开放",sources=setOf("s0"))),batch=EventBatch())
+        val original = JournalStore.blocks(db).single()
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+            val prior = payload(body).getJSONArray("existing_blocks").getJSONObject(0)
+            assertFalse(prior.getBoolean("read_only"))
+            val next = segments(body)
+            val b = topic(next.getJSONObject(0),"周末徒步")
+            val c = topic(next.getJSONObject(1),"扩大开放")
+            if (calls == 0) c.put("merge_into",prior.getString("id"))
+            response("organize_journal",result(event(c),event(b)))
+        })
+        assertEquals(2,calls)
+        assertEquals(3,JournalStore.blocks(db,rootsOnly=true).size)
+        assertEquals(original,JournalStore.blocks(db,id=original.id).single())
+    }
+
+    @Test fun skippedDiscussionBetweenBatchesIsVisibleOrPreventsResumingWhenTruncated() = runBlocking {
+        val speech = listOf("展馆定在周五开放","换个话题，聊一下周末徒步","先从北门出发","沿着湖边走",
+            "到山顶集合","下午坐车回来","展馆入口设在东侧")
+        val rows = speech.mapIndexed { i,text -> MemorySegment("p$i","session",at+i*30000,at+i*30000+500,text) }
+        MemoryStore.saveSegments(context,rows)
+        JournalStore.commit(context,rows.dropLast(1),listOf(EntryDraft("展馆开放",sources=setOf("p0"))),batch=EventBatch())
+        var attempts = 0
+        assertFalse(JournalAgent.organize(context,Long.MAX_VALUE,config,{}) { _,_,body ->
+            val batch = payload(body)
+            val previous = batch.getJSONArray("preceding_context")
+            val history = batch.getJSONArray("existing_blocks").getJSONObject(0)
+            if (attempts++ == 0) {
+                assertEquals(speech.subList(1,6),List(previous.length()) { previous.getJSONObject(it).getString("text") })
+                assertFalse(history.getBoolean("read_only"))
+                throw RequestContextLimitException()
+            }
+            assertEquals(1,previous.length())
+            assertTrue(history.getBoolean("read_only"))
+            val item = topic(segments(body).getJSONObject(0),"展馆入口")
+            response("organize_journal",result(event(item)))
+        })
+        assertEquals(2,attempts)
+        assertEquals(2,JournalStore.blocks(db,rootsOnly=true).size)
+        assertEquals(5L,count("journal_skipped"))
+    }
+
+    @Test fun onlyTheFinalEventAndTopicMayContinueInTheNextFragment() {
+        val row = MemorySegment("s","session",at,at+500,"讨论场地、接驳车和返程")
+        val input = JSONObject().put("id",row.id).put("text",row.text)
+        val prior = listOf(EntryDraft("场地",change=EventChange(group=1)),
+            EntryDraft("接驳车",change=EventChange(group=2)),EntryDraft("返程",change=EventChange(group=2)))
+        fun parse(group: Int, index: Int): List<EntryDraft> {
+            val item = topic(input,"补充安排").put("resume_topic",index)
+            val args = result(event(item).put("resume_event",group).put("overview","接驳车和返程均在讨论中。"))
+            return JournalSubmission.parse(args,listOf(row),emptyList(),earlier=prior)
+        }
+        assertTrue(runCatching { parse(1,1) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching { parse(2,2) }.exceptionOrNull() is IllegalArgumentException)
+        val combined = JournalFragments.combine(prior,parse(2,3))
+        assertEquals(3,combined.size)
+        assertEquals(row.text,combined.last().body)
     }
 
     @Test fun carryCanOnlyBecomeEvidenceWithFreshSpeechAndNeverRunsAlone() = runBlocking {
@@ -1081,12 +1355,16 @@ class JournalProcessingTest {
         assertEquals(listOf("s1"),JournalStore.sourceIds(db,first.id))
         val same = MemorySegment("same","session",at+4000,at+4200,"先开放一成")
         MemoryStore.save(context,same)
-        JournalStore.commit(context,listOf(same),listOf(EntryDraft(first.title,first.body,
-            mergeInto=first,sources=setOf(same.id),categories=setOf("items"))),
-            batch=EventBatch(families=mapOf(parent.id to family)))
+        val interrupted = runCatching {
+            JournalStore.commit(context,listOf(same),listOf(EntryDraft(first.title,first.body,
+                mergeInto=first,sources=setOf(same.id),categories=setOf("items"))),
+                batch=EventBatch(families=mapOf(parent.id to family)))
+        }.exceptionOrNull()
+        assertTrue(interrupted is IllegalStateException)
+        assertEquals(1L,count("journal_pending"))
         assertEquals(listOf("先开放一成"),JournalEvents.history(db,first.id).map { it.second })
         assertEquals("excluded",JournalCategories.links(db,listOf(first.id)).getValue(first.id)["items"])
-        assertEquals(listOf("s1","same"),JournalStore.sourceIds(db,first.id))
+        assertEquals(listOf("s1"),JournalStore.sourceIds(db,first.id))
     }
 
     @Test fun existingLegacyChildrenDontEraseTheOriginalFactOnNextChange() = runBlocking {
@@ -1099,7 +1377,8 @@ class JournalProcessingTest {
         val later = MemorySegment("later","session",at+4000,at+4200,"排队一小时暂停")
         MemoryStore.save(context,later)
         JournalStore.commit(context,listOf(later),listOf(EntryDraft("排队","一小时暂停",
-            existingRoot=parent,sources=setOf(later.id))),batch=EventBatch(families=mapOf(parent.id to family())))
+            existingRoot=parent,sources=setOf(later.id),change=EventChange(overview="仅限内部账号，开放一成，排队一小时暂停。"))),
+            batch=EventBatch(families=mapOf(parent.id to family())))
         val saved = family().drop(1).single { it.body == "仅限内部账号" }
         assertEquals(listOf("s1"),JournalStore.sourceIds(db,saved.id))
         assertEquals(listOf("仅限内部账号"),JournalEvents.history(db,saved.id).map { it.second })
@@ -1107,7 +1386,8 @@ class JournalProcessingTest {
         val update = MemorySegment("next","session",at+5000,at+5200,"还有设备限制")
         MemoryStore.save(context,update)
         JournalStore.commit(context,listOf(update),listOf(EntryDraft("设备","设备限制",
-            existingRoot=family().first(),sources=setOf(update.id))),batch=EventBatch(families=mapOf(parent.id to family())))
+            existingRoot=family().first(),sources=setOf(update.id),change=EventChange(overview="内部账号与设备受限，名额一成，排队一小时暂停。"))),
+            batch=EventBatch(families=mapOf(parent.id to family())))
         assertEquals(4,family().drop(1).size)
         assertEquals(saved.id,family().single { it.body=="仅限内部账号" }.id)
     }
@@ -1122,7 +1402,7 @@ class JournalProcessingTest {
         val newest = MemorySegment("newest","session",at+5000,at+5500,"名额改成两成")
         MemoryStore.save(context,newest)
         JournalStore.commit(context,listOf(newest),listOf(EntryDraft("范围","两成",
-            mergeInto=family().last(),sources=setOf(newest.id),change=EventChange(replace=true))),
+            mergeInto=family().last(),sources=setOf(newest.id),change=EventChange(replace=true,overview="试开放改为两成。"))),
             batch=EventBatch(families=mapOf(rootId to family())))
         assertTrue("两成" in family().first().body && "一成" !in family().first().body)
         val late = MemorySegment("late","session",at+3000,at+3200,"排队不能超过一小时")
@@ -1132,7 +1412,9 @@ class JournalProcessingTest {
             batch=EventBatch(families=mapOf(rootId to family())))
         val parent = family().first()
         assertEquals("试开放",parent.title)
-        assertTrue("两成" in parent.body && "一小时" in parent.body && "一成" !in parent.body)
+        assertTrue(parent.body.isEmpty())
+        assertEquals(setOf("两成","一小时"),family().drop(1).map { it.body }.toSet())
+        assertEquals(listOf("s1","late","newest"), JournalStore.sourceIds(db,rootId))
     }
 
     @Test fun numbersAreStableAcrossTasksButOnlyReturnedIdsAreUsable() = runBlocking {

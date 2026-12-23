@@ -1,6 +1,8 @@
 package com.locusable.admh
 
+import com.locusable.admh.application.memory.JournalSkills
 import com.locusable.admh.application.memory.JournalToolCatalog
+import com.locusable.admh.application.memory.JournalTurn
 import com.locusable.admh.tools.*
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -22,6 +24,29 @@ class JournalToolCatalogTest {
         val tool = tools.getValue(it)
         ToolSpec(it,tool.schema,tool.description).responsesSchema()
     }))
+
+    @Test fun onlyThePlanningSkillCanActivateThePlanner() = runBlocking {
+        val chat = catalog()
+        val call = ToolCall("plan",JournalTurn.PLAN,JSONObject())
+        val initial = chat.step()
+        val loader = chat.tools.getValue("load_tools")
+        assertFalse(loader.description.contains(JournalTurn.PLAN))
+        val denied = runCatching { loader.execute(JSONObject().put("names",JSONArray().put(JournalTurn.PLAN))) }
+        assertTrue(denied.exceptionOrNull()?.message.orEmpty().contains("task_planning"))
+        val skill = chat.tools.getValue("skill")
+        skill.execute(JSONObject().put("name","entity_linking"))
+        val before = chat.available()
+        assertFalse(JournalTurn.PLAN in before)
+        val loaded = skill.execute(JSONObject().put("name","task_planning"))
+        assertEquals(before + JournalTurn.PLAN,chat.available())
+        assertEquals(JournalTurn.PLAN,loaded.getJSONArray("available").getString(0))
+        val instructions = loaded.getString("content")
+        assertTrue(instructions.contains(JournalTurn.PLAN))
+        assertFalse(JournalSkills.instructions("answer_journal").contains(instructions))
+        assertThrows(IllegalArgumentException::class.java) { initial.admit(call) }
+        chat.step().admit(call)
+        assertFalse(JournalTurn.PLAN in catalog().available())
+    }
 
     @Test fun skillAddsOnlyItsToolsForTheNextRequestAndKeepsThePrefixStable() = runBlocking {
         val chat = catalog()

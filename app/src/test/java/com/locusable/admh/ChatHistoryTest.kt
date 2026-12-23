@@ -1,6 +1,8 @@
 package com.locusable.admh
 
+import com.locusable.admh.data.memory.ChatPlan
 import com.locusable.admh.data.memory.JournalMessage
+import com.locusable.admh.ui.memory.chatGroups
 import com.locusable.admh.ui.memory.ChatHistory
 import com.locusable.admh.ui.memory.ChatTimeline
 import com.locusable.admh.ui.memory.LiveReply
@@ -12,6 +14,58 @@ import org.junit.Test
 class ChatHistoryTest {
     private fun message(id: Long, text: String, user: Boolean = false) =
         JournalMessage(id, user, text, emptyList(), emptyList(), id)
+
+    @Test fun oneChecklistReplacesLiveAndCommittedRowsWithoutGroupingIndependentTurns() {
+        val request = message(1, "整理日记", true)
+        val start = ChatPlan(1, listOf("读取日记","按话题分组"), emptyList())
+        val first = start.recorded(ChatPlan.Result.DONE)
+        val last = first.recorded(ChatPlan.Result.DONE).copy(aiSummary = "从三篇日记中整理出了两件事。")
+        val a = message(2, "第一项").copy(plan = first)
+        val b = message(3, "第二项").copy(plan = last)
+        val live = chatGroups(listOf(request), start).first()
+        val mid = chatGroups(listOf(a, request), first).first()
+        val end = chatGroups(listOf(b, a, request), null)
+        assertEquals(live.key, mid.key)
+        assertEquals(live.key, end.first().key)
+        assertEquals(2, end.size)
+        assertEquals(listOf(b,a), end.first().rows)
+        assertNull(mid.plan?.aiSummary)
+        assertEquals("从三篇日记中整理出了两件事。",end.first().plan?.aiSummary)
+        val next = start.copy(questionId = 5)
+        val groups = chatGroups(listOf(message(6, "第二项").copy(plan = next), message(5, "整理日记", true),
+            message(4, "旧回答"), b, a, request), null)
+        assertEquals(listOf(1,1,1,2,1), groups.map { it.rows.size })
+        val clarified = chatGroups(listOf(message(3, "按日期",true), a.copy(plan=first.copy(review=true)), request),first)
+        assertEquals(4,clarified.map { it.key }.distinct().size)
+        assertEquals(1,clarified.count { it.plan != null })
+        assertEquals(listOf(0,1,1,1),clarified.map { it.rows.size })
+        val followUp = message(4,"按会议分组",true)
+        val review = message(3,"按日期还是会议？").copy(plan = first.copy(review=true))
+        val completed = chatGroups(listOf(b.copy(id=5),followUp,review,a,request),null)
+        assertEquals(listOf(5L,2L),completed.first().rows.map { it.id })
+        assertEquals(listOf(followUp,review,request),completed.drop(1).map { it.rows.single() })
+        assertEquals(1, completed.count { it.plan != null })
+    }
+
+    @Test fun activityRoundTripsAndOldPlainTextRemainsReadable() {
+        val plan = ChatPlan(17, listOf("检查原文","更新摘要"),listOf(ChatPlan.Result.DONE))
+        assertFalse(ChatPlan.isSentence("第一步。第二步。"))
+        assertFalse(ChatPlan.isSentence("First step.\nSecond step."))
+        assertTrue(ChatPlan.isSentence("费用为 2.5 元。"))
+        val last = plan.recorded(ChatPlan.Result.DONE).copy(aiSummary = "已核对并更新总费用为 2.5 元。")
+        assertEquals(last,ChatPlan.decode(last.encode(emptyList())).second)
+        val steps = listOf("读取多行\n活动", "写入「试运行」")
+        assertEquals(steps to plan, ChatPlan.decode(plan.encode(steps)))
+        assertEquals(listOf("旧步骤","保留") to null,ChatPlan.decode("旧步骤\n\n保留"))
+        assertNull(ChatPlan.decode("ADMH:chat-plan:1:broken").second)
+        for (result in listOf(ChatPlan.Result.SKIPPED, ChatPlan.Result.FAILED)) {
+            val incomplete = plan.recorded(result)
+            assertFalse(incomplete.successful)
+            assertTrue(incomplete.finished)
+            assertNull(incomplete.aiSummary)
+            assertEquals(1,incomplete.done)
+        }
+    }
 
     @Test fun historyIncludesCompleteMarkdownBeforeFirstLayout() = runBlocking {
         val answer = "## 进展\n\n" + "长段落。".repeat(600) + "\n\n**最新结论**"

@@ -55,7 +55,9 @@ The **Categories** button in **Journal** shows the open task count. **Tasks** st
 
 **Find the latest update.** The built-in **Item locations** category shows the latest location for each item. Tap the box icon beside *Spare HDMI adapter* to see its timeline, newest first. You can open the transcript for a specific move.
 
-**Define your own category.** Describe what qualifies and what belongs in the title and body. For example, “Track loaned books. Use the book title as the heading and include only the borrower and return date in the body.” ADMH uses this description when creating or updating entries and leaves unrelated conversation out. Pick a name and icon, let the assistant suggest them, or create the category in Chat.
+**Define your own category.** Describe what qualifies and what belongs in the title and body. For example, “Track loaned books. Use the book title as the heading and include only the borrower and return date in the body.” ADMH uses this description when creating or updating entries and leaves unrelated conversation out. You can also create a category in Chat.
+
+When you create a category and pause while typing its description, ADMH sends the description to your configured model to suggest a name and icon. It fills in only what you haven’t chosen yourself. You can enter your own values and save without waiting. Editing an existing category doesn’t request suggestions.
 
 ## Ask about your journal
 
@@ -71,7 +73,7 @@ Use **Search** from any tab to find a keyword across entities, entries, transcri
 | “Which people first came up in the journal this week?” | Check the earliest linked entry for each person, even if the entity was created later. |
 | “What did I ask you about the projector last week?” | Look up earlier chat messages and continue the discussion. |
 
-You can combine questions and edits in one message. Chat works through them in order. With [auto-apply](#changes-made-through-chat) off, you can review a proposed change, skip it or cancel the remaining tasks.
+You can combine questions and edits in one message. Chat loads the task planning skill when it identifies multiple goals or finds several records that need separate edits. It then works through the list in order. With [auto-apply](#changes-made-through-chat) off, you can review a proposed change, skip it or cancel the remaining tasks. When the list finishes, the model automatically reads your original request and all the results to give one overall answer. Individual results remain available under **Activity** even if the summary fails.
 
 <details>
 <summary><strong>Correct an entry, organize entities, or undo a change</strong></summary>
@@ -198,7 +200,7 @@ flowchart TD
 
 **Names in transcripts.** After offline recognition, ADMH checks new transcripts against the primary names of all entities on the device. It can correct Chinese names that sound the same, including tones, and restore capitalization in names like ADMH. It leaves single characters and ambiguous matches unchanged. Renaming or deleting an entity leaves past transcripts intact.
 
-**Continuity across batches.** ADMH selects recent events with their topics, nearby speech and any unfinished passages carried forward. With semantic search enabled, it also uses local embeddings to find relevant entries and entities. The model can continue a meeting, update a topic, add a new one or link a separate event. A pause, a recording restart or a batch boundary alone does not end a meeting.
+**Continuity across batches.** ADMH considers recent events, the intervening conversation and unfinished passages. With semantic search enabled, it also uses local embeddings to find relevant entries and entities. A continuous meeting can span batches and recording restarts. After a switch to a separate discussion or 10 minutes without speech about the event, ADMH records a return to it separately and can link it to the earlier event. Returning to a previous agenda item within the same meeting starts a new topic.
 
 **Saving a batch.** The model returns topics, references to supporting passages, entity matches, category assignments and direct links together. ADMH checks the references and verifies that the input records have not changed. It saves the results and advances the queue in one SQLite transaction. A separate worker handles links queued by manual edits or older versions. Facts keep the time of the original speech, so a late correction from an earlier conversation can remain searchable without replacing a newer decision.
 

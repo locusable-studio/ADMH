@@ -153,10 +153,11 @@ class CategoryStoreTest {
     @Test fun chatUsesReadThenPlanAndCanEditReorderAssignAndRemove() = runBlocking {
         val id=JournalStore.saveBlock(context,null,100,EntryDraft("新项目","下周讨论"),null)
         val read=mutableMapOf<String,JournalBlock>()
-        val actions=JournalChangeTools(context,"创建并整理工作分类",read,emptyMap()) {}
+        val turn=JournalTurn("创建并整理工作分类", true)
+        val actions=JournalChangeTools(context,turn.question,read,emptyMap()) {}
         val handlers = journalTools(context,ConversationTime(ZonedDateTime.now()),read,
-            mutableMapOf(),mutableMapOf(),actions,{ "创建并整理工作分类" }) {}
-        val policy = JournalWritePolicy(JournalTurn("创建并整理工作分类", true), read, emptyMap()) { true }
+            mutableMapOf(),mutableMapOf(),actions,turn) {}
+        val policy = JournalWritePolicy(turn, read, emptyMap()) { true }
         val catalog = JournalToolCatalog(policy.guard(handlers)) {}
         suspend fun call(name: String, args: JSONObject=JSONObject()): JSONObject {
             val tool=catalog.tools.getValue(name)

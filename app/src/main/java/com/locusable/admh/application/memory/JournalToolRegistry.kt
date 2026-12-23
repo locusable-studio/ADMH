@@ -6,7 +6,7 @@ import org.json.JSONObject
 /** Only the two discovery tools are synthetic. Every handler has one explicit access policy. */
 internal object JournalToolRegistry {
     private data class Entry(val name: String, val summary: String, val skills: List<String>,
-        val proposal: Boolean = false, val gatedRead: Boolean = false)
+        val proposal: Boolean = false, val skillOnly: Boolean = false)
 
     private fun read(name: String, summary: String, vararg skills: String) =
         Entry(name,summary,skills.toList())
@@ -36,8 +36,8 @@ internal object JournalToolRegistry {
         read("memory_overview", "统计日记、原文和最近转写时间", "review"),
         read("read_daily_summaries", "读取全天总结", "review"),
         read("read_source_context", "读取原文前后文", "timeline", "evidence"),
-        Entry("search_recording_places", "按录音附近的城市、区县、街道或场所查日记", listOf("recording_place"), gatedRead=true),
-        Entry("search_conversation", "仅查与助手的历史消息或还原追问指代", listOf("chat_history"), gatedRead=true),
+        Entry("search_recording_places", "按录音附近的城市、区县、街道或场所查日记", listOf("recording_place"), skillOnly=true),
+        Entry("search_conversation", "仅查与助手的历史消息或还原追问指代", listOf("chat_history"), skillOnly=true),
         read("semantic_journal", "语义检索日记", "semantic_search"),
         read("semantic_entities", "按相近含义找实体候选，不用于统计或创建日期", "semantic_search"),
         read("semantic_sources", "语义检索原文", "semantic_search"),
@@ -76,6 +76,7 @@ internal object JournalToolRegistry {
         read("search_category_entries", "按分类描述查询主体、最新记录或历史", "categories"),
         read("read_entry_categories", "查看一条日记的分类", "categories"),
         proposal("set_entry_category", "为一条日记添加或移除一个分类", "categories"),
+        Entry(JournalTurn.PLAN, "拆解多任务或细分当前项", listOf("task_planning"), skillOnly=true),
     )
     private val entries = core + deferred
     private val registered = entries.associateBy { it.name }
@@ -90,7 +91,7 @@ internal object JournalToolRegistry {
     }
 
     fun isProposal(name: String) = registered[name]?.proposal == true
-    fun requiredSkill(name: String) = registered[name]?.takeIf { it.proposal || it.gatedRead }?.skills?.single()
+    fun requiredSkill(name: String) = registered[name]?.takeIf { it.proposal || it.skillOnly }?.skills?.single()
 
     fun validate(names: Set<String>) {
         check(registered.keys == names) {

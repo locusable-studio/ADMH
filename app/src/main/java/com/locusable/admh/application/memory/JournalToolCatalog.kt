@@ -11,13 +11,17 @@ import org.json.JSONObject
 
 internal fun journalTools(context: Context, time: ConversationTime,
     read: MutableMap<String,JournalBlock>, details: MutableMap<String,JournalBlock>,
-    pages: MutableMap<String,JournalPage>, changes: JournalChangeTools, current: () -> String,
-    clarification: () -> String? = { null }, authorizePlace: suspend (JSONObject) -> Boolean = { false },
+    pages: MutableMap<String,JournalPage>, changes: JournalChangeTools, turn: JournalTurn,
+    onPlan: () -> Unit = {}, authorizePlace: suspend (JSONObject) -> Boolean = { false },
     progress: (String) -> Unit) = JournalToolRegistry.assemble(
         processingTools(context,time,progress),
         conversationTools(context,time,read,details,progress),
-        journalSearchTools(context,time,read,pages,current,clarification,authorizePlace,progress),
+        journalSearchTools(context,time,read,pages,{ turn.question },{ turn.clarification },authorizePlace,progress),
         changes.tools(time,read,details),
+        mapOf(JournalTurn.PLAN to turn.planner {
+            changes.discardPlans()
+            onPlan()
+        }),
     )
 
 internal class JournalToolCatalog(

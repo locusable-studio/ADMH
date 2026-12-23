@@ -6,6 +6,7 @@ import com.locusable.admh.appText
 import com.locusable.admh.data.memory.JournalBlock
 import com.locusable.admh.data.memory.JournalFacts
 import com.locusable.admh.data.memory.JournalCategories
+import com.locusable.admh.data.memory.JournalMessage
 import com.locusable.admh.data.memory.JournalStore
 import com.locusable.admh.data.memory.MemoryStore
 import com.locusable.admh.data.session.SessionStore
@@ -38,6 +39,20 @@ internal class ConversationTime(val now: ZonedDateTime) {
 
     fun describe(bounds: Pair<Long, Long>) = JSONObject().put("from",local(bounds.first))
         .put("until_exclusive",local(bounds.second)).put("zone",now.zone.id)
+}
+
+internal fun JournalMessage.historyItem(time: ConversationTime, limit: Int): JSONObject {
+    val summary = plan?.aiSummary
+    val reply = summary ?: text
+    return JSONObject().put("message_id",id).put("time",time.local(at))
+        .put("role",if (user) "user" else "assistant").put("text",reply.take(limit))
+        .put("truncated",reply.length > limit || text.length > limit).apply {
+            if (plan != null && !plan.review && plan.results.isNotEmpty()) {
+                put("task",plan.tasks[plan.results.lastIndex])
+                put("task_status",plan.results.last().name)
+                if (summary != null) put("task_result",text.take(limit))
+            }
+        }
 }
 
 internal fun conversationTools(context: Context, time: ConversationTime, read: MutableMap<String,JournalBlock>,
@@ -170,9 +185,7 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
                     end=minOf(range.second,time.now.toInstant().toEpochMilli()),offset=start)
             }
             JSONObject().put("query_range",time.describe(range)).put("messages",JSONArray(rows.take(10).map {
-                JSONObject().put("message_id",it.id).put("time",time.local(it.at))
-                    .put("role",if (it.user) "user" else "assistant").put("text",if (args.has("message_id")) it.text else it.text.take(1500))
-                    .put("truncated",!args.has("message_id") && it.text.length > 1500)
+                it.historyItem(time,if (args.has("message_id")) Int.MAX_VALUE else 1500)
             })).put("has_more",rows.size>10).put("next_offset",start+minOf(10,rows.size))
         },
         "search_highlight_words" to ToolDefinition(JsonSchema.obj("query" to query(),"offset" to offset(),required=emptyList()),

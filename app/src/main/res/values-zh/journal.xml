@@ -158,6 +158,18 @@
     <string name="j_history">查看修改历史</string>
     <string name="j_undo">撤销这次修改</string>
     <string name="j_task_progress">处理第 %1$d 项，共 %2$d 项</string>
+    <string name="j_plan_progress">任务进度</string>
+    <string name="j_plan_complete">已完成 %1$d 项任务</string>
+    <string name="j_plan_done">已完成 %1$d 项</string>
+    <string name="j_plan_failed">%1$d 项失败</string>
+    <string name="j_plan_skipped">%1$d 项跳过</string>
+    <string name="j_plan_summarizing">正在总结…</string>
+    <string name="j_plan_summary_failed">总结生成失败，执行结果已保留。</string>
+    <string name="j_step_pending">待处理</string>
+    <string name="j_step_running">进行中</string>
+    <string name="j_step_done">已完成</string>
+    <string name="j_step_failed">失败</string>
+    <string name="j_step_skipped">已跳过</string>
 
     <string name="j_skip_task">跳过此项</string>
 
@@ -191,9 +203,7 @@
     <string name="j_raw_short">原文</string>
     <string name="j_summary_until">截至 %1$s</string>
     <string name="j_snapshot">历史每日总结</string>
-    <string name="j_snapshot_info">此总结可能包含先前升级时移除的记录。聊天会查阅当前日记。重新生成会将当天的日记条目发送给已配置的模型。</string>
-    <string name="j_snapshot_refresh">根据当前日记重新生成</string>
-    <string name="j_snapshot_queued">已加入队列，模型可用时会重新生成。</string>
+    <string name="j_snapshot_info">此总结可能包含先前升级时移除的记录。聊天会查阅当前日记。</string>
     <string name="j_local_read_failed">无法读取本地记录，请重试。</string>
     <string name="j_fact_match">历史内容 · %1$s</string>
     <string name="j_page_match">关联实体 · %1$s</string>

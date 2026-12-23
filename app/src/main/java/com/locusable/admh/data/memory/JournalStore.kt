@@ -67,7 +67,7 @@ internal data class EntryDraft(
 }
 
 internal data class JournalMessage(val id: Long, val user: Boolean, val text: String, val links: List<String>,
-    val steps: List<String>, val at: Long)
+    val steps: List<String>, val at: Long, val plan: ChatPlan? = null)
 internal val journalKinds = listOf("note","todo")
 
 internal const val blockColumns = "record_key,occurred_at,kind,title,body,parent_id,done,revision"
@@ -448,12 +448,15 @@ internal object JournalStore {
         buildList { while (it.moveToNext()) add(it.getString(0)) }
     }
 
-    fun aiSourceIds(db: SQLiteDatabase, block: String): List<String> = db.rawQuery("""
-        SELECT m.record_key,m.text FROM block_source s JOIN ambient_memory m ON s.memory_id=m.record_key
+    fun aiSourceIds(db: SQLiteDatabase, block: String) = aiSourceEnds(db,block).keys.toList()
+
+    fun aiSourceEnds(db: SQLiteDatabase, block: String): Map<String,Long> = db.rawQuery("""
+        SELECT m.record_key,m.text,m.ended_at FROM block_source s JOIN ambient_memory m ON s.memory_id=m.record_key
         WHERE s.block_id=? AND m.low_info=0 ORDER BY m.started_at,m.record_key""",arrayOf(block)).use { cursor ->
-        buildList {
+        buildMap {
             while (cursor.moveToNext()) {
-                if (!com.locusable.admh.domain.text.isLowInformationTranscript(cursor.getString(1))) add(cursor.getString(0))
+                if (!com.locusable.admh.domain.text.isLowInformationTranscript(cursor.getString(1)))
+                    put(cursor.getString(0),cursor.getLong(2))
             }
         }
     }
@@ -713,24 +716,41 @@ internal object JournalStore {
         start: Long = 0, end: Long = Long.MAX_VALUE, offset: Int = 0): List<JournalMessage> =
         db.rawQuery("""SELECT id,user,content,links,steps,created_at FROM journal_chat
             WHERE ${if(id==null) "instr(lower(content),lower(?))>0" else "id=?"} AND created_at>=? AND created_at<? ORDER BY id DESC LIMIT ? OFFSET ?""",
-            arrayOf(id?.toString() ?: query,start.toString(),end.toString(),limit.toString(),offset.toString())).use {
-            buildList { while (it.moveToNext()) add(JournalMessage(it.getLong(0),it.getInt(1)!=0,it.getString(2),
-                it.getString(3).split(',').filter(String::isNotEmpty),it.getString(4).lines().filter(String::isNotBlank),it.getLong(5))) }
+            arrayOf(id?.toString() ?: query,start.toString(),end.toString(),limit.toString(),offset.toString())).readMessages()
+
+    internal fun taskMessages(db: SQLiteDatabase, last: JournalMessage): List<JournalMessage> {
+        val plan = requireNotNull(last.plan)
+        require(plan.finished && !plan.review && plan.aiSummary == null)
+        val rows = db.rawQuery("""SELECT id,user,content,links,steps,created_at FROM journal_chat
+            WHERE id BETWEEN ? AND ? ORDER BY id DESC""",arrayOf(plan.questionId.toString(),last.id.toString())).readMessages()
+        check(rows.firstOrNull() == last && rows.last().id == plan.questionId && rows.last().user)
+        return rows
+    }
+
+    private fun android.database.Cursor.readMessages() = use {
+        buildList {
+            while (it.moveToNext()) {
+                val (steps, plan) = ChatPlan.decode(it.getString(4))
+                add(JournalMessage(it.getLong(0),it.getInt(1)!=0,it.getString(2),
+                    it.getString(3).split(',').filter(String::isNotEmpty),steps,it.getLong(5),plan))
+            }
         }
+    }
 
     suspend fun message(context: Context, user: Boolean, text: String, links: List<String> = emptyList(),
-        steps: List<String> = emptyList()) = write(context, index = false) {
-        saveMessage(this,user,text,links,steps)
+        steps: List<String> = emptyList(), plan: ChatPlan? = null) = write(context, index = false) {
+        saveMessage(this,user,text,links,steps,plan = plan)
     }
 
     // A committed chat action and its local receipt must survive process death together.
     internal fun saveMessage(db: SQLiteDatabase, user: Boolean, text: String, links: List<String>,
-        steps: List<String>, replyId: Long? = null): JournalMessage {
+        steps: List<String>, replyId: Long? = null, plan: ChatPlan? = null): JournalMessage {
         check(db.inTransaction())
+        val activity = plan?.encode(steps) ?: steps.joinToString("\n") { it.replace('\n',' ') }
         val values = android.content.ContentValues().apply {
             put("content",text)
             put("links",links.joinToString(","))
-            put("steps",steps.joinToString("\n") { it.replace('\n',' ') })
+            put("steps",activity)
         }
         if (replyId != null) {
             check(!user && db.update("journal_chat",values,"id=? AND user=0",arrayOf(replyId.toString())) == 1)
@@ -740,17 +760,17 @@ internal object JournalStore {
         val at = System.currentTimeMillis()
         values.put("created_at",at)
         val id = db.insertOrThrow("journal_chat",null,values)
-        return JournalMessage(id,user,text,links,values.getAsString("steps").lines().filter(String::isNotBlank),at)
+        return JournalMessage(id,user,text,links,if (plan == null) activity.lines().filter(String::isNotBlank) else steps,at,plan)
     }
 
-    data class SavedSummary(val start: Long, val cutoff: Long, val content: String, val archived: Boolean, val pending: Boolean)
+    data class SavedSummary(val start: Long, val cutoff: Long, val content: String, val archived: Boolean)
 
     fun summaryCutoff(day: MemoryDay, start: Long, end: Long): Long =
         if (end <= start || start == day.start && end == day.end) day.summaryTime.toInstant().toEpochMilli()
         else end - 30 * 60_000L
 
     fun visibleSummary(db: SQLiteDatabase, day: MemoryDay): SavedSummary? =
-        db.rawQuery("""SELECT s.day_start, s.day_end, s.content, a.day_start, d.occurred_at FROM journal_summary s
+        db.rawQuery("""SELECT s.day_start, s.day_end, s.content, a.day_start FROM journal_summary s
             LEFT JOIN journal_snapshot a ON a.day_start=s.day_start
             LEFT JOIN journal_dirty d ON d.occurred_at=s.day_start
             WHERE s.day_start>=? AND s.day_start<? AND (a.day_start IS NOT NULL OR d.occurred_at IS NULL)
@@ -758,13 +778,8 @@ internal object JournalStore {
             if (!it.moveToFirst()) return@use null
             val start = it.getLong(0)
             val cutoff = summaryCutoff(day,start,it.getLong(1))
-            SavedSummary(start, cutoff, it.getString(2), !it.isNull(3), !it.isNull(4))
+            SavedSummary(start, cutoff, it.getString(2), !it.isNull(3))
         }
-
-    suspend fun requestSummaryRefresh(context: Context, day: MemoryDay, start: Long = day.start) = write(context, index = false) {
-        execSQL("""INSERT OR IGNORE INTO journal_dirty(occurred_at)
-            SELECT day_start FROM journal_snapshot WHERE day_start=?""", arrayOf(start))
-    }
 
     suspend fun summary(context: Context, day: MemoryDay, snapshot: List<JournalBlock>, text: String) = write(context) {
         val boundary = day.summaryTime.toInstant().toEpochMilli()

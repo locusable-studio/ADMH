@@ -1,5 +1,6 @@
 package com.locusable.admh.application.memory
 
+import com.locusable.admh.data.memory.ChatPlan
 import com.locusable.admh.data.memory.JournalMessage
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.tools.ToolDefinition
@@ -22,6 +23,17 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
     val current get() = tasks[index]
     val finished get() = index == size
     val hasNext get() = index + 1 < size
+
+    fun checklist(questionId: Long): ChatPlan? {
+        if (!planned) return null
+        return ChatPlan(questionId, tasks, outcomes.map {
+            when (it.status) {
+                "applied", "answered" -> ChatPlan.Result.DONE
+                "cancelled" -> ChatPlan.Result.SKIPPED
+                else -> ChatPlan.Result.FAILED
+            }
+        })
+    }
 
     fun validateAnswer(args: JSONObject) {
         if (size > 1 || args.has("task_number")) {
@@ -56,7 +68,7 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
     fun planner(started: (Int) -> Unit) = ToolDefinition(
         JsonSchema.obj("tasks" to JsonSchema.array(JsonSchema.string().put("minLength", 1).put("maxLength", MAX_TASK_LENGTH))
             .put("minItems", 2).put("maxItems", MAX_TASKS)),
-        "根据用户目标、上下文和已查证的对象规划可独立执行的步骤。每项简述动作、对象和限制。已有计划时只细分当前项，保留原有顺序和其他任务。"
+        "先加载 task_planning 技能。提交任务清单，已有清单时只提交当前项细分出的任务。"
     ) { args ->
         val parts = args.getJSONArray("tasks")
         val entries = List(parts.length()) { parts.getString(it).trim() }
