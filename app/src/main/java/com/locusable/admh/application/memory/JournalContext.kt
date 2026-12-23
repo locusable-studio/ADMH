@@ -30,12 +30,17 @@ internal class JournalContext private constructor(
     val lastSources: Map<String,MemorySegment?>,
     val recalledPages: List<String>,
     private val start: Long,
+    private val firstAt: Long,
+    private val resumable: Set<String>,
     private val budget: HistoryBudget,
 ) {
     fun truncated(block: JournalBlock) = block.body.length > budget.bodyChars
 
-    fun editable(block: JournalBlock) = block.at >= start && !evidence[block.id].isNullOrEmpty() &&
-        block.allowsExtraction(states[block.id])
+    fun editable(block: JournalBlock): Boolean {
+        val last = lastSources[block.parent ?: block.id] ?: return false
+        return block.id in resumable && block.at >= start && firstAt - last.endedAt < JournalEvents.GAP_MILLIS &&
+            !evidence[block.id].isNullOrEmpty() && block.allowsExtraction(states[block.id])
+    }
 
     fun prior(refs: JournalInput): List<JSONObject> = existing.values.map { block ->
         val body = budget.excerpt(block.body)
@@ -47,7 +52,7 @@ internal class JournalContext private constructor(
 
     companion object {
         fun select(db: SQLiteDatabase, start: Long, firstAt: Long, queries: List<FloatArray>,
-            budget: HistoryBudget): JournalContext {
+            budget: HistoryBudget, resumable: Set<String>): JournalContext {
             val candidates = JournalRecall.candidates(db,start,firstAt,queries)
             val families = linkedMapOf<String,List<JournalBlock>>()
             val selected = linkedMapOf<String,JournalBlock>()
@@ -72,10 +77,12 @@ internal class JournalContext private constructor(
             val states = selected.values.mapNotNull { block ->
                 JournalEvents.state(db,block)?.let { block.id to it }
             }.toMap()
-            val evidence = selected.mapValues { JournalStore.aiSourceIds(db,it.key) }
-            val last = evidence.mapValues { (_,ids) -> ids.lastOrNull()?.let { MemoryStore.readForAi(db,it) } }
-            return JournalContext(families,selected,states,evidence,JournalCategories.links(db,selected.keys),
-                last,JournalRecall.pages(db,queries),start,budget)
+            val evidence = selected.mapValues { JournalStore.aiSourceEnds(db,it.key) }
+            val last = evidence.mapValues { (_,ends) ->
+                ends.maxByOrNull { it.value }?.let { MemoryStore.readForAi(db,it.key) }
+            }
+            return JournalContext(families,selected,states,evidence.mapValues { it.value.keys.toList() },
+                JournalCategories.links(db,selected.keys),last,JournalRecall.pages(db,queries),start,firstAt,resumable,budget)
         }
     }
 }

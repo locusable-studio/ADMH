@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.locusable.admh.data.memory.ChatPlan
 import com.locusable.admh.data.memory.JournalMessage
 import com.locusable.admh.data.memory.JournalStore
 import com.locusable.admh.data.session.SessionStore
@@ -41,7 +42,32 @@ internal data class ChatHistory(
     }
 }
 
-internal data class LiveReply(val request: Long = 0, val text: String = "", val steps: List<String> = emptyList(), val expanded: Boolean = false)
+internal data class LiveReply(val request: Long = 0, val text: String = "", val steps: List<String> = emptyList(),
+    val expanded: Boolean = false, val plan: ChatPlan? = null)
+
+internal data class ChatGroup(val key: Any, val rows: List<JournalMessage>, val plan: ChatPlan?)
+
+/** Newest first. Only receipts with the same original question belong to one checklist. */
+internal fun chatGroups(messages: List<JournalMessage>, live: ChatPlan?): List<ChatGroup> = buildList {
+    val receipts = messages.filter { it.plan != null }.groupBy { requireNotNull(it.plan).questionId }
+    val displayed = mutableSetOf<Long>()
+    fun checklist(plan: ChatPlan, head: JournalMessage? = null) {
+        displayed.add(plan.questionId)
+        val rows = receipts[plan.questionId].orEmpty().filter { it === head || it.plan?.review != true }
+        add(ChatGroup("plan-${plan.questionId}", rows, plan))
+    }
+    if (live != null) checklist(live)
+    messages.forEachIndexed { index, row ->
+        val plan = row.plan
+        when {
+            plan == null -> add(ChatGroup(row.id, listOf(row), null))
+            plan.questionId !in displayed -> checklist(plan, row)
+            // Keep the clarification next to the user's answer, without repeating the old plan.
+            plan.review && messages.getOrNull(index - 1)?.user == true ->
+                add(ChatGroup(row.id, listOf(row), null))
+        }
+    }
+}
 
 /** Chat writes and reads share one presentation order. Markdown can finish out of order. */
 internal class ChatTimeline {
@@ -91,6 +117,18 @@ internal class ChatTimeline {
                 }
                 row
             }
+        }
+    }
+
+    suspend fun saveSummary(context: Context, rows: List<JournalMessage>, summary: String) = lock.withLock {
+        val last = rows.first()
+        val plan = requireNotNull(last.plan).copy(aiSummary = summary)
+        val saved = JournalStore.write(context,index = false) {
+            check(JournalStore.taskMessages(this,last) == rows)
+            JournalStore.saveMessage(this,false,last.text,last.links,last.steps,last.id,plan)
+        }
+        history = history?.let { page ->
+            page.copy(messages = page.messages.map { if (it.id == saved.id) saved else it })
         }
     }
 

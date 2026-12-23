@@ -30,7 +30,7 @@ internal object JournalExtraction {
         val firstAt = queued.first().startedAt
         val zone = java.time.ZoneId.systemDefault()
         val (start,end) = journalInterval(firstAt,zone)
-        val available = queued.takeWhile { it.startedAt < end }
+        val available = queued.take(JournalEvents.continuousPrefix(queued)).takeWhile { it.startedAt < end }
         val windowEnd = available.last().startedAt
         // During replay start a new batch at an existing event, so its sources can be matched
         // without showing later events to earlier batches.
@@ -51,16 +51,21 @@ internal object JournalExtraction {
         val eligible = pending.take(count).filter { it.eligibleForAi }
         if (selectedAt - eligible.first().endedAt < JournalWork.RETRY_MILLIS &&
             com.locusable.admh.speaker.MemorySpeakerJobs.awaitingMatches(context,eligible)) throw SpeakerBatchPending()
-        val (preceding,carried) = SessionStore.readSnapshot(context) { db ->
+        val (preceding,carried,boundary) = SessionStore.readSnapshot(context) { db ->
             val first = pending.first()
-            val previous = MemoryStore.neighbors(db,first,cutoff).takeWhile { it.id != first.id }
+            val boundary = JournalEvents.boundary(db,first)
+            val nearby = MemoryStore.neighbors(db,first,cutoff).takeWhile { it.id != first.id }
                 .filter { it.text.length <= 500 }
-            previous to JournalEvents.carried(db,start,first)
+            val held = JournalEvents.carried(db,start,first).filter { it.id in boundary.intervening }
+            val between = if (boundary.resumable.isEmpty() && held.isEmpty()) null
+                else MemoryStore.intervening(db,boundary.intervening,cutoff)
+            if (between == null) Triple(nearby,emptyList(),JournalBoundary(emptySet(),emptyList()))
+            else Triple((nearby + between).distinctBy { it.id }.sortedWith(compareBy({ it.startedAt },{ it.id })),held,boundary)
         }
         val window = pending.map { it.id }
         var budget = HistoryBudget.entries[level.coerceIn(0, HistoryBudget.MINIMAL.level)]
         var selectedHistory = false
-        var querySize = 0
+        var queryRows = emptyList<MemorySegment>()
         var queries = emptyList<FloatArray>()
         val candidates = mutableSetOf<String>()
         processSummaryPrefix(count, reduceContext = {
@@ -84,16 +89,19 @@ internal object JournalExtraction {
         }) { size ->
             val prefix = pending.take(size)
             val rows = if (size == count) eligible else prefix.filter { it.eligibleForAi }
-            val carriedRows = carried
-            val previous = if (budget == HistoryBudget.FULL) preceding else preceding.takeLast(1)
+            val previous = if (budget == HistoryBudget.FULL) preceding else preceding.takeLast(1).filter { it.text.length <= 500 }
+            val continuous = previous.size == preceding.size || boundary.intervening.all { id -> previous.any { it.id == id } }
+            val carriedRows = if (continuous) carried else emptyList()
+            val resumable = if (continuous) boundary.resumable else emptySet()
             val material = rows + carriedRows
             val transcript = material.joinToString("\n") { entityText(it.text) }
-            if (querySize != size) {
-                queries = JournalRecall.queries(context,carriedRows + rows)
-                querySize = size
+            val ordered = carriedRows + rows
+            if (queryRows != ordered) {
+                queries = JournalRecall.queries(context,ordered)
+                queryRows = ordered
             }
             val (catalog,categories,history) = SessionStore.readSnapshot(context) { db ->
-                Triple(JournalStore.entityCatalog(db),JournalCategories.list(db),JournalContext.select(db,start,firstAt,queries,budget))
+                Triple(JournalStore.entityCatalog(db),JournalCategories.list(db),JournalContext.select(db,start,firstAt,queries,budget,resumable))
             }
             val precedingIds = previous.mapTo(hashSetOf()) { it.id }
             val adjacent = history.existing.values.filter { history.lastSources[it.id]?.id in precedingIds }
@@ -139,7 +147,7 @@ internal object JournalExtraction {
                 }
             } while (fragments != null && !fragments.finished)
             checkConfig()
-            val complete = result ?: Submission(emptyList(),emptyList(),emptyMap(),EventBatch(carried))
+            val complete = result ?: Submission(emptyList(),emptyList(),emptyMap(),EventBatch(carriedRows))
             JournalStore.commit(context,prefix,complete.drafts,complete.descriptions,catalog,categories,complete.batch)
             checkpoint.clear()
         }
@@ -178,16 +186,16 @@ internal object JournalExtraction {
             require(held.all { id -> rows.any { it.id == id } && drafts.none { id in it.sources } })
             require(drafts.all { draft ->
                 listOfNotNull(draft.mergeInto,draft.existingRoot).all(history::editable)
-            }) { "只读和跨日记录只能用 related 关联" }
+            }) { "只有紧接上一段讨论才能续接。已切换议题、间隔满 10 分钟或只读的记录请另列，有直接前文用 related 关联" }
             require(next.none { it.change.replace && (divided || it.mergeInto?.let(history::truncated) == true) }) {
                 "节选不能覆盖全文，改为补充具体变化"
             }
             if (next.isEmpty()) require(restored.getJSONArray("page_descriptions").length()==0)
             val descriptions = earlier?.descriptions.orEmpty() + JournalSubmission.parsePageDescriptions(restored,material,next,pages)
+            val planned = EventPlanner.plan(drafts,rows,history.states)
+            JournalEvents.validateContinuity(planned,material.associateBy { it.id }) { history.lastSources[it]?.endedAt }
             if (missing.isNotEmpty()) refs.saveCarry(it,held)
-            Submission(drafts,
-                EventPlanner.plan(drafts,rows,history.states),
-                descriptions,EventBatch(carried,held,history.families,history.memberships))
+            Submission(drafts,planned,descriptions,EventBatch(carried,held,history.families,history.memberships))
         }
     }
 }

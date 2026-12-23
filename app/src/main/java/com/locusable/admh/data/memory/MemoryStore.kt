@@ -73,10 +73,36 @@ internal object MemoryStore {
         )
     }
 
+    private const val speakerFields = "m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self,m.audio_tags,m.speaker_self_coverage,m.low_info"
+    private val speakerJoin = """FROM ambient_memory m LEFT JOIN speaker_profile p ON p.record_key=m.speaker_id
+        AND p.record_key='${SpeakerStore.SELF_ID}' AND p.model_version='${SpeakerModelStore.VERSION}'"""
+
     private fun withSpeaker(db: SQLiteDatabase, row: MemorySegment): MemorySegment = db.rawQuery(
-        "SELECT m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self,m.audio_tags,m.speaker_self_coverage,m.low_info FROM ambient_memory m LEFT JOIN speaker_profile p ON p.record_key=m.speaker_id AND p.record_key='${SpeakerStore.SELF_ID}' AND p.model_version='${SpeakerModelStore.VERSION}' WHERE m.record_key=?", arrayOf(row.id)).use { c ->
+        "SELECT $speakerFields $speakerJoin WHERE m.record_key=?", arrayOf(row.id)).use { c ->
         if (c.moveToFirst()) row.withSpeakerColumns(c, 0) else row
     }
+
+    // Never decide continuity from a truncated middle of the conversation.
+    fun intervening(db: SQLiteDatabase, ids: List<String>, cutoff: Long): List<MemorySegment>? {
+        if (ids.isEmpty()) return emptyList()
+        if (ids.size > JournalWork.BATCH_LIMIT) return null
+        val marks = ids.joinToString(",") { "?" }
+        return db.rawQuery("""SELECT m.record_key,m.session_id,m.started_at,m.ended_at,m.text,$speakerFields
+            $speakerJoin WHERE m.record_key IN ($marks) ORDER BY m.started_at,m.record_key""",ids.toTypedArray()).use { c ->
+            val rows = mutableListOf<MemorySegment>()
+            var remaining = JournalWork.TEXT_LIMIT
+            while (c.moveToNext()) {
+                val row = MemorySegment(c.getString(0),c.getString(1),c.getLong(2),c.getLong(3),c.getString(4))
+                    .withSpeakerColumns(c,5)
+                if (!row.eligibleForAi) continue
+                remaining -= row.text.length
+                if (remaining < 0 || row.endedAt > cutoff) return null
+                rows.add(row)
+            }
+            rows
+        }
+    }
+
     fun read(db: SQLiteDatabase, id: String): MemorySegment? = db.rawQuery(
         "SELECT record_key, session_id, started_at, ended_at, text FROM ambient_memory WHERE record_key = ?", arrayOf(id)
     ).use { if (it.moveToFirst()) withSpeaker(db, MemorySegment(it.getString(0), it.getString(1), it.getLong(2), it.getLong(3), it.getString(4))) else null }

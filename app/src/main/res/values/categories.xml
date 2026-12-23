@@ -30,12 +30,10 @@
     <string name="cat_name">Name</string>
     <string name="cat_description">Description</string>
     <string name="cat_hint">What should go in this category?</string>
-    <string name="cat_auto">Suggest a name and icon</string>
     <string name="cat_required">Enter a name and description. Use a unique name other than Tasks.</string>
     <string name="cat_save">Save</string>
     <string name="cat_cancel">Cancel</string>
     <string name="cat_none_yet">No entries yet</string>
-    <string name="cat_ai_unavailable">Set up your AI provider first</string>
     <string name="cat_search">Search category entries</string>
     <string name="cat_timeline">Timeline</string>
     <string name="cat_current">Current entry</string>

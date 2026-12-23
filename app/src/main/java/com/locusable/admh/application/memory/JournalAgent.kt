@@ -50,7 +50,43 @@ internal object JournalAgent {
 
     data class Answer(val text: String, val links: List<String>, val choices: List<String> = emptyList(),
         val confirmation: JournalProposal? = null, val autoApplyAllowed: Boolean = false, val deletion: Boolean = false,
-        val appliedText: String? = null)
+        val appliedText: String? = null, val taskFailed: Boolean = false)
+
+    // The last task has already committed. This request has no action or lookup tools.
+    suspend fun summarizeTasks(config: AiConfig, rows: List<JournalMessage>,
+        request: suspend (AiConfig,AiProfile,JSONObject) -> String = ResponsesClient::request): String {
+        val plan = requireNotNull(rows.first().plan)
+        val question = rows.last()
+        require(plan.finished && !plan.review && question.user && question.id == plan.questionId)
+        val receipts = rows.filter { !it.user && it.plan?.questionId == plan.questionId && !it.plan.review }
+        val results = plan.tasks.mapIndexed { index, task ->
+            val status = plan.results[index]
+            val receipt = if (status == ChatPlan.Result.SKIPPED) null else receipts.first {
+                val step = requireNotNull(it.plan)
+                step.results.lastIndex == index && step.results.last() == status && step.tasks[index] == task
+            }
+            JSONObject().put("number",index + 1).put("task",task)
+                .put("status",status.name).put("result",receipt?.text)
+        }
+        val data = JSONObject().put("question",question.text).put("tasks",JSONArray(results))
+        val tool = StructuredResultTool("summarize_tasks","根据整轮实际结果回答用户。",AppPrompts.Journal.taskSummary,
+            JsonSchema.obj("covered_tasks" to JsonSchema.array(JSONObject().put("type","integer")),
+                "summary" to JsonSchema.string())) { output ->
+            val covered = output.getJSONArray("covered_tasks")
+            require(List(covered.length(),covered::getInt).sorted() == (1..results.size).toList()) {
+                "请纳入所有任务的结果，包括失败和跳过项，逐一填写对应编号。"
+            }
+            val summary = output.getString("summary").trim()
+            require(ChatPlan.isSentence(summary)) { "请用一句自然的话总结整轮结果。" }
+            fun String.normalized() = trim().trimEnd('。','!','！','.')
+            val answers = receipts.map { it.text.normalized() }.distinct()
+            require(answers.size == 1 && plan.skipped == 0 || summary.normalized() !in answers) {
+                "请综合不同任务的结果，不能只复制其中一项。"
+            }
+            summary
+        }
+        return runTaskAgent(config, journalInput(data), tool, request = request, maxRequests = 2)
+    }
 
     // With automation off, only an explicitly requested new note can skip manual confirmation.
     internal suspend fun checkNewNote(config: AiConfig, turn: JournalTurn, text: String,
@@ -108,6 +144,7 @@ internal object JournalAgent {
                 if (name == "answer_journal") stream?.append(delta)
             }
         },
+        onPlan: () -> Unit = {},
         progress: (String) -> Unit): Answer = withContext(Dispatchers.IO) {
         require(question == turn.question && !turn.finished)
         val read = mutableMapOf<String,JournalBlock>()
@@ -120,6 +157,7 @@ internal object JournalAgent {
             "applied_answer" to JsonSchema.string().put("description","有写入时必填。仅在写入成功后展示的完整回复，自然说明本项的实际结果。"),
             "links" to journalStrings(),
             "task_number" to JSONObject().put("type","integer").put("description","有任务清单时填当前 in_progress 项的 number"),
+            "task_failed" to JSONObject().put("type","boolean").put("description","清单当前项无法完成且未提交操作时为 true，正常查询无匹配不算失败。"),
             "action_id" to JsonSchema.string().put("description","当前任务的写入工具返回的操作编号"),
             "choices" to journalStrings(),required=listOf("answer","links"))
         val actions = JournalChangeTools(context,question,read,knownPages,progress)
@@ -138,7 +176,8 @@ internal object JournalAgent {
             } else null
             val confirmation = actions.select(id,clarifying=choices.isNotEmpty())
             val answer = Answer(it.getString("answer"),links.toList(),choices,confirmation,
-                appliedText = appliedText)
+                appliedText = appliedText,
+                taskFailed = turn.planned && confirmation == null && it.optBoolean("task_failed"))
             val note = confirmation?.newNoteText
             if (!turn.autoApplyAtSend && note != null) {
                 answer.copy(autoApplyAllowed = checkNewNote(config, turn, note, request))
@@ -151,28 +190,16 @@ internal object JournalAgent {
             ?: ZonedDateTime.now()).also { turn.now = it }
         val time = ConversationTime(now)
         val conversation = history.asReversed().chunked(2).map { pair ->
-            JSONObject().put("history", JSONArray(pair.map {
-                JSONObject().put("role", if (it.user) "user" else "assistant").put("text", it.text.take(1200))
-                    .put("truncated",it.text.length > 1200).put("message_id",it.id).put("time",time.local(it.at))
-            }))
+            JSONObject().put("history", JSONArray(pair.map { it.historyItem(time,1200) }))
         } + JSONObject().put("question", question).put("auto_apply", turn.autoApplyAtSend).put("now", now.toString()).put("weekday",now.dayOfWeek.name).put("task_list", turn.state())
-        val handlers = journalTools(context,time,read,details,knownPages,actions,{ turn.question },{ turn.clarification },
+        val handlers = journalTools(context,time,read,details,knownPages,actions,turn,onPlan,
             authorizePlace = { scope -> allowRecordingPlace(config,scope.put("question",question),request) }, progress=progress)
         val catalog = JournalToolCatalog(policy.guard(handlers)) { progress(appText(it)) }
-        fun taskStarted(count: Int) {
-            if (count > 1) progress(turn.current)
-        }
-        if (turn.planned) taskStarted(turn.size)
-        val planner = turn.planner { count ->
-            actions.discardPlans()
-            taskStarted(count)
-        }
         runTaskAgent(config,journalInput(*conversation.toTypedArray()),tool,request=request,maxRequests=16,
             scope={ "${turn.planned}:${turn.size}:${time.scopeKey()}:${JournalStore.changes.value}:${MemoryStore.changes.value}" },
             onCompact={ call ->
                 if (call.name in setOf("read_journal","read_todo","read_subtopic")) details.remove(turn.sources.restore(call.arguments,call.name).getString("id"))
             },
-            tools=turn.sources.tools(context,catalog.tools) + (JournalTurn.PLAN to planner),
-            availableTools = { listOf(JournalTurn.PLAN) + catalog.available() })
+            tools=turn.sources.tools(context,catalog.tools), availableTools=catalog::available)
     }
 }

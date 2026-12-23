@@ -6,6 +6,7 @@ import com.locusable.admh.application.agent.TaskReceipts
 import com.locusable.admh.application.agent.runTaskAgent
 import com.locusable.admh.application.memory.JournalTurn
 import com.locusable.admh.application.memory.JournalTurn.Outcome
+import com.locusable.admh.data.memory.ChatPlan
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.tools.ToolCall
 import kotlinx.coroutines.runBlocking
@@ -16,6 +17,27 @@ import org.junit.Test
 
 class JournalTurnTest {
     private fun parts(vararg items: String) = JSONObject().put("tasks", JSONArray(items.toList()))
+
+    @Test fun refinementsAndRecoveryOnlyCheckOffActualSuccesses() = runBlocking {
+        val turn = JournalTurn("处理日记并写摘要")
+        assertNull(turn.checklist(12))
+        val planner = turn.planner {}
+        planner.execute(parts("读取日记","按话题拆分","写摘要"))
+        val before = requireNotNull(turn.checklist(12))
+        turn.complete(Outcome("answered","找到日记"))
+        planner.execute(parts("检查原文","保存分组","检查关联"))
+        assertEquals(3,before.tasks.size)
+        assertEquals(0,before.done)
+        turn.complete(Outcome("cancelled",""))
+        turn.complete(Outcome("failed","分组失败"))
+        val resumed = JournalTurn.resume(turn.question,turn.checkpoint())
+        val plan = requireNotNull(resumed.checklist(12))
+        assertEquals(listOf("读取日记","检查原文","保存分组","检查关联","写摘要"),plan.tasks)
+        assertEquals(listOf(ChatPlan.Result.DONE,ChatPlan.Result.SKIPPED,ChatPlan.Result.FAILED),plan.results)
+        assertEquals(1,plan.done)
+        assertFalse(plan.finished)
+        assertEquals("检查关联",resumed.current)
+    }
 
     @Test fun earlyOrOutOfOrderAnswerCannotEndTwoRequests() = runBlocking {
         val turn = JournalTurn("查昨天的日记，然后帮我记下护照在书房")

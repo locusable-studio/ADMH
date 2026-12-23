@@ -48,7 +48,9 @@ internal class JournalFragments(private val row: MemorySegment, reductions: Int)
         .put("end_exclusive",end).put("length",row.text.length)
         .put("preceding_text",row.text.substring(maxOf(0,offset - 180),offset).dropWhile { it.isLowSurrogate() })
         .put("earlier_aspects",JSONArray(previous.withIndex().toList().takeLast(6).map { (index,draft) ->
-            JSONObject().put("resume_topic",index + 1).put("resume_event",draft.change.group)
+            JSONObject().apply {
+                if (index == previous.lastIndex) put("resume_topic",index + 1).put("resume_event",draft.change.group)
+            }
                 .put("event",draft.change.eventTitle).put("title",draft.title)
                 .put("body",draft.body.takeLast(160).dropWhile { it.isLowSurrogate() })
         }))
@@ -60,7 +62,7 @@ internal class JournalFragments(private val row: MemorySegment, reductions: Int)
             for (draft in next) {
                 val index = draft.change.resumeTopic?.let { number ->
                     val i = number - 1
-                    require(i in maxOf(0,earlier.size - 6) until earlier.size) { "只能引用前片已返回的议题编号" }
+                    require(i == earlier.lastIndex) { "只能续接前片末尾的议题" }
                     val old = earlier[i]
                     require(old.change.group == draft.change.group && old.kind == draft.kind &&
                         old.mergeInto == draft.mergeInto && old.existingRoot == draft.existingRoot) { "前片议题归属不符" }

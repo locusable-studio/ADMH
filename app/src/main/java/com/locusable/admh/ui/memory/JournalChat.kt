@@ -86,6 +86,10 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
     var choices by mutableStateOf(emptyList<String>())
     var asking by mutableStateOf(false)
         private set
+    var summarizing by mutableStateOf<Long?>(null)
+        private set
+    var summaryError by mutableStateOf<Long?>(null)
+        private set
     var stopped by mutableStateOf(false)
         private set
     private var job: Job? = null
@@ -125,6 +129,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         clarificationId = data.getLong("clarification")
         turn = restoredTurn.first
         recoveredReply = restoredTurn.second
+        restoredTurn.first.checklist(questionId)?.let { timeline.live = LiveReply(plan = it) }
         restored = true
         failedQuestion = restoredTurn.first.question
         error = R.string.j_answer_interrupted
@@ -155,7 +160,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
             finally {
                 busy = false
                 asking = false
-                if (timeline.live?.text.isNullOrBlank()) timeline.live = null
+                if (timeline.live?.text.isNullOrBlank() && timeline.live?.plan == null) timeline.live = null
                 job = null
             }
         }
@@ -217,11 +222,40 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
     private suspend fun runPending(context: Context) {
         val pending = turn ?: return
         processTasks(context, pending)
-        if (pending.finished) forgetTurn()
+        if (!pending.finished) return
+        forgetTurn()
+        if (pending.planned) {
+            val last = timeline.history?.messages?.firstOrNull() ?: return
+            if (last.plan?.questionId == questionId && last.plan.finished) summarize(context,last)
+        }
+    }
+
+    internal suspend fun summarize(context: Context, last: JournalMessage,
+        generate: suspend (List<JournalMessage>) -> String = { rows ->
+            check(AiSettings.ready(context))
+            JournalAgent.summarizeTasks(AiSettings.load(context), rows)
+        }) {
+        val plan = last.plan ?: return
+        if (!plan.finished || plan.review || plan.aiSummary != null) return
+        summarizing = plan.questionId
+        summaryError = null
+        asking = true
+        try {
+            val rows = SessionStore.readSnapshot(context) { JournalStore.taskMessages(it,last) }
+            val summary = generate(rows)
+            currentCoroutineContext().ensureActive()
+            timeline.saveSummary(context, rows, summary)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            summaryError = plan.questionId
+        } finally {
+            summarizing = null
+            asking = false
+        }
     }
 
     private suspend fun processTasks(context: Context, pending: JournalTurn) {
-        var batchError: Int? = null
         pending.runPending execute@{ active ->
             rememberTurn(active)
             failedQuestion = active.question
@@ -233,7 +267,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
             } else {
                 asking = true
                 val token = ++attempt
-                timeline.live = LiveReply(request=token)
+                timeline.live = LiveReply(request=token, plan=active.checklist(questionId))
                 fun update(transform: (LiveReply) -> LiveReply) {
                     viewModelScope.launch {
                         if (asking && turn === active && token == attempt)
@@ -242,7 +276,14 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
                 }
                 try {
                     JournalAgent.ask(context,active.question,AiSettings.load(context),turn=active,
-                        preview = { text -> update { it.copy(text=text) } }) { q ->
+                        preview = { text -> if (!active.planned) update { it.copy(text=text) } },
+                        onPlan = {
+                            val plan = active.checklist(questionId)
+                            update {
+                                rememberTurn(active)
+                                it.copy(text="", plan=plan)
+                            }
+                        }) { q ->
                         queries.add(q)
                         val snapshot = queries.toList()
                         update { it.copy(steps=snapshot) }
@@ -254,19 +295,22 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
             currentCoroutineContext().ensureActive()
             asking = false
             handleAnswer(context, answer, queries, active.autoApplyAtSend)
-            failedQuestion = null
             if (hasConfirmation || choices.isNotEmpty()) {
+                failedQuestion = null
                 rememberTurn(active,SessionStore.read(context,JournalHistory::stamp))
                 return@execute null
             }
             clarificationId = 0L
-            if (error != null) {
+            val outcome = if (error != null) {
                 val failure = appText(requireNotNull(error))
-                if (active.hasNext) {
-                    batchError = error
+                if (active.planned) {
+                    commitReply(context, failure, emptyList(), queries,
+                        active.checklist(questionId)?.recorded(ChatPlan.Result.FAILED))
                     error = null
                 }
                 JournalTurn.Outcome("failed", failure)
+            } else if (active.planned && (answer.taskFailed || answer.choices.isNotEmpty())) {
+                JournalTurn.Outcome("failed", lastReply)
             } else {
                 val action = answer.confirmation != null
                 JournalTurn.Outcome(when {
@@ -274,8 +318,9 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
                     else -> "answered"
                 }, lastReply)
             }
+            failedQuestion = null
+            outcome
         }
-        if (pending.finished && error == null) error = batchError
     }
 
     internal suspend fun handleAnswer(context: Context, answer: JournalAgent.Answer, queries: List<String> = emptyList(),
@@ -293,16 +338,15 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
             return
         }
         retryAnswer = answer to queries
-        timeline.live = (timeline.live ?: LiveReply()).copy(text=answer.text,steps=queries)
-        val reply = timeline.commit(answer.text) {
-            val old = recoveredReply
-            if (old == null) JournalStore.message(context,false,answer.text,answer.links,queries)
-            else JournalStore.write(context,index=false) {
-                check(JournalStore.messages(this,limit=1).singleOrNull() == old)
-                JournalStore.saveMessage(this,false,answer.text,answer.links,queries,old.id)
+        val plan = turn?.checklist(questionId)?.let {
+            when {
+                action == ChatAction.REVIEW -> it.copy(review = true)
+                answer.taskFailed || answer.choices.isNotEmpty() -> it.recorded(ChatPlan.Result.FAILED)
+                else -> it.recorded(ChatPlan.Result.DONE)
             }
         }
-        recoveredReply = null
+        if (plan == null) timeline.live = (timeline.live ?: LiveReply()).copy(text=answer.text,steps=queries)
+        val reply = commitReply(context, answer.text, answer.links, queries, plan)
         lastReply = answer.text
         retryAnswer = null
         if (action != ChatAction.REVIEW) return
@@ -313,7 +357,22 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         confirmation=answer.confirmation
         choices=answer.choices
         deleting=answer.deletion
-        pendingReceipt = if (hasConfirmation) reply.copy(text = checkNotNull(answer.appliedText)) else null
+        pendingReceipt = if (hasConfirmation) reply.copy(text = checkNotNull(answer.appliedText),
+            plan = plan?.recorded(ChatPlan.Result.DONE)) else null
+    }
+
+    private suspend fun commitReply(context: Context, text: String, links: List<String>, queries: List<String>,
+        plan: ChatPlan?): JournalMessage {
+        val row = timeline.commit(text) {
+            val old = recoveredReply
+            if (old == null) JournalStore.message(context,false,text,links,queries,plan)
+            else JournalStore.write(context,index=false) {
+                check(JournalStore.messages(this,limit=1).singleOrNull() == old)
+                JournalStore.saveMessage(this,false,text,links,queries,old.id,plan)
+            }
+        }
+        recoveredReply = null
+        return row
     }
 
     private suspend fun commitAction(action: String, queries: List<String>, automatic: JournalAgent.Answer?,
@@ -322,18 +381,20 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         val prior = if (automatic == null) pendingReceipt else recoveredReply
         val text = if (automatic == null) checkNotNull(prior).text else checkNotNull(automatic.appliedText)
         val steps = (if (automatic == null) checkNotNull(prior).steps else queries).let { if (action in it) it else it + action }
+        val plan = if (automatic == null) prior?.plan else
+            turn?.checklist(questionId)?.recorded(ChatPlan.Result.DONE)
         timeline.commit(text) {
             var saved: JournalMessage? = null
             commit { ids ->
                 if (automatic != null && prior != null) check(JournalStore.messages(this,limit=1).singleOrNull() == prior)
                 val links = automatic?.links ?: JournalStore.messages(this,id=checkNotNull(prior).id).single().links
-                saved = JournalStore.saveMessage(this,false,text,(links + ids).distinct(),steps,prior?.id)
+                saved = JournalStore.saveMessage(this,false,text,(links + ids).distinct(),steps,prior?.id,plan)
             }
             checkNotNull(saved)
         }
         pendingReceipt = null
         recoveredReply = null
-        lastReply = action
+        lastReply = text
     }
 
     fun save(context: Context) = task {
@@ -442,6 +503,7 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
     val live = timeline.live
     val expanded = timeline.expanded
     val messages = history?.messages.orEmpty()
+    val groups = remember(messages, live?.plan) { chatGroups(messages, live?.plan) }
     val answers = history?.answers.orEmpty()
     val scroll = remember { LazyListState() }
     val awayFromLatest by remember(scroll) {
@@ -468,11 +530,11 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
         scroll.requestScrollToItem(0)
     }
     if (history?.more == true && messages.size == limit) {
-        LaunchedEffect(scroll, limit) {
+        LaunchedEffect(scroll, limit, groups.size) {
             snapshotFlow {
                 val info = scroll.layoutInfo
                 val oldest = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-                info.totalItemsCount >= limit && oldest >= info.totalItemsCount - 3 && scroll.canScrollBackward
+                info.totalItemsCount >= groups.size && oldest >= info.totalItemsCount - 3 && scroll.canScrollBackward
             }.first { it }
             limit += CHAT_PAGE_SIZE
         }
@@ -583,21 +645,31 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                         }
                     }
                 }
-                if (live != null) item("working-${live.request}") {
+                if (live != null && live.plan == null) item("working-${live.request}") {
                     AssistantReply(live.text,live.steps,live.expanded,running = model.busy,
                         interrupted = !model.busy) {
                         if (timeline.live?.request == live.request)
                             timeline.live = timeline.live?.copy(expanded = !live.expanded)
                     }
                 }
-                itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
-                    val older = messages.getOrNull(index + 1)
+                itemsIndexed(groups, key = { _, group -> group.key }) { index, group ->
+                    val message = group.rows.firstOrNull()
+                    val older = groups.getOrNull(index + 1)?.rows?.firstOrNull()
                     Column(Modifier.fillMaxWidth()) {
-                        if (older == null || !sameLocalDay(message.at, older.at)) {
+                        if (message != null && (older == null || (message.id > older.id && !sameLocalDay(message.at, older.at)))) {
                             ChatDaySeparator(message.at)
                         }
-                        ChatMessage(message, answers[message.id], message.id in expanded) {
-                            timeline.toggle(message.id)
+                        if (group.plan != null) {
+                            val current = live?.takeIf { index == 0 && it.plan != null }
+                            ChatTaskList(group.plan, group.rows, answers, current,
+                                running = current != null && model.busy,
+                                interrupted = current != null && !model.busy && !model.stopped,
+                                summarizing = model.summarizing == group.plan.questionId,
+                                summaryError = model.summaryError == group.plan.questionId)
+                        } else if (message != null) {
+                            ChatMessage(message, answers[message.id], message.id in expanded) {
+                                timeline.toggle(message.id)
+                            }
                         }
                     }
                 }
@@ -742,23 +814,27 @@ internal fun ExecutionDetails(steps: List<String>, expanded: Boolean, running: B
                 Modifier.weight(1f, fill = false))
             if (steps.isNotEmpty()) AppDropdownArrow(expanded, size = 17.dp, tint = colors.onSurfaceVariant)
         }
-        if (expanded && steps.isNotEmpty()) {
-            val dot = 9.dp
-            val inset = with(LocalDensity.current) { (MaterialTheme.typography.bodySmall.lineHeight.toDp() - dot) / 2 }
-            Column(Modifier.padding(start = 4.dp, bottom = 8.dp)) {
-                steps.forEachIndexed { index, label ->
-                    val last = index == steps.lastIndex
-                    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Column(Modifier.width(16.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Spacer(Modifier.height(inset))
-                            Box(Modifier.size(dot).background(colors.primary.copy(alpha = .76f), RoundedCornerShape(50)))
-                            if (!last) Spacer(Modifier.padding(top = 4.dp).width(1.dp).weight(1f)
-                                .background(colors.primary.copy(alpha = .22f)))
-                        }
-                        Text(label, Modifier.padding(bottom = if (last) 0.dp else 12.dp),
-                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    }
+        if (expanded && steps.isNotEmpty()) ExecutionSteps(steps)
+    }
+}
+
+@Composable
+internal fun ExecutionSteps(steps: List<String>) {
+    val colors = MaterialTheme.colorScheme
+    val dot = 9.dp
+    val inset = with(LocalDensity.current) { (MaterialTheme.typography.bodySmall.lineHeight.toDp() - dot) / 2 }
+    Column(Modifier.padding(start = 4.dp, bottom = 8.dp)) {
+        steps.forEachIndexed { index, label ->
+            val last = index == steps.lastIndex
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.width(16.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(inset))
+                    Box(Modifier.size(dot).background(colors.primary.copy(alpha = .76f), RoundedCornerShape(50)))
+                    if (!last) Spacer(Modifier.padding(top = 4.dp).width(1.dp).weight(1f)
+                        .background(colors.primary.copy(alpha = .22f)))
                 }
+                Text(label, Modifier.padding(bottom = if (last) 0.dp else 12.dp),
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
     }

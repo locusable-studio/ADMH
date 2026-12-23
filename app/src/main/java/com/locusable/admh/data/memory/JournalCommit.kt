@@ -62,8 +62,16 @@ internal object JournalCommit {
         val affected = mutableSetOf<String>()
         val expanded = mutableMapOf<String,JournalBlock>()
         if (batch != null) {
-            val targets = drafts.mapNotNull { it.existingRoot?.id ?: it.mergeInto?.parent ?: it.mergeInto?.id }.toSet()
+            val targets = drafts.mapNotNull { it.existingEventId }.toSet()
             for (id in targets) batch.families[id]?.let { JournalEvents.checkFamily(this,id,it) }
+            JournalEvents.validateContinuity(drafts,sources) { JournalStore.aiSourceEnds(this,it).values.maxOrNull() }
+            if (targets.isNotEmpty() || batch.carried.isNotEmpty()) {
+                val boundary = JournalEvents.boundary(this,rows.first())
+                check(drafts.all { draft ->
+                    val target = draft.mergeInto ?: draft.existingRoot
+                    target == null || target.id in boundary.resumable
+                } && batch.carried.all { it.id in boundary.intervening }) { "Discussion changed during extraction" }
+            }
             batch.memberships?.let { expectedLinks ->
                 val affectedIds = targets.flatMap { root -> batch.families[root].orEmpty().map { it.id } }.toSet()
                 check(JournalCategories.links(this,affectedIds) == expectedLinks.filterKeys { it in affectedIds }) {
@@ -73,7 +81,8 @@ internal object JournalCommit {
             for (draft in drafts) {
                 val target = draft.mergeInto ?: draft.existingRoot ?: continue
                 val state = JournalEvents.state(this,target)
-                check(target.allowsExtraction(state) && JournalStore.aiSourceIds(this,target.id).isNotEmpty())
+                check(target.allowsExtraction(state))
+                if (target.parent != null) check(JournalStore.aiSourceIds(this,target.id).isNotEmpty())
                 check(!draft.change.replace || state != null)
                 if (draft.mergeInto != null && target.parent == null) {
                     check(blocks(this,parent=target.id,limit=1).isEmpty()) { "Cannot merge an aspect into a summary" }

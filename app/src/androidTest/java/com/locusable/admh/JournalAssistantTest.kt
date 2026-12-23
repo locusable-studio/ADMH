@@ -54,7 +54,7 @@ class JournalAssistantTest {
         private val actions = JournalChangeTools(context,question,read,pages) {}
         private val policy = JournalWritePolicy(turn,read,details) { JournalStore.hasUniqueTitle(db,it) }
         private val tools = turn.sources.tools(context,policy.guard(journalTools(context,ConversationTime(ZonedDateTime.now()),
-            read,details,pages,actions,{ question }) {}))
+            read,details,pages,actions,turn) {}))
 
         suspend fun call(name: String, args: JSONObject = JSONObject()): JSONObject {
             val tool = tools.getValue(name)
@@ -556,27 +556,28 @@ class JournalAssistantTest {
         val results = mutableListOf<String>()
         turn.runPending { active ->
             val name = names[active.index]
-            var step = if (active.index == 0) 0 else 2
+            var step = if (active.index == 0) 0 else 3
             val answer = JournalAgent.ask(context,question,config,turn=active,request={ _,_,body ->
 
                 val input = body.getJSONArray("input")
                 fun last() = JSONObject(input.getJSONObject(input.length()-1).getString("output"))
                 val (tool,args) = when (step++) {
-                    0 -> JournalTurn.PLAN to JSONObject().put("tasks",JSONArray().put(question))
-                    1 -> {
+                    0 -> "skill" to JSONObject().put("name","task_planning")
+                    1 -> JournalTurn.PLAN to JSONObject().put("tasks",JSONArray().put(question))
+                    2 -> {
                         assertEquals("arguments.tasks",last().getString("field"))
                         JournalTurn.PLAN to JSONObject().put("tasks",JSONArray().put("删除青石桥").put("删除南湖书店"))
                     }
-                    2 -> {
+                    3 -> {
                         if (active.index == 1) {
                             assertEquals(setOf(ids.last()),block(entry).pages)
                             assertTrue(input.toString().contains("applied"))
                         }
                         "skill" to JSONObject().put("name","entity_correction")
                     }
-                    3 -> "search_entities" to JSONObject().put("query",name)
-                    4 -> "delete_entity" to JSONObject().put("entity_id",last().getJSONArray("entities").getJSONObject(0).getString("entity_id"))
-                    5 -> "answer_journal" to JSONObject().put("task_number",active.index+1).put("answer","删除$name")
+                    4 -> "search_entities" to JSONObject().put("query",name)
+                    5 -> "delete_entity" to JSONObject().put("entity_id",last().getJSONArray("entities").getJSONObject(0).getString("entity_id"))
+                    6 -> "answer_journal" to JSONObject().put("task_number",active.index+1).put("answer","删除$name")
                         .put("applied_answer","「$name」已移除，散步的记录保留了。")
                         .put("links",JSONArray()).put("action_id",last().getString("action_id"))
                     else -> error("Unexpected call $step")
@@ -588,9 +589,8 @@ class JournalAssistantTest {
             model.handleAnswer(context,answer,autoApplyAtSend=active.autoApplyAtSend)
             assertNull(model.confirmation)
             assertNull(model.error)
-            val action = requireNotNull(answer.confirmation).title
             results.add(requireNotNull(answer.appliedText))
-            JournalTurn.Outcome("applied",action)
+            JournalTurn.Outcome("applied",results.last())
         }
         assertTrue(block(entry).pages.isEmpty())
         assertEquals("散步",block(entry).title)
@@ -614,11 +614,12 @@ class JournalAssistantTest {
 
                     val input = body.getJSONArray("input")
                     fun last() = JSONObject(input.getJSONObject(input.length() - 1).getString("output"))
-                    val (name, args) = when (++call) {
+                    val (name, args) = when (call++) {
+                        0 -> "skill" to JSONObject().put("name","task_planning")
                         1 -> JournalTurn.PLAN to JSONObject().put("tasks", JSONArray()
                             .put("把小康改名为康明，然后").put("给他增加别名小康哥"))
                         2, 6 -> {
-                            if (call == 6) {
+                            if (active.index == 1) {
                                 assertEquals("康明", page(person).name)
                                 assertTrue(input.toString().contains("applied"))
                             }
@@ -627,7 +628,7 @@ class JournalAssistantTest {
                         3, 7 -> "search_entities" to JSONObject().put("query", "小康")
                         4, 8 -> {
                             val current = last().getJSONArray("entities").getJSONObject(0).getString("entity_id")
-                            if (call == 4) "update_entity" to JSONObject().put("entity_id", current).put("name", "康明")
+                            if (active.index == 0) "update_entity" to JSONObject().put("entity_id", current).put("name", "康明")
                             else "create_entity_alias" to JSONObject().put("entity_id", current).put("alias", "小康哥")
                         }
                         5, 9 -> "answer_journal" to JSONObject().put("task_number", active.index + 1)
@@ -645,7 +646,7 @@ class JournalAssistantTest {
             assertNull(model.confirmation)
             JournalTurn.Outcome("applied", JournalStore.messages(db,limit=1).single().text)
         }
-        assertEquals(9, call)
+        assertEquals(10, call)
         assertEquals(setOf("小康","小康哥"), page(person).aliases.toSet())
         assertEquals(1, JournalStore.messages(db).count { it.user })
         undo()
@@ -707,7 +708,7 @@ class JournalAssistantTest {
     @Test fun customVocabularyCannotBeLoadedBySkillOrToolName() = runBlocking {
         val changes = JournalChangeTools(context,"转写",emptyMap(),emptyMap()) {}
         val definitions = journalTools(context,ConversationTime(ZonedDateTime.now()),mutableMapOf(),
-            mutableMapOf(),mutableMapOf(),changes,{ "转写" }) {}
+            mutableMapOf(),mutableMapOf(),changes,JournalTurn("转写")) {}
         val catalog = JournalToolCatalog(definitions) {}
         val skill = catalog.tools.getValue("skill")
         assertTrue(runCatching { skill.execute(JSONObject().put("name","vocabulary")) }.isFailure)
@@ -734,8 +735,8 @@ class JournalAssistantTest {
                     assertEquals(names.size,names.toSet().size)
                     assertTrue("load_tools" in names && "skill" in names)
                     assertTrue("update_entity" !in names && "delete_entity" !in names && "merge_entities" !in names)
-                    assertEquals(if (turn == 0) 11 else 16,names.size)
-                    assertTrue("plan_tasks" in names)
+                    assertEquals(if (turn == 0) 10 else 15,names.size)
+                    assertFalse(JournalTurn.PLAN in names)
                     assertFalse(tools.toString().contains("vocabulary"))
                     assertEquals(turn != 0,"search_highlight_words" in names)
                     assertEquals(turn != 0,"create_highlight_word" in names)

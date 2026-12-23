@@ -30,12 +30,10 @@
     <string name="cat_name">名称</string>
     <string name="cat_description">分类描述</string>
     <string name="cat_hint">希望从日记中提取哪些内容？</string>
-    <string name="cat_auto">根据描述推荐名称和图标</string>
     <string name="cat_required">请填写名称和描述，名称不能与已有分类或待办重复。</string>
     <string name="cat_save">保存</string>
     <string name="cat_cancel">取消</string>
     <string name="cat_none_yet">暂无记录</string>
-    <string name="cat_ai_unavailable">请先配置 AI 服务</string>
     <string name="cat_search">搜索分类记录</string>
     <string name="cat_timeline">时间线</string>
     <string name="cat_current">当前记录</string>

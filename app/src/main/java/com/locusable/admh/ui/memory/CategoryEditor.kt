@@ -1,5 +1,6 @@
 package com.locusable.admh.ui.memory
 
+import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -14,7 +15,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
-import com.locusable.admh.ai.AiSettings
 import com.locusable.admh.application.memory.CategoryAgent
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.data.session.SessionStore
@@ -22,10 +22,13 @@ import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.components.AppDialog
 import com.locusable.admh.ui.components.AppTextField
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun CategoryEditor(old: JournalCategory?, close: () -> Unit,
+    suggest: suspend (Context, String) -> Pair<String, String>? = CategoryAgent::suggest,
     saved: (List<JournalCategory>,String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -36,14 +39,33 @@ internal fun CategoryEditor(old: JournalCategory?, close: () -> Unit,
         val fields = requireNotNull(baseline)
         row.copy(name=fields[0],description=fields[1],icon=fields[2])
     }
-    var name by rememberSaveable { mutableStateOf(original?.name.orEmpty()) }
+    var typedName by rememberSaveable { mutableStateOf(original?.name) }
     var description by rememberSaveable { mutableStateOf(original?.description.orEmpty()) }
-    var icon by rememberSaveable { mutableStateOf(original?.icon) }
-    val selected = icon ?: "tag"
+    var pickedIcon by rememberSaveable { mutableStateOf(original?.icon) }
     var busy by remember { mutableStateOf(false) }
-    var writing by remember { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableIntStateOf(0) }
+    val suggestion = if (original == null && description.isNotBlank() && (typedName == null || pickedIcon == null)) {
+        val query = description.trim()
+        var result by rememberSaveable(query) { mutableStateOf<Pair<String, String>?>(null) }
+        LaunchedEffect(query) {
+            if (result != null) return@LaunchedEffect
+            delay(700)
+            if (busy || description.trim() != query) return@LaunchedEffect
+            val response = try {
+                suggest(context, query)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@LaunchedEffect
+            }
+            ensureActive()
+            if (!busy && description.trim() == query) result = response
+        }
+        result
+    } else null
+    val name = typedName ?: suggestion?.first.orEmpty()
+    val selected = pickedIcon ?: suggestion?.second ?: "tag"
     suspend fun currentCatalog(): List<JournalCategory>? {
         val latest = SessionStore.readSnapshot(context) { JournalCategories.list(it) }
         if (original == null || original in latest) return latest
@@ -52,24 +74,23 @@ internal fun CategoryEditor(old: JournalCategory?, close: () -> Unit,
             close()
             return null
         }
-        if (name == original.name) name = current.name
+        if (typedName == original.name) typedName = current.name
         if (description == original.description) description = current.description
-        if (icon == original.icon) icon = current.icon
+        if (pickedIcon == original.icon) pickedIcon = current.icon
         baseline = listOf(current.name,current.description,current.icon)
         deleting = false
         error = R.string.cat_changed
         return null
     }
-    fun run(write: Boolean = false, action: suspend () -> Unit) {
+    fun run(action: suspend () -> Unit) {
         if (busy) return
         busy = true
-        writing = write
         error = 0
         scope.launch {
             try { action() } catch (e: CancellationException) { throw e }
             catch (_: IllegalArgumentException) { error = R.string.cat_required }
             catch (_: Exception) { error = R.string.cat_retry }
-            finally { busy = false; writing = false }
+            finally { busy = false }
         }
     }
     if (deleting && original != null) {
@@ -84,7 +105,7 @@ internal fun CategoryEditor(old: JournalCategory?, close: () -> Unit,
             dismissButton = { TextButton(::cancelDelete, enabled = !busy) { Text(appText(R.string.cat_cancel)) } },
             confirmButton = {
                 TextButton({
-                    run(write = true) {
+                    run {
                         val expected = currentCatalog() ?: return@run
                         JournalCategories.delete(context, expected, original).apply(context)
                         close()
@@ -94,31 +115,18 @@ internal fun CategoryEditor(old: JournalCategory?, close: () -> Unit,
         return
     }
     val title = appText(if (original == null) R.string.cat_create else R.string.cat_edit)
-    AppDialog(title, close, dismissible = !writing, text = {
-        val focus = LocalFocusManager.current
+    AppDialog(title, close, dismissible = !busy, text = {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             JournalMeta(appText(R.string.cat_description))
             AppTextField(description, { description = it.take(500) }, Modifier.fillMaxWidth(), enabled = !busy,
                 minLines = 2, maxLines = 5, placeholder = { Text(appText(R.string.cat_hint)) })
-            TextButton({
-                focus.clearFocus()
-                run {
-                    if (!AiSettings.load(context).verified) error = R.string.cat_ai_unavailable
-                    else {
-                        val (suggestion, key) = CategoryAgent.suggest(context, description)
-                        name = suggestion
-                        icon = key
-                    }
-                }
-            }, enabled = !busy && description.isNotBlank()) { Text(appText(R.string.cat_auto)) }
-            if (busy && !writing) LinearProgressIndicator(Modifier.fillMaxWidth())
             JournalMeta(appText(R.string.cat_name))
-            AppTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true)
+            AppTextField(name, { typedName = it.take(40) }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true)
             JournalMeta(appText(R.string.cat_icon) + " · " + appText(CategoryIcons.byKey(selected).label))
             FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = 6, horizontalArrangement = Arrangement.SpaceEvenly) {
                 for (symbol in CategoryIcons.all) {
-                    IconToggleButton(checked = selected == symbol.key, onCheckedChange = { icon = symbol.key },
+                    IconToggleButton(checked = selected == symbol.key, onCheckedChange = { pickedIcon = symbol.key },
                         enabled = !busy, colors = IconButtonDefaults.iconToggleButtonColors(
                             checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
@@ -140,12 +148,12 @@ internal fun CategoryEditor(old: JournalCategory?, close: () -> Unit,
             }
         }
     }, dismissButton = {
-        TextButton(close, enabled = !writing) { Text(appText(R.string.cat_cancel)) }
+        TextButton(close, enabled = !busy) { Text(appText(R.string.cat_cancel)) }
     }, confirmButton = {
         val focus = LocalFocusManager.current
         Button({
             focus.clearFocus()
-            run(write = true) {
+            run {
                 val expected = currentCatalog() ?: return@run
                 JournalCategories.save(context, expected, original, name, description, selected).apply(context)
                 val rows = SessionStore.readSnapshot(context) { JournalCategories.list(it) }

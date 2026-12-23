@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ContextWrapper
 import android.database.sqlite.SQLiteDatabase
 import android.util.AtomicFile
+import androidx.lifecycle.SavedStateHandle
 import com.locusable.admh.agent.AgentRequestLimitException
 import com.locusable.admh.ai.*
 import com.locusable.admh.application.memory.*
@@ -15,6 +16,7 @@ import com.locusable.admh.data.settings.JournalPermissions
 import com.locusable.admh.domain.memory.MemoryDay
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.ui.memory.JournalChatModel
+import com.locusable.admh.ui.memory.chatGroups
 import com.locusable.admh.widget.WidgetSize
 import com.locusable.admh.widget.journalWidgetRows
 import com.locusable.admh.widget.widgetCollection
@@ -126,7 +128,7 @@ class JournalRecoveryTest {
         val pages = mutableMapOf<String,JournalPage>()
         val actions = JournalChangeTools(context,turn.question,read,pages) {}
         val policy = JournalWritePolicy(turn,read,emptyMap()) { true }
-        val handlers = journalTools(context,ConversationTime(day),read,mutableMapOf(),pages,actions,{ turn.question }) {}
+        val handlers = journalTools(context,ConversationTime(day),read,mutableMapOf(),pages,actions,turn) {}
         val tools = turn.sources.tools(context,policy.guard(handlers))
         val hits = tools.getValue("search_entities").execute(JSONObject().put("query","林澈")).getJSONArray("entities")
         suspend fun alias(index: Int) = tools.getValue("create_entity_alias").execute(JSONObject()
@@ -196,6 +198,8 @@ class JournalRecoveryTest {
             var step = 0
             val answer = JournalAgent.ask(context, question, AiConfig(model = "replay-only"), turn = turn,
                 request = { _, _, body ->
+                    val available = body.getJSONArray("tools")
+                    assertFalse((0 until available.length()).any { available.getJSONObject(it).getString("name") == JournalTurn.PLAN })
                     val input = body.getJSONArray("input")
                     val last = input.getJSONObject(input.length() - 1)
                     val (name, args) = when (++step) {
@@ -308,16 +312,20 @@ class JournalRecoveryTest {
                 val index = before.indexOfFirst { it.name == name }
                 val target = before[index].copy(description = "记录${name}进展。")
                 val historySize = JournalHistory.list(db, 0).size
-                var step = if (active.planned) 1 else 0
+                var step = if (active.planned) 2 else 0
                 val answer = JournalAgent.ask(context, question, AiConfig(model = "replay-only"), turn = active,
                     request = { _, _, body ->
                         val input = body.getJSONArray("input")
                         fun last() = JSONObject(input.getJSONObject(input.length() - 1).getString("output"))
                         val (tool, args) = when (step++) {
-                            0 -> JournalTurn.PLAN to JSONObject().put("tasks", JSONArray(names.map { "去掉${it}的题外话限制" }))
-                            1 -> "skill" to JSONObject().put("name", "categories")
-                            2 -> "search_categories" to JSONObject()
-                            3 -> {
+                            0 -> "skill" to JSONObject().put("name","task_planning")
+                            1 -> {
+                                assertEquals("task_planning",last().getString("name"))
+                                JournalTurn.PLAN to JSONObject().put("tasks", JSONArray(names.map { "去掉${it}的题外话限制" }))
+                            }
+                            2 -> "skill" to JSONObject().put("name", "categories")
+                            3 -> "search_categories" to JSONObject()
+                            4 -> {
                                 val rows = last().getJSONArray("categories")
                                 val row = rows.getJSONObject(index)
                                 assertEquals(name, row.getString("name"))
@@ -325,7 +333,7 @@ class JournalRecoveryTest {
                                 assertTrue(id.startsWith("C"))
                                 "update_category" to JSONObject().put("category_id", id).put("description", target.description)
                             }
-                            4 -> "answer_journal" to JSONObject().put("task_number", active.index + 1).put("answer", name)
+                            5 -> "answer_journal" to JSONObject().put("task_number", active.index + 1).put("answer", name)
                                 .put("applied_answer", "「$name」现在只写「${target.description}」")
                                 .put("links", JSONArray()).put("action_id", last().getString("action_id"))
                             else -> throw AssertionError("Unexpected extra model call")
@@ -378,6 +386,59 @@ class JournalRecoveryTest {
         assertEquals(listOf("收纳", "书单"), JournalCategories.list(db).map { it.name })
     }
 
+    @Test fun newlyDiscoveredLinksCanRefineOnlyTheCurrentTaskThroughThePlanningSkill() = runBlocking {
+        val titles = listOf("林檎讨论原型","林檎发来样稿")
+        for ((i,title) in titles.withIndex()) JournalStore.put(db,null,at+i,EntryDraft(title),null)
+        val turn = JournalTurn("查昨天的安排，把涉及林檎的日记都关联给她，再记下周五开会",true)
+        turn.now = day.plusDays(1)
+        val original = listOf("查昨天的安排","关联林檎","记下周五开会")
+        turn.planner {}.execute(JSONObject().put("tasks",JSONArray(original)))
+        turn.complete(JournalTurn.Outcome("answered","昨天有例会。"))
+        val refinements = mutableListOf<ChatPlan>()
+        var call = 0
+        val targets = mutableListOf<String>()
+        val answer = JournalAgent.ask(context,turn.question,AiConfig(model="replay-only"),turn=turn,
+            onPlan = { refinements.add(requireNotNull(turn.checklist(1))) },progress = {}, request = { _,_,body ->
+                val tools = body.getJSONArray("tools")
+                val names = List(tools.length()) { tools.getJSONObject(it).getString("name") }
+                val input = body.getJSONArray("input")
+                fun last() = JSONObject(input.getJSONObject(input.length()-1).getString("output"))
+                assertEquals(call >= 2,JournalTurn.PLAN in names)
+                val (name,args) = when (call++) {
+                    0 -> "search_journal" to JSONObject().put("query","林檎").put("order","asc")
+                    1 -> {
+                        val rows = last().getJSONArray("blocks")
+                        assertEquals(titles,List(rows.length()) { rows.getJSONObject(it).getString("title") })
+                        for (i in titles.indices) targets.add(rows.getJSONObject(i).getString("id"))
+                        "skill" to JSONObject().put("name","task_planning")
+                    }
+                    2 -> {
+                        assertEquals("task_planning",last().getString("name"))
+                        JournalTurn.PLAN to JSONObject().put("tasks",JSONArray(listOf("原型关联林檎","样稿关联林檎")))
+                    }
+                    3 -> {
+                        assertEquals("昨天有例会。",last().getJSONArray("tasks").getJSONObject(0).getString("result"))
+                        "skill" to JSONObject().put("name","entity_linking")
+                    }
+                    4 -> "extract_journal_entities" to JSONObject().put("block_id",targets.first())
+                    5 -> "link_journal_entities" to JSONObject().put("block_id",targets.first()).put("name","林檎")
+                    6 -> "answer_journal" to JSONObject().put("task_number",2).put("answer","原型涉及林檎。")
+                        .put("applied_answer","原型日记已关联林檎。").put("links",JSONArray())
+                        .put("action_id",last().getString("action_id"))
+                    else -> throw AssertionError("Unexpected extra call")
+                }
+                val item = JSONObject().put("type","function_call").put("name",name)
+                    .put("call_id","link-$call").put("arguments",args.toString())
+                JSONObject().put("status","completed").put("output",JSONArray().put(item)).toString()
+            })
+        val plan = refinements.single()
+        assertEquals(listOf(original.first(),"原型关联林檎","样稿关联林檎",original.last()),plan.tasks)
+        assertEquals(1,plan.done)
+        assertTrue(answer.autoApplyAllowed)
+        assertTrue(JournalStore.pages(db).isEmpty())
+        assertEquals(7,call)
+    }
+
     @Test fun automaticOperationsContinueAfterLinkingTwoEntriesWithoutASeparateDetailLookup() = runBlocking {
         JournalPermissions.setAutoApplyDangerous(context, true)
         for ((i,title) in listOf("林檎讨论原型","林檎发来样稿").withIndex()) {
@@ -414,12 +475,149 @@ class JournalRecoveryTest {
         assertEquals(3, JournalStore.blocks(db).size)
     }
 
-    @Test fun resumedAutomaticNoteSavesWithoutAnApprovalRequest() = runBlocking {
+    private fun summaryCall(sentence: String, vararg numbers: Int): String {
+        val args = JSONObject().put("covered_tasks",JSONArray(numbers.toList())).put("summary",sentence)
+        val call = JSONObject().put("type","function_call").put("call_id",UUID.randomUUID().toString())
+            .put("name","summarize_tasks").put("arguments",args.toString())
+        return JSONObject().put("status","completed").put("output",JSONArray().put(call)).toString()
+    }
+
+    @Test fun summaryUsesCompleteCommittedResultsOnlyAndPersistsTheModelResponse() = runBlocking {
+        val user = JournalStore.message(context,true,"两份方案预算共多少，更新分类，再处理周报并查询行程")
+        val start = ChatPlan(user.id,listOf("查甲方案","查乙方案","添加分类","更新周报","查行程"),emptyList())
+        val a = start.recorded(ChatPlan.Result.DONE)
+        val b = a.recorded(ChatPlan.Result.DONE)
+        val skipped = b.recorded(ChatPlan.Result.SKIPPED)
+        val failure = skipped.recorded(ChatPlan.Result.FAILED)
+        val final = failure.recorded(ChatPlan.Result.DONE)
+        val detail = "详细资料。".repeat(250) + "甲预算 2.5 万元。"
+        JournalStore.message(context,false,detail,plan = a)
+        JournalStore.message(context,false,"乙预算 3 万元。",plan = b)
+        JournalStore.message(context,false,"尚未确认的修改",plan = b.copy(review = true))
+        JournalStore.message(context,false,"周报已经变更。",plan = failure)
+        val last = JournalStore.message(context,false,"周五去上海。",listOf("source"),listOf("查行程"),final)
+        val original = JournalStore.messages(db)
+        val model = JournalChatModel()
+        model.timeline.refresh(context,JournalStore.changes.value,50)
+        val sentence = "两份方案合计预算 5.5 万元，周五去上海，分类已跳过，周报因内容有变未更新。"
+        var requests = 0
+        model.summarize(context,last) { rows ->
+            assertEquals(user.id,model.summarizing)
+            JournalAgent.summarizeTasks(AiConfig(model = "gpt-6-luna"),rows) { _,_,body ->
+                requests++
+                assertEquals("background:summarize_tasks",body.getString("_usage_purpose"))
+                val tools = body.getJSONArray("tools")
+                assertEquals(1, tools.length())
+                assertEquals("summarize_tasks",tools.getJSONObject(0).getString("name"))
+                val input = body.getJSONArray("input")
+                assertTrue(input.getJSONObject(0).getString("content").contains("禁止添加任何免责声明"))
+                val data = JSONObject(input.getJSONObject(1).getString("content"))
+                assertEquals(user.text,data.getString("question"))
+                val tasks = data.getJSONArray("tasks")
+                assertEquals(5,tasks.length())
+                assertEquals(detail,tasks.getJSONObject(0).getString("result"))
+                assertEquals("乙预算 3 万元。",tasks.getJSONObject(1).getString("result"))
+                assertEquals("SKIPPED",tasks.getJSONObject(2).getString("status"))
+                assertFalse(tasks.getJSONObject(2).has("result"))
+                assertFalse(data.toString().contains("尚未确认的修改"))
+                assertEquals("FAILED",tasks.getJSONObject(3).getString("status"))
+                assertEquals("周报已经变更。",tasks.getJSONObject(3).getString("result"))
+                assertEquals(last.text,tasks.getJSONObject(4).getString("result"))
+                summaryCall(sentence,1,2,3,4,5)
+            }
+        }
+        assertEquals(1,requests)
+        assertNull(model.summaryError)
+        assertNull(model.summarizing)
+        RecordingDatabase.get(context).close()
+        val saved = JournalStore.messages(db)
+        assertEquals(original.drop(1),saved.drop(1))
+        assertEquals(last.copy(plan = final.copy(aiSummary = sentence)),saved.first())
+        assertEquals(saved,model.timeline.history?.messages)
+        model.summarize(context,saved.first()) { throw AssertionError("A completed summary must not be resent") }
+        val time = ConversationTime(ZonedDateTime.now().plusMinutes(1))
+        val recall = conversationTools(context,time,mutableMapOf()) {}.getValue("search_conversation")
+        val recalled = recall.execute(JSONObject().put("message_id",last.id)).getJSONArray("messages").getJSONObject(0)
+        assertEquals(sentence,recalled.getString("text"))
+        assertEquals(last.text,recalled.getString("task_result"))
+        assertEquals("查行程",recalled.getString("task"))
+        val followUp = JournalAgent.ask(context,"这两份预算相差多少？",AiConfig(model="replay-only"),
+            request = { _,_,body ->
+                val input = body.getJSONArray("input")
+                val history = JSONObject(input.getJSONObject(input.length()-2).getString("content")).getJSONArray("history")
+                val prior = history.getJSONObject(history.length()-1)
+                assertEquals(sentence,prior.getString("text"))
+                assertEquals(last.text,prior.getString("task_result"))
+                val result = JSONObject().put("answer","相差五千元。").put("links",JSONArray())
+                val call = JSONObject().put("type","function_call").put("name","answer_journal")
+                    .put("call_id","followup").put("arguments",result.toString())
+                JSONObject().put("status","completed").put("output",JSONArray().put(call)).toString()
+            }, progress = {})
+        assertEquals("相差五千元。",followUp.text)
+    }
+
+    @Test fun failedSummaryRetriesWithoutWritingTheTasksAgainOrInventingAFallback() = runBlocking {
+        val user = JournalStore.message(context,true,"分别查周一周二的会议时间")
+        val a = ChatPlan(user.id,listOf("查周一","查周二"),emptyList()).recorded(ChatPlan.Result.DONE)
+        JournalStore.message(context,false,"周一上午十点开会。",plan = a)
+        val last = JournalStore.message(context,false,"周二下午三点开会。",plan = a.recorded(ChatPlan.Result.DONE))
+        val original = JournalStore.messages(db)
+        val model = JournalChatModel()
+        model.summarize(context,last) { throw IOException() }
+        assertEquals(user.id,model.summaryError)
+        assertEquals(original,JournalStore.messages(db))
+        val answer = "两场会议分别定在周一上午十点和周二下午三点。"
+        for (incomplete in listOf(summaryCall(last.text,2),summaryCall(last.text,1,2))) {
+            var requests = 0
+            val result = JournalAgent.summarizeTasks(AiConfig(model = "replay-only"),original) { _,_,_ ->
+                if (++requests == 1) incomplete else summaryCall(answer,1,2)
+            }
+            assertEquals(2,requests)
+            assertEquals(answer,result)
+        }
+        model.summarize(context,last) { answer }
+        assertNull(model.summaryError)
+        assertEquals(original.map { it.id },JournalStore.messages(db).map { it.id })
+        assertEquals(answer,JournalStore.messages(db).first().plan?.aiSummary)
+    }
+
+    @Test fun absentResultOrChangedHistoryCannotProduceAStaleSummary() = runBlocking {
+        val user = JournalStore.message(context,true,"查会议时间和地点")
+        val plan = ChatPlan(user.id,listOf("查时间","查地点"),listOf(ChatPlan.Result.DONE,ChatPlan.Result.DONE))
+        val last = JournalStore.message(context,false,"会议在一楼。",plan = plan)
+        val model = JournalChatModel()
+        model.summarize(context,last) { rows ->
+            JournalAgent.summarizeTasks(AiConfig(model = "replay-only"),rows) { _,_,_ ->
+                throw AssertionError("Incomplete task payload was sent")
+            }
+        }
+        assertEquals(user.id,model.summaryError)
+        assertNull(JournalStore.messages(db).first().plan?.aiSummary)
+        model.summarize(context,last) {
+            JournalStore.clear(context)
+            "会议在一楼。"
+        }
+        assertTrue(JournalStore.messages(db).isEmpty())
+    }
+
+    @Test @Config(qualifiers = "zh-rCN")
+    fun resumedAutomaticNoteSavesWithoutAnApprovalRequest() = runBlocking {
         JournalPermissions.setAutoApplyDangerous(context, true)
         val question = "查昨天的日记，然后记下周五开会"
+        val prompt = JournalStore.message(context, true, question)
         val previous = JournalTurn(question, true)
         previous.planner {}.execute(JSONObject().put("tasks", JSONArray(listOf("查昨天的日记，", "然后记下周五开会"))))
         previous.complete(JournalTurn.Outcome("answered", "ok"))
+        val receipt = JournalStore.message(context, false, "昨天有三条日记。", listOf("sample"),
+            listOf("查询昨天的日记"), previous.checklist(prompt.id))
+        val checkpoint = previous.checkpoint().put("question",prompt.id).put("clarification",0L)
+            .put("latest",receipt.id).put("at",receipt.at)
+        val model = JournalChatModel(SavedStateHandle(mapOf("pending_turn" to checkpoint.toString())))
+        model.timeline.refresh(context, JournalStore.changes.value, 50)
+        model.recoverTurn(context)
+        assertEquals(1, model.timeline.live?.plan?.done)
+        assertEquals(R.string.j_answer_interrupted,model.error)
+        model.error = null
         val turn = JournalTurn.resume(question, previous.checkpoint(), true)
         var requests = 0
         val answer = JournalAgent.ask(context, question, AiConfig(model = "replay-only"), turn = turn,
@@ -439,13 +637,159 @@ class JournalRecoveryTest {
                     .put("call_id", "note-$requests").put("arguments", args.toString())
                 JSONObject().put("status", "completed").put("output", JSONArray().put(call)).toString()
             }, progress = {})
-        val model = JournalChatModel()
         model.handleAnswer(context, answer, autoApplyAtSend = turn.autoApplyAtSend)
         assertNull(model.error)
         assertNull(model.confirmation)
         assertEquals("周五开会", JournalStore.blocks(db).single().title)
         assertEquals("已记下周五开会。", JournalStore.messages(db).first().text)
         assertEquals(1, JournalHistory.list(db, 0).size)
+        RecordingDatabase.get(context).close()
+        val history = JournalStore.messages(db)
+        val groups = chatGroups(history,null)
+        assertEquals(2,groups.size)
+        assertEquals(listOf(receipt),JournalStore.messages(db,query = "三条日记"))
+        assertNull(groups.first().plan?.aiSummary)
+        assertEquals(history,model.timeline.history?.messages)
+        model.summarize(context,history.first()) { rows ->
+            JournalAgent.summarizeTasks(AiConfig(model = "replay-only"),rows) { _,_,body ->
+                assertTrue(body.toString().contains("昨天有三条日记。"))
+                assertTrue(body.toString().contains("已记下周五开会。"))
+                summaryCall("昨天共有三条日记，周五的会议也已记下。",1,2)
+            }
+        }
+        assertEquals("昨天共有三条日记，周五的会议也已记下。",JournalStore.messages(db).first().plan?.aiSummary)
+        assertEquals(1,JournalHistory.list(db,0).size)
+    }
+
+    @Test fun taskAnswersHaveNoSummaryFieldAndShareThePromptPrefix() = runBlocking {
+        val turn = JournalTurn("查周一的安排，再查周二")
+        val snapshots = mutableListOf<ChatPlan>()
+        val replies = mutableListOf<JournalAgent.Answer>()
+        val requests = mutableListOf<JSONObject>()
+        val steps = mutableListOf<String>()
+        turn.runPending { active ->
+            val reply = JournalAgent.ask(context, turn.question, AiConfig(model = "gpt-6-luna"), turn = active,
+                onPlan = { snapshots.add(requireNotNull(turn.checklist(4))) },
+                progress = { steps.add(it) },
+                request = { _, _, body ->
+                    requests.add(body)
+                    val (name, args) = when (requests.size) {
+                        1 -> "skill" to JSONObject().put("name","task_planning")
+                        2 -> JournalTurn.PLAN to JSONObject().put("tasks",JSONArray(listOf("查周一","查周二")))
+                        3,4 -> "answer_journal" to JSONObject().put("task_number",active.index + 1)
+                            .put("answer", if (active.index == 0) "周一开会。" else "周二出差。")
+                            .put("links",JSONArray())
+                        else -> error("Unexpected task request")
+                    }
+                    val call = JSONObject().put("type","function_call").put("call_id","q-${requests.size}")
+                        .put("name",name).put("arguments",args.toString())
+                    JSONObject().put("status","completed").put("output",JSONArray().put(call)).toString()
+                })
+            replies.add(reply)
+            JournalTurn.Outcome("answered",reply.text)
+        }
+        assertEquals(listOf("查周一","查周二"),snapshots.single().tasks)
+        assertEquals(listOf("周一开会。","周二出差。"), replies.map { it.text })
+        assertFalse(requests.any { it.toString().contains("task_summary") })
+        assertEquals(listOf(appText(R.string.j_skill)),steps)
+        assertEquals(4,requests.size)
+        val canPlan = requests.map { body ->
+            val allowed = body.getJSONObject("tool_choice").getJSONArray("tools")
+            (0 until allowed.length()).any { allowed.getJSONObject(it).getString("name") == JournalTurn.PLAN }
+        }
+        assertEquals(listOf(false,true,true,false),canPlan)
+        assertEquals(1,requests.map { it.getJSONArray("tools").toString() }.distinct().size)
+        val inputs = requests.map { it.getJSONArray("input") }
+        assertEquals(1,inputs.map { it.getJSONObject(0).toString() }.distinct().size)
+        assertEquals(1,inputs.take(3).map { it.getJSONObject(1).toString() }.distinct().size)
+        assertNotEquals(inputs[0].getJSONObject(1).toString(),inputs[3].getJSONObject(1).toString())
+    }
+
+    @Test @Config(qualifiers = "zh-rCN")
+    fun aPendingOrFailedLastStepNeverPublishesItsSuccessSummary() = runBlocking {
+        val request = "检查日记，再创建摄影分类"
+        JournalPermissions.setAutoApplyDangerous(context,false)
+        val user = JournalStore.message(context,true,request)
+        val turn = JournalTurn(request)
+        turn.planner {}.execute(JSONObject().put("tasks",JSONArray(listOf("检查日记","添加摄影分类"))))
+        turn.complete(JournalTurn.Outcome("answered","有一篇日记"))
+        val first = JournalStore.message(context,false,"有一篇日记",plan=turn.checklist(user.id))
+        val saved = turn.checkpoint().put("question",user.id).put("clarification",0L)
+            .put("latest",first.id).put("at",first.at)
+        val model = JournalChatModel(SavedStateHandle(mapOf("pending_turn" to saved.toString())))
+        model.timeline.refresh(context,JournalStore.changes.value,50)
+        model.recoverTurn(context)
+        model.error = null
+        val categories = JournalCategories.list(db)
+        val proposal = JournalCategories.save(context,categories,null,"摄影","摄影记录","tag")
+        model.handleAnswer(context,JournalAgent.Answer("添加摄影分类",emptyList(),confirmation=proposal,
+            appliedText="已添加摄影分类。"))
+        val pending = requireNotNull(JournalStore.messages(db).first().plan)
+        assertTrue(pending.review)
+        assertEquals(1,pending.done)
+        assertNull(pending.aiSummary)
+        assertNotNull(model.confirmation)
+        JournalPermissions.setAutoApplyDangerous(context,true)
+        model.onAutomationEnabled()
+        assertNull(model.confirmation)
+        assertEquals(categories,JournalCategories.list(db))
+        val failed = pending.recorded(ChatPlan.Result.FAILED)
+        val failure = "分类名称重复。"
+        val row = JournalStore.message(context,false,failure,plan=failed)
+        val final = requireNotNull(JournalStore.messages(db).first().plan)
+        assertNull(final.aiSummary)
+        assertEquals(1,final.failed)
+        assertEquals(failure,row.text)
+    }
+
+    @Test fun savingTheLastChangeFinishesTheTurnEvenIfTheSummaryIsOffline() = runBlocking {
+        JournalPermissions.setAutoApplyDangerous(context,false)
+        val user = JournalStore.message(context,true,"查日记数量，再创建摄影分类")
+        val turn = JournalTurn(user.text)
+        turn.planner {}.execute(JSONObject().put("tasks",JSONArray(listOf("查数量","新建摄影分类"))))
+        turn.complete(JournalTurn.Outcome("answered","有一篇日记。"))
+        val first = JournalStore.message(context,false,"有一篇日记。",plan=turn.checklist(user.id))
+        val saved = turn.checkpoint().put("question",user.id).put("clarification",0L)
+            .put("latest",first.id).put("at",first.at)
+        val state = SavedStateHandle(mapOf("pending_turn" to saved.toString()))
+        val model = JournalChatModel(state)
+        model.timeline.refresh(context,JournalStore.changes.value,50)
+        model.recoverTurn(context)
+        model.error = null
+        val proposal = JournalCategories.save(context,JournalCategories.list(db),null,"摄影","摄影记录","tag")
+        model.handleAnswer(context,JournalAgent.Answer("摄影分类",emptyList(),confirmation=proposal,
+            appliedText="可在摄影分类里查看拍摄记录。"))
+        assertNotNull(model.confirmation)
+        assertFalse(AiSettings.ready(context))
+        model.save(context)
+        kotlinx.coroutines.withTimeout(5000) {
+            while (model.busy) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                kotlinx.coroutines.delay(5)
+            }
+        }
+        assertNull(model.error)
+        assertNull(state.get<String>("pending_turn"))
+        assertNull(model.confirmation)
+        assertFalse(model.canRetrySave)
+        assertEquals(user.id,model.summaryError)
+        val last = JournalStore.messages(db).first()
+        assertEquals("可在摄影分类里查看拍摄记录。",last.text)
+        assertTrue(requireNotNull(last.plan).finished)
+        assertEquals(1,JournalHistory.list(db,0).size)
+        val summary = "现有一篇日记，摄影分类也已建好。"
+        model.summarize(context,last) { rows ->
+            JournalAgent.summarizeTasks(AiConfig(model="replay-only"),rows) { _,_,body ->
+                val sent = JSONObject(body.getJSONArray("input").getJSONObject(0).getString("content"))
+                assertEquals(first.text,sent.getJSONArray("tasks").getJSONObject(0).getString("result"))
+                assertEquals(last.text,sent.getJSONArray("tasks").getJSONObject(1).getString("result"))
+                summaryCall(summary,1,2)
+            }
+        }
+        assertEquals(summary,JournalStore.messages(db).first().plan?.aiSummary)
+        assertEquals(1,JournalCategories.list(db).count { it.name=="摄影" })
+        assertEquals(1,JournalHistory.list(db,0).size)
+        assertEquals(3,JournalStore.messages(db).size)
     }
 
     @Test fun withAutomationOffOnlyExplicitlyRequestedNotesCanSkipConfirmation() = runBlocking {
@@ -631,7 +975,7 @@ class JournalRecoveryTest {
         assertFalse(JournalStore.hasUniqueTitle(db, JournalStore.blocks(db, id = accent).single()))
     }
 
-    @Test fun alreadyMigratedSnapshotsStayLocalUntilExplicitlyRefreshed() = runBlocking {
+    @Test fun viewingMigratedSnapshotsKeepsThemLocalAndOutOfDailyProcessing() = runBlocking {
         val date = MemoryDay(day.toLocalDate(), day.zone)
         JournalStore.saveBlock(context, null, at, EntryDraft("Film club"), null)
         db.execSQL("INSERT INTO journal_summary(day_start,day_end,content) VALUES(?,?,?)", arrayOf<Any>(date.start, date.end, "Old bill"))
@@ -649,10 +993,14 @@ class JournalRecoveryTest {
         assertEquals(0, summaries().length())
         assertEquals("Old bill", db.compileStatement("SELECT content FROM journal_summary").simpleQueryForString())
         assertEquals(0L, db.compileStatement("SELECT count(*) FROM journal_dirty").simpleQueryForLong())
-        JournalStore.requestSummaryRefresh(context, date)
-        assertTrue(JournalAgent.finishDueDays(context, {}, day.plusDays(1)) { _, rows -> rows.single().title })
-        assertEquals("Film club", summaries().getJSONObject(0).getString("content"))
-        assertEquals(0L, db.compileStatement("SELECT count(*) FROM journal_snapshot").simpleQueryForLong())
+        val saved = requireNotNull(JournalStore.visibleSummary(db, date))
+        assertTrue(saved.archived)
+        assertEquals("Old bill", saved.content)
+        assertTrue(JournalAgent.finishDueDays(context, {}, day.plusDays(1)) { _, _ ->
+            error("Viewing an archived summary must not enqueue a model request")
+        })
+        assertEquals(saved, JournalStore.visibleSummary(db, date))
+        assertEquals(0, summaries().length())
     }
 
     @Test fun categoryMigrationInvalidatesOnlyAffectedSummaries() {

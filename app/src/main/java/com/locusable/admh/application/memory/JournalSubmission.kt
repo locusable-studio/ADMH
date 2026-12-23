@@ -20,7 +20,7 @@ internal object JournalSubmission {
             "body" to JsonSchema.string().put("maxLength",4000),
             "kind" to JsonSchema.string(*journalKinds.toTypedArray()),
             "sources" to journalStrings().put("minItems",1),
-            "merge_into" to JsonSchema.string().put("description","补充或更正同一事件的原议题、更新同一未完成待办时填原记录 B 编号，新增填空字符串。"),
+            "merge_into" to JsonSchema.string().put("description","仅连续补充或更正上一议题、更新同一未完成待办时填原记录 B 编号，切换议题后另记，新增填空字符串。"),
             "resume_topic" to JSONObject().put("type","integer").put("minimum",1),
             "replace" to JSONObject().put("type","boolean"),
             "previous" to JsonSchema.array(JsonSchema.obj(
@@ -35,12 +35,13 @@ internal object JournalSubmission {
                 .put("description","直接前文。历史记录填本次 B 编号，本次提交的议题按 events 和 topics 顺序连续编号 T1、T2…，不计事件标题。无关联填 []。"),
             required=listOf("title","body","kind","pages","sources","people","merge_into","related"))
         val event = JsonSchema.obj(
-            "continue_root" to JsonSchema.string().put("description","上下文明确延续同一次活动时填根记录 B 编号，否则另列事件。"),
+            "continue_root" to JsonSchema.string().put("description","只有紧接上一事件且活动仍在继续时才填根记录 B 编号，转到其他事件或间隔满 10 分钟后另记。"),
             "title" to JsonSchema.string().put("maxLength",300),
             "resume_event" to JSONObject().put("type","integer").put("minimum",1),
             "topics" to JsonSchema.array(topic).put("minItems",1)
                 .put("description","同一事件内值得分别回看的议题。同一问题的不同细节合写，明确承诺的待办单列。"),
-            "overview" to JsonSchema.string().put("maxLength",500),
+            "overview" to JsonSchema.string().put("maxLength",500)
+                .put("description","多个议题或新增、更正子议题时必填。结合仍然有效的已有内容和本次变化，写出整个事件的结论。"),
             required=listOf("topics"))
         return JsonSchema.obj(
             "events" to JsonSchema.array(event),
@@ -83,16 +84,29 @@ internal object JournalSubmission {
             require(root == null || root.parent == null && (root.kind == "note" || updates.all { it == root })) {
                 "continue_root 只能指向事件根记录"
             }
+            if (root != null && earlier.isNotEmpty()) {
+                require(i == 0 && earlier.last().existingEventId == root.id) { "前片已切换事件，请另记" }
+                require(updates.withIndex().all { (j,target) ->
+                    target == null || j == 0 && earlier.last().mergeInto == target
+                }) { "前片已切换议题，请另记" }
+            }
             val resume = if (event.has("resume_event")) {
                 val group = event.getInt("resume_event")
-                require(root == null && earlier.takeLast(6).any { it.change.group == group }) { "只能续接前片的事件编号" }
+                require(i == 0 && root == null && earlier.lastOrNull()?.change?.group == group) { "只能续接前片末尾的事件" }
                 group
             } else null
             val title = event.optString("title").trim()
             val overview = event.optString("overview").trim()
+            val continuesGroup = resume != null && (earlier.count { it.change.group == resume } > 1 ||
+                !topics.getJSONObject(0).has("resume_topic"))
+            val changesChildren = root != null && updates.any { it == null || it.parent != null }
+            require(overview.isNotBlank() || topics.length() == 1 && !changesChildren && !continuesGroup) {
+                "请在 overview 中综合原有和新增议题，写出整个事件的最新结论，保留原有议题和证据。"
+            }
             for (j in 0 until topics.length()) {
                 val b = topics.getJSONObject(j)
-                require(!b.has("resume_topic") || earlier.isNotEmpty()) { "仅可续接前片已有的议题" }
+                require(!b.has("resume_topic") || i == 0 && j == 0 && earlier.isNotEmpty() &&
+                    b.getInt("resume_topic") == earlier.size) { "只能续接前片末尾的议题" }
                 val ids = b.getJSONArray("sources").journalIds()
                 require(ids.isNotEmpty() && sources.keys.containsAll(ids)) { "sources 只能引用直接支持该记录的本批原文 ID" }
                 val number = offset + parsed.size + 1

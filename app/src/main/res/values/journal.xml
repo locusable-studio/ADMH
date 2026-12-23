@@ -161,6 +161,18 @@
     <string name="j_history">Review changes</string>
     <string name="j_undo">Undo this change</string>
     <string name="j_task_progress">Task %1$d of %2$d</string>
+    <string name="j_plan_progress">Task progress</string>
+    <string name="j_plan_complete">Tasks completed · %1$d</string>
+    <string name="j_plan_done">Completed %1$d</string>
+    <string name="j_plan_failed">Failed %1$d</string>
+    <string name="j_plan_skipped">Skipped %1$d</string>
+    <string name="j_plan_summarizing">Summarizing…</string>
+    <string name="j_plan_summary_failed">Couldn’t generate a summary. The task results are saved.</string>
+    <string name="j_step_pending">Pending</string>
+    <string name="j_step_running">In progress</string>
+    <string name="j_step_done">Completed</string>
+    <string name="j_step_failed">Failed</string>
+    <string name="j_step_skipped">Skipped</string>
 
     <string name="j_skip_task">Skip this task</string>
 
@@ -194,9 +206,7 @@
     <string name="j_raw_short">Speech</string>
     <string name="j_summary_until">Before %1$s</string>
     <string name="j_snapshot">Archived daily summary</string>
-    <string name="j_snapshot_info">This summary may include entries removed during an earlier update. Chat uses the current journal instead. Regenerating sends the day’s entries to your configured model.</string>
-    <string name="j_snapshot_refresh">Regenerate from current entries</string>
-    <string name="j_snapshot_queued">Queued for regeneration when the model is available.</string>
+    <string name="j_snapshot_info">This summary may include entries removed during an earlier update. Chat uses the current journal instead.</string>
     <string name="j_local_read_failed">Could not read local records. Try again.</string>
     <string name="j_fact_match">Previous version · %1$s</string>
     <string name="j_page_match">Linked entity · %1$s</string>

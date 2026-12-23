@@ -32,6 +32,8 @@ internal object CategoryAgent {
 
     suspend fun suggest(context: Context, description: String) = withContext(Dispatchers.IO) {
         val version = AiSettings.changes.value
+        val config = AiSettings.load(context)
+        if (!config.verified || version != AiSettings.changes.value) return@withContext null
         val tool = StructuredResultTool("suggest_category","按分类描述推荐名称和图标。",
             AppPrompts.Journal.suggestCategory,JsonSchema.obj("name" to JsonSchema.string().put("maxLength",40),
                 "icon_key" to categoryIconSchema())) { result ->
@@ -40,6 +42,6 @@ internal object CategoryAgent {
             title to CategoryIcons.byKey(result.getString("icon_key")).key
         }
         val data = JSONObject().put("icons",categoryIconCatalog()).put("description",description)
-        runTaskAgent(AiSettings.load(context),input(data),tool).also { check(version==AiSettings.changes.value) }
+        runTaskAgent(config,input(data),tool).takeIf { version == AiSettings.changes.value }
     }
 }
