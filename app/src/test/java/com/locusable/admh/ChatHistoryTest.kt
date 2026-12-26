@@ -1,5 +1,6 @@
 package com.locusable.admh
 
+import com.locusable.admh.data.memory.ChatActivity
 import com.locusable.admh.data.memory.ChatPlan
 import com.locusable.admh.data.memory.JournalMessage
 import com.locusable.admh.ui.memory.chatGroups
@@ -53,11 +54,14 @@ class ChatHistoryTest {
         assertFalse(ChatPlan.isSentence("First step.\nSecond step."))
         assertTrue(ChatPlan.isSentence("费用为 2.5 元。"))
         val last = plan.recorded(ChatPlan.Result.DONE).copy(aiSummary = "已核对并更新总费用为 2.5 元。")
-        assertEquals(last,ChatPlan.decode(last.encode(emptyList())).second)
+        assertEquals(last,ChatActivity.decode(ChatActivity(emptyList(),last).encode()).plan)
         val steps = listOf("读取多行\n活动", "写入「试运行」")
-        assertEquals(steps to plan, ChatPlan.decode(plan.encode(steps)))
-        assertEquals(listOf("旧步骤","保留") to null,ChatPlan.decode("旧步骤\n\n保留"))
-        assertNull(ChatPlan.decode("ADMH:chat-plan:1:broken").second)
+        for (activity in listOf(ChatActivity(steps,plan),ChatActivity(steps,last,true),ChatActivity(steps,null,true))) {
+            assertEquals(activity,ChatActivity.decode(activity.encode()))
+        }
+        assertEquals(ChatActivity(listOf("旧步骤","保留"),null),ChatActivity.decode("旧步骤\n\n保留"))
+        assertNull(ChatActivity.decode("ADMH:chat-plan:1:broken").plan)
+        assertFalse(ChatActivity.decode("""ADMH:chat-plan:1:{"question":1,"tasks":["甲","乙"],"results":["DONE"],"steps":["写入"],"review":false}""").committed)
         for (result in listOf(ChatPlan.Result.SKIPPED, ChatPlan.Result.FAILED)) {
             val incomplete = plan.recorded(result)
             assertFalse(incomplete.successful)

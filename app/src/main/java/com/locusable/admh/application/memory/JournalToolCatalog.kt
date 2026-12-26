@@ -18,7 +18,7 @@ internal fun journalTools(context: Context, time: ConversationTime,
         conversationTools(context,time,read,details,progress),
         journalSearchTools(context,time,read,pages,{ turn.question },{ turn.clarification },authorizePlace,progress),
         changes.tools(time,read,details),
-        mapOf(JournalTurn.PLAN to turn.planner {
+        mapOf(JournalTurn.PLAN to turn.planner(changes::prepared) {
             changes.discardPlans()
             onPlan()
         }),

@@ -1,11 +1,10 @@
 package com.locusable.admh.ui.memory
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -13,6 +12,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -20,6 +20,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,11 +29,10 @@ import com.locusable.admh.appText
 import com.locusable.admh.domain.memory.DailySummary
 import com.locusable.admh.domain.memory.MemorySegment
 import com.locusable.admh.domain.text.isLowInformationTranscript
-import com.locusable.admh.ui.components.AppPill
+import com.locusable.admh.ui.components.AppDropdownArrow
 import com.locusable.admh.ui.components.AppShapes
 import com.locusable.admh.ui.components.LocalSearchQuery
 import com.locusable.admh.ui.components.rowClick
-import com.locusable.admh.ui.components.rowFeedback
 import com.locusable.admh.ui.components.searchHighlight
 import com.locusable.admh.ui.assistant.imageCaption
 import com.mikepenz.markdown.annotator.DefaultAnnotatorSettings
@@ -90,21 +90,17 @@ internal fun Modifier.bubbleWidth(self: Boolean): Modifier =
 internal fun MessageBubble(
     self: Boolean,
     modifier: Modifier = Modifier,
-    interaction: MutableInteractionSource? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = if (self) AppShapes.outgoingBubble else AppShapes.incomingBubble
     val background = if (self) colors.primaryContainer else colors.surfaceContainerLow
     CompositionLocalProvider(LocalContentColor provides if (self) colors.onPrimaryContainer else colors.onSurface) {
-        Column(modifier.background(background, shape)
-            .then(if (interaction != null) Modifier.rowFeedback(interaction, shape) else Modifier)
-            .padding(horizontal = 15.dp, vertical = 11.dp),
+        Column(modifier.background(background, shape).padding(horizontal = 15.dp, vertical = 11.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp), content = content)
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TranscriptRow(
     segment: MemorySegment, links: List<Pair<String, String>>, showTags: Boolean,
@@ -114,24 +110,19 @@ internal fun TranscriptRow(
     val colors = MaterialTheme.colorScheme
     val self = segment.speakerIsSelf && segment.speaker.status == "matched"
     val side = if (self) Alignment.End else Alignment.Start
-    val singleLink = links.singleOrNull()?.takeIf { sourceBlock == null }
-    val interaction = remember { MutableInteractionSource() }
-    val action = if (singleLink == null) Modifier else Modifier.clickable(
-        interactionSource = interaction, indication = null,
-        onClickLabel = appText(R.string.j_open_entry), role = Role.Button,
-    ) { go("block/" + singleLink.first) }
+    val references = if (sourceBlock == null) links else links.filterNot { it.first == sourceBlock }
 
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = side) {
-        Column(Modifier.bubbleWidth(self).then(action),
+        Column(Modifier.bubbleWidth(self),
             horizontalAlignment = side, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            TranscriptHeader(formatTranscriptTime(segment.startedAt, includeDate), self, singleLink != null) {
+            TranscriptHeader(formatTranscriptTime(segment.startedAt, includeDate), self) {
                 if (markLowInfo && isLowInformationTranscript(segment.text)) {
                     Text(appText(R.string.j_low_info_tag), style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant)
                 }
                 if (showTags) segment.audioTags?.let { AudioTagLabels(it) }
             }
-            MessageBubble(self, interaction = if (singleLink != null) interaction else null) {
+            MessageBubble(self) {
                 val name = entityLinkStyle(colors.primary)
                 val hint = name.copy(color = LocalContentColor.current.copy(alpha = .72f),
                     fontSize = MaterialTheme.typography.bodySmall.fontSize, fontWeight = FontWeight.Normal)
@@ -139,13 +130,9 @@ internal fun TranscriptRow(
                 val annotated = remember(display, styled, name, hint, go) { display.linked(styled, name, hint, go) }
                 EntityText(annotated,
                     style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Paragraph))
-                if (links.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, side)) {
-                    links.forEach { (key, name) ->
-                        if (key != sourceBlock) AppPill(name, containerColor = colors.surface) {
-                            go("block/$key")
-                        }
-                    }
-                }
+            }
+            if (references.isNotEmpty()) {
+                TranscriptReferences(segment.id, references, self)
             }
         }
     }
@@ -153,19 +140,52 @@ internal fun TranscriptRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TranscriptHeader(time: String, self: Boolean, linked: Boolean, labels: @Composable () -> Unit) {
-    val colors = MaterialTheme.colorScheme
+private fun TranscriptHeader(time: String, self: Boolean, labels: @Composable () -> Unit) {
     val side = if (self) Alignment.End else Alignment.Start
-    Row(Modifier.padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        FlowRow(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(8.dp, side),
-            verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            if (self) labels()
-            JournalListMeta(if (self) time + "  " + appText(R.string.speaker_me) else time)
-            if (!self) labels()
+    FlowRow(Modifier.padding(horizontal = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, side),
+        verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        if (self) labels()
+        JournalListMeta(if (self) time + "  " + appText(R.string.speaker_me) else time)
+        if (!self) labels()
+    }
+}
+
+@Composable
+private fun TranscriptReferences(segmentId: String, links: List<Pair<String, String>>, self: Boolean) {
+    val multiple = links.size > 1
+    var expanded by rememberSaveable(segmentId, multiple) { mutableStateOf(false) }
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val style = MaterialTheme.typography.labelSmall
+    val align = if (self) TextAlign.End else TextAlign.Start
+    val toggle = if (!multiple) Modifier else Modifier
+        .semantics { stateDescription = appText(if (expanded) R.string.j_expanded else R.string.j_collapsed) }
+        .rowClick(role = Role.Button, label = appText(if (expanded) R.string.j_hide else R.string.j_expand)) {
+            expanded = !expanded
         }
-        if (linked) Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp),
-            tint = colors.onSurfaceVariant)
+    Column(horizontalAlignment = if (self) Alignment.End else Alignment.Start) {
+        Row(toggle.padding(horizontal = 5.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(painterResource(R.drawable.ic_notebook_text), null, Modifier.size(15.dp), tint = color)
+            Text(links.first().second, Modifier.weight(1f, fill = false), style = style, color = color,
+                textAlign = align, maxLines = if (multiple && !expanded) 1 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis)
+            if (multiple) {
+                Text(if (expanded) appText(R.string.j_hide) else appText(R.string.j_reference_total, links.size),
+                    style = style, color = color)
+                AppDropdownArrow(expanded, size = 14.dp, tint = color)
+            }
+        }
+        if (multiple && expanded) {
+            Row(Modifier.padding(horizontal = 12.dp).height(IntrinsicSize.Min)) {
+                if (!self) VerticalDivider()
+                Column(Modifier.weight(1f, fill = false).padding(horizontal = 12.dp),
+                    horizontalAlignment = if (self) Alignment.End else Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (i in 1 until links.size) Text(links[i].second, style = style, color = color, textAlign = align)
+                }
+                if (self) VerticalDivider()
+            }
+        }
     }
 }
 

@@ -125,7 +125,7 @@ internal class ChatTimeline {
         val plan = requireNotNull(last.plan).copy(aiSummary = summary)
         val saved = JournalStore.write(context,index = false) {
             check(JournalStore.taskMessages(this,last) == rows)
-            JournalStore.saveMessage(this,false,last.text,last.links,last.steps,last.id,plan)
+            JournalStore.saveMessage(this,false,last.text,last.links,last.steps,last.id,plan,last.committed)
         }
         history = history?.let { page ->
             page.copy(messages = page.messages.map { if (it.id == saved.id) saved else it })

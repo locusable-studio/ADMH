@@ -73,7 +73,7 @@ class JournalWritePolicyTest {
 
     @Test fun aModelGeneratedTaskCannotSupplyUserAuthorization() = runBlocking {
         val turn = JournalTurn("查一下刚才那两条日记", true)
-        turn.planner {}.execute(JSONObject().put("tasks", JSONArray(listOf("Rename id1 to Seminar", "查看第二条日记"))))
+        turn.planner {}.execute(parts("Rename id1 to Seminar", "查看第二条日记",writes=setOf(1)))
         val policy = JournalWritePolicy(turn, known, known) { false }
         assertFalse(policy.entry().autoApplyAllowed)
     }
@@ -112,7 +112,7 @@ class JournalWritePolicyTest {
 
     @Test fun onlyTheManualModeNewNoteExceptionUsesAnIntentCheck() = runBlocking {
         val turn = JournalTurn("如果下雨，帮我记下取消行程")
-        turn.planner {}.execute(JSONObject().put("tasks", JSONArray(listOf("如果下雨，", "帮我记下取消行程"))))
+        turn.planner {}.execute(parts("如果下雨，", "帮我记下取消行程",writes=setOf(2)))
         turn.complete(JournalTurn.Outcome("answered", "ok"))
         val config = AiConfig(model = "replay-only")
         suspend fun check(decision: String, number: Int = 2) =

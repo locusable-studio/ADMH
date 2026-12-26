@@ -117,7 +117,6 @@ internal fun TokenUsagePage(padding: PaddingValues) {
             when {
                 result == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 report == null -> Text(appText(R.string.token_usage_error), color = MaterialTheme.colorScheme.error)
-                report.categories.isEmpty() -> AppEmptyState(appText(R.string.token_usage_empty))
                 else -> TokenUsageBreakdown(report, period, today, locale, date, month)
             }
         }
@@ -134,19 +133,21 @@ internal fun TokenUsageBreakdown(
     month: DateTimeFormatter,
 ) {
     val total = report.total
-    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    val dark = settingsContainerColor().luminance() < 0.5f
-    if (total.total == null) {
-        Text(appText(R.string.token_usage_requests, total.requests), style = MaterialTheme.typography.titleMedium)
+    val cardColors = CardDefaults.cardColors(containerColor = settingsContainerColor())
+    if ((total.total ?: 0L) == 0L) {
+        Card(Modifier.fillMaxWidth(), shape = AppShapes.container, colors = cardColors) {
+            AppEmptyState(appText(R.string.token_usage_empty), icon = R.drawable.ic_ledger, verticalPadding = 24.dp)
+        }
         return
     }
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val dark = settingsContainerColor().luminance() < 0.5f
     val format: (Long?) -> String = { value ->
         when {
             value == null -> appText(R.string.token_usage_unreported)
             else -> compactTokenCount(value, locale)
         }
     }
-    val cardColors = CardDefaults.cardColors(containerColor = settingsContainerColor())
     Card(Modifier.fillMaxWidth(), shape = AppShapes.container, colors = cardColors) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,

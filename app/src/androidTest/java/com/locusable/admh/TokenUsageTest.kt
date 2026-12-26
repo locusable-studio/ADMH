@@ -55,8 +55,26 @@ class TokenUsageTest {
         compose.setContent {
             AdmhTheme { Column { TokenUsageBreakdown(report, TokenUsagePeriod.DAY, today, Locale.US, date, date) } }
         }
-        compose.onNodeWithText(appText(R.string.token_usage_requests, 1L)).assertExists()
-        compose.onNodeWithText("—").assertDoesNotExist()
+        compose.onNodeWithText(appText(R.string.token_usage_empty)).assertExists()
+        compose.onNodeWithText(appText(R.string.token_usage_share)).assertDoesNotExist()
+        compose.onNodeWithText(appText(R.string.token_usage_requests, 1L)).assertDoesNotExist()
+    }
+
+    @Test fun emptyPeriodAndReportedZeroShowTheSameEmptyState() {
+        val report = mutableStateOf(TokenUsageReport(emptyMap(), emptyList()))
+        val date = DateTimeFormatter.ISO_LOCAL_DATE
+        compose.setContent {
+            AdmhTheme { Column { TokenUsageBreakdown(report.value, TokenUsagePeriod.DAY, today, Locale.US, date, date) } }
+        }
+        compose.onNodeWithText(appText(R.string.token_usage_empty)).assertExists()
+        compose.onNodeWithText(appText(R.string.token_usage_share)).assertDoesNotExist()
+        compose.runOnIdle {
+            val usage = TokenUsageTotals(total = 0, requests = 1)
+            report.value = TokenUsageReport(mapOf(TokenUsageCategory.MEMORIES to usage), emptyList())
+        }
+        compose.onNodeWithText(appText(R.string.token_usage_empty)).assertExists()
+        compose.onNodeWithText(appText(R.string.token_usage_share)).assertDoesNotExist()
+        compose.onNodeWithText(appText(R.string.token_usage_requests, 1L)).assertDoesNotExist()
     }
 
     @Test fun alternateUsageNamesAreCounted() {

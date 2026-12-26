@@ -42,14 +42,14 @@ These screenshots use fictional conversations. Follow the meeting back to the tr
 ### From a conversation to a journal
 
 - **Meetings.** ADMH can add a topic when the discussion changes subject and update an existing topic when someone corrects a detail. A related discussion on a different day can link back to the earlier entry. Links between entries with matching timestamps appear under **Recorded at the same time**.
-- **Transcripts.** Pick a date to read timestamped speech. Tap a passage to open the entry it supports. If it supports several entries, choose one by name. With **My voiceprint** set up, matching speech is marked **Me**.
-- **Entities.** Tap a linked name in a transcript or journal entry to see a person, project, place or object across days. ADMH uses names, aliases and the surrounding discussion to match mentions. **Entities** shows a description and the number of linked entries for each one.
+- **Transcripts.** Open the source passages of a journal entry or find timestamped speech through Search. With **My voiceprint** set up, matching speech is marked **Me**.
+- **Entities.** Tap a linked name in a transcript or journal entry, or find it through Search, to see a person, project, place or object across days. ADMH uses names, aliases and the surrounding discussion to match mentions.
 - **Daily summaries.** Calendar dots mark days with entries or transcripts. A second color marks days with a summary. Open the summary at the top of **Journal** to read the day’s highlights and browse the entries behind them.
 - **Home screen widget.** The **ADMH Journal** widget groups today’s entries by event and follows the app’s light, dark or system theme. On Android 12 and later it can also use your wallpaper colors. Tap an entry to open it.
 
 ### Tasks and categories
 
-The **Categories** button in **Journal** shows the open task count. **Tasks** stays first. When the tabs no longer fit, a menu lets you switch categories while keeping **Tasks** visible.
+Open **Tasks** or **Categories** from the bottom navigation. Tasks has open and completed lists with counts. Categories opens the first category, and shows a menu to switch categories when their tabs no longer fit.
 
 **Track a commitment.** ADMH can create a task when you make a direct commitment in speech that matches your voiceprint, such as “I’ll send everyone the new start time.” Search open and completed tasks by title, description or parent event. Check off a task, undo a status change or reopen a completed task.
 
@@ -61,7 +61,7 @@ When you create a category and pause while typing its description, ADMH sends th
 
 ## Ask about your journal
 
-Use **Search** from any tab to find a keyword across entities, entries, transcripts and chat messages. If you remember the idea but forget the words, enable **Semantic search** with the local embedding model and ask in **Chat**. Expand **Activity** to see what the assistant looked up.
+Use **Search** from Journal or Chat to find a keyword across entities, entries, transcripts and chat messages. If you remember the idea but forget the words, enable **Semantic search** with the local embedding model and ask in **Chat**. Expand **Activity** to see what the assistant looked up.
 
 | Try asking | What the assistant can do |
 | --- | --- |

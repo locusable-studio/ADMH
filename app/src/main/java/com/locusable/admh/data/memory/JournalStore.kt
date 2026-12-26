@@ -67,7 +67,9 @@ internal data class EntryDraft(
 }
 
 internal data class JournalMessage(val id: Long, val user: Boolean, val text: String, val links: List<String>,
-    val steps: List<String>, val at: Long, val plan: ChatPlan? = null)
+    val steps: List<String>, val at: Long, val plan: ChatPlan? = null, val committed: Boolean = false) {
+    val appliedAction get() = if (committed && !user) steps.lastOrNull() else null
+}
 internal val journalKinds = listOf("note","todo")
 
 internal const val blockColumns = "record_key,occurred_at,kind,title,body,parent_id,done,revision"
@@ -730,9 +732,9 @@ internal object JournalStore {
     private fun android.database.Cursor.readMessages() = use {
         buildList {
             while (it.moveToNext()) {
-                val (steps, plan) = ChatPlan.decode(it.getString(4))
+                val (steps, plan, committed) = ChatActivity.decode(it.getString(4))
                 add(JournalMessage(it.getLong(0),it.getInt(1)!=0,it.getString(2),
-                    it.getString(3).split(',').filter(String::isNotEmpty),steps,it.getLong(5),plan))
+                    it.getString(3).split(',').filter(String::isNotEmpty),steps,it.getLong(5),plan,committed))
             }
         }
     }
@@ -744,9 +746,10 @@ internal object JournalStore {
 
     // A committed chat action and its local receipt must survive process death together.
     internal fun saveMessage(db: SQLiteDatabase, user: Boolean, text: String, links: List<String>,
-        steps: List<String>, replyId: Long? = null, plan: ChatPlan? = null): JournalMessage {
+        steps: List<String>, replyId: Long? = null, plan: ChatPlan? = null, committed: Boolean = false): JournalMessage {
         check(db.inTransaction())
-        val activity = plan?.encode(steps) ?: steps.joinToString("\n") { it.replace('\n',' ') }
+        check(!committed || !user && steps.isNotEmpty() && plan?.review != true)
+        val activity = ChatActivity(steps,plan,committed).encode()
         val values = android.content.ContentValues().apply {
             put("content",text)
             put("links",links.joinToString(","))
@@ -760,7 +763,8 @@ internal object JournalStore {
         val at = System.currentTimeMillis()
         values.put("created_at",at)
         val id = db.insertOrThrow("journal_chat",null,values)
-        return JournalMessage(id,user,text,links,if (plan == null) activity.lines().filter(String::isNotBlank) else steps,at,plan)
+        val savedSteps = if (plan == null && !committed) activity.lines().filter(String::isNotBlank) else steps
+        return JournalMessage(id,user,text,links,savedSteps,at,plan,committed)
     }
 
     data class SavedSummary(val start: Long, val cutoff: Long, val content: String, val archived: Boolean)

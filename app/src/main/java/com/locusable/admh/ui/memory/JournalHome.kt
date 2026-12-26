@@ -23,7 +23,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -57,8 +56,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 
-private val tabs = listOf(R.string.j_journal to R.drawable.ic_notebook_text, R.string.j_raw to R.drawable.ic_text_quote,
-    R.string.j_pages to R.drawable.ic_files,
+private val tabs = listOf(R.string.j_journal to R.drawable.ic_notebook_text, R.string.j_todo to R.drawable.ic_list_checks,
+    R.string.cat_title to R.drawable.ic_cat_categories,
     R.string.j_chat to R.drawable.ic_chat)
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -67,7 +66,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
     checkUpdate: () -> Unit, chat: JournalChatModel) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
-    var root by rememberSaveable { mutableIntStateOf(if (openPages) 2 else 0) }
+    var root by rememberSaveable { mutableIntStateOf(0) }
     var stack by rememberSaveable { mutableStateOf(arrayListOf<String>().apply {
         if (initialId != null) add(if (openPages) "page/$initialId" else "block/$initialId")
         if (openSettings) add("settings")
@@ -88,7 +87,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
     val tabSnapshots = remember { mutableMapOf<String, TabSnapshot>() }
     var chatReselected by remember { mutableIntStateOf(0) }
     val listReselected = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
-    val route = stack.lastOrNull() ?: listOf("journal","raw","pages","chat")[root]
+    val route = stack.lastOrNull() ?: listOf("journal","tasks","categories","chat")[root]
     val stateKey = if (stack.isEmpty()) route else "level:${stack.size}:$route"
     val openedStack = stack
     val back: () -> Unit = back@{
@@ -130,6 +129,7 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                             { go("settings/$it") },{ go("settings/profile:"+it.name) },checkUpdate,chat.busy,
                             { chat.clear(context) }, chat::onAutomationEnabled)
                     } else if (route == "chat") JournalChat(chat,padding,go,chatReselected,capture)
+                    else if (route == "tasks") JournalTasksPage(today,zone,padding,go)
                     else if (route == "categories") JournalCategoriesScreen(today,zone,padding,go)
                     else {
                         val displayedDay = if (route.startsWith("summary/"))
@@ -145,17 +145,14 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                     val width = with(LocalDensity.current) { (maxWidth / tabs.size - 16.dp).roundToPx() }
                     val style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, lineHeight = 18.sp)
                     val measurer = rememberTextMeasurer()
-                    val compactRaw = measurer.measure(appText(R.string.j_raw),style,softWrap=false).size.width > width
-                    val labels = tabs.map { (title, _) ->
-                        appText(if (compactRaw && title == R.string.j_raw) R.string.j_raw_short else title)
-                    }
+                    val labels = tabs.map { (title, _) -> appText(title) }
                     val navStyle = (24 downTo 18).firstNotNullOfOrNull { halfSp ->
                         style.copy(fontSize = (halfSp / 2f).sp).takeIf { candidate ->
                             labels.all { measurer.measure(it,candidate,softWrap=false).size.width < width }
                         }
                     } ?: style.copy(fontSize = 9.sp)
                     NavigationBar(Modifier.onSizeChanged { barHeight = it.height }, containerColor = palette.surfaceContainerLow) {
-                        tabs.forEachIndexed { index, (title, icon) ->
+                        tabs.forEachIndexed { index, (_, icon) ->
                             NavigationBarItem(
                                 selected = root == index,
                                 onClick = {
@@ -168,10 +165,8 @@ internal fun JournalApp(openSettings: Boolean, openPages: Boolean, initialId: St
                                 },
                                 icon = { Icon(painterResource(icon), null, Modifier.size(22.dp)) },
                                 label = {
-                                    val compact = title == R.string.j_raw && compactRaw
                                     Text(labels[index],
-                                        modifier = Modifier.fillMaxWidth().then(if (compact)
-                                            Modifier.semantics { contentDescription = appText(title) } else Modifier),
+                                        modifier = Modifier.fillMaxWidth(),
                                         style = navStyle, fontWeight = if (root == index) androidx.compose.ui.text.font.FontWeight.SemiBold
                                             else androidx.compose.ui.text.font.FontWeight.Medium,
                                         maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -206,7 +201,6 @@ private data class Snapshot(
     val linkCounts: Map<String, JournalLinkCounts>,
     val parentTitle: String? = null,
     val sourceCounts: Map<String, Int> = emptyMap(),
-    val openTaskCount: Int? = null,
     val term: String = "",
     val factMatches: Map<String,String> = emptyMap(),
     val summaryCutoff: Long? = null,
@@ -324,7 +318,6 @@ private fun JournalScreen(route: String, stateKey: String, day: MemoryDay, today
                     archived = saved?.archived == true, summaryCutoff = saved?.cutoff,
                     term = q, factMatches = JournalFacts.matches(db,blocks,q),
                     sourceCounts = JournalStore.sourceCounts(db, (history + listOfNotNull(selected)).distinctBy { it.id }),
-                    openTaskCount = if (type == "journal") JournalStore.openTaskCount(db) else null,
                     categories = categories, activeCategory = active, categoryLinks = categoryLinks, history = history)
             }
             val content = when (type) {
@@ -423,10 +416,7 @@ private fun JournalScreen(route: String, stateKey: String, day: MemoryDay, today
         }
         JournalProgress(loading && data == null)
         if (timeline) {
-            JournalDateSelector(day, today, revision, showLowInfo,
-                trailing = if (type == "journal") ({
-                    CategoriesButton(data?.openTaskCount) { go("categories") }
-                }) else null) { go("date/$it") }
+            JournalDateSelector(day, today, revision, showLowInfo) { go("date/$it") }
         }
         LaunchedEffect(listReselected, state) {
             listReselected.collect { state.requestScrollToItem(0) }
@@ -713,7 +703,7 @@ private fun JumpClearance(height: State<Int>) {
 
 @Composable
 private fun JournalDateSelector(
-    day: MemoryDay, today: LocalDate, revision: Long, showLowInfo: Boolean, trailing: (@Composable () -> Unit)?,
+    day: MemoryDay, today: LocalDate, revision: Long, showLowInfo: Boolean,
     onSelect: (LocalDate) -> Unit,
 ) {
     val context = LocalContext.current
@@ -721,7 +711,7 @@ private fun JournalDateSelector(
     MemoryDaySelector(day.date, today, Triple(revision, rawRevision, day.zone to showLowInfo),
         loadMarkers = { start, end ->
             SessionStore.read(context) { db -> JournalStore.markedDays(db, start, end, day.zone, showLowInfo) }
-        }, trailing = trailing, onSelect = onSelect)
+        }, onSelect = onSelect)
 }
 
 @Composable

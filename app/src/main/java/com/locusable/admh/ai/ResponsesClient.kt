@@ -3,6 +3,7 @@ package com.locusable.admh.ai
 import com.locusable.admh.agent.ModelCallException
 import com.locusable.admh.agent.ContextTokens
 import com.locusable.admh.tools.JsonSchema
+import com.locusable.admh.tools.ToolSpec
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.CoroutineScope
@@ -36,41 +37,20 @@ internal class BackgroundNetwork(val connectivity: android.net.ConnectivityManag
 }
 
 object ResponsesClient {
+    private val connectionTest = ToolSpec("connection_test", JsonSchema.obj("ok" to JSONObject().put("type", "boolean")),
+        "Start the connection test with ok=true to obtain a code.")
+    private val confirmConnection = ToolSpec("confirm_connection", JsonSchema.obj("code" to JsonSchema.string()),
+        "Finish the test by returning the code from connection_test.")
+
     internal fun testRequest(config: AiConfig): JSONObject = JSONObject()
         .put("_usage_purpose", "connection_test")
         .put("model", config.model.trim()).put("store", false)
         .put("input", JSONArray().put(JSONObject().put("role", "user")
-            .put("content", "Call connection_test with ok=true. After receiving its result, call connection_test once more with ok=true.")))
-        .put("tools", JSONArray().put(JSONObject().put("type", "function").put("name", "connection_test")
-            .put("description", "Confirm tool calling support by submitting ok=true. No user data is needed.")
-            .put("parameters", JsonSchema.obj("ok" to JSONObject().put("type", "boolean")))
-            .put("strict", false)))
+            .put("content", "Call connection_test with ok=true, then pass its code to confirm_connection.")))
+        .put("tools", JSONArray().put(connectionTest.responsesSchema()))
         .put("tool_choice", "required").put("parallel_tool_calls", false)
         .put("include", config.reasoningInclude())
         .put("max_output_tokens", ContextTokens.DEFAULT_TASK_OUTPUT_TOKENS)
-
-    private fun validatedTestCall(body: String): JSONObject {
-        val response = JSONObject(body)
-        check(response.optString("status") == "completed") { "接口已响应，但测试输出未完成" }
-        val output = response.optJSONArray("output") ?: error("接口响应缺少 output")
-        val calls = (0 until output.length()).map { output.getJSONObject(it) }
-            .filter { it.optString("type") == "function_call" }
-        check(calls.size == 1) { "服务必须支持 Responses 原生工具调用" }
-        val call = calls.single()
-        check(call.optString("name") == "connection_test" && call.optString("call_id").isNotBlank()) { "工具调用格式不正确" }
-        check(JSONObject(call.getString("arguments")).opt("ok") == true) { "工具测试未成功" }
-        return call
-    }
-
-    internal fun testContinuation(config: AiConfig, request: JSONObject, body: String): JSONObject {
-        val callId = validatedTestCall(body).getString("call_id")
-        val replay = ResponsesCompatibility(config).replay(JSONObject(body).getJSONArray("output"))
-        return JSONObject(request.toString()).apply {
-            val input = getJSONArray("input")
-            for (i in 0 until replay.length()) input.put(replay.get(i))
-            input.put(JSONObject().put("type", "function_call_output").put("call_id", callId).put("output", "{\"ok\":true}"))
-        }
-    }
 
     suspend fun testConnection(config: AiConfig,
         send: suspend (JSONObject, Boolean) -> String = { body, stream ->
@@ -78,10 +58,22 @@ object ResponsesClient {
             else request(config,AiProfile.GENERAL,body)
         }) {
         val probe = testRequest(config)
-        val next = testContinuation(config,probe,send(probe,false))
-        val previous = next.getJSONArray("input").let { it.getJSONObject(it.length()-1).getString("call_id") }
-        check(validatedTestCall(send(next,true)).getString("call_id") != previous) {
-            "工具结果回传后重复使用了调用标识"
+        val first = ResponsesOutput.readTurn(send(probe, false))
+        val start = first.calls.single()
+        check(start.name == connectionTest.name && start.arguments.opt("ok") == true) { "工具测试未成功" }
+
+        val code = kotlin.random.Random.nextInt(100000, 1000000).toString()
+        val replay = ResponsesCompatibility(config).replay(first.items)
+        val next = JSONObject(probe.toString()).apply {
+            put("tools", JSONArray().put(confirmConnection.responsesSchema()))
+            val input = getJSONArray("input")
+            for (i in 0 until replay.length()) input.put(replay.get(i))
+            input.put(JSONObject().put("type", "function_call_output").put("call_id", start.id)
+                .put("output", JSONObject().put("code", code).toString()))
+        }
+        val finish = ResponsesOutput.readTurn(send(next, true)).calls.single()
+        check(finish.id != start.id && finish.name == confirmConnection.name && finish.arguments.opt("code") == code) {
+            "工具结果回传测试未成功"
         }
     }
 

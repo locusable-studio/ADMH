@@ -91,11 +91,12 @@
     <string name="j_indexed">已索引 %1$d / %2$d 条内容</string>
     <string name="j_completed">已完成</string>
 
-    <string name="j_open_entry">查看关联记录</string>
+    <string name="j_reference_total">等 %1$d 篇</string>
     <string name="j_auto_apply">自动执行对话中的所有修改</string>
     <string name="j_auto_apply_confirm">自动执行对话中的修改？</string>
     <string name="j_auto_apply_warning">助手会直接执行你明确要求的修改，包括日记、实体、分类、整理偏好和高亮词汇的删除、合并、拆分、批量修改及撤销。后续步骤也无需确认。目标不明确或数据校验失败时，会跳过该项并说明原因。</string>
     <string name="j_auto_apply_failed">无法唯一确定修改目标或缺少完整记录，未执行。</string>
+    <string name="j_dependency_failed">第 %1$d 项未完成，本项未执行。</string>
     <string name="j_auto_apply_changed">这项请求在开启自动执行前已发出，未执行。</string>
     <string name="j_auto_apply_enable">确认开启</string>
     <string name="j_auto_apply_info">直接执行你要求的修改和后续操作，无需逐项确认。</string>
@@ -200,7 +201,6 @@
     <string name="j_entity_rename">将「%1$s」改名为「%2$s」</string>
     <string name="j_entity_rename_detail">「%1$s」将保留为别名，原有关联不变。</string>
     <string name="j_entity_rename_case">仅调整大小写，原有关联不变。</string>
-    <string name="j_raw_short">原文</string>
     <string name="j_summary_until">截至 %1$s</string>
     <string name="j_snapshot">历史每日总结</string>
     <string name="j_snapshot_info">此总结可能包含先前升级时移除的记录。聊天会查阅当前日记。</string>

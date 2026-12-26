@@ -9,11 +9,11 @@ On Monday, Nina suggests starting Sunday’s film at 6 PM. On Thursday, the club
 | Tab | What someone wants to know | What ADMH should show |
 | --- | --- | --- |
 | **Journal** | What happened on Thursday? | The club agreed to start at 7 PM. Keep Monday’s suggestion available as context. |
-| **Transcripts** | What did people actually say? | The timestamped passages from each conversation, so the reader can compare the proposal with the decision. |
-| **Entities** | How did the plan change? | The film club links both entries. Nina links to her Monday suggestion. Only link her to Thursday’s decision if there is evidence she took part. |
+| **Tasks** | What did I agree to do? | Show open and completed commitments from the discussions. |
+| **Categories** | What recurring information did I record? | Automatically group entries by the category descriptions. |
 | **Chat** | What time is the film, and why did it move? | “The club settled on 7 PM on Thursday. The transcript gives no reason for the change.” |
 
-All four tabs draw on the same records. A correction to the screening time should carry through wherever that entry appears. The transcript should still show what people said.
+All four tabs draw on the same records. A correction to the screening time should carry through wherever that entry appears. Linked entities and original transcripts are available within entries and through search. The transcript should still show what people said.
 
 ## How to make product decisions
 

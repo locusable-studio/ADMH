@@ -15,17 +15,21 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
+internal fun parts(vararg items: String, writes: Set<Int> = emptySet()) = JSONObject().put("tasks",
+    JSONArray(items.mapIndexed { i, title ->
+        JSONObject().put("action",title).put("kind",if (i+1 in writes) "write" else "answer")
+    }))
+
 class JournalTurnTest {
-    private fun parts(vararg items: String) = JSONObject().put("tasks", JSONArray(items.toList()))
 
     @Test fun refinementsAndRecoveryOnlyCheckOffActualSuccesses() = runBlocking {
         val turn = JournalTurn("处理日记并写摘要")
         assertNull(turn.checklist(12))
         val planner = turn.planner {}
-        planner.execute(parts("读取日记","按话题拆分","写摘要"))
+        planner.execute(parts("读取日记","按话题拆分","写摘要",writes=setOf(2)))
         val before = requireNotNull(turn.checklist(12))
         turn.complete(Outcome("answered","找到日记"))
-        planner.execute(parts("检查原文","保存分组","检查关联"))
+        planner.execute(parts("检查原文","保存分组","检查关联",writes=setOf(2)))
         assertEquals(3,before.tasks.size)
         assertEquals(0,before.done)
         turn.complete(Outcome("cancelled",""))
@@ -43,7 +47,8 @@ class JournalTurnTest {
         val turn = JournalTurn("查昨天的日记，然后帮我记下护照在书房")
         val calls = mutableListOf<String>()
         val result = StructuredResultTool("answer_journal", "reply", "",
-            JsonSchema.obj("task_number" to JSONObject().put("type", "integer"))) {
+            JsonSchema.obj("task_number" to JSONObject().put("type", "integer"),
+                "action_id" to JsonSchema.string(),required=listOf("task_number"))) {
             turn.validateAnswer(it)
             turn.current
         }
@@ -63,8 +68,10 @@ class JournalTurnTest {
                         assertTrue(request.toString().contains("昨天开了周会"))
                         assertEquals("帮我记下护照在书房", turn.current)
                     }
-                    val args = if (step == 0) parts("查昨天的日记，然后", "帮我记下护照在书房")
-                        else JSONObject().put("task_number", if (step == 2) 1 else 2)
+                    val args = if (step == 0) parts("查昨天的日记，然后", "帮我记下护照在书房",writes=setOf(2))
+                        else JSONObject().put("task_number", if (step == 2) 1 else 2).apply {
+                            if (step == 3) put("action_id","note")
+                        }
                     val call = JSONObject().put("type","function_call").put("name",name)
                         .put("call_id","call-$step").put("arguments",args.toString())
                     JSONObject().put("status","completed").put("output",JSONArray().put(call)).toString()
@@ -80,7 +87,7 @@ class JournalTurnTest {
     @Test fun confirmationPausesAndRetryOnlyRepeatsTheUnfinishedRequest() = runBlocking {
         for (status in listOf("cancelled", "applied", "failed")) {
             val turn = JournalTurn("给小康加别名小康哥；查今天的日记", true)
-            turn.planner {}.execute(parts("给小康加别名小康哥；", "查今天的日记"))
+            turn.planner {}.execute(parts("给小康加别名小康哥；", "查今天的日记",writes=setOf(1)))
             val attempts = mutableListOf<Int>()
             turn.runPending { attempts.add(it.index); null }
             assertEquals(0, turn.index)
@@ -105,8 +112,8 @@ class JournalTurnTest {
     @Test fun modelCanExpandAFollowUpAndRefineOnlyTheCurrentStep() = runBlocking {
         val turn = JournalTurn("把刚才提到的都处理好，再告诉我结果", true)
         val planner = turn.planner {}
-        planner.execute(parts("清理上轮列出的分类描述", "汇总实际修改"))
-        planner.execute(parts("移除收纳分类的冗余说明", "保留阅读分类的排除规则并清理其余说明"))
+        planner.execute(parts("清理上轮列出的分类描述", "汇总实际修改",writes=setOf(1)))
+        planner.execute(parts("移除收纳分类的冗余说明", "保留阅读分类的排除规则并清理其余说明",writes=setOf(1,2)))
         assertEquals(3, turn.size)
         assertEquals("移除收纳分类的冗余说明", turn.current)
         turn.complete(Outcome("applied", "ok"))
@@ -119,6 +126,50 @@ class JournalTurnTest {
         assertEquals("applied", tasks.getJSONObject(0).getString("status"))
         assertEquals("汇总实际修改", tasks.getJSONObject(2).getString("action"))
         assertEquals("pending", tasks.getJSONObject(2).getString("status"))
+    }
+
+    @Test fun writesCannotBeCompletedWithAnAnswerOrRefinedIntoLookups() = runBlocking {
+        val turn = JournalTurn("归档两个项目，再查日程")
+        turn.planner {}.execute(parts("归档项目","查日程",writes=setOf(1)))
+        val answer = JSONObject().put("task_number",1)
+        assertThrows(IllegalArgumentException::class.java) { turn.validateAnswer(answer) }
+        assertThrows(IllegalStateException::class.java) { turn.complete(Outcome("answered","查到了")) }
+        assertTrue(runCatching { turn.planner {}.execute(parts("找项目","核对名称")) }.isFailure)
+        assertEquals(0,turn.index)
+        turn.validateAnswer(answer.put("task_failed",true))
+        assertThrows(IllegalArgumentException::class.java) { turn.validateAnswer(answer.put("action_id","plan")) }
+        turn.complete(Outcome("failed","没有权限"))
+        assertThrows(IllegalArgumentException::class.java) {
+            turn.validateAnswer(JSONObject().put("task_number",2).put("action_id","plan"))
+        }
+        assertTrue(runCatching { turn.planner {}.execute(parts("改日程","找日程",writes=setOf(1))) }.isFailure)
+        assertEquals(1,turn.checklist(1)?.failed)
+    }
+
+    @Test fun refinementRemapsDependenciesAndBlocksOnlyDependentWorkAfterRecovery() = runBlocking {
+        val turn = JournalTurn("检查日历，整理两个主题后更新索引，另查行程")
+        val plan = parts("检查日历","整理主题","更新索引","查行程",writes=setOf(2,3))
+        val items = plan.getJSONArray("tasks")
+        items.getJSONObject(2).put("depends_on",JSONArray().put(3))
+        assertTrue(runCatching { turn.planner {}.execute(plan) }.isFailure)
+        items.getJSONObject(2).put("depends_on",JSONArray().put(2))
+        turn.planner {}.execute(plan)
+        turn.complete(Outcome("answered","ok"))
+        val refinement = parts("整理甲","整理乙",writes=setOf(1,2))
+        refinement.getJSONArray("tasks").getJSONObject(1).put("depends_on",JSONArray().put(1))
+        turn.planner {}.execute(refinement)
+        turn.complete(Outcome("cancelled",""))
+        val resumed = JournalTurn.resume(turn.question,turn.checkpoint(),true)
+        assertEquals(2,resumed.blockedBy)
+        assertThrows(IllegalStateException::class.java) { resumed.complete(Outcome("applied","ok")) }
+        resumed.complete(Outcome("failed","blocked"))
+        assertEquals(2,resumed.blockedBy)
+        resumed.complete(Outcome("failed","blocked"))
+        assertNull(resumed.blockedBy)
+        resumed.complete(Outcome("answered","ok"))
+        assertEquals(2,resumed.checklist(1)?.done)
+        val legacy = JSONObject().put("tasks",JSONArray(listOf("旧任务","旧请求"))).put("completed",JSONArray().put("answered"))
+        assertEquals("旧请求",JournalTurn.resume("之前的请求",legacy).current)
     }
 
     @Test fun duplicateOrBlankStepsCannotReplaceAPendingPlan() = runBlocking {
@@ -139,7 +190,7 @@ class JournalTurnTest {
         assertTrue(runCatching { turn.planner {}.execute(parts(question)) }.isFailure)
         turn.planner {}.execute(parts("1. 查询原文", "2. 查上周的日记"))
         val inline = JournalTurn("1. 查询原文 2. 帮我记下护照在书房")
-        inline.planner {}.execute(parts("1. 查询原文", "2. 帮我记下护照在书房"))
+        inline.planner {}.execute(parts("1. 查询原文", "2. 帮我记下护照在书房",writes=setOf(2)))
         inline.complete(Outcome("answered", "ok"))
         assertEquals("2. 帮我记下护照在书房", inline.current)
         val single = JournalTurn("小康昨天说了什么？")

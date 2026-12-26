@@ -1,6 +1,7 @@
 package com.locusable.admh.application.memory
 
 import android.content.Context
+import com.locusable.admh.R
 import com.locusable.admh.prompts.AppPrompts
 import com.locusable.admh.appText
 import com.locusable.admh.ai.AiConfig
@@ -50,7 +51,7 @@ internal object JournalAgent {
 
     data class Answer(val text: String, val links: List<String>, val choices: List<String> = emptyList(),
         val confirmation: JournalProposal? = null, val autoApplyAllowed: Boolean = false, val deletion: Boolean = false,
-        val appliedText: String? = null, val taskFailed: Boolean = false)
+        val appliedText: String? = null, val taskFailed: Boolean = false, val unchanged: Boolean = false)
 
     // The last task has already committed. This request has no action or lookup tools.
     suspend fun summarizeTasks(config: AiConfig, rows: List<JournalMessage>,
@@ -66,7 +67,7 @@ internal object JournalAgent {
                 step.results.lastIndex == index && step.results.last() == status && step.tasks[index] == task
             }
             JSONObject().put("number",index + 1).put("task",task)
-                .put("status",status.name).put("result",receipt?.text)
+                .put("status",status.name).put("result",receipt?.text).put("applied_action",receipt?.appliedAction)
         }
         val data = JSONObject().put("question",question.text).put("tasks",JSONArray(results))
         val tool = StructuredResultTool("summarize_tasks","根据整轮实际结果回答用户。",AppPrompts.Journal.taskSummary,
@@ -147,6 +148,9 @@ internal object JournalAgent {
         onPlan: () -> Unit = {},
         progress: (String) -> Unit): Answer = withContext(Dispatchers.IO) {
         require(question == turn.question && !turn.finished)
+        turn.blockedBy?.let { number ->
+            return@withContext Answer(appText(R.string.j_dependency_failed,number),emptyList(),taskFailed=true)
+        }
         val read = mutableMapOf<String,JournalBlock>()
         val knownPages = mutableMapOf<String,JournalPage>()
         val details = mutableMapOf<String, JournalBlock>()
@@ -157,16 +161,16 @@ internal object JournalAgent {
             "applied_answer" to JsonSchema.string().put("description","有写入时必填。仅在写入成功后展示的完整回复，自然说明本项的实际结果。"),
             "links" to journalStrings(),
             "task_number" to JSONObject().put("type","integer").put("description","有任务清单时填当前 in_progress 项的 number"),
-            "task_failed" to JSONObject().put("type","boolean").put("description","清单当前项无法完成且未提交操作时为 true，正常查询无匹配不算失败。"),
+            "task_failed" to JSONObject().put("type","boolean").put("description","当前目标无法完成且未提交操作时为 true，正常查询无匹配不算失败。"),
             "action_id" to JsonSchema.string().put("description","当前任务的写入工具返回的操作编号"),
             "choices" to journalStrings(),required=listOf("answer","links"))
         val actions = JournalChangeTools(context,question,read,knownPages,progress)
         val tool = JournalSkills.result("answer_journal","提交当前任务的回答和相关记录。由应用执行并继续下一项，不向用户索要确认。",AppPrompts.Journal.answer,schema) { result ->
             val it = turn.sources.restore(result)
-            turn.validateAnswer(it)
             val links = it.getJSONArray("links").journalIds()
             require(read.keys.containsAll(links) && it.getString("answer").isNotBlank())
             val choices = it.optJSONArray("choices")?.journalIds().orEmpty().filter { choice -> choice.length in 1..100 }.take(4)
+            turn.validateAnswer(it,actions.unchanged,choices.isNotEmpty())
             val id = it.optString("action_id")
             require(id.isBlank() || choices.isEmpty())
             val appliedText = if (id.isNotBlank()) {
@@ -174,24 +178,24 @@ internal object JournalAgent {
                     require(text.isNotBlank()) { "请在 applied_answer 中写出本项执行成功后给用户的答复。" }
                 }
             } else null
-            val confirmation = actions.select(id,clarifying=choices.isNotEmpty())
+            val failed = it.optBoolean("task_failed")
+            val confirmation = actions.select(id,clarifying=choices.isNotEmpty(),failed=failed)
             val answer = Answer(it.getString("answer"),links.toList(),choices,confirmation,
                 appliedText = appliedText,
-                taskFailed = turn.planned && confirmation == null && it.optBoolean("task_failed"))
+                taskFailed = failed, unchanged = actions.unchanged && confirmation == null && !failed)
             val note = confirmation?.newNoteText
             if (!turn.autoApplyAtSend && note != null) {
                 answer.copy(autoApplyAllowed = checkNewNote(config, turn, note, request))
             } else policy.validate(id, answer)
         }
-        val recent = turn.history ?: SessionStore.read(context) { JournalStore.messages(it,limit=11) }.also { turn.history = it }
-        val current = recent.firstOrNull()?.takeIf { it.user && it.text == question }
-        val history = recent.drop(if (current == null) 0 else 1).take(10)
+        val recent = turn.history ?: ChatContext.load(context,question).also { turn.history = it }
+        val current = recent.current
         val now = turn.now ?: (current?.let { java.time.Instant.ofEpochMilli(it.at).atZone(java.time.ZoneId.systemDefault()) }
             ?: ZonedDateTime.now()).also { turn.now = it }
         val time = ConversationTime(now)
-        val conversation = history.asReversed().chunked(2).map { pair ->
-            JSONObject().put("history", JSONArray(pair.map { it.historyItem(time,1200) }))
-        } + JSONObject().put("question", question).put("auto_apply", turn.autoApplyAtSend).put("now", now.toString()).put("weekday",now.dayOfWeek.name).put("task_list", turn.state())
+        val conversation = recent.inputs(time) + JSONObject().put("question", question)
+            .put("auto_apply", turn.autoApplyAtSend).put("now", now.toString())
+            .put("weekday",now.dayOfWeek.name).put("task_list", turn.state())
         val handlers = journalTools(context,time,read,details,knownPages,actions,turn,onPlan,
             authorizePlace = { scope -> allowRecordingPlace(config,scope.put("question",question),request) }, progress=progress)
         val catalog = JournalToolCatalog(policy.guard(handlers)) { progress(appText(it)) }

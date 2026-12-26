@@ -2,7 +2,7 @@ package com.locusable.admh.ui.memory
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -10,7 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -23,6 +22,8 @@ import com.locusable.admh.appText
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.ui.components.*
+import com.locusable.admh.ui.common.AppIcon
+import com.locusable.admh.ui.settings.SettingsPageTitle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -31,19 +32,28 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun CategoriesButton(count: Int?, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(onClick = onClick, shape = CircleShape, color = colors.primaryContainer.copy(alpha = .62f),
-        contentColor = colors.primary) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Icon(painterResource(R.drawable.ic_cat_categories), appText(R.string.cat_title), Modifier.size(20.dp))
-            if (count != null && count > 0) Surface(shape = CircleShape, color = colors.primary, contentColor = colors.onPrimary) {
-                Box(Modifier.defaultMinSize(20.dp, 20.dp).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
-                    Text(count.toString(), style = MaterialTheme.typography.labelSmall)
-                }
+internal fun JournalTasksPage(today: LocalDate, zone: ZoneId, padding: PaddingValues, go: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var term by rememberSaveable { mutableStateOf("") }
+    fun closeSearch() {
+        focus.clearFocus()
+        searching = false
+        term = ""
+    }
+    BackHandler(searching) { closeSearch() }
+    Column(Modifier.fillMaxSize().padding(padding)) {
+        if (searching) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(::closeSearch) { AppIcon(R.drawable.ic_back, appText(R.string.j_task_close_search)) }
+                JournalSearchField(term, appText(R.string.j_task_hint), Modifier.weight(1f)) { term = it }
             }
+        } else {
+            SettingsPageTitle(appText(R.string.j_todo), actions = {
+                IconButton({ searching = true }) { AppIcon(R.drawable.ic_search, appText(R.string.j_task_search)) }
+            })
         }
+        JournalTasksScreen(today, zone, term.trim(), go)
     }
 }
 

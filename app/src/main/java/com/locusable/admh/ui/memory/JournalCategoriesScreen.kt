@@ -75,7 +75,7 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
         try {
             val rows = SessionStore.read(context) { JournalCategories.list(it) }
             catalog = rows
-            if (rows.none { it.id == selected }) selected = ""
+            if (rows.none { it.id == selected }) selected = rows.firstOrNull()?.id.orEmpty()
             if (editing?.isNotEmpty() == true && rows.none { it.id == editing }) editing = null
             if (rows.isEmpty()) managing = false
         } catch (e: CancellationException) { throw e }
@@ -83,7 +83,7 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
     }
 
     val categories = catalog.orEmpty()
-    val index = categories.indexOfFirst { it.id == selected } + 1
+    val index = categories.indexOfFirst { it.id == selected }
     val query = if (searching) terms[selected].orEmpty() else null
     fun closeSearch() {
         focus.clearFocus()
@@ -94,7 +94,7 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
     Column(Modifier.fillMaxSize().padding(padding)) {
         if (query == null) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val title = appText(if (catalog?.isEmpty() == true) R.string.j_todo else R.string.cat_title)
+                val title = appText(R.string.cat_title)
                 val manage = appText(R.string.cat_manage)
                 val measurer = rememberTextMeasurer()
                 val titleWidth = measurer.measure(title, MaterialTheme.typography.headlineSmall).size.width
@@ -102,8 +102,8 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
                 val compact = categories.isNotEmpty() &&
                     maxWidth < with(LocalDensity.current) { (titleWidth + manageWidth).toDp() } + 48.dp * 3 + 32.dp
                 SettingsPageTitle(title, actions = {
-                    IconButton({ searching = true }) {
-                        AppIcon(R.drawable.ic_search, appText(if (index == 0) R.string.j_task_search else R.string.cat_search))
+                    IconButton({ searching = true }, enabled = categories.isNotEmpty()) {
+                        AppIcon(R.drawable.ic_search, appText(R.string.cat_search))
                     }
                     if (compact) {
                         IconButton({ managing = true }) { AppIcon(R.drawable.ic_sliders_horizontal, manage) }
@@ -118,8 +118,7 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
         } else {
             Row(Modifier.fillMaxWidth().heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(::closeSearch) { AppIcon(R.drawable.ic_back, appText(R.string.j_task_close_search)) }
-                val hint = if (index == 0) R.string.j_task_hint else R.string.cat_search
-                JournalSearchField(query, appText(hint), Modifier.weight(1f)) { terms = terms + (selected to it) }
+                JournalSearchField(query, appText(R.string.cat_search), Modifier.weight(1f)) { terms = terms + (selected to it) }
             }
         }
         if (failed) CategoryRetry { retry++ }
@@ -134,11 +133,10 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
                 selected = id
             }
         }
-        tabStates.SaveableStateProvider("category/$selected") {
-            val term = query.orEmpty().trim()
-            if (index == 0) JournalTasksScreen(today, zone, term, go)
-            else CategoryEntries(categories[index - 1], today, zone, term, go)
-        }
+        val category = categories.getOrNull(index)
+        if (category != null) tabStates.SaveableStateProvider("category/$selected") {
+            CategoryEntries(category, today, zone, query.orEmpty().trim(), go)
+        } else AppEmptyState(appText(R.string.cat_none_yet), R.drawable.ic_cat_categories)
     }
     if (catalog == null) return
     val edit = editing
@@ -163,24 +161,21 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
 
 @Composable
 private fun CategoryTabs(categories: List<JournalCategory>, selectedIndex: Int, onSelect: (String) -> Unit) {
-    val tasks = appText(R.string.j_todo)
-    val labels = remember(tasks, categories) { listOf(tasks) + categories.map { it.name } }
+    val labels = remember(categories) { categories.map { it.name } }
     AppSectionTabs(labels, selectedIndex, overflow = { content ->
-        val index = selectedIndex - 1
-        val current = categories.getOrNull(index)
+        val current = categories.getOrNull(selectedIndex)
         val single = categories.singleOrNull()
         val focus = LocalFocusManager.current
         var choosing by remember(single == null) { mutableStateOf(false) }
         Row(content.fillMaxWidth().selectableGroup().height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            CategoryTab(tasks, current == null) { onSelect("") }
             CategoryTab((current ?: single)?.name ?: appText(R.string.cat_choose), current != null,
                 expanded = if (single == null) choosing else null) {
                 focus.clearFocus()
                 if (single != null) onSelect(single.id) else choosing = true
             }
         }
-        if (choosing) AppChoiceDropdown(minOf(maxWidth, 296.dp), index, { choosing = false }, alignEnd = true) {
+        if (choosing) AppChoiceDropdown(minOf(maxWidth, 296.dp), selectedIndex, { choosing = false }, alignEnd = true) {
             items(categories, key = { it.id }) { category ->
                 AppChoiceRow(category.name, category.id == current?.id, CategoryIcons.byKey(category.icon).drawable) {
                     choosing = false
@@ -188,7 +183,7 @@ private fun CategoryTabs(categories: List<JournalCategory>, selectedIndex: Int, 
                 }
             }
         }
-    }) { next -> onSelect(categories.getOrNull(next - 1)?.id.orEmpty()) }
+    }) { next -> onSelect(categories[next].id) }
 }
 
 @Composable

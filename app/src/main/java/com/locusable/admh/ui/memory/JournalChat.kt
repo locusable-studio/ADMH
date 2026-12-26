@@ -143,7 +143,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         clarificationId = 0L
     }
 
-    private var lastReply = ""
+    private var lastReply: JournalMessage? = null
     private var pendingReceipt: JournalMessage? = null
     var deleting by mutableStateOf(false)
         private set
@@ -309,14 +309,15 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
                     error = null
                 }
                 JournalTurn.Outcome("failed", failure)
-            } else if (active.planned && (answer.taskFailed || answer.choices.isNotEmpty())) {
-                JournalTurn.Outcome("failed", lastReply)
+            } else if (answer.taskFailed || answer.choices.isNotEmpty()) {
+                JournalTurn.Outcome("failed", checkNotNull(lastReply).text)
             } else {
-                val action = answer.confirmation != null
+                val receipt = checkNotNull(lastReply)
                 JournalTurn.Outcome(when {
-                    action -> "applied"
+                    receipt.committed -> "applied"
+                    answer.unchanged -> "unchanged"
                     else -> "answered"
-                }, lastReply)
+                }, receipt.text, receipt.appliedAction)
             }
             failedQuestion = null
             outcome
@@ -347,7 +348,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         }
         if (plan == null) timeline.live = (timeline.live ?: LiveReply()).copy(text=answer.text,steps=queries)
         val reply = commitReply(context, answer.text, answer.links, queries, plan)
-        lastReply = answer.text
+        lastReply = reply
         retryAnswer = null
         if (action != ChatAction.REVIEW) return
         if (JournalPermissions.autoApplyDangerous(context)) {
@@ -380,28 +381,28 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         // Publish the model's result in the same transaction as the change.
         val prior = if (automatic == null) pendingReceipt else recoveredReply
         val text = if (automatic == null) checkNotNull(prior).text else checkNotNull(automatic.appliedText)
-        val steps = (if (automatic == null) checkNotNull(prior).steps else queries).let { if (action in it) it else it + action }
+        val steps = (if (automatic == null) checkNotNull(prior).steps else queries) + action
         val plan = if (automatic == null) prior?.plan else
             turn?.checklist(questionId)?.recorded(ChatPlan.Result.DONE)
-        timeline.commit(text) {
+        lastReply = timeline.commit(text) {
             var saved: JournalMessage? = null
             commit { ids ->
                 if (automatic != null && prior != null) check(JournalStore.messages(this,limit=1).singleOrNull() == prior)
                 val links = automatic?.links ?: JournalStore.messages(this,id=checkNotNull(prior).id).single().links
-                saved = JournalStore.saveMessage(this,false,text,(links + ids).distinct(),steps,prior?.id,plan)
+                saved = JournalStore.saveMessage(this,false,text,(links + ids).distinct(),steps,prior?.id,plan,committed=true)
             }
             checkNotNull(saved)
         }
         pendingReceipt = null
         recoveredReply = null
-        lastReply = text
     }
 
     fun save(context: Context) = task {
         applyChange(context,confirmation ?: return@task)
         if (error == null) {
             clarificationId = 0L
-            turn?.complete(JournalTurn.Outcome("applied", lastReply))
+            val receipt = checkNotNull(lastReply)
+            turn?.complete(JournalTurn.Outcome("applied", receipt.text, receipt.appliedAction))
             runPending(context)
         }
     }
@@ -472,7 +473,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         pendingReceipt = null
         deleting = false
         forgetTurn()
-        lastReply = ""
+        lastReply = null
         confirmation = null
         choices=emptyList()
         failedQuestion=null

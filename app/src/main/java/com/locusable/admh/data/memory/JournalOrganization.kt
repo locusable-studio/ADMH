@@ -94,7 +94,7 @@ internal object JournalOrganization {
             val pages = JournalStore.pages(db,true)
             require(pages.singleOrNull { it.id == page.id } == page) { "实体已变化，请重新查询" }
             require(pages.none { p -> p.id != page.id && (p.name.equals(name,true) || p.aliases.any { it.equals(name,true) }) }) {
-                "新名称已被其他实体或别名占用，请先澄清，不能自动合并实体"
+                "新名称已被其他实体或别名占用。仅当用户已明确指定两个实体是同一对象及保留方向时，重新核对后用 merge_entities。"
             }
         }) {
             val now = System.currentTimeMillis()
@@ -135,7 +135,7 @@ internal object JournalOrganization {
                 }
                 require(owner == null) {
                     if (owner?.id == page.id) "该别名已存在，无需重复添加"
-                    else "名称已属于「${owner?.name}」，不能作为别名。请先澄清，不能自动合并实体"
+                    else "名称已属于「${owner?.name}」。仅当用户已明确将该实体设为目标实体的别名时，重新核对两者后用 merge_entities。"
                 }
             }
         }) {

@@ -25,15 +25,7 @@ internal data class ChatPlan(
         return copy(results = results + result, review = false)
     }
 
-    // Only planned replies use the structured activity format. Old rows remain plain lines.
-    fun encode(steps: List<String>): String = PREFIX + JSONObject()
-        .put("question", questionId).put("tasks", JSONArray(tasks))
-        .put("results", JSONArray(results.map { it.name })).put("review", review)
-        .put("ai_summary", aiSummary).put("steps", JSONArray(steps)).toString()
-
     companion object {
-        private const val PREFIX = "ADMH:chat-plan:1:"
-
         fun isSentence(text: String): Boolean {
             if (text.isBlank() || '\n' in text || '\r' in text) return false
             return BreakIterator.getSentenceInstance().run {
@@ -41,20 +33,36 @@ internal data class ChatPlan(
                 next() == text.length
             }
         }
+    }
+}
 
-        fun decode(raw: String): Pair<List<String>, ChatPlan?> {
+/** Only a successful transaction can mark its final step as a committed action. */
+internal data class ChatActivity(val steps: List<String>, val plan: ChatPlan?, val committed: Boolean = false) {
+    fun encode(): String {
+        if (plan == null && !committed) return steps.joinToString("\n") { it.replace('\n',' ') }
+        val json = JSONObject().put("steps",JSONArray(steps)).put("committed",committed)
+        if (plan != null) json.put("question",plan.questionId).put("tasks",JSONArray(plan.tasks))
+            .put("results",JSONArray(plan.results.map { it.name })).put("review",plan.review)
+            .put("ai_summary",plan.aiSummary)
+        return PREFIX + json
+    }
+
+    companion object {
+        private const val PREFIX = "ADMH:chat-plan:1:"
+
+        fun decode(raw: String): ChatActivity {
             if (raw.startsWith(PREFIX)) {
                 runCatching {
                     val json = JSONObject(raw.removePrefix(PREFIX))
                     fun strings(key: String) = json.getJSONArray(key).let { List(it.length(), it::getString) }
-                    val plan = ChatPlan(json.getLong("question"), strings("tasks"),
-                        strings("results").map(Result::valueOf), json.getBoolean("review"),
+                    val plan = if (!json.has("question")) null else ChatPlan(json.getLong("question"), strings("tasks"),
+                        strings("results").map(ChatPlan.Result::valueOf), json.getBoolean("review"),
                         json.optString("ai_summary").ifBlank { null })
-                    require(plan.questionId > 0 && plan.tasks.size >= 2 && plan.results.size <= plan.tasks.size)
-                    return strings("steps") to plan
+                    if (plan != null) require(plan.questionId > 0 && plan.tasks.size >= 2 && plan.results.size <= plan.tasks.size)
+                    return ChatActivity(strings("steps"),plan,json.optBoolean("committed"))
                 }
             }
-            return raw.lines().filter(String::isNotBlank) to null
+            return ChatActivity(raw.lines().filter(String::isNotBlank),null)
         }
     }
 }

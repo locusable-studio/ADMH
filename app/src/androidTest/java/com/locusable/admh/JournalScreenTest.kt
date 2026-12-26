@@ -48,9 +48,10 @@ import com.locusable.admh.ui.components.LocalCompactIme
 import com.locusable.admh.ui.components.LocalHighlightVocabulary
 import com.locusable.admh.ui.memory.AssistantReply
 import com.locusable.admh.ui.memory.ChatMessage
+import com.locusable.admh.ui.memory.ChatTaskList
 import com.locusable.admh.ui.memory.JournalSummaryRow
 import com.locusable.admh.ui.memory.JournalApp
-import com.locusable.admh.ui.memory.JournalCategoriesScreen
+import com.locusable.admh.ui.memory.JournalTasksPage
 import com.locusable.admh.ui.memory.JournalChatModel
 import com.locusable.admh.ui.memory.JournalItem
 import com.locusable.admh.ui.memory.JournalPreviewRow
@@ -559,6 +560,8 @@ class JournalScreenTest {
         return rows.onFirst()
     }
     private fun tap(label:Int) = waitFor(appText(label)).performClick()
+    private fun nav(label: Int) = ui.onNode(hasText(appText(label)) and
+        SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and hasClickAction())
     private fun icon(label:Int) = ui.onNodeWithContentDescription(appText(label)).performClick()
     private fun back() = icon(R.string.back)
     private var captureScreens=true
@@ -766,10 +769,15 @@ class JournalScreenTest {
         snap("update",true)
     }
 
-    @Test fun transcriptsUseOnlyTheSharedSearch() {
+    @Test fun transcriptsAndEntitiesHaveNoIndependentEntry() {
         start()
-        tap(R.string.j_raw)
-        waitFor(appText(R.string.j_no_raw))
+        waitFor(appText(R.string.j_noentries))
+        ui.onNodeWithText(appText(R.string.j_raw)).assertDoesNotExist()
+        ui.onNodeWithText(appText(R.string.j_pages)).assertDoesNotExist()
+        nav(R.string.j_journal).assertIsSelected()
+        nav(R.string.j_todo).assertIsDisplayed()
+        nav(R.string.cat_title).assertIsDisplayed()
+        nav(R.string.j_chat).assertIsDisplayed()
         ui.onNode(hasSetTextAction()).assertDoesNotExist()
         icon(R.string.j_search)
         val field = ui.onNode(hasSetTextAction())
@@ -779,7 +787,7 @@ class JournalScreenTest {
         icon(R.string.j_close_search)
         field.assertIsDisplayed().assertTextContains("")
         icon(R.string.back)
-        waitFor(appText(R.string.j_no_raw))
+        waitFor(appText(R.string.j_noentries))
         ui.onNode(hasSetTextAction()).assertDoesNotExist()
     }
 
@@ -787,9 +795,11 @@ class JournalScreenTest {
         start()
         waitFor(appText(R.string.j_noentries)).assertIsDisplayed()
         snap("empty-journal")
-        tap(R.string.j_pages)
-        waitFor(appText(R.string.j_empty)).assertIsDisplayed()
-        snap("empty-pages")
+        nav(R.string.j_todo).performClick()
+        waitFor(appText(R.string.j_task_empty)).assertIsDisplayed()
+        nav(R.string.cat_title).performClick()
+        waitFor(appText(R.string.cat_none_yet)).assertIsDisplayed()
+        snap("empty-categories")
         tap(R.string.j_chat)
         waitFor(appText(R.string.j_guide)).assertIsDisplayed()
         snap("empty-chat")
@@ -830,10 +840,8 @@ class JournalScreenTest {
             }
         }
         start()
-        val all = hasContentDescription(appText(R.string.cat_title)) and hasText("6")
-        ui.waitUntil(6000) { ui.onAllNodes(all).fetchSemanticsNodes().isNotEmpty() }
         snap("tasks-journal")
-        ui.onNode(all).performClick()
+        nav(R.string.j_todo).performClick()
         waitFor(appText(R.string.j_task_open) + "  6").assertIsSelected()
         waitFor(title).assertTextContains("ADMH 首页评审").assertTextContains("16:15")
         waitFor("确认北门步道是否开放").assertTextContains("10:15").assertTextContains("周日徒步，先问游客中心。")
@@ -892,8 +900,7 @@ class JournalScreenTest {
         waitFor(appText(R.string.j_task_open) + "  5")
         ui.onNodeWithText(poster).assertDoesNotExist()
         waitFor("复现锁屏后录音中断的问题").assertTextContains("录音稳定性测试")
-        back()
-        categoryButton().assertTextContains("5")
+        nav(R.string.j_journal).performClick()
         waitFor(formatSelectedDay(today, today)).assertIsDisplayed()
     }
 
@@ -917,7 +924,7 @@ class JournalScreenTest {
         icon(R.string.j_open)
         ui.onNodeWithText(last).assertDoesNotExist()
         list.performScrollToIndex(0)
-        icon(R.string.cat_title)
+        nav(R.string.j_todo).performClick()
         waitFor("任务 84")
         list.performScrollToIndex(80)
         waitFor("任务 5")
@@ -927,19 +934,14 @@ class JournalScreenTest {
         back()
         waitFor(appText(R.string.j_task_open) + "  86")
         waitFor(last).assertIsDisplayed()
-        back()
-        categoryButton().assertIsDisplayed()
+        nav(R.string.j_journal).performClick()
         waitFor("任务 84").assertIsDisplayed()
         list.performScrollToIndex(85)
         waitFor("项目讨论").assertIsDisplayed()
         ui.onNodeWithText(last).assertDoesNotExist()
     }
 
-    private fun categoryButton(): SemanticsNodeInteraction {
-        val label=appText(R.string.cat_title)
-        ui.waitUntil(6000) { ui.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isNotEmpty() }
-        return ui.onNodeWithContentDescription(label)
-    }
+    private fun categoryButton(): SemanticsNodeInteraction = nav(R.string.cat_title)
 
     @Test fun prototypeWalkthrough() {
         val today=java.time.LocalDate.now()
@@ -997,7 +999,7 @@ class JournalScreenTest {
         start()
         waitFor(summary)
         waitFor("定下日记首页的布局")
-        categoryButton().assertTextContains("1")
+        nav(R.string.j_todo).assertIsDisplayed()
         ui.onNodeWithText("标题：", substring = true).assertDoesNotExist()
         ui.onNodeWithText("首页设计").assertDoesNotExist()
         waitFor(weight)
@@ -1039,23 +1041,14 @@ class JournalScreenTest {
         back()
         back()
         back()
-        tap(R.string.j_raw)
-        waitFor("今天午饭我付了，六十八。")
-        snap("raw")
-        ui.onNodeWithText(appText(R.string.j_open_entry)).assertDoesNotExist()
-        waitFor(task).performClick()
-        waitFor(appText(R.string.j_todo)).assertIsDisplayed()
-        back()
-        tap(R.string.j_pages)
-        waitFor("林澈")
-        snap("pages")
+        icon(R.string.j_search)
+        ui.onNode(hasSetTextAction()).performTextInput("ADMH")
+        ui.onNode(hasSetTextAction()).performImeAction()
         waitFor("ADMH").performClick()
         waitFor(meeting)
         snap("page")
         back()
-        icon(R.string.j_search)
-        ui.onNode(hasSetTextAction()).assertIsFocused().performTextInput("ADMH")
-        ui.onNode(hasSetTextAction()).performImeAction()
+        ui.onNode(hasSetTextAction()).assertTextContains("ADMH")
         waitFor(meeting)
         ui.waitForIdle()
         snap("search")
@@ -1189,8 +1182,9 @@ class JournalScreenTest {
         waitFor(appText(R.string.j_noentries))
         ui.onNode(isPopup()).assertDoesNotExist()
         heading.assertTextContains(formatSelectedDay(date, today))
-        categoryButton().assertTextContains("3")
-        tap(R.string.j_raw)
+        nav(R.string.j_todo).performClick()
+        waitFor(appText(R.string.j_task_open) + "  3")
+        nav(R.string.j_journal).performClick()
         heading.assertTextContains(formatSelectedDay(date, today))
         ui.onNodeWithContentDescription(appText(R.string.cat_title)).assertDoesNotExist()
         ui.onNodeWithTag("journal_week").assertDoesNotExist()
@@ -1199,8 +1193,6 @@ class JournalScreenTest {
         icon(R.string.j_next)
         ui.onNodeWithContentDescription(today.format(format)).performClick()
         ui.onNode(isPopup()).assertDoesNotExist()
-        waitFor("Prototype discussion").assertIsDisplayed()
-        tap(R.string.j_journal)
         waitFor("Meeting")
         ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Detail 2"))
         waitFor("Detail 2").assertIsDisplayed()
@@ -1220,7 +1212,7 @@ class JournalScreenTest {
         ui.onNode(sources).performClick()
         waitFor("Prototype discussion")
         snap("raw")
-        ui.onNodeWithText(appText(R.string.j_open_entry)).assertDoesNotExist()
+        ui.onNodeWithText("Meeting").assertDoesNotExist()
         back()
         waitFor(appText(R.string.j_detail))
     }
@@ -1237,7 +1229,9 @@ class JournalScreenTest {
         start()
         waitFor("讨论产品设计")
         ui.onNodeWithContentDescription("添加记录").assertDoesNotExist()
-        tap(R.string.j_pages)
+        icon(R.string.j_search)
+        ui.onNode(hasSetTextAction()).performTextInput("ADMH")
+        ui.onNode(hasSetTextAction()).performImeAction()
         waitFor("ADMH").assertHasClickAction().assertTextContains(context.resources.getQuantityString(R.plurals.j_count, 1, 1))
         ui.onNodeWithContentDescription("新建页面").assertDoesNotExist()
         waitFor("ADMH").performClick()
@@ -1256,7 +1250,7 @@ class JournalScreenTest {
         ui.onNodeWithText("手动添加").assertDoesNotExist()
     }
 
-    @Test fun transcriptMarksOnlyConfirmedSelfAndKeepsEachLinkTargetIndependent() {
+    @Test fun transcriptShowsStaticTitlesBelowSpeechAndExcludesTheCurrentEntry() {
         val at = java.time.LocalDate.now().atTime(10, 35, 7).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         val self = MemorySegment("a", "s", at, at + 1000, "确认排期",
             speaker = com.locusable.admh.speaker.SpeakerMatch(status = "matched"), speakerIsSelf = true)
@@ -1275,16 +1269,60 @@ class JournalScreenTest {
         val right = ui.onNodeWithText("确认排期", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val left = ui.onNodeWithText("再看一版", useUnmergedTree = true).getUnclippedBoundsInRoot()
         Assert.assertTrue(right.left > left.right)
-        ui.onNodeWithText("确认排期").assertTextContains("10:35:07  $me").performClick()
+        ui.onNodeWithText("10:35:07  $me").assertHasNoClickAction()
+        ui.onNodeWithText("确认排期").assertHasNoClickAction().performTouchInput { click() }
         ui.onNodeWithText("10:35:02").assertIsDisplayed()
         ui.onNodeWithText("10:35:02  $me").assertDoesNotExist()
         ui.onNodeWithText("再看一版").assertHasNoClickAction()
-        ui.onNodeWithText("项目周会").assertDoesNotExist()
-        ui.onNodeWithText("排期").performClick()
-        ui.runOnIdle { Assert.assertEquals(listOf("block/meeting", "block/plan"), opened) }
+        val mine = ui.onNodeWithText("项目周会").assertHasNoClickAction()
+        val other = ui.onNodeWithText("排期").assertHasNoClickAction()
+        Assert.assertTrue(mine.getUnclippedBoundsInRoot().top >= right.bottom + 11.dp)
+        Assert.assertTrue(other.getUnclippedBoundsInRoot().top >= left.bottom + 11.dp)
+        mine.performTouchInput { click() }
+        other.performTouchInput { click() }
+        ui.runOnIdle { Assert.assertTrue(opened.isEmpty()) }
     }
 
-    @Test fun transcriptAliasAndSmallerNameOpenTheSameEntityInsideALinkedBubble() {
+    @Test fun multipleTranscriptTitlesExpandInPlaceOnNarrowScreens() {
+        val source = MemorySegment("a", "s", 0, 1000, "下午去江边拍照。")
+        val title = "沿江栈道散步路线和傍晚拍摄地点的安排"
+        val links = listOf("skip" to "当前记录", "a" to title, "b" to "集合时间", "c" to "日落机位")
+        val opened = mutableListOf<String>()
+        ui.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                AdmhTheme {
+                    Column(Modifier.width(260.dp).verticalScroll(rememberScrollState())) {
+                        TranscriptRow(source, links, showTags = false, includeDate = false,
+                            markLowInfo = false, sourceBlock = "skip") { opened.add(it) }
+                    }
+                }
+            }
+        }
+        val speech = ui.onNodeWithText(source.text).assertHasNoClickAction()
+        val original = speech.getUnclippedBoundsInRoot()
+        val count = appText(R.string.j_reference_total, 3)
+        val preview = ui.onNodeWithText(title, useUnmergedTree = true)
+        ui.onNodeWithText("当前记录").assertDoesNotExist()
+        ui.onNodeWithText("日落机位").assertDoesNotExist()
+        Assert.assertTrue(textLayout(preview).isLineEllipsized(0))
+        val badge = textLayout(ui.onNodeWithText(count, useUnmergedTree = true))
+        Assert.assertEquals(1, badge.lineCount)
+        Assert.assertEquals(count.length, badge.getLineEnd(0, visibleEnd = true))
+        Assert.assertTrue(badge.getLineRight(0) <= badge.size.width)
+        ui.onNodeWithText(count).assertIsDisplayed().performClick()
+        ui.onNodeWithText("集合时间").assertHasNoClickAction().performTouchInput { click() }
+        ui.onNodeWithText("日落机位").assertIsDisplayed().assertHasNoClickAction()
+        val fullTitle = textLayout(preview)
+        Assert.assertTrue(fullTitle.lineCount > 1)
+        Assert.assertEquals(title.length, fullTitle.getLineEnd(fullTitle.lineCount - 1, visibleEnd = true))
+        Assert.assertEquals(original, speech.getUnclippedBoundsInRoot())
+        ui.onNodeWithText(appText(R.string.j_hide)).performClick()
+        ui.onNodeWithText("日落机位").assertDoesNotExist()
+        ui.onNodeWithText(count).assertIsDisplayed()
+        ui.runOnIdle { Assert.assertTrue(opened.isEmpty()) }
+    }
+
+    @Test fun transcriptAliasAndSmallerNameStillOpenOnlyTheEntity() {
         val segment = MemorySegment("a", "s", 0, 1000, "小康说周五下午一起去杭州看新版本的页面设计。")
         val display = TranscriptEntities(listOf(JournalPage("person", "康明", "", aliases = listOf("小康")),
             JournalPage("place", "杭州", ""))).display(segment.text)
@@ -1312,8 +1350,7 @@ class JournalScreenTest {
             node.performTouchInput { click(target) }
         }
         ui.runOnIdle {
-            Assert.assertEquals(listOf("page/person", "page/person", "block/meeting",
-                "page/place", "block/meeting", "block/meeting"), routes)
+            Assert.assertEquals(listOf("page/person", "page/person", "page/place"), routes)
         }
     }
 
@@ -1349,7 +1386,9 @@ class JournalScreenTest {
                 audioTags = com.locusable.admh.domain.memory.AudioTags("happy", "laughter")))
         }
         start()
-        tap(R.string.j_raw)
+        icon(R.string.j_search)
+        ui.onNode(hasSetTextAction()).performTextInput(speech)
+        ui.onNode(hasSetTextAction()).performImeAction()
         val body = waitFor(speech).assertIsDisplayed().getUnclippedBoundsInRoot()
         val label = appText(R.string.audio_emotion_tag, appText(R.string.audio_emotion_happy))
         val tag = ui.onNodeWithContentDescription(label).assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -1379,7 +1418,7 @@ class JournalScreenTest {
         waitFor("产品周会").assertHasClickAction()
     }
 
-    @Test fun aSingleLongCategoryIsStillOneTapAway() {
+    @Test fun aSingleLongCategoryIsSelectedOnOpen() {
         val db = RecordingDatabase.get(context).readableDatabase
         val initial = JournalCategories.list(db)
         val name = "Mountain hiking routes and equipment"
@@ -1388,15 +1427,17 @@ class JournalScreenTest {
         }
         start()
         categoryButton().performClick()
-        waitFor(name).assertIsNotSelected().performClick()
+        waitFor(name).assertIsSelected()
         waitFor(appText(R.string.cat_none_yet))
         ui.onNode(isPopup()).assertDoesNotExist()
         ui.onNodeWithText(name).assertIsSelected()
-        tap(R.string.j_todo)
-        ui.onNodeWithText(name).assertIsNotSelected()
+        nav(R.string.j_todo).performClick()
+        ui.onNodeWithText(name).assertDoesNotExist()
+        nav(R.string.cat_title).performClick()
+        waitFor(name).assertIsSelected()
     }
 
-    @Test fun manyCategoriesKeepTasksVisibleAndRestoreEachSearch() {
+    @Test fun manyCategoriesUseAPickerAndRestoreEachSearch() {
         val db = RecordingDatabase.get(context).readableDatabase
         val zh = AppLanguage.locale().language == "zh"
         val names = if (zh) listOf("项目进展", "日常开销", "阅读笔记", "旅行计划", "每周训练与户外活动记录")
@@ -1411,15 +1452,14 @@ class JournalScreenTest {
         }
         start()
         categoryButton().performClick()
-        val tasks = waitFor(appText(R.string.j_todo)).assertIsSelected()
-        val choose = appText(R.string.cat_choose)
-        val button = waitFor(choose).assertIsDisplayed().assertIsNotSelected()
-        val taskBounds = tasks.fetchSemanticsNode().boundsInRoot
-        Assert.assertEquals(taskBounds.width, button.fetchSemanticsNode().boundsInRoot.width, 1f)
+        val tasks = nav(R.string.j_todo).assertIsNotSelected()
+        val initial = JournalCategories.list(db).first().name
+        val button = waitFor(initial).assertIsDisplayed().assertIsSelected()
+        val pickerBounds = button.fetchSemanticsNode().boundsInRoot
         ui.onNodeWithText(names.first()).assertDoesNotExist()
-        waitFor(appText(R.string.j_task_empty))
-        snap("categories-tasks")
-        for (label in listOf(appText(R.string.cat_title), choose, appText(R.string.j_completed) + "  0")) {
+        ui.onNodeWithText(appText(R.string.j_task_empty)).assertDoesNotExist()
+        snap("categories-initial")
+        for (label in listOf(initial)) {
             val layout = textLayout(ui.onNodeWithText(label, useUnmergedTree = true))
             Assert.assertEquals(label, 1, layout.lineCount)
             Assert.assertFalse(label, layout.isLineEllipsized(0))
@@ -1434,7 +1474,7 @@ class JournalScreenTest {
         pick(names.last())
         waitFor(if (zh) "周末徒步" else "Weekend hike")
         val current = ui.onNodeWithText(names.last()).assertIsSelected()
-        Assert.assertEquals(taskBounds.width, current.fetchSemanticsNode().boundsInRoot.width, 1f)
+        Assert.assertEquals(pickerBounds.width, current.fetchSemanticsNode().boundsInRoot.width, 1f)
         val text = textLayout(ui.onNodeWithText(names.last(), useUnmergedTree = true))
         Assert.assertEquals(1, text.lineCount)
         if (text.layoutInput.constraints.maxWidth < text.multiParagraph.intrinsics.maxIntrinsicWidth) {
@@ -1446,7 +1486,7 @@ class JournalScreenTest {
         ui.onNode(hasText(names.last()) and hasAnyAncestor(isPopup())).assertIsSelected().assertIsDisplayed()
         val fullName = ui.onNode(hasText(names.last()) and hasAnyAncestor(isPopup()), useUnmergedTree = true)
         Assert.assertFalse(textLayout(fullName).hasVisualOverflow)
-        Assert.assertEquals(taskBounds, tasks.fetchSemanticsNode().boundsInRoot)
+        Assert.assertEquals(pickerBounds, current.fetchSemanticsNode().boundsInRoot)
         snap("categories-picker", dialog = true)
         androidx.test.espresso.Espresso.pressBack()
         ui.onNode(isPopup()).assertDoesNotExist()
@@ -1461,17 +1501,19 @@ class JournalScreenTest {
         ui.onNodeWithText(names.first()).performClick()
         pick(names.last())
         search.assertTextContains("river")
+        icon(R.string.j_task_close_search)
         tasks.performClick()
         tasks.assertIsSelected()
-        waitFor(choose).assertIsNotSelected()
-        icon(R.string.j_task_close_search)
+        waitFor(appText(R.string.j_task_empty))
+        nav(R.string.cat_title).performClick()
+        waitFor(names.last()).assertIsSelected()
         if (ui.onAllNodesWithContentDescription(appText(R.string.cat_manage)).fetchSemanticsNodes().isNotEmpty()) {
             icon(R.string.cat_manage)
             tap(R.string.cat_create)
             ui.waitUntil(6000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 2 }
             tap(R.string.cat_cancel)
             tap(R.string.cat_done)
-            tasks.assertIsSelected()
+            waitFor(names.last()).assertIsSelected()
         }
     }
 
@@ -1487,7 +1529,7 @@ class JournalScreenTest {
             CompositionLocalProvider(LocalContext provides wrapped, LocalCompactIme provides compact.value) {
                 AdmhTheme {
                     Box(Modifier.fillMaxWidth().height(if (compact.value) 160.dp else 520.dp)) {
-                        JournalCategoriesScreen(java.time.LocalDate.now(), java.time.ZoneId.systemDefault(), PaddingValues(0.dp)) {}
+                        JournalTasksPage(java.time.LocalDate.now(), java.time.ZoneId.systemDefault(), PaddingValues(0.dp)) {}
                     }
                 }
             }
@@ -1506,7 +1548,7 @@ class JournalScreenTest {
         search.performTextReplacement("tent")
         waitFor(title).assertIsDisplayed()
         ui.runOnIdle { compact.value = false }
-        waitFor(appText(R.string.j_todo)).assertIsSelected()
+        ui.onNodeWithText(appText(R.string.j_todo)).assertDoesNotExist()
         waitFor(open).assertIsSelected()
         search.assertTextContains("tent")
         waitFor(title).assertIsDisplayed()
@@ -1553,7 +1595,7 @@ class JournalScreenTest {
         ui.onNode(isPopup()).assertDoesNotExist()
     }
 
-    @Test fun categoryBadgesOpenDetailsAndTheHeaderStartsOnTasks() {
+    @Test fun categoryBadgesOpenDetailsAndCategoriesStartOnTheFirstCategory() {
         val db=RecordingDatabase.get(context).readableDatabase
         val category=JournalCategories.list(db).single()
         val extra=runBlocking {
@@ -1605,9 +1647,9 @@ class JournalScreenTest {
         waitFor(appText(R.string.cat_timeline))
         icon(R.string.back)
         categoryButton().performClick()
-        waitFor(appText(R.string.j_todo)).assertIsSelected()
-        waitFor(category.name).assertIsNotSelected()
-        waitFor(appText(R.string.j_task_empty))
+        nav(R.string.cat_title).assertIsSelected()
+        waitFor(category.name).assertIsSelected()
+        ui.onNodeWithText(appText(R.string.j_task_empty)).assertDoesNotExist()
         waitFor(extra.name).performClick()
         waitFor("读卡器").assertTextContains("书房第二个抽屉")
         icon(R.string.cat_search)
@@ -1680,7 +1722,7 @@ class JournalScreenTest {
         add(31)
         waitFor(appText(R.string.j_view_new_entries)).assertIsDisplayed()
         waitFor("Entry number 17").assertIsDisplayed()
-        tap(R.string.j_raw)
+        nav(R.string.cat_title).performClick()
         ui.onNodeWithText(appText(R.string.j_view_new_entries)).assertDoesNotExist()
         add(32)
         tap(R.string.j_journal)
@@ -1692,57 +1734,7 @@ class JournalScreenTest {
         waitFor(appText(R.string.j_back_to_top)).assertIsDisplayed()
     }
 
-    @Test fun transcriptJumpAnnouncesNewSpeechAndResetsAtTheTop() {
-        captureScreens = false
-        val startTime = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        fun segment(i: Int, text: String = "Audio sample $i") =
-            MemorySegment("audio$i", "session", startTime + i * 1000L, startTime + i * 1000L + 900, text)
-        runBlocking { MemoryStore.saveSegments(context, List(32) { segment(it) }) }
-        start()
-        tap(R.string.j_raw)
-        waitFor("Audio sample 31")
-        val list = ui.onNode(hasScrollToIndexAction())
-        list.performScrollToIndex(12)
-        waitFor(appText(R.string.j_back_to_top)).assertIsDisplayed()
-        runBlocking { MemoryStore.save(context, segment(32, "Unrelated speech")) }
-        waitFor(appText(R.string.j_view_new_transcripts)).assertIsDisplayed()
-        runBlocking { MemoryStore.save(context, segment(33)) }
-        waitFor(appText(R.string.j_view_new_transcripts)).assertIsDisplayed()
-        waitFor("Audio sample 19").assertIsDisplayed()
-        list.performScrollToIndex(0)
-        waitFor("Audio sample 33").assertIsDisplayed()
-        ui.onNodeWithText(appText(R.string.j_view_new_transcripts)).assertDoesNotExist()
-        list.performScrollToIndex(10)
-        waitFor(appText(R.string.j_back_to_top)).assertIsDisplayed()
-        runBlocking { MemoryStore.save(context, segment(34)) }
-        waitFor(appText(R.string.j_view_new_transcripts)).performClick()
-        waitFor("Audio sample 34").assertIsDisplayed()
-        ui.onNode(hasSetTextAction()).assertDoesNotExist()
-    }
-
-    @Test fun transcriptReadingPositionSurvivesMoreThanAPageOfNewSpeechWhileAway() {
-        captureScreens = false
-        val startTime = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        fun append(range: IntRange) = runBlocking {
-            MemoryStore.saveSegments(context, range.map { i ->
-                MemorySegment("audio$i", "session", startTime + i * 1000L, startTime + i * 1000L + 900, "Audio sample $i")
-            })
-        }
-        append(0..39)
-        start()
-        tap(R.string.j_raw)
-        waitFor("Audio sample 39")
-        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(15)
-        waitFor("Audio sample 24").assertIsDisplayed()
-        tap(R.string.j_journal)
-        append(40..125)
-        tap(R.string.j_raw)
-        waitFor("Audio sample 24").assertIsDisplayed()
-        waitFor(appText(R.string.j_view_new_transcripts)).performClick()
-        waitFor("Audio sample 125").assertIsDisplayed()
-    }
-
-    @Test fun transcriptAndSearchScrollBeyondFirstBatch() {
+    @Test fun transcriptSearchScrollsBeyondFirstBatch() {
         captureScreens = false
         val startTime = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         runBlocking {
@@ -1751,30 +1743,11 @@ class JournalScreenTest {
             })
         }
         start()
-        tap(R.string.j_raw)
-        waitFor("Transcript number 84")
-        val list = ui.onNode(hasScrollToIndexAction())
-        list.performScrollToIndex(79)
-        waitFor("Transcript number 5")
-        ui.waitUntil(6000) {
-            list.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.IndexForKey]("raw/part0") >= 0
-        }
-        list.performScrollToIndex(84)
-        waitFor(appText(R.string.j_back_to_top)).assertIsDisplayed()
-        ui.onNodeWithText(appText(R.string.j_view_new_transcripts)).assertDoesNotExist()
-        ui.onNodeWithTag("journal_week").assertDoesNotExist()
-        ui.onNodeWithContentDescription(appText(R.string.j_date)).assertIsDisplayed()
-        waitFor("Transcript number 0").assertIsDisplayed()
-        waitFor(appText(R.string.j_back_to_top)).performClick()
-        waitFor("Transcript number 84").assertIsDisplayed()
-        list.performScrollToIndex(30)
-        waitFor("Transcript number 54").assertIsDisplayed()
-        ui.onNode(hasText(appText(R.string.j_raw)) and hasClickAction()).performClick()
-        waitFor("Transcript number 84").assertIsDisplayed()
         icon(R.string.j_search)
         ui.onNode(hasSetTextAction()).performTextInput("Transcript number")
         ui.onNode(hasSetTextAction()).performImeAction()
         waitFor("Transcript number 84")
+        val list = ui.onNode(hasScrollToIndexAction())
         list.performScrollToIndex(80)
         ui.onNodeWithText(appText(R.string.j_back_to_top)).assertDoesNotExist()
         waitFor("Transcript number 5")
@@ -1904,7 +1877,7 @@ class JournalScreenTest {
         ui.onNode(isSelected() and hasText(appText(R.string.j_chat))).performClick()
         waitFor("最新结论").assertIsDisplayed()
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
-        tap(R.string.j_pages)
+        nav(R.string.cat_title).performClick()
         tap(R.string.j_chat)
         waitFor("最新结论").assertIsDisplayed()
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
@@ -2012,6 +1985,33 @@ class JournalScreenTest {
         waitFor(reply).performClick()
         waitFor(appText(R.string.j_message))
         checkActivity()
+    }
+
+    @Test fun failedDependencyExplainsTheSkippedWriteOnNarrowScreens() {
+        val messages = listOf(java.util.Locale.US,java.util.Locale.SIMPLIFIED_CHINESE).map { locale ->
+            val config = android.content.res.Configuration(app.resources.configuration).apply { setLocale(locale) }
+            app.createConfigurationContext(config).getString(R.string.j_dependency_failed,1)
+        }
+        Assert.assertNotEquals(messages.first(),messages.last())
+        val plan = ChatPlan(1,listOf("A","B"),listOf(ChatPlan.Result.FAILED,ChatPlan.Result.FAILED))
+        val reason = mutableStateOf(messages.first())
+        ui.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density,1.5f)) {
+                AdmhTheme {
+                    Column(Modifier.width(280.dp).verticalScroll(rememberScrollState())) {
+                        val reply = JournalMessage(2,false,reason.value,emptyList(),emptyList(),1,plan)
+                        ChatTaskList(plan,listOf(reply),emptyMap(),null,false,false)
+                    }
+                }
+            }
+        }
+        ui.onNodeWithText(appText(R.string.j_process)).performClick()
+        for (message in messages) {
+            ui.runOnIdle { reason.value = message }
+            val row = ui.onNodeWithText(message,useUnmergedTree=true)
+            row.performScrollTo().assertIsDisplayed()
+            Assert.assertFalse(textLayout(row).hasVisualOverflow)
+        }
     }
 
     @Test fun chatReviewAndSteps() {

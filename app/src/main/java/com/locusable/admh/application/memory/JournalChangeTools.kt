@@ -21,25 +21,38 @@ internal class JournalChangeTools(
     private val history = mutableMapOf<Long,ChangeRecord>()
     private val plans = mutableMapOf<String,JournalProposal>()
     private var planNumber = 0
-    val multiplePlans get() = plans.size > 1
-    fun discardPlans() = plans.clear()
+    var unchanged = false
+        private set
+    private var attempted = false
+    fun prepared() = plans.mapValues { it.value.title }
+    fun discardPlans() {
+        plans.clear()
+        attempted = false
+        unchanged = false
+    }
     private data class Lookup(val id: String, val result: EntityMatches, val seen: MutableSet<Int> = mutableSetOf())
     private val lookups = mutableMapOf<Pair<String,Pair<Long,Long>>,Lookup>()
 
-    fun select(id: String, clarifying: Boolean = false): JournalProposal? {
-        if (clarifying && id.isBlank()) return null
-        require(!multiplePlans) { "当前项有多个修改方案。先加载 task_planning 技能，按用户要求拆解后重新核对每项操作。" }
+    fun select(id: String, clarifying: Boolean = false, failed: Boolean = false): JournalProposal? {
+        if ((clarifying || failed) && id.isBlank()) return null
+        require(plans.size <= 1) { "当前项有多个修改方案。先加载 task_planning 技能，按用户要求拆解后重新核对每项操作。" }
         if (id.isBlank()) {
-            require(plans.isEmpty()) { "还有未提交的修改，请提交对应的 action_id，或用 choices 澄清。" }
+            require(!attempted || plans.isEmpty() && unchanged) { "修改尚未提交，请提交对应的 action_id，无法执行时填 task_failed=true 并说明原因。" }
             return null
         }
-        return requireNotNull(plans.remove(id)) { "只可使用当前任务返回的 action_id" }
+        val selected = requireNotNull(plans.remove(id)) { "只可使用当前任务返回的 action_id" }
+        attempted = false
+        return selected
     }
 
     private fun plan(schema: JSONObject, description: String, prepare: suspend (JSONObject) -> JournalProposal?) =
         ToolDefinition(schema, "$description 将返回的 action_id 原样交给 answer_journal，由应用按设置执行。") { args ->
-            val proposal = prepare(args) ?: return@ToolDefinition JSONObject().put("status","already_linked")
-            progress(proposal.title)
+            attempted = true
+            unchanged = false
+            val proposal = prepare(args) ?: run {
+                unchanged = true
+                return@ToolDefinition JSONObject().put("status","already_linked")
+            }
             val id = "action_${++planNumber}"
             plans[id] = proposal
             JSONObject().put("action_id",id).put("title",proposal.title)
@@ -108,7 +121,7 @@ internal class JournalChangeTools(
         })
         val aliasArgs = JsonSchema.obj("entity_id" to entityId(),"alias" to id().put("maxLength",80))
         put("create_entity_alias",plan(aliasArgs,
-            "给已查到的实体增加一个别名或昵称。alias 用用户给出的称呼。保留主名称、已有记录和原文，不合并实体。") { args ->
+            "给已查到的实体增加尚未被占用的别名或昵称。若明确要将一个已有实体作为另一个实体的别名，核对双方后用 merge_entities。") { args ->
             JournalOrganization.alias(context,page(args.getString("entity_id")),args.getString("alias"),remove=false)
         })
         put("update_entity_alias",plan(JsonSchema.obj("entity_id" to entityId(),"alias" to entityName,"new_alias" to entityName),
@@ -222,7 +235,7 @@ internal class JournalChangeTools(
                 args.optString("distinct_name").trim(),args.optString("description").trim())
         })
         put("merge_entities",plan(JsonSchema.obj("from_entity_id" to id(),"to_entity_id" to id()),
-            "仅在用户明确要求合并指代同一对象的两个实体时，将前者合并到后者。保留别名，不改原文。") { args ->
+            "用户明确指定两个实体是同一对象及保留方向时使用，包括明确将前一个实体设为后者的别名。迁移全部关联和别名，保留后者。仅名称冲突不得合并。") { args ->
             JournalOrganization.mergePages(context,page(args.getString("from_entity_id")),page(args.getString("to_entity_id")))
         })
         val max = 12

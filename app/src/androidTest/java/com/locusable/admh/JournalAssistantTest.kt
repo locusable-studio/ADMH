@@ -566,7 +566,9 @@ class JournalAssistantTest {
                     1 -> JournalTurn.PLAN to JSONObject().put("tasks",JSONArray().put(question))
                     2 -> {
                         assertEquals("arguments.tasks",last().getString("field"))
-                        JournalTurn.PLAN to JSONObject().put("tasks",JSONArray().put("删除青石桥").put("删除南湖书店"))
+                        JournalTurn.PLAN to JSONObject().put("tasks",JSONArray(names.map {
+                            JSONObject().put("action","删除$it").put("kind","write")
+                        }))
                     }
                     3 -> {
                         if (active.index == 1) {
@@ -617,7 +619,9 @@ class JournalAssistantTest {
                     val (name, args) = when (call++) {
                         0 -> "skill" to JSONObject().put("name","task_planning")
                         1 -> JournalTurn.PLAN to JSONObject().put("tasks", JSONArray()
-                            .put("把小康改名为康明，然后").put("给他增加别名小康哥"))
+                            .put(JSONObject().put("action","把小康改名为康明").put("kind","write"))
+                            .put(JSONObject().put("action","给他增加别名小康哥").put("kind","write")
+                                .put("depends_on",JSONArray().put(1))))
                         2, 6 -> {
                             if (active.index == 1) {
                                 assertEquals("康明", page(person).name)

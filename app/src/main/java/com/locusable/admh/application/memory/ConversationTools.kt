@@ -3,9 +3,12 @@ package com.locusable.admh.application.memory
 import android.content.Context
 import com.locusable.admh.R
 import com.locusable.admh.appText
+import com.locusable.admh.data.memory.ChangeRecord
+import com.locusable.admh.data.memory.ChatPlan
 import com.locusable.admh.data.memory.JournalBlock
 import com.locusable.admh.data.memory.JournalFacts
 import com.locusable.admh.data.memory.JournalCategories
+import com.locusable.admh.data.memory.JournalHistory
 import com.locusable.admh.data.memory.JournalMessage
 import com.locusable.admh.data.memory.JournalStore
 import com.locusable.admh.data.memory.MemoryStore
@@ -41,11 +44,58 @@ internal class ConversationTime(val now: ZonedDateTime) {
         .put("until_exclusive",local(bounds.second)).put("zone",now.zone.id)
 }
 
+/** Keep each request with its replies, including the original goal of long plans. */
+internal class ChatContext private constructor(val current: JournalMessage?, private val history: List<JournalMessage>,
+    private val changes: List<ChangeRecord>) {
+    companion object {
+        private const val MAX_TURNS = 12
+        private const val MAX_MESSAGES = 64
+
+        suspend fun load(context: Context, question: String) = SessionStore.readSnapshot(context) { db ->
+            val messages = JournalStore.messages(db,limit=MAX_MESSAGES+1)
+            val current = messages.firstOrNull()?.takeIf { it.user && it.text == question }
+            val prior = messages.drop(if (current == null) 0 else 1).take(MAX_MESSAGES)
+            val start = prior.asSequence().filter { it.user }.take(MAX_TURNS).lastOrNull()
+            val history = if (start == null) prior.take(10) else prior.takeWhile { it.id >= start.id }
+            val since = history.lastOrNull()?.at
+            val changes = if (since == null) emptyList() else JournalHistory.list(db,0).takeWhile { it.at >= since }
+            ChatContext(current,history,changes)
+        }
+    }
+
+    fun inputs(time: ConversationTime): List<JSONObject> {
+        val plans = mutableSetOf<Long>()
+        val items = history.mapIndexed { index, row ->
+            val item = row.historyItem(time,if (row.user || index < 10) 1200 else 320)
+            val plan = row.plan
+            if (plan != null && plans.add(plan.questionId) && !plan.successful) {
+                val remaining = plan.tasks.mapIndexedNotNull { i, action ->
+                    val status = plan.results.getOrNull(i)
+                    if (status == ChatPlan.Result.DONE) null else JSONObject()
+                        .put("action",action).put("status",status?.name ?: "NOT_COMPLETED")
+                }
+                item.put("unfinished_tasks",JSONArray(remaining))
+            }
+            item
+        }
+        val groups = mutableListOf<JSONObject>()
+        for (i in history.indices.reversed()) {
+            if (history[i].user || groups.isEmpty()) groups.add(JSONObject().put("history",JSONArray()))
+            groups.last().getJSONArray("history").put(items[i])
+        }
+        if (changes.isNotEmpty()) groups.last().put("recent_changes",JSONArray(changes.map {
+            JSONObject().put("time",time.local(it.at)).put("label",it.label).put("undone",it.undone)
+        }))
+        return groups
+    }
+}
+
 internal fun JournalMessage.historyItem(time: ConversationTime, limit: Int): JSONObject {
     val summary = plan?.aiSummary
     val reply = summary ?: text
     return JSONObject().put("message_id",id).put("time",time.local(at))
         .put("role",if (user) "user" else "assistant").put("text",reply.take(limit))
+        .put("applied_action",appliedAction).put("question_id",plan?.questionId)
         .put("truncated",reply.length > limit || text.length > limit).apply {
             if (plan != null && !plan.review && plan.results.isNotEmpty()) {
                 put("task",plan.tasks[plan.results.lastIndex])

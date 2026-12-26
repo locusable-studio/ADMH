@@ -36,6 +36,9 @@ internal class JournalWritePolicy(
 
     fun guard(tools: Map<String, ToolDefinition<JSONObject>>) = tools.mapValues { (name, tool) ->
         when {
+            name == JournalTurn.PLAN -> tool.copy(execute = { args ->
+                tool.execute(args).also { plans.clear() }
+            })
             name in setOf("search_journal", "search_todos", "search_subtopics") -> tool.copy(execute = { args ->
                 tool.execute(args).also { rememberMatch(it, "total", "blocks") }
             })
@@ -43,6 +46,7 @@ internal class JournalWritePolicy(
                 tool.execute(args).also { rememberMatch(it, "entry_count", "entries") }
             })
             JournalToolRegistry.isProposal(name) -> tool.copy(execute = { args ->
+                require(!turn.readOnly && turn.blockedBy == null) { "只能在可执行的写入项中准备修改。" }
                 tool.execute(args).also { output ->
                     if (output.has("action_id")) {
                         plans[output.getString("action_id")] = Plan(name, args, read)
