@@ -62,9 +62,10 @@ internal object MemoryVectors {
         SessionStore.locked(context) { db ->
             if (query.isBlank()) return@locked MemoryStore.search(db, "", after, before, offset, limit, speaker, endedBy)
             val names = JournalStore.searchNames(db,query.trim())
-            val terms = names.flatMapTo(mutableSetOf(),ContentIndex::terms)
-            val lexical = mutableListOf<Pair<MemorySegment, Int>>()
-            val semantic = mutableListOf<Pair<MemorySegment, Double>>()
+            val match = ContentIndex.RecallQuery(names)
+            val rows = mutableMapOf<String, MemorySegment>()
+            val lexical = mutableListOf<Pair<String, Int>>()
+            val semantic = mutableListOf<Pair<String, Double>>()
             db.rawQuery("SELECT m.record_key,m.session_id,m.started_at,m.ended_at,m.text,v.embedding,m.speaker_id,m.speaker_status,m.speaker_score,p.name,p.is_self,m.audio_tags,m.speaker_self_coverage FROM ambient_memory m LEFT JOIN speaker_profile p ON p.record_key=m.speaker_id AND p.record_key='${SpeakerStore.SELF_ID}' AND p.model_version='${SpeakerModelStore.VERSION}' LEFT JOIN memory_vector v ON v.memory_id=m.record_key AND v.version=? WHERE m.started_at>=? AND m.started_at<? AND m.ended_at<=? AND m.low_info=0 AND (?='' OR (p.is_self=1 AND m.speaker_status='matched' AND (?='self' OR p.record_key=? OR p.name=?))) ORDER BY m.started_at DESC,m.record_key DESC",
                 arrayOf(VERSION, after.toString(), before.toString(), endedBy.toString(), speaker, speaker, speaker, speaker)).use { cursor ->
                 while (cursor.moveToNext()) {
@@ -73,28 +74,25 @@ internal object MemoryVectors {
                         com.locusable.admh.speaker.SpeakerMatch(cursor.getString(6),status,cursor.getFloat(8), selfCoverage = if (cursor.isNull(12)) null else cursor.getFloat(12)),cursor.getString(9),cursor.getInt(10)==1,
                         audioTags = cursor.getString(11)?.let { com.locusable.admh.domain.memory.AudioTags.fromJson(org.json.JSONObject(it)) })
                     if (!row.eligibleForAi) continue
-                    val hits = terms.count { row.text.contains(it, ignoreCase = true) }
-                    val exact = names.any { row.text.contains(it, ignoreCase = true) }
-                    if (exact || hits > 0) lexical.add(row to (hits + if (exact) 1000 else 0))
+                    val hits = match.score(row.text)
+                    if (hits > 0) {
+                        lexical.add(row.id to hits)
+                        rows[row.id] = row
+                    }
                     if (vector != null && !cursor.isNull(5)) {
                         val bytes = cursor.getBlob(5)
                         if (bytes.size == vector.size * 4) {
                             val buffer = ByteBuffer.wrap(bytes)
                             val score = ContentIndex.cosine(vector, FloatArray(vector.size) { buffer.float })
-                            if (score > 0) semantic.add(row to score)
+                            if (score > 0) {
+                                semantic.add(row.id to score)
+                                rows[row.id] = row
+                            }
                         }
                     }
                 }
             }
-            val scores = linkedMapOf<String, Double>()
-            val rows = mutableMapOf<String, MemorySegment>()
-            listOf(lexical.sortedByDescending { it.second }.map { it.first }, semantic.sortedByDescending { it.second }.map { it.first }).forEach { ranking ->
-                ranking.forEachIndexed { index, row ->
-                    rows[row.id] = row
-                    scores[row.id] = (scores[row.id] ?: 0.0) + 1.0 / (61 + index)
-                }
-            }
-            scores.entries.sortedByDescending { it.value }.drop(offset).take(limit).map { rows.getValue(it.key) }
+            JournalVectors.rankMatches(lexical,semantic).drop(offset).take(limit).map(rows::getValue)
         }
     }
 }

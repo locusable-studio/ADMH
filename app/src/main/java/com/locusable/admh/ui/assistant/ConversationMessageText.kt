@@ -135,7 +135,9 @@ internal fun ConversationMessageText(
                 tableCellWidth = 136.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f),
             ) else markdownDimens(),
             typography = markdownTypography(
-                h1 = typography.titleLarge, h2 = typography.titleMedium, h3 = typography.titleSmall,
+                h1 = if (journalSummary) typography.headlineSmall else typography.titleLarge,
+                h2 = if (journalSummary) typography.titleLarge else typography.titleMedium,
+                h3 = if (journalSummary) typography.titleMedium else typography.titleSmall,
                 h4 = minorHeading, h5 = if (journalSummary) style.copy(fontWeight = FontWeight.Medium) else minorHeading,
                 h6 = if (journalSummary) typography.labelMedium.copy(fontWeight = FontWeight.SemiBold) else minorHeading,
                 text = style, paragraph = style, ordered = style, bullet = style, list = style, quote = style,

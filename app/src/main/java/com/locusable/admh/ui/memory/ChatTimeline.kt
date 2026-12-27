@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.locusable.admh.data.memory.ChatLog
 import com.locusable.admh.data.memory.ChatPlan
 import com.locusable.admh.data.memory.JournalMessage
 import com.locusable.admh.data.memory.JournalStore
@@ -120,12 +121,14 @@ internal class ChatTimeline {
         }
     }
 
-    suspend fun saveSummary(context: Context, rows: List<JournalMessage>, summary: String) = lock.withLock {
+    suspend fun saveSummary(context: Context, rows: List<JournalMessage>, summary: String,
+        log: ChatLog? = null) = lock.withLock {
         val last = rows.first()
         val plan = requireNotNull(last.plan).copy(aiSummary = summary)
         val saved = JournalStore.write(context,index = false) {
             check(JournalStore.taskMessages(this,last) == rows)
             JournalStore.saveMessage(this,false,last.text,last.links,last.steps,last.id,plan,last.committed)
+                .also { log?.append(this,"end") }
         }
         history = history?.let { page ->
             page.copy(messages = page.messages.map { if (it.id == saved.id) saved else it })

@@ -1,6 +1,5 @@
 package com.locusable.admh.ui.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -44,10 +43,7 @@ internal fun LocalModelContent(
     fun ModelDetails(modifier: Modifier) {
         Row(modifier, verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(36.dp).background(colors.primaryContainer, AppShapes.control),
-                contentAlignment = Alignment.Center) {
-                Icon(painterResource(model.icon), null, Modifier.size(20.dp), tint = colors.primary)
-            }
+            AppIconTile(model.icon)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(appText(model.title), style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium, color = colors.onSurface)
@@ -92,7 +88,8 @@ internal fun LocalModelContent(
                 verifying -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else -> FilledTonalButton(
                     onClick = if (progress != null) onCancel else onDownload,
-                    modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    elevation = null, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 ) { Text(appText(action)) }
             }
         }

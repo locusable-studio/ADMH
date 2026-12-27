@@ -1,18 +1,20 @@
 package com.locusable.admh.ui.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.data.session.ConversationMemory
@@ -83,7 +85,16 @@ internal fun ConversationMemoryPage(padding: PaddingValues) {
             Text(appText(if (saving) R.string.saving else R.string.save))
         }
     }) {
-        AppSupportingText(appText(R.string.long_term_memory_description))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AppSupportingText(appText(R.string.long_term_memory_description), Modifier.weight(1f).alignByBaseline())
+            val max = ConversationMemory.MAX_LENGTH
+            val counterStyle = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+            val counterWidth = rememberTextMeasurer().measure(appText(R.string.long_term_memory_limit, max, max), counterStyle).size.width
+            Text(appText(R.string.long_term_memory_limit, text.codePointCount(0, text.length), max),
+                Modifier.widthIn(min = with(LocalDensity.current) { counterWidth.toDp() }).alignByBaseline(),
+                style = counterStyle, textAlign = TextAlign.End,
+                color = if (fits) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+        }
         AppTextField(
             value = text,
             onValueChange = {
@@ -96,12 +107,6 @@ internal fun ConversationMemoryPage(padding: PaddingValues) {
             maxLines = 8,
             enabled = saved != null && !saving,
             isError = !fits,
-        )
-        Text(
-            appText(R.string.long_term_memory_limit, text.codePointCount(0, text.length), ConversationMemory.MAX_LENGTH),
-            modifier = Modifier.align(Alignment.End),
-            style = MaterialTheme.typography.bodySmall,
-            color = if (fits) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
         )
         val message = when {
             loadFailed -> R.string.read_failed

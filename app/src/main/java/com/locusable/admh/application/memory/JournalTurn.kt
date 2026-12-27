@@ -11,7 +11,8 @@ import java.time.ZonedDateTime
 
 /** One user message. Only the application advances a task after its actual outcome is known. */
 internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = false) {
-    val sources = ChatSources()
+    var session: ChatSession? = null
+    val sources = ChatSources { history?.linkedEntries.orEmpty() }
     // Dependencies use the same one-based numbers as the model. A single unplanned
     // request and old checkpoints have no declared result type.
     private data class Task(val action: String, val kind: String? = null,
@@ -63,6 +64,7 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
 
     fun clarify(text: String) {
         require(!finished && text.isNotBlank())
+        history = null
         clarification = text
     }
 
@@ -75,11 +77,18 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
         if (!planned && outcomes.isEmpty() && clarification == null) return null
         return JSONObject().put("tasks", JSONArray(tasks.mapIndexed { i, task ->
             val result = outcomes.getOrNull(i)
-            task.json().put("number", i + 1)
+            val row = task.json().put("number", i + 1)
                 .put("clarification",clarification?.takeIf { i == index })
                 .put("status", result?.status ?: if (i == index) "in_progress" else "pending")
                 .put("result", result?.result)
                 .put("applied_action", result?.appliedAction)
+            if (result != null) {
+                if (result.truncated) row.put("result_truncated",true)
+                val links = result.links.take(10).mapNotNull { sources.blockCode(it) ?: history?.linkedCode(it) }
+                if (links.isNotEmpty()) row.put("linked_entries",JSONArray(links))
+                if (links.size < result.links.size) row.put("links_incomplete",true)
+            }
+            row
         }))
     }
 
@@ -129,7 +138,8 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
         requireNotNull(state())
     }
 
-    data class Outcome(val status: String, val result: String, val appliedAction: String? = null)
+    data class Outcome(val status: String, val result: String, val appliedAction: String? = null,
+        val links: List<String> = emptyList(), val truncated: Boolean = false)
 
     fun complete(outcome: Outcome) {
         check(!finished)
@@ -140,7 +150,8 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
             else -> false
         })
         clarification = null
-        outcomes.add(outcome.copy(result = outcome.result.take(800)))
+        outcomes.add(outcome.copy(result = outcome.result.take(800),truncated = outcome.result.length > 800,
+            links = if (outcome.status in setOf("answered","applied","unchanged")) outcome.links else emptyList()))
     }
 
     suspend fun runPending(execute: suspend (JournalTurn) -> Outcome?) {
@@ -159,7 +170,8 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
             }
         }
 
-        fun resume(question: String, saved: JSONObject, autoApplyAtSend: Boolean = false): JournalTurn = JournalTurn(question, autoApplyAtSend).apply {
+        fun resume(question: String, saved: JSONObject, autoApplyAtSend: Boolean = false,
+            receipts: List<Outcome> = emptyList()): JournalTurn = JournalTurn(question, autoApplyAtSend).apply {
             val plan = saved.optJSONArray("tasks")
             if (plan != null) {
                 require(plan.length() in 2..MAX_TASKS)
@@ -180,7 +192,10 @@ internal class JournalTurn(val question: String, val autoApplyAtSend: Boolean = 
             }
             val done = saved.getJSONArray("completed")
             require(done.length() < tasks.size)
-            repeat(done.length()) { complete(Outcome(done.getString(it),"")) }
+            repeat(done.length()) { i ->
+                val status = done.getString(i)
+                complete(receipts.getOrNull(i)?.takeIf { it.status == status } ?: Outcome(status,""))
+            }
             now = saved.optString("now").takeIf(String::isNotEmpty)?.let(ZonedDateTime::parse)
         }
 

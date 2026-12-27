@@ -1,26 +1,33 @@
 package com.locusable.admh.ui.memory
 
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.application.memory.CategoryAgent
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.data.session.SessionStore
-import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.components.AppDialog
+import com.locusable.admh.ui.components.AppFieldLabel
+import com.locusable.admh.ui.components.AppShapes
 import com.locusable.admh.ui.components.AppTextField
+import com.locusable.admh.ui.components.choiceFeedback
+import com.locusable.admh.ui.theme.panel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -104,38 +111,48 @@ internal fun CategoryEditor(old: JournalCategory?, close: () -> Unit,
             },
             dismissButton = { TextButton(::cancelDelete, enabled = !busy) { Text(appText(R.string.cat_cancel)) } },
             confirmButton = {
-                TextButton({
+                Button({
                     run {
                         val expected = currentCatalog() ?: return@run
                         JournalCategories.delete(context, expected, original).apply(context)
                         close()
                     }
-                }, enabled = !busy) { Text(appText(R.string.cat_delete), color = MaterialTheme.colorScheme.error) }
+                }, enabled = !busy, elevation = null, colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)) {
+                    Text(appText(R.string.cat_delete))
+                }
             })
         return
     }
     val title = appText(if (original == null) R.string.cat_create else R.string.cat_edit)
     AppDialog(title, close, dismissible = !busy, text = {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            JournalMeta(appText(R.string.cat_description))
-            AppTextField(description, { description = it.take(500) }, Modifier.fillMaxWidth(), enabled = !busy,
-                minLines = 2, maxLines = 5, placeholder = { Text(appText(R.string.cat_hint)) })
-            JournalMeta(appText(R.string.cat_name))
-            AppTextField(name, { typedName = it.take(40) }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true)
-            JournalMeta(appText(R.string.cat_icon) + " · " + appText(CategoryIcons.byKey(selected).label))
-            FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = 6, horizontalArrangement = Arrangement.SpaceEvenly) {
-                for (symbol in CategoryIcons.all) {
-                    IconToggleButton(checked = selected == symbol.key, onCheckedChange = { pickedIcon = symbol.key },
-                        enabled = !busy, colors = IconButtonDefaults.iconToggleButtonColors(
-                            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
-                        AppIcon(symbol.drawable, appText(symbol.label))
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AppFieldLabel(appText(R.string.cat_description))
+                AppTextField(description, { description = it.take(500) }, Modifier.fillMaxWidth(), enabled = !busy,
+                    minLines = 2, maxLines = 5, placeholder = { Text(appText(R.string.cat_hint)) })
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AppFieldLabel(appText(R.string.cat_name))
+                AppTextField(name, { typedName = it.take(40) }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AppFieldLabel(appText(R.string.cat_icon) + " · " + appText(CategoryIcons.byKey(selected).label))
+                FlowRow(Modifier.fillMaxWidth().selectableGroup()
+                    .background(MaterialTheme.colorScheme.panel, AppShapes.control).padding(6.dp),
+                    maxItemsInEachRow = 6, horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (symbol in CategoryIcons.all) {
+                        val active = selected == symbol.key
+                        Box(Modifier.size(48.dp).choiceFeedback(active, !busy) { pickedIcon = symbol.key },
+                            contentAlignment = Alignment.Center) {
+                            val colors = MaterialTheme.colorScheme
+                            Icon(painterResource(symbol.drawable), appText(symbol.label), Modifier.size(21.dp),
+                                tint = if (active) colors.primary else colors.onSurfaceVariant)
+                        }
                     }
                 }
-            }
-            if (original != null) TextButton({ error = 0; deleting = true }, enabled = !busy) {
-                Text(appText(R.string.cat_delete), color = MaterialTheme.colorScheme.error)
             }
             if (error != 0) {
                 val target = remember { BringIntoViewRequester() }
@@ -146,6 +163,11 @@ internal fun CategoryEditor(old: JournalCategory?, close: () -> Unit,
                 }
                 LaunchedEffect(error) { target.bringIntoView() }
             }
+        }
+    }, leadingButton = {
+        if (original != null) TextButton({ error = 0; deleting = true }, enabled = !busy,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+            Text(appText(R.string.cat_delete))
         }
     }, dismissButton = {
         TextButton(close, enabled = !busy) { Text(appText(R.string.cat_cancel)) }
@@ -159,6 +181,6 @@ internal fun CategoryEditor(old: JournalCategory?, close: () -> Unit,
                 val rows = SessionStore.readSnapshot(context) { JournalCategories.list(it) }
                 saved(rows, rows.firstOrNull { it.name == name.trim() }?.id.orEmpty())
             }
-        }, enabled = !busy && name.isNotBlank() && description.isNotBlank()) { Text(appText(R.string.cat_save)) }
+        }, enabled = !busy && name.isNotBlank() && description.isNotBlank(), elevation = null) { Text(appText(R.string.cat_save)) }
     })
 }

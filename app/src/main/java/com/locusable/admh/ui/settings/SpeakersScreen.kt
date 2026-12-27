@@ -73,7 +73,10 @@ internal fun SpeakersScreen(padding: PaddingValues, onModel: () -> Unit) {
         SettingsGroup {
             OptionSwitch(appText(R.string.speaker_recognition), appText(R.string.speaker_recognition_hint),
                 rememberSpeakerRecognitionEnabled()) { SpeakerRecognitionPreferences.setEnabled(context, it) }
-            if (state != SpeakerModelState.Ready) SettingsRow(appText(R.string.j_no_model), onClick = onModel)
+            if (state != SpeakerModelState.Ready) {
+                SettingsDivider()
+                SettingsRow(appText(R.string.j_no_model), onClick = onModel)
+            }
         }
         if (loadFailed) AppRetryButton { retry++ }
         else if (loaded) key(profile?.id, profile?.createdAt) {
@@ -94,7 +97,9 @@ internal fun SpeakersScreen(padding: PaddingValues, onModel: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             } },
-            confirmButton = { TextButton(enabled = !deletingBusy, onClick = {
+            confirmButton = { Button(enabled = !deletingBusy, elevation = null,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError), onClick = {
                 deletingBusy = true
                 deleteFailed = false
                 scope.launch {
@@ -103,7 +108,7 @@ internal fun SpeakersScreen(padding: PaddingValues, onModel: () -> Unit) {
                     catch (_: Exception) { deleteFailed = true }
                     finally { deletingBusy = false }
                 }
-            }) { Text(appText(R.string.delete), color = MaterialTheme.colorScheme.error) } },
+            }) { Text(appText(R.string.delete)) } },
             dismissButton = { TextButton(enabled = !deletingBusy, onClick = { deleting = false }) { Text(appText(R.string.cancel)) } })
     }
 }
@@ -162,19 +167,19 @@ private fun SpeakerEditor(profile: SpeakerProfile?, draft: EnrollmentDraft, onDe
             description = appText(R.string.speaker_manage),
             detail = appText(R.string.speaker_recorded_at, recordedAt),
         )
-        OutlinedButton(onClick = { recordingMode = true }, modifier = Modifier.fillMaxWidth(), shape = AppShapes.container) {
+        OutlinedButton(onClick = { recordingMode = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = AppShapes.control) {
             Text(appText(R.string.speaker_rerecord))
         }
     }
     if (recordingMode && vector == null) {
-        AppDescription(appText(R.string.speaker_recording_progress, recordings.size + 1, passages.size))
-        Surface(shape = AppShapes.container, color = settingsContainerColor()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                VoiceprintWaveform(session.takeIf { recording })
-                val (source, passage) = passages[recordings.size]
-                AppDescription(appText(source))
-                Text(appText(passage), style = MaterialTheme.typography.bodyMedium)
-            }
+        AppPanel {
+            SettingsLabel(appText(R.string.speaker_recording_progress, recordings.size + 1, passages.size))
+            AppStepIndicator(recordings.size, passages.size, Modifier.padding(vertical = 12.dp))
+            VoiceprintWaveform(session.takeIf { recording })
+            HorizontalDivider(Modifier.padding(bottom = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            val (source, passage) = passages[recordings.size]
+            Text(appText(source), style = MaterialTheme.typography.titleSmall)
+            Text(appText(passage), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium)
         }
         if (!permission) SettingsGroup { MicrophonePermissionRow(permission) { permission = it } }
         AppPrimaryButton(appText(if (checking) R.string.speaker_checking else if (recording) R.string.speaker_finish_recording else if (recordedAudio != null) R.string.speaker_retry_check else R.string.speaker_record),
@@ -249,7 +254,7 @@ private fun SpeakerEditor(profile: SpeakerProfile?, draft: EnrollmentDraft, onDe
         vector = null
         recordedAudio = null
         error = null
-    }, enabled = !busy, modifier = Modifier.fillMaxWidth(), shape = AppShapes.container) {
+    }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = AppShapes.control) {
         Text(appText(R.string.speaker_rerecord))
     }
     if (vector != null) AppPrimaryButton(appText(if (saving) R.string.saving else R.string.save), enabled = !busy && vector != null) {
@@ -283,7 +288,9 @@ private fun VoiceprintWaveform(session: SpeakerEnrollment.Session?) {
             }
         }
     }
-    val color = if (session != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    val colors = MaterialTheme.colorScheme
+    val color = if (session != null) colors.error else colors.onSurfaceVariant
+    val wave = if (session != null) color else colors.outline.copy(alpha = .6f)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             appText(if (session != null) R.string.speaker_recording_now else R.string.speaker_waveform),
@@ -298,7 +305,7 @@ private fun VoiceprintWaveform(session: SpeakerEnrollment.Session?) {
                 val x = (index + 0.5f) * spacing
                 val amplitude = kotlin.math.sqrt((level * 6f).coerceIn(0f, 1f))
                 val halfHeight = (size.height - stroke) * 0.5f * (0.04f + 0.96f * amplitude)
-                drawLine(color, Offset(x, center.y - halfHeight), Offset(x, center.y + halfHeight),
+                drawLine(wave, Offset(x, center.y - halfHeight), Offset(x, center.y + halfHeight),
                     strokeWidth = stroke, cap = StrokeCap.Round)
             }
         }

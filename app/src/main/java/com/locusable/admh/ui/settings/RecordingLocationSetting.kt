@@ -85,6 +85,7 @@ internal fun RecordingLocationSetting() {
         else LocationPreference.set(context, turnOn)
     }
     if (enabled) {
+        SettingsDivider()
         if (access.precise) {
             val changes by LocationPreference.changes.collectAsState()
             val allowed = remember(context, changes) { LocationPreference.systemLookup(context) }
@@ -98,6 +99,7 @@ internal fun RecordingLocationSetting() {
         }
     }
     if (hasHistory && !enabled) {
+        SettingsDivider()
         val title = appText(R.string.j_clear_places)
         SettingsRow(title, titleColor = MaterialTheme.colorScheme.error, navigates = false,
             enabled = !clearing) { confirmClear = true }
@@ -116,7 +118,7 @@ internal fun RecordingLocationSetting() {
                         catch (_: Exception) { Toast.makeText(context, appText(R.string.delete_failed), Toast.LENGTH_SHORT).show() }
                         finally { clearing = false }
                     }
-                }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
+                }, elevation = null, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
                     Text(appText(R.string.delete))
                 }
             },

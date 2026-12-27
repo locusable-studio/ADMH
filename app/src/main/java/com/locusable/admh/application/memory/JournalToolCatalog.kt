@@ -50,7 +50,20 @@ internal class JournalToolCatalog(
         JSONObject().put("available", JSONArray(loaded))
     }
 
-    val tools = definitions + ("load_tools" to loader) + ("skill" to JournalSkills.tool(::activate, progress))
+    val tools = definitions.mapValues { (name,tool) ->
+        val fallback = alternatives[name] ?: return@mapValues tool
+        tool.after { args,output ->
+            if (args.optString("query").isNotBlank() && !args.has("position") && args.optInt("offset") == 0 &&
+                args.optString("date_basis","journal") == "journal" && !output.has("error") &&
+                (output.optInt("total",-1) == 0 || output.optJSONArray("sources")?.length() == 0)) {
+                activate(listOf(fallback))
+                val filters = JSONObject(args.toString())
+                for (key in listOf("order","offset","date_basis")) filters.remove(key)
+                output.put("retry",JSONObject().put("tool",fallback).put("arguments",filters)
+                    .put("instruction","只说明当前短语未命中。回忆内容可换短词或用此工具查同一范围的候选，再核实。精确统计、序号和逐字查找不能用候选替代。"))
+            }
+        }
+    } + ("load_tools" to loader) + ("skill" to JournalSkills.tool(::activate, progress))
 
     fun available() = active.toList()
 
@@ -62,6 +75,8 @@ internal class JournalToolCatalog(
     }
 
     companion object {
+        private val alternatives = mapOf("search_journal" to "semantic_journal",
+            "search_entities" to "semantic_entities", "search_sources" to "semantic_sources")
         val directory get() = JournalToolRegistry.directory
     }
 }

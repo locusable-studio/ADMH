@@ -13,9 +13,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import com.locusable.admh.R
@@ -48,22 +50,30 @@ internal fun AiProviderField(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (provider == AiProvider.CUSTOM) {
             val suffix = "/$endpointPath"
-            val hasSuffix = baseUrl.trim().trimEnd('/').endsWith(suffix)
-            AppTextField(value = baseUrl, onValueChange = onEdit,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
-                enabled = enabled, singleLine = true,
-                suffix = if (hasSuffix) null else ({ Text(suffix, maxLines = 1) }),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Next),
-                trailingIcon = {
-                    IconButton(::chooseProvider, enabled = enabled) { AppDropdownArrow(expanded, label, 20.dp) }
-                })
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AppTextField(value = baseUrl, onValueChange = onEdit,
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+                    enabled = enabled, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                    trailingIcon = {
+                        IconButton(::chooseProvider, enabled = enabled) { AppDropdownArrow(expanded, label, 20.dp) }
+                    })
+                AppSupportingText(appText(R.string.ai_endpoint_path, suffix), Modifier.padding(start = 12.dp))
+            }
         } else {
-            Surface(onClick = ::chooseProvider, enabled = enabled, shape = AppShapes.control,
+            val colors = MaterialTheme.colorScheme
+            Surface(shape = AppShapes.control,
                 color = settingsContainerColor(), contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp),
+                border = BorderStroke(1.dp, if (expanded) colors.primary else colors.outlineVariant)) {
+                Row(Modifier.fillMaxWidth().rowClick(enabled = enabled, shape = AppShapes.control, role = Role.Button, onClick = ::chooseProvider)
+                    .heightIn(min = 56.dp).padding(start = 16.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(baseUrl, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(requireNotNull(provider.label), style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium, color = if (enabled) colors.onSurface else colors.onSurfaceVariant)
+                        Text(baseUrl, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { AppDropdownArrow(expanded, label, 20.dp) }
                 }
             }
@@ -94,15 +104,15 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
             OutlinedButton(editor::reconfigure, enabled = !editor.loading) { Text(appText(R.string.j_configure_again)) }
         }
         val fieldLabel = Modifier.padding(top = 16.dp, bottom = 6.dp)
-        SettingsLabel(appText(R.string.ai_base_url), fieldLabel)
+        AppFieldLabel(appText(R.string.ai_base_url), fieldLabel)
         AiProviderField(editor.provider, editor.baseUrl, profile.endpointPath, enabled,
             onEdit = { editor.edit(url = it) }, onSelect = editor::selectProvider)
-        SettingsLabel(appText(R.string.model_name), fieldLabel)
+        AppFieldLabel(appText(R.string.model_name), fieldLabel)
         AppTextField(value = editor.model, onValueChange = { editor.edit(name = it) },
             singleLine = true, enabled = enabled,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = appText(R.string.model_name) })
-        SettingsLabel(appText(R.string.api_key), fieldLabel)
+        AppFieldLabel(appText(R.string.api_key), fieldLabel)
         AppTextField(value = editor.apiKey, onValueChange = { editor.edit(key = it) },
             singleLine = true, enabled = enabled, visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
@@ -110,7 +120,7 @@ internal fun AiSettingsCard(profile: AiProfile = AiProfile.GENERAL) {
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = appText(R.string.api_key) })
         FlowRow(Modifier.padding(top = 8.dp), itemVerticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { focus.clearFocus(); editor.verify() }, enabled = enabled && complete,
+            FilledTonalButton(onClick = { focus.clearFocus(); editor.verify() }, enabled = enabled && complete, elevation = null,
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = settingsContainerColor(),
                     contentColor = MaterialTheme.colorScheme.onSurface)) {
                 Text(if (editor.loading) appText(R.string.loading_config) else editor.action ?: appText(R.string.verify))

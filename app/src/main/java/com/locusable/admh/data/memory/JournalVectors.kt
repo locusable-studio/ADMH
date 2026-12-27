@@ -132,14 +132,14 @@ internal object JournalVectors {
             if (selfOnly) append(" AND $selfSourceFilter")
             append(" ORDER BY b.occurred_at DESC,b.rowid DESC")
         }
-        val terms = ContentIndex.terms(query)
+        val match = ContentIndex.RecallQuery(listOf(query))
         val lexical = mutableListOf<Pair<String,Int>>()
         val semantic = mutableListOf<Pair<String,Double>>()
         db.rawQuery(sql, args.toTypedArray()).use { rows ->
             while (rows.moveToNext()) {
                 val id = rows.getString(0)
                 val text = rows.getString(1)
-                val hits = terms.count { text.contains(it, true) } + if (text.contains(query, true)) 1000 else 0
+                val hits = match.score(text)
                 if (hits > 0) lexical.add(id to hits)
                 if (vector == null || rows.isNull(2)) continue
                 val bytes = rows.getBlob(2)
@@ -149,8 +149,14 @@ internal object JournalVectors {
                 if (score > 0) semantic.add(id to score)
             }
         }
-        return fuse(lexical.sortedByDescending { it.second }.map { it.first },
+        return rankMatches(lexical,semantic)
+    }
+
+    fun rankMatches(lexical: List<Pair<String,Int>>, semantic: List<Pair<String,Double>>): List<String> {
+        val exact = lexical.filter { it.second == Int.MAX_VALUE }.mapTo(hashSetOf()) { it.first }
+        val ranked = fuse(lexical.sortedByDescending { it.second }.map { it.first },
             semantic.sortedByDescending { it.second }.map { it.first })
+        return if (exact.isEmpty()) ranked else ranked.sortedByDescending { it in exact }
     }
 
     internal fun fuse(lexical: List<String>, semantic: List<String>): List<String> {

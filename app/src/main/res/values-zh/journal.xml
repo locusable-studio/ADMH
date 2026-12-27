@@ -33,6 +33,8 @@
     </plurals>
     <string name="j_ask">想了解哪段记录？</string>
     <string name="j_send">发送</string>
+    <string name="j_steer">追加指令</string>
+    <string name="j_steer_hint">补充细节或调整方向</string>
     <string name="j_stop_answer">停止回答</string>
     <string name="j_back_to_latest">回到底部</string>
     <string name="j_back_to_top">回到顶部</string>
@@ -127,7 +129,6 @@
     <string name="j_working">正在思考…</string>
     <string name="j_hide">收起</string>
     <string name="j_expand">展开</string>
-    <string name="j_search_hint">搜索日记、实体、对话和原文</string>
     <string name="j_search_empty">输入关键词，搜索日记、实体、对话和原文。</string>
     <plurals name="j_transcript_count">
         <item quantity="other">%1$d 条原文</item>

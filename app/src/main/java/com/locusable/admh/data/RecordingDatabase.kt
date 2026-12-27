@@ -45,6 +45,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
         check(oldVersion >= 19)
         if (oldVersion < 21) JournalSchema.upgrade(db)
         if (oldVersion < 22) JournalSchema.upgradeEntityDates(db)
+        if (oldVersion < 23) JournalSchema.createChatEvents(db)
     }
 
     private fun upgradeLegacy(db: SQLiteDatabase, oldVersion: Int) {
@@ -80,7 +81,7 @@ internal class RecordingDatabase private constructor(context: Context, path: Str
     }
 
     companion object {
-        const val VERSION = 22
+        const val VERSION = 23
         private val databases = java.util.concurrent.ConcurrentHashMap<String, RecordingDatabase>()
 
         fun get(context: Context): RecordingDatabase {

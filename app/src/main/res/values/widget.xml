@@ -1,5 +1,5 @@
 <resources>
-    <color name="widget_surface_light">#F9FBFE</color>
+    <color name="widget_surface_light">#F5F7FB</color>
     <color name="widget_foreground_light">#19212B</color>
     <color name="widget_secondary_light">#536173</color>
     <color name="widget_accent_light">#0961C3</color>
@@ -14,7 +14,7 @@
     <color name="widget_secondary">@color/widget_secondary_light</color>
     <color name="widget_accent">@color/widget_accent_light</color>
     <color name="widget_icon_surface">@color/widget_icon_surface_light</color>
-    <color name="widget_feedback">#26808080</color>
+    <color name="widget_feedback">#14808080</color>
     <item type="drawable" name="widget_panel">@drawable/widget_panel_light</item>
     <item type="drawable" name="widget_icon_panel">@drawable/widget_icon_panel_light</item>
     <!-- Android 11 needs a fresh XML inflation when returning to host colors. -->

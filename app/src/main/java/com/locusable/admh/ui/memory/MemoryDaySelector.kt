@@ -1,10 +1,13 @@
 package com.locusable.admh.ui.memory
 
 import android.graphics.Paint
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,6 +37,7 @@ import com.locusable.admh.data.memory.CalendarMarker
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.components.AppDropdownArrow
 import com.locusable.admh.ui.components.AppDropdownPopup
+import com.locusable.admh.ui.components.rowClick
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -81,27 +85,22 @@ internal fun MemoryDaySelector(
         val menuWidth = minOf(maxWidth, 360.dp)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                onClick = {
+            Row(Modifier.rowClick(role = Role.Button) {
                     focus.clearFocus()
                     month = YearMonth.from(day)
                     expanded = true
-                },
-                modifier = Modifier.semantics {
-                    role = Role.Button
+                }.semantics {
                     contentDescription = dateLabel
                     stateDescription = day.format(fullDate)
-                },
-                shape = CircleShape,
-                color = if (expanded) colors.primaryContainer else colors.surfaceContainerLow,
-                contentColor = if (expanded) colors.onPrimaryContainer else colors.onSurface,
-            ) {
-                Row(Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(selectedLabel, Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.titleMedium)
-                    AppDropdownArrow(expanded)
+                }.heightIn(min = 48.dp).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_calendar_days), null, Modifier.size(20.dp), tint = colors.primary)
                 }
+                Text(selectedLabel, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge,
+                    color = if (expanded) colors.primary else colors.onSurface)
+                Text(day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, locale), Modifier.padding(horizontal = 8.dp),
+                    style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                AppDropdownArrow(expanded, tint = if (expanded) colors.primary else colors.onSurfaceVariant)
             }
             trailing?.invoke()
         }
@@ -124,7 +123,7 @@ internal fun MemoryDaySelector(
             }
         }
         if (expanded) AppDropdownPopup(menuWidth, { expanded = false }) {
-            Column(Modifier.fillMaxWidth().testTag("journal_month")
+            Column(Modifier.fillMaxWidth().testTag("journal_month").selectableGroup()
                 .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(formatCalendarMonth(month, locale), Modifier.weight(1f).padding(start = 8.dp)
@@ -136,7 +135,8 @@ internal fun MemoryDaySelector(
                         AppIcon(R.drawable.ic_chevron, appText(R.string.j_next))
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                HorizontalDivider(Modifier.padding(horizontal = 6.dp), color = colors.outlineVariant.copy(alpha = .65f))
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp)) {
                     for (date in weeks.first()) {
                         Text(weekdays.getValue(date.dayOfWeek), Modifier.weight(1f), textAlign = TextAlign.Center,
                             style = weekday, fontSize = weekdaySize, maxLines = 1, color = colors.onSurfaceVariant)
@@ -166,6 +166,9 @@ private fun RowScope.CalendarDay(
     val colors = MaterialTheme.colorScheme
     val selected = date == day
     val enabled = date <= today
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val focused by source.collectIsFocusedAsState()
     val number = date.dayOfMonth.toString()
     val color = when {
         selected -> colors.onPrimary
@@ -177,7 +180,7 @@ private fun RowScope.CalendarDay(
     Spacer(
         Modifier.weight(1f).height(maxOf(48.dp, diameter + 9.dp))
             .selectable(selected = selected, enabled = enabled, role = Role.Button,
-                interactionSource = null, indication = ripple(bounded = false, radius = diameter / 2), onClick = onClick)
+                interactionSource = source, indication = null, onClick = onClick)
             .semantics {
                 contentDescription = date.format(fullDate)
                 markers.value?.get(date)?.let {
@@ -189,6 +192,9 @@ private fun RowScope.CalendarDay(
                 val origin = Offset(center.x, center.y - 4.5.dp.toPx())
                 if (selected) drawCircle(colors.primary, radius, origin)
                 else if (date == today) drawCircle(colors.primary, radius - .5.dp.toPx(), origin, style = Stroke(1.dp.toPx()))
+                if (pressed && enabled) drawCircle(if (selected) colors.onPrimary.copy(alpha = .1f) else colors.primary.copy(alpha = .08f), radius, origin)
+                if (focused) drawCircle(if (selected) colors.onPrimary else colors.primary,
+                    radius - 1.dp.toPx(), origin, style = Stroke(1.dp.toPx()))
                 numbers.color = color.toArgb()
                 val baseline = origin.y - (numbers.ascent() + numbers.descent()) / 2
                 drawContext.canvas.nativeCanvas.drawText(number, origin.x, baseline, numbers)

@@ -5,7 +5,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.scale
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,6 +23,7 @@ import com.locusable.admh.speech.*
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.components.AppDialog
 import com.locusable.admh.ui.components.LocalCompactIme
+import com.locusable.admh.ui.theme.panel
 
 @Composable
 internal fun AiConfigurationRow(profile: AiProfile, onClick: () -> Unit) {
@@ -47,12 +47,19 @@ internal fun SettingsChevron() {
 }
 
 @Composable
-internal fun SettingsDestinationRow(destination: SettingsDestination, onClick: () -> Unit) {
-    SettingsRow(appText(destination.title), destination.summary?.let { appText(it) }, destination.icon, onClick = onClick)
+internal fun SettingsDestinations(title: Int, vararg destinations: SettingsDestination, onPage: (String) -> Unit) {
+    SettingsGroup(appText(title)) {
+        destinations.forEachIndexed { index, destination ->
+            if (index > 0) SettingsDivider(afterIcon = true)
+            SettingsRow(appText(destination.title), destination.summary?.let { appText(it) }, destination.icon) {
+                onPage(destination.route)
+            }
+        }
+    }
 }
 
 @Composable
-internal fun settingsContainerColor() = MaterialTheme.colorScheme.surfaceContainerLow
+internal fun settingsContainerColor() = MaterialTheme.colorScheme.panel
 
 @Composable
 internal fun MicrophonePermissionRow(allowed: Boolean, onPermissionChanged: (Boolean) -> Unit) {
@@ -108,7 +115,7 @@ internal fun SettingsPageTitle(
 ) {
     if (LocalCompactIme.current) return
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 58.dp),
+        Modifier.fillMaxWidth().heightIn(min = 64.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -116,13 +123,25 @@ internal fun SettingsPageTitle(
             IconButton(onClick = onBack) { AppIcon(R.drawable.ic_back, appText(R.string.back)) }
         }
         Text(title, Modifier.weight(1f).then(if (secondary) Modifier else Modifier.semantics { heading() }),
-            style = if (secondary) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.headlineSmall,
+            style = when {
+                secondary -> MaterialTheme.typography.titleMedium
+                onBack == null -> MaterialTheme.typography.headlineLarge
+                else -> MaterialTheme.typography.headlineSmall
+            },
             color = if (secondary) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         if (actions != null) {
             Row(if (secondary) Modifier.weight(1f).wrapContentWidth(Alignment.End) else Modifier,
                 verticalAlignment = Alignment.CenterVertically) { actions() }
         }
+    }
+}
+
+@Composable
+internal fun AppMark() {
+    Surface(shape = RoundedCornerShape(24.dp), color = colorResource(R.color.ic_launcher_background),
+        modifier = Modifier.size(92.dp)) {
+        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(150.dp))
     }
 }
 
@@ -135,24 +154,22 @@ internal fun AboutSettingsPage(contentPadding: PaddingValues, onCheckUpdate: (()
     SettingsPage(appText(R.string.about), contentPadding, onBack = onBack) {
         val colors = MaterialTheme.colorScheme
         Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Surface(shape = RoundedCornerShape(24.dp), color = colorResource(R.color.ic_launcher_background), modifier = Modifier.size(84.dp)) {
-                Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.scale(1.35f))
-            }
-            Spacer(Modifier.height(18.dp))
+            AppMark()
+            Spacer(Modifier.height(14.dp))
             Text(appText(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
             Text("All-Day-Memory Harness", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
             Text(versionDetails, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             if (onCheckUpdate != null) {
                 Spacer(Modifier.height(24.dp))
-                FilledTonalButton(onClick = onCheckUpdate, modifier = Modifier.heightIn(min = 48.dp),
+                FilledTonalButton(onClick = onCheckUpdate, modifier = Modifier.heightIn(min = 48.dp), elevation = null,
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)) {
                     Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(appText(R.string.update_check))
                 }
             }
-            Spacer(Modifier.height(36.dp))
+            HorizontalDivider(Modifier.padding(vertical = 24.dp), color = colors.outlineVariant)
             Text("Apache License 2.0", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             Text(androidx.compose.ui.text.buildAnnotatedString {
                 append("© OpenStreetMap contributors · ODbL")

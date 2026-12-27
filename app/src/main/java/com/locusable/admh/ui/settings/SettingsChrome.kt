@@ -1,6 +1,7 @@
 package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -13,10 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -25,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.ui.components.AppShapes
+import com.locusable.admh.ui.components.AppIconTile
 import com.locusable.admh.ui.components.rowClick
 import com.locusable.admh.ui.components.rowFeedback
 import com.locusable.admh.ui.theme.AdmhDarkColors
@@ -46,7 +51,13 @@ internal inline fun android.content.Context.saveSetting(action: () -> Unit) {
 }
 
 @Composable
-internal fun settingsItemShape(): Shape = if (LocalInSettingsGroup.current) AppShapes.control else AppShapes.container
+internal fun settingsItemShape(): Shape = if (LocalInSettingsGroup.current) RectangleShape else AppShapes.container
+
+@Composable
+internal fun SettingsDivider(afterIcon: Boolean = false) {
+    HorizontalDivider(Modifier.padding(start = if (afterIcon) 62.dp else groupInset, end = groupInset),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f))
+}
 
 @Composable
 internal fun SettingsLabel(text: String, modifier: Modifier = Modifier) {
@@ -61,10 +72,11 @@ internal fun SettingsGroup(
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
         if (title != null) {
-            SettingsLabel(title, Modifier.padding(start = groupInset, top = 8.dp, bottom = 7.dp))
+            SettingsLabel(title, Modifier.padding(start = 4.dp, top = 6.dp, bottom = 8.dp))
         }
         CompositionLocalProvider(LocalInSettingsGroup provides true, LocalContentColor provides colors.onSurface) {
-            Column(Modifier.fillMaxWidth().clip(shape).background(settingsContainerColor()), content = content)
+            Column(Modifier.fillMaxWidth().clip(shape).background(settingsContainerColor())
+                .border(1.dp, colors.outlineVariant.copy(alpha = .54f), shape), content = content)
         }
     }
 }
@@ -81,7 +93,7 @@ internal fun SettingsRow(
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
         },
-        trailing = if (enabled && navigates) ({ SettingsChevron() }) else null,
+        trailing = if (navigates) ({ if (enabled) SettingsChevron() else Spacer(Modifier.size(16.dp)) }) else null,
     )
 }
 
@@ -100,7 +112,10 @@ internal fun OptionSwitch(
                 context.saveSetting { onChange(it) }
             },
     ) {
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.scale(0.83f))
+        val colors = MaterialTheme.colorScheme
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.scale(.84f),
+            colors = SwitchDefaults.colors(uncheckedTrackColor = colors.surfaceContainerHighest,
+                uncheckedBorderColor = colors.outlineVariant, uncheckedThumbColor = colors.onSurfaceVariant))
     }
 }
 
@@ -110,18 +125,12 @@ private fun SettingsRowContent(
     modifier: Modifier, trailing: (@Composable () -> Unit)?,
 ) {
     val hasSubtitle = !subtitle.isNullOrBlank()
-    Row(modifier.fillMaxWidth().heightIn(min = if (hasSubtitle) 68.dp else 52.dp)
+    Row(modifier.fillMaxWidth().heightIn(min = if (hasSubtitle) 68.dp else 56.dp)
         .padding(horizontal = if (LocalInSettingsGroup.current) groupInset else 0.dp, vertical = if (hasSubtitle) 12.dp else 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) {
-            Box(Modifier.size(32.dp).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .62f),
-                RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                Icon(painterResource(icon), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-            }
-        }
+        if (icon != null) AppIconTile(icon)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = titleColor,
-                fontWeight = if (hasSubtitle) FontWeight.Medium else FontWeight.Normal)
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = titleColor, fontWeight = FontWeight.Medium)
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -143,18 +152,26 @@ internal fun ThemeModeSetting() {
 
 @Composable
 private fun ThemeModePreview(mode: ThemeMode) {
-    val light = AdmhLightColors.surfaceContainerLow
-    val dark = AdmhDarkColors.surfaceContainerLow
-    val shape = RoundedCornerShape(6.dp)
-    Box(Modifier.size(38.dp, 25.dp).clip(shape)
+    val shape = RoundedCornerShape(8.dp)
+    Canvas(Modifier.size(60.dp, 40.dp).clip(shape)
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)) {
-        when (mode) {
-            ThemeMode.SYSTEM -> Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxHeight().background(light))
-                Box(Modifier.weight(1f).fillMaxHeight().background(dark))
+        fun preview(colors: ColorScheme) {
+            drawRect(colors.surface)
+            drawLine(colors.onSurface, Offset(9.dp.toPx(), 9.dp.toPx()), Offset(25.dp.toPx(), 9.dp.toPx()),
+                3.dp.toPx(), StrokeCap.Round)
+            for (y in listOf(20.dp.toPx(), 30.dp.toPx())) {
+                drawCircle(colors.primary, 2.dp.toPx(), Offset(10.dp.toPx(), y))
+                drawLine(colors.onSurfaceVariant.copy(alpha = .55f), Offset(18.dp.toPx(), y),
+                    Offset(50.dp.toPx(), y), 2.dp.toPx(), StrokeCap.Round)
             }
-            ThemeMode.LIGHT -> Box(Modifier.fillMaxSize().background(light))
-            ThemeMode.DARK -> Box(Modifier.fillMaxSize().background(dark))
+        }
+        when (mode) {
+            ThemeMode.LIGHT -> preview(AdmhLightColors)
+            ThemeMode.DARK -> preview(AdmhDarkColors)
+            ThemeMode.SYSTEM -> {
+                preview(AdmhLightColors)
+                clipRect(left = size.width / 2) { preview(AdmhDarkColors) }
+            }
         }
     }
 }

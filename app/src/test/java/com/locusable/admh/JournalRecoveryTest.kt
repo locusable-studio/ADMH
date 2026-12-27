@@ -165,7 +165,7 @@ class JournalRecoveryTest {
         }
         assertEquals("S17",JournalId.SOURCE.codes(db,listOf("source"))["source"])
         assertEquals("A32",JournalId.SESSION.codes(db,listOf("session"))["session"])
-        assertEquals(32L,db.compileStatement("""SELECT count(*) FROM sqlite_master WHERE type='table'
+        assertEquals(33L,db.compileStatement("""SELECT count(*) FROM sqlite_master WHERE type='table'
             AND instr(sql,'ID INTEGER PRIMARY KEY AUTOINCREMENT')>0""").simpleQueryForLong())
         assertFalse(db.rawQuery("PRAGMA foreign_key_check",null).use { it.moveToFirst() })
     }
@@ -244,7 +244,7 @@ class JournalRecoveryTest {
         val old = submit(true, false)
         assertNotNull(old.confirmation)
         JournalPermissions.setAutoApplyDangerous(context, true)
-        old.onAutomationEnabled()
+        old.onAutomationEnabled(context)
         assertNull(old.confirmation)
         assertEquals(initial, JournalCategories.list(db))
         assertNull(submit(true, true).confirmation)
@@ -574,13 +574,14 @@ class JournalRecoveryTest {
         JournalStore.message(context,true,question)
         JournalAgent.ask(context,question,AiConfig(model="replay-only"),progress={},request={ _,_,body ->
             val input = body.getJSONArray("input")
-            val data = JSONObject(input.getJSONObject(0).getString("content"))
-            val history = data.getJSONArray("history")
-            assertEquals(prompt.text,history.getJSONObject(0).getString("text"))
-            assertEquals(proposal.title,history.getJSONObject(1).getString("applied_action"))
-            val recent = JSONObject(input.getJSONObject(input.length()-2).getString("content"))
+            fun history(index: Int) = JSONObject(input.getJSONObject(index).getString("content")).getJSONObject("history")
+            assertEquals("user",input.getJSONObject(0).getString("role"))
+            assertEquals(prompt.text,history(0).getString("text"))
+            assertEquals("assistant",input.getJSONObject(1).getString("role"))
+            assertEquals(proposal.title,history(1).getString("applied_action"))
+            val recent = JSONObject(input.getJSONObject(input.length()-1).getString("content"))
             assertEquals(proposal.title,recent.getJSONArray("recent_changes").getJSONObject(0).getString("label"))
-            val last = history.getJSONObject(history.length()-1)
+            val last = history(1 + tasks.size)
             assertFalse(last.has("applied_action"))
             val unfinished = last.getJSONArray("unfinished_tasks")
             assertEquals(1,unfinished.length())
@@ -774,8 +775,7 @@ class JournalRecoveryTest {
         val followUp = JournalAgent.ask(context,"这两份预算相差多少？",AiConfig(model="replay-only"),
             request = { _,_,body ->
                 val input = body.getJSONArray("input")
-                val history = JSONObject(input.getJSONObject(input.length()-2).getString("content")).getJSONArray("history")
-                val prior = history.getJSONObject(history.length()-1)
+                val prior = JSONObject(input.getJSONObject(input.length()-2).getString("content")).getJSONObject("history")
                 assertEquals(sentence,prior.getString("text"))
                 assertEquals(last.text,prior.getString("task_result"))
                 val result = JSONObject().put("answer","相差五千元。").put("links",JSONArray())
@@ -960,7 +960,7 @@ class JournalRecoveryTest {
         assertNull(pending.aiSummary)
         assertNotNull(model.confirmation)
         JournalPermissions.setAutoApplyDangerous(context,true)
-        model.onAutomationEnabled()
+        model.onAutomationEnabled(context)
         assertNull(model.confirmation)
         assertEquals(categories,JournalCategories.list(db))
         val failed = pending.recorded(ChatPlan.Result.FAILED)

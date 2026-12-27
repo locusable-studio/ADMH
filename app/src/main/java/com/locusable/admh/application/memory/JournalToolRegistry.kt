@@ -81,16 +81,24 @@ internal object JournalToolRegistry {
     private val entries = core + deferred
     private val registered = entries.associateBy { it.name }
     val initial = listOf("skill","load_tools") + core.map { it.name }
+    val batchReads = setOf(
+        "search_journal", "search_entities", "search_sources", "read_journal", "read_source",
+        "search_todos", "read_todo", "search_subtopics", "read_subtopic", "read_source_context",
+        "semantic_journal", "semantic_entities", "semantic_sources", "search_conversation",
+    )
     val directory = deferred.associate { it.name to it.summary }
     val bySkill = entries.flatMap { entry -> entry.skills.map { it to entry.name } }
         .groupBy({ it.first }, { it.second })
 
     init {
         check(registered.size == entries.size)
+        check(batchReads.none { registered.getValue(it).proposal })
         check(deferred.all { it.skills.isNotEmpty() && it.summary.isNotBlank() })
     }
 
     fun isProposal(name: String) = registered[name]?.proposal == true
+    fun isLookup(name: String) = registered[name]?.proposal == false &&
+        name !in setOf(JournalTurn.PLAN,"resolve_search_date_range","resolve_datetime")
     fun requiredSkill(name: String) = registered[name]?.takeIf { it.proposal || it.skillOnly }?.skills?.single()
 
     fun validate(names: Set<String>) {

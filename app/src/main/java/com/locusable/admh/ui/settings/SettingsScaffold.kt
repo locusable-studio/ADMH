@@ -74,7 +74,7 @@ internal fun SettingsPage(
         Column(
             Modifier.fillMaxWidth().weight(1f).then(if (scroll == null) Modifier else Modifier.verticalScroll(scroll))
                 .padding(top = 4.dp, bottom = padding.calculateBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
         )
     }

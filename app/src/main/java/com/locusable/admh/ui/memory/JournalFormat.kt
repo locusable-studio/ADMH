@@ -58,7 +58,7 @@ internal fun calendarWeeks(month: YearMonth, locale: Locale): List<List<LocalDat
 
 internal fun formatSummaryDate(date: LocalDate): String {
     val locale = AppLanguage.locale()
-    return date.format(formatter(datePattern(locale, "M月d日 · yyyy", "MMM d · yyyy"), locale))
+    return date.format(formatter(datePattern(locale, "yyyy年M月d日", "MMM d, yyyy"), locale))
 }
 
 internal fun formatChatDay(at: Long, zone: ZoneId = ZoneId.systemDefault()): String {

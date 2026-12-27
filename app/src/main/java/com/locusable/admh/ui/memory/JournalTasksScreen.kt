@@ -1,7 +1,7 @@
 package com.locusable.admh.ui.memory
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -10,7 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -29,10 +28,13 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun JournalTasksPage(today: LocalDate, zone: ZoneId, padding: PaddingValues, go: (String) -> Unit) {
+internal fun JournalTasksPage(today: LocalDate, zone: ZoneId, padding: PaddingValues,
+    reselected: Flow<Unit> = emptyFlow(), go: (String) -> Unit) {
     val focus = LocalFocusManager.current
     var searching by rememberSaveable { mutableStateOf(false) }
     var term by rememberSaveable { mutableStateOf("") }
@@ -44,16 +46,13 @@ internal fun JournalTasksPage(today: LocalDate, zone: ZoneId, padding: PaddingVa
     BackHandler(searching) { closeSearch() }
     Column(Modifier.fillMaxSize().padding(padding)) {
         if (searching) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(::closeSearch) { AppIcon(R.drawable.ic_back, appText(R.string.j_task_close_search)) }
-                JournalSearchField(term, appText(R.string.j_task_hint), Modifier.weight(1f)) { term = it }
-            }
+            JournalSearchBar(term, appText(R.string.j_task_hint), ::closeSearch, R.string.j_task_close_search) { term = it }
         } else {
             SettingsPageTitle(appText(R.string.j_todo), actions = {
                 IconButton({ searching = true }) { AppIcon(R.drawable.ic_search, appText(R.string.j_task_search)) }
             })
         }
-        JournalTasksScreen(today, zone, term.trim(), go)
+        JournalTasksScreen(today, zone, term.trim(), reselected, go)
     }
 }
 
@@ -96,7 +95,7 @@ internal fun rememberTaskToggle(notices: SnackbarHostState, refresh: () -> Unit)
 }
 
 @Composable
-internal fun JournalTasksScreen(today: LocalDate, zone: ZoneId, term: String, go: (String) -> Unit) {
+private fun JournalTasksScreen(today: LocalDate, zone: ZoneId, term: String, reselected: Flow<Unit>, go: (String) -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val notices = remember { SnackbarHostState() }
@@ -129,16 +128,10 @@ internal fun JournalTasksScreen(today: LocalDate, zone: ZoneId, term: String, go
         if (!LocalCompactIme.current) {
             val open = appText(R.string.j_task_open) + (counts?.let { "  ${it.first}" } ?: "")
             val done = appText(R.string.j_completed) + (counts?.let { "  ${it.second}" } ?: "")
-            PrimaryTabRow(selectedTabIndex = if (completed) 1 else 0,
-                containerColor = MaterialTheme.colorScheme.surface, divider = {}) {
-                for ((index, label) in listOf(open, done).withIndex()) {
-                    val active = completed == (index == 1)
-                    Tab(selected = active, onClick = { completed = index == 1; focus.clearFocus() },
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
-                        Text(label, Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
-                    }
-                }
+            val selectedIndex = if (completed) 1 else 0
+            AppFilterTabs(listOf(open, done), selectedIndex) { index ->
+                completed = index == 1
+                focus.clearFocus()
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -150,11 +143,13 @@ internal fun JournalTasksScreen(today: LocalDate, zone: ZoneId, term: String, go
             key(completed) {
                 CategoryList(shownTerm, page?.tasks?.size, failed, { retry++ },
                     if (completed) R.string.j_task_finished_empty else R.string.j_task_empty,
-                    R.drawable.ic_list_checks, inset) {
+                    R.drawable.ic_list_checks, reselected, pending = term != shownTerm, bottomInset = inset) {
+                    val firstDate = groups.keys.firstOrNull()
                     for ((date, tasks) in groups) {
-                        item(key = "day/$date") { JournalDayHeading(date, today) }
-                        items(tasks, key = { it.id }) { task ->
-                            TaskRow(task, zone, { toggle(task.id,task.revision,task.done) }, { go("block/" + task.id) })
+                        // Keep the top anchored when undo restores a whole day above the remaining tasks.
+                        item(key = if (date == firstDate) "first-day" else "day/$date") { JournalDayHeading(date, today) }
+                        itemsIndexed(tasks, key = { _, task -> task.id }) { index, task ->
+                            TaskRow(task, zone, index, tasks.size, { toggle(task.id,task.revision,task.done) }, { go("block/" + task.id) })
                         }
                     }
                     if (term == shownTerm && total != null && total > limit) {
@@ -175,24 +170,24 @@ private fun JournalDayHeading(date: LocalDate, today: LocalDate) {
         today.minusDays(1) -> appText(R.string.j_task_yesterday, formatted)
         else -> formatted
     }
-    Text(title, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).semantics { heading() },
-        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(title, Modifier.fillMaxWidth().padding(start = 4.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
+        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+        color = if (date == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
-private fun TaskRow(task: JournalTask, zone: ZoneId, toggle: () -> Unit, open: () -> Unit) {
+private fun TaskRow(task: JournalTask, zone: ZoneId, index: Int, total: Int, toggle: () -> Unit, open: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val title = task.title
     val term = LocalSearchQuery.current
     val detail = previewText(task.eventTitle ?: task.description, term)
-    Row(Modifier.fillMaxWidth().rowClick(onClick = open)) {
-        Checkbox(task.done, { toggle() }, Modifier.semantics {
-            contentDescription = appText(if (task.done) R.string.j_task_reopen else R.string.j_task_mark, title)
-        })
+    Row(Modifier.groupedListRow(index, total, open, dividerStart = 50.dp)
+        .padding(start = 2.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)) {
+        TaskCheckbox(task.done, title, Modifier.padding(top = topicControlInset()), toggle)
         Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(searchHighlight(title), Modifier.weight(1f).alignByBaseline(), style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium, color = if (task.done) colors.onSurfaceVariant else colors.onSurface,
+                    color = if (task.done) colors.onSurfaceVariant else colors.onSurface,
                     textDecoration = if (task.done) TextDecoration.LineThrough else null)
                 JournalListMeta(formatClock(task.at, zone), Modifier.alignByBaseline())
             }

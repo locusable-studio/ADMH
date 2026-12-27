@@ -3,10 +3,14 @@ package com.locusable.admh.ui.theme
 import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 
 internal enum class ThemeMode(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色") }
@@ -17,7 +21,7 @@ internal object ThemePreference {
     private var initialized = false
     @Synchronized
     fun state(context: Context): MutableStateFlow<Boolean> {
-        if (!initialized && com.locusable.admh.data.AppStorage.available()) {
+        if (!initialized && com.locusable.admh.data.AppStorage.available(context)) {
             dynamic.value = com.locusable.admh.data.settings.StoragePreferences.get(context, "appearance").getBoolean("dynamic", false)
             mode.value = runCatching { ThemeMode.valueOf(com.locusable.admh.data.settings.StoragePreferences.get(context, "appearance").getString("mode", "SYSTEM")!!) }.getOrDefault(ThemeMode.SYSTEM)
             initialized = true
@@ -46,13 +50,13 @@ internal val AdmhLightColors = lightColorScheme(
     secondaryContainer = Color(0xFFD6E8FF), onSecondaryContainer = Color(0xFF174E89),
     tertiary = Color(0xFF006E60), onTertiary = Color.White,
     tertiaryContainer = Color(0xFFC5F5E9), onTertiaryContainer = Color(0xFF003D34),
-    background = Color(0xFFF9FBFE), onBackground = Color(0xFF19212B),
-    surface = Color(0xFFF9FBFE), onSurface = Color(0xFF19212B),
-    surfaceVariant = Color(0xFFEEF3F9), onSurfaceVariant = Color(0xFF536173),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFEEF3F9),
-    surfaceContainer = Color(0xFFE9EFF6), surfaceContainerHigh = Color(0xFFE3EAF2),
-    surfaceContainerHighest = Color(0xFFDDE5EF), surfaceDim = Color(0xFFD7DFEA),
-    surfaceBright = Color(0xFFF9FBFE), outline = Color(0xFF707D8D), outlineVariant = Color(0xFFD9E2ED),
+    background = Color(0xFFF5F7FB), onBackground = Color(0xFF19212B),
+    surface = Color(0xFFF5F7FB), onSurface = Color(0xFF19212B),
+    surfaceVariant = Color(0xFFF0F3F7), onSurfaceVariant = Color(0xFF536173),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF0F3F7),
+    surfaceContainer = Color(0xFFEBEFF4), surfaceContainerHigh = Color(0xFFE5EAF0),
+    surfaceContainerHighest = Color(0xFFDFE5ED), surfaceDim = Color(0xFFD9DFE7),
+    surfaceBright = Color.White, outline = Color(0xFF707D8D), outlineVariant = Color(0xFFDCE3EB),
     inverseSurface = Color(0xFF2C3540), inverseOnSurface = Color(0xFFF1F5FA), inversePrimary = Color(0xFF9CCAFF)
 )
 
@@ -73,7 +77,16 @@ internal val AdmhDarkColors = darkColorScheme(
     inverseSurface = Color(0xFFE7EDF5), inverseOnSurface = Color(0xFF2C3540), inversePrimary = Color(0xFF0961C3)
 )
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+internal val ColorScheme.panel: Color
+    get() = if (surface.luminance() < .5f) surfaceContainerLow else surfaceContainerLowest
+
+private val AdmhShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(12.dp), large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(24.dp),
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Suppress("DEPRECATION")
 @Composable
 fun AdmhTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -102,5 +115,9 @@ fun AdmhTheme(content: @Composable () -> Unit) {
         surfaceDim = surfaces.surfaceDim, surfaceBright = surfaces.surfaceBright,
         outline = surfaces.outline, outlineVariant = surfaces.outlineVariant,
     )
-    MaterialExpressiveTheme(colorScheme = palette, typography = Typography, shapes = androidx.compose.material3.Shapes(), content = content)
+    MaterialTheme(colorScheme = palette, typography = Typography, shapes = AdmhShapes) {
+        CompositionLocalProvider(LocalRippleConfiguration provides RippleConfiguration(
+            rippleAlpha = RippleAlpha(draggedAlpha = .08f, focusedAlpha = .08f, hoveredAlpha = .04f, pressedAlpha = .06f)),
+            content = content)
+    }
 }

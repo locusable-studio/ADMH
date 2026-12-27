@@ -3,11 +3,12 @@ package com.locusable.admh.ui.memory
 import android.content.Context
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.*
 import com.locusable.admh.ui.components.*
 import androidx.compose.foundation.verticalScroll
@@ -21,7 +22,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.locusable.admh.ui.components.rowClick
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -33,8 +33,10 @@ import androidx.lifecycle.viewModelScope
 import com.locusable.admh.R
 import com.locusable.admh.appText
 import com.locusable.admh.ai.AiSettings
+import com.locusable.admh.application.memory.ChatSession
 import com.locusable.admh.application.memory.JournalAgent
 import com.locusable.admh.application.memory.JournalTurn
+import com.locusable.admh.data.inTransaction
 import com.locusable.admh.data.memory.*
 import com.locusable.admh.data.session.SessionStore
 import org.json.JSONObject
@@ -43,6 +45,9 @@ import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.assistant.ConversationMessageText
 import com.locusable.admh.ui.assistant.PreparedMarkdown
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -69,7 +74,21 @@ private fun JournalAgent.Answer.action(enabledAtSend: Boolean, enabledNow: Boole
     return if (enabledNow) ChatAction.BLOCKED else ChatAction.REVIEW
 }
 
-internal class JournalChatModel(private val state: SavedStateHandle = SavedStateHandle()) : ViewModel() {
+internal open class ChatClient {
+    open suspend fun ready(context: Context) = AiSettings.ready(context)
+    open suspend fun answer(context: Context, turn: JournalTurn, preview: (String) -> Unit,
+        onPlan: () -> Unit, progress: (String) -> Unit) =
+        JournalAgent.ask(context,turn.question,AiSettings.load(context),turn=turn,
+            preview=preview,onPlan=onPlan,progress=progress)
+
+    open suspend fun summary(context: Context, rows: List<JournalMessage>): String {
+        check(ready(context))
+        return JournalAgent.summarizeTasks(AiSettings.load(context),rows)
+    }
+}
+
+internal class JournalChatModel @JvmOverloads constructor(private val state: SavedStateHandle = SavedStateHandle(),
+    private val client: ChatClient = ChatClient()) : ViewModel() {
     val timeline = ChatTimeline()
     var draft by mutableStateOf(state.get<String>("draft").orEmpty())
         private set
@@ -97,9 +116,12 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
     private var questionId = 0L
     private var clarificationId = 0L
     private var recoveredReply: JournalMessage? = null
-    private var restored = false
+    private var legacyRestored = false
+    private var checkingRecovery = false
+    private var summarySession: ChatSession? = null
 
     private fun rememberTurn(active: JournalTurn, stamp: String? = null) {
+        if (active.session != null) return
         val latest = timeline.history?.messages?.firstOrNull() ?: return
         state["pending_turn"] = active.checkpoint().put("question",questionId)
             .put("clarification",clarificationId).put("latest",latest.id)
@@ -107,6 +129,46 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
     }
 
     internal suspend fun recoverTurn(context: Context) {
+        if (busy || turn != null || checkingRecovery || summarySession != null) return
+        checkingRecovery = true
+        try {
+            val automatic = JournalPermissions.autoApplyDangerous(context)
+            val saved = SessionStore.readSnapshot(context) { db ->
+                val log = ChatLog.head(db) ?: return@readSnapshot null
+                log to ChatSession.restore(db,log,automatic)
+            }
+            if (busy || turn != null) return
+            if (saved == null) {
+                recoverLegacy(context)
+                return
+            }
+            state.remove<String>("pending_turn")
+            val restored = saved.second
+            if (restored == null) {
+                stopLog(context) { saved.first }
+                return
+            }
+            questionId = restored.session.log.questionId
+            restored.summary?.let { last ->
+                summarySession = restored.session
+                task { summarize(context,last) }
+                return
+            }
+            val active = checkNotNull(restored.turn)
+            turn = active
+            clarificationId = restored.clarificationId
+            recoveredReply = restored.review
+            active.checklist(questionId)?.let { timeline.live = LiveReply(plan=it) }
+            failedQuestion = active.question
+            error = R.string.j_answer_interrupted
+            if (restored.review == null && automatic == active.autoApplyAtSend && client.ready(context) &&
+                !busy && turn === active) task { runPending(context) }
+        } finally {
+            checkingRecovery = false
+        }
+    }
+
+    private suspend fun recoverLegacy(context: Context) {
         val saved = state.get<String>("pending_turn") ?: return
         if (busy || turn != null) return
         val data = JSONObject(saved)
@@ -130,7 +192,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         turn = restoredTurn.first
         recoveredReply = restoredTurn.second
         restoredTurn.first.checklist(questionId)?.let { timeline.live = LiveReply(plan = it) }
-        restored = true
+        legacyRestored = true
         failedQuestion = restoredTurn.first.question
         error = R.string.j_answer_interrupted
     }
@@ -138,7 +200,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
     private fun forgetTurn() {
         state.remove<String>("pending_turn")
         turn = null
-        restored = false
+        legacyRestored = false
         recoveredReply = null
         clarificationId = 0L
     }
@@ -147,33 +209,63 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
     private var pendingReceipt: JournalMessage? = null
     var deleting by mutableStateOf(false)
         private set
-    private fun task(block: suspend () -> Unit) {
-        if (busy) return
+    private fun task(replace: Boolean = false, block: suspend (Job?) -> Unit) {
+        if (busy && !replace) return
+        val prior = if (replace) job else null
+        if (replace) {
+            ++attempt
+            asking = false
+            prior?.cancel()
+        }
         busy=true
         error=null
         stopped=false
-        job=viewModelScope.launch {
-            try { block() }
-            catch (e: CancellationException) { throw e }
-            catch (_: android.database.sqlite.SQLiteException) { error = if (asking) R.string.j_local_read_failed else R.string.save_failed }
-            catch (_: Exception) { error = if (asking) R.string.j_request_failed else R.string.save_failed }
-            finally {
-                busy = false
-                asking = false
-                if (timeline.live?.text.isNullOrBlank() && timeline.live?.plan == null) timeline.live = null
-                job = null
+        val next = viewModelScope.launch(start=CoroutineStart.LAZY) {
+            try {
+                block(prior)
             }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                error = when {
+                    !asking -> R.string.save_failed
+                    e is android.database.sqlite.SQLiteException -> R.string.j_local_read_failed
+                    else -> R.string.j_request_failed
+                }
+            }
+            finally {
+                if (job === currentCoroutineContext()[Job]) {
+                    busy = false
+                    asking = false
+                    if (timeline.live?.text.isNullOrBlank() && timeline.live?.plan == null) timeline.live = null
+                    job = null
+                }
+            }
+        }
+        job = next
+        next.start()
+    }
+
+    fun stop(context: Context) {
+        if (!asking) return
+        val active = turn?.session ?: summarySession
+        failedQuestion=null
+        forgetTurn()
+        summarySession = null
+        task(replace=true) { prior ->
+            if (active != null) stopLog(context) { active.log }
+            prior?.join()
+        }
+        stopped=true
+    }
+
+    private suspend fun stopLog(context: Context, current: () -> ChatLog) = withContext(NonCancellable) {
+        SessionStore.locked(context) { db ->
+            val expected = current()
+            db.inTransaction { if (ChatLog.head(this) == expected) expected.append(this,"stopped") }
         }
     }
 
-    fun stop() {
-        if (!asking) return
-        ++attempt
-        stopped=true
-        failedQuestion=null
-        forgetTurn()
-        job?.cancel()
-    }
     fun updateDraft(text: String) {
         draft = text.take(4000)
         state["draft"] = draft
@@ -183,34 +275,71 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
     fun ask(context: Context, message: String? = null, retry: Boolean = false) {
         val submitted = draft.takeIf { message == null }
         val question = message ?: draft.trim()
-        if (busy || hasConfirmation || question.isBlank()) return
+        val steering = busy && asking && !retry
+        if (busy && !steering || hasConfirmation || question.isBlank()) return
         val resume = retry && turn != null && question == failedQuestion
         if (canRetrySave && !resume) return
-        task {
-            if (!(resume && canRetrySave) && !AiSettings.ready(context)) {
+        val automatic = JournalPermissions.autoApplyDangerous(context)
+        val original = turn?.takeIf { steering && it.autoApplyAtSend == automatic }?.session?.inputs.orEmpty()
+        task(replace=steering) { prior ->
+            if (!steering && !(resume && canRetrySave) && !client.ready(context)) {
                 error = R.string.j_ai_missing
                 return@task
             }
             if (!resume) {
                 val pending = turn
-                val row = timeline.commit(question,user=true) { JournalStore.message(context,true,question) }
+                val clarifying = pending != null && choices.isNotEmpty() && !steering
+                var created: JournalTurn? = null
+                var nextLog: ChatLog? = null
+                val row = timeline.commit(question,user=true) {
+                    JournalStore.write(context,index=false) {
+                        val saved = JournalStore.saveMessage(this,true,question,emptyList(),emptyList())
+                        if (clarifying) nextLog = pending?.session?.clarification(this,saved)
+                        else created = ChatSession.start(this,saved,automatic,original)
+                        saved
+                    }
+                }
                 if (draft == submitted) updateDraft("")
                 retryAnswer = null
-                if (pending != null && choices.isNotEmpty()) {
+                if (pending != null && clarifying) {
+                    nextLog?.let { pending.session?.log = it }
                     clarificationId = row.id
                     pending.clarify(question)
-                    pending.history = null
                 } else {
                     forgetTurn()
+                    summarySession = null
                     questionId = row.id
-                    turn = JournalTurn(question, JournalPermissions.autoApplyDangerous(context))
+                    turn = checkNotNull(created)
                 }
                 choices = emptyList()
-            } else if (restored) {
+                // Commit the correction before waiting for a cancelled provider to release its request.
+                prior?.join()
+                if (steering && !client.ready(context)) {
+                    failedQuestion = turn?.question
+                    error = R.string.j_ai_missing
+                    return@task
+                }
+            } else if (legacyRestored) {
                 val previous = checkNotNull(turn)
                 turn = JournalTurn.resume(question, previous.checkpoint(), JournalPermissions.autoApplyDangerous(context))
                     .also { active -> previous.clarification?.let(active::clarify) }
-                restored = false
+                legacyRestored = false
+            } else if (!canRetrySave && turn?.session != null) {
+                val session = checkNotNull(turn?.session)
+                val saved = SessionStore.readSnapshot(context) { db ->
+                    if (ChatLog.head(db) == session.log) ChatSession.restore(db,session.log,automatic) else null
+                }
+                if (saved?.turn == null) {
+                    stopLog(context) { session.log }
+                    forgetTurn()
+                    failedQuestion = null
+                    timeline.live = null
+                    error = R.string.j_conflict
+                    return@task
+                }
+                turn = saved.turn
+                recoveredReply = saved.review
+                clarificationId = saved.clarificationId
             }
             runPending(context)
         }
@@ -223,6 +352,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         val pending = turn ?: return
         processTasks(context, pending)
         if (!pending.finished) return
+        if (pending.planned) summarySession = pending.session
         forgetTurn()
         if (pending.planned) {
             val last = timeline.history?.messages?.firstOrNull() ?: return
@@ -231,10 +361,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
     }
 
     internal suspend fun summarize(context: Context, last: JournalMessage,
-        generate: suspend (List<JournalMessage>) -> String = { rows ->
-            check(AiSettings.ready(context))
-            JournalAgent.summarizeTasks(AiSettings.load(context), rows)
-        }) {
+        generate: suspend (List<JournalMessage>) -> String = { rows -> client.summary(context,rows) }) {
         val plan = last.plan ?: return
         if (!plan.finished || plan.review || plan.aiSummary != null) return
         summarizing = plan.questionId
@@ -242,9 +369,13 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         asking = true
         try {
             val rows = SessionStore.readSnapshot(context) { JournalStore.taskMessages(it,last) }
-            val summary = generate(rows)
+            val session = summarySession
+            val inputs = session?.inputs.orEmpty()
+            val summary = generate(if (inputs.size < 2) rows else
+                rows.dropLast(1) + rows.last().copy(text=inputs.joinToString("\n") { it.text }))
             currentCoroutineContext().ensureActive()
-            timeline.saveSummary(context, rows, summary)
+            timeline.saveSummary(context, rows, summary,session?.log)
+            summarySession = null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -275,7 +406,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
                     }
                 }
                 try {
-                    JournalAgent.ask(context,active.question,AiSettings.load(context),turn=active,
+                    client.answer(context,active,
                         preview = { text -> if (!active.planned) update { it.copy(text=text) } },
                         onPlan = {
                             val plan = active.checklist(questionId)
@@ -297,7 +428,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
             handleAnswer(context, answer, queries, active.autoApplyAtSend)
             if (hasConfirmation || choices.isNotEmpty()) {
                 failedQuestion = null
-                rememberTurn(active,SessionStore.read(context,JournalHistory::stamp))
+                if (active.session == null) rememberTurn(active,SessionStore.read(context,JournalHistory::stamp))
                 return@execute null
             }
             clarificationId = 0L
@@ -307,7 +438,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
                     commitReply(context, failure, emptyList(), queries,
                         active.checklist(questionId)?.recorded(ChatPlan.Result.FAILED))
                     error = null
-                }
+                } else active.session?.end(context)
                 JournalTurn.Outcome("failed", failure)
             } else if (answer.taskFailed || answer.choices.isNotEmpty()) {
                 JournalTurn.Outcome("failed", checkNotNull(lastReply).text)
@@ -317,7 +448,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
                     receipt.committed -> "applied"
                     answer.unchanged -> "unchanged"
                     else -> "answered"
-                }, receipt.text, receipt.appliedAction)
+                }, receipt.text, receipt.appliedAction, receipt.links)
             }
             failedQuestion = null
             outcome
@@ -347,7 +478,12 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
             }
         }
         if (plan == null) timeline.live = (timeline.live ?: LiveReply()).copy(text=answer.text,steps=queries)
-        val reply = commitReply(context, answer.text, answer.links, queries, plan)
+        val reply = commitReply(context, answer.text, answer.links, queries, plan,when {
+            action == ChatAction.REVIEW -> "review"
+            answer.taskFailed || answer.choices.isNotEmpty() -> "failed"
+            answer.unchanged -> "unchanged"
+            else -> "answered"
+        })
         lastReply = reply
         retryAnswer = null
         if (action != ChatAction.REVIEW) return
@@ -363,15 +499,19 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
     }
 
     private suspend fun commitReply(context: Context, text: String, links: List<String>, queries: List<String>,
-        plan: ChatPlan?): JournalMessage {
+        plan: ChatPlan?, status: String = "failed"): JournalMessage {
+        val active = turn
+        var nextLog: ChatLog? = null
         val row = timeline.commit(text) {
             val old = recoveredReply
-            if (old == null) JournalStore.message(context,false,text,links,queries,plan)
-            else JournalStore.write(context,index=false) {
-                check(JournalStore.messages(this,limit=1).singleOrNull() == old)
-                JournalStore.saveMessage(this,false,text,links,queries,old.id,plan)
+            JournalStore.write(context,index=false) {
+                if (old != null) check(JournalStore.messages(this,limit=1).singleOrNull() == old)
+                val saved = JournalStore.saveMessage(this,false,text,links,queries,old?.id,plan)
+                nextLog = active?.session?.receipt(this,active,saved,status)
+                saved
             }
         }
+        nextLog?.let { active?.session?.log = it }
         recoveredReply = null
         return row
     }
@@ -384,15 +524,19 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         val steps = (if (automatic == null) checkNotNull(prior).steps else queries) + action
         val plan = if (automatic == null) prior?.plan else
             turn?.checklist(questionId)?.recorded(ChatPlan.Result.DONE)
+        val active = turn
+        var nextLog: ChatLog? = null
         lastReply = timeline.commit(text) {
             var saved: JournalMessage? = null
             commit { ids ->
                 if (automatic != null && prior != null) check(JournalStore.messages(this,limit=1).singleOrNull() == prior)
                 val links = automatic?.links ?: JournalStore.messages(this,id=checkNotNull(prior).id).single().links
                 saved = JournalStore.saveMessage(this,false,text,(links + ids).distinct(),steps,prior?.id,plan,committed=true)
+                nextLog = active?.session?.receipt(this,active,checkNotNull(saved),"applied")
             }
             checkNotNull(saved)
         }
+        nextLog?.let { active?.session?.log = it }
         pendingReceipt = null
         recoveredReply = null
     }
@@ -402,19 +546,23 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         if (error == null) {
             clarificationId = 0L
             val receipt = checkNotNull(lastReply)
-            turn?.complete(JournalTurn.Outcome("applied", receipt.text, receipt.appliedAction))
+            turn?.complete(JournalTurn.Outcome("applied", receipt.text, receipt.appliedAction, receipt.links))
             runPending(context)
         }
     }
 
-    fun onAutomationEnabled() {
-        if (hasConfirmation || choices.isNotEmpty()) cancelConfirmation()
+    fun onAutomationEnabled(context: Context) {
+        if (hasConfirmation || choices.isNotEmpty() || recoveredReply != null) cancelConfirmation(context)
     }
 
-    fun cancelConfirmation() {
+    fun cancelConfirmation(context: Context) {
         if (busy) return
+        val session = turn?.session
         forgetTurn()
         clearConfirmation()
+        failedQuestion = null
+        timeline.live = null
+        if (session != null) task { stopLog(context) { session.log } }
     }
 
     private fun clearConfirmation() {
@@ -430,6 +578,7 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         val active = pendingConfirmation?.takeIf { it.hasNext } ?: return
         clearConfirmation()
         task {
+            active.session?.skip(context,active)
             clarificationId = 0L
             active.complete(JournalTurn.Outcome("cancelled", ""))
             runPending(context)
@@ -474,6 +623,8 @@ internal class JournalChatModel(private val state: SavedStateHandle = SavedState
         deleting = false
         forgetTurn()
         lastReply = null
+        summarySession = null
+        summaryError = null
         confirmation = null
         choices=emptyList()
         failedQuestion=null
@@ -565,7 +716,7 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
             scroll.requestScrollToItem(0)
     }
     val pending = model.pendingConfirmation
-    val cancel = { model.cancelConfirmation() }
+    val cancel = { model.cancelConfirmation(context) }
     val skip: (() -> Unit)? = if (pending?.hasNext == true) ({ model.skip(context.applicationContext) }) else null
     val progress = pending?.let { appText(R.string.j_task_progress, it.index + 1, it.size) }
     val plan = model.confirmation
@@ -597,18 +748,18 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                 }
                 if (skip != null) TextButton(skip, enabled = !model.busy) { Text(appText(R.string.j_skip_task)) }
             },
-            confirmButton={ Button({ model.save(context.applicationContext) },enabled=!model.busy) { Text(appText(if (titleEdit == null && model.error != null) R.string.retry_action else R.string.save)) } }
+            confirmButton={ Button({ model.save(context.applicationContext) },enabled=!model.busy, elevation = null) { Text(appText(if (titleEdit == null && model.error != null) R.string.retry_action else R.string.save)) } }
         )
     }
     Column(Modifier.fillMaxSize().padding(padding)) {
         JournalHeader(R.string.j_chat, capture, go)
         val showGuide = !compactIme && history != null && messages.isEmpty() && live == null && !model.busy &&
             model.choices.isEmpty() && model.confirmation == null
-        if (!compactIme) JournalProgress(history == null && model.error == null && !model.busy)
+        if (!compactIme) AppProgress(history == null && model.error == null && !model.busy)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize(), state = scroll, reverseLayout = true,
                 contentPadding = PaddingValues(vertical = 12.dp),
-                verticalArrangement = if (showGuide) Arrangement.Center else Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
+                verticalArrangement = if (showGuide) Arrangement.Center else Arrangement.spacedBy(18.dp, Alignment.Bottom)) {
                 if (showGuide) item("guide") {
                     AppEmptyState(appText(R.string.j_guide), R.drawable.ic_chat)
                 }
@@ -683,7 +834,7 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                 }
                 val position = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
                 if (unread) {
-                    FilledTonalButton(onClick = latest, modifier = position) {
+                    FilledTonalButton(onClick = latest, modifier = position, elevation = null) {
                         Text(appText(R.string.j_new_answer))
                     }
                 } else {
@@ -716,11 +867,12 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
         BoxWithConstraints(Modifier.fillMaxWidth().padding(top = if (compactIme) 0.dp else 8.dp)) {
             val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() }
             val lines = ((maxHeight / 2 - 32.dp) / lineHeight).toInt().coerceIn(1, 5)
-            val canSend = model.draft.isNotBlank() && !model.busy && model.confirmation == null
+            val steering = model.asking && model.summarizing == null
+            val canSend = model.draft.isNotBlank() && (!model.busy || model.asking) && model.confirmation == null
             AppTextField(model.draft, model::updateDraft, Modifier.fillMaxWidth(),
-                maxLines = lines, shape = RoundedCornerShape(26.dp),
+                maxLines = lines, shape = RoundedCornerShape(22.dp),
                 placeholder = {
-                    Text(appText(R.string.j_ask), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(appText(if (steering) R.string.j_steer_hint else R.string.j_ask), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 },
                 trailingIcon = action@{
                     val unsaved = model.failedQuestion?.takeIf { model.canRetrySave }
@@ -730,20 +882,25 @@ internal fun JournalChat(model: JournalChatModel, padding: PaddingValues, go: (S
                         }
                         return@action
                     }
-                    val stop = model.asking
-                    FilledIconButton(
-                        onClick = {
-                            if (compactIme) keyboard?.hide()
-                            if (stop) model.stop() else model.ask(context)
-                        },
-                        enabled = stop || canSend, modifier = Modifier.padding(end = 4.dp),
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = if (stop) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-                            contentColor = if (stop) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onPrimary,
-                        ),
-                    ) {
-                        if (stop) AppIcon(R.drawable.ic_stop, appText(R.string.j_stop_answer))
-                        else AppIcon(R.drawable.ic_send, appText(R.string.j_send))
+                    Row(Modifier.padding(end = 4.dp)) {
+                        if (model.asking) {
+                            FilledIconButton(onClick = {
+                                if (compactIme) keyboard?.hide()
+                                model.stop(context)
+                            }, colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.onSurface,
+                                contentColor = MaterialTheme.colorScheme.surface,
+                            )) { AppIcon(R.drawable.ic_stop, appText(R.string.j_stop_answer)) }
+                        }
+                        if (!model.asking || canSend) {
+                            FilledIconButton(onClick = {
+                                if (compactIme) keyboard?.hide()
+                                model.ask(context)
+                            }, enabled = canSend, colors = IconButtonDefaults.filledIconButtonColors(
+                                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                disabledContentColor = MaterialTheme.colorScheme.outline,
+                            )) { AppIcon(R.drawable.ic_send, appText(if (steering) R.string.j_steer else R.string.j_send)) }
+                        }
                     }
                 })
         }
@@ -793,28 +950,20 @@ internal fun AssistantReply(
 
 @Composable
 private fun ChatDaySeparator(at: Long) {
-    Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-        Text(formatChatDay(at), Modifier.semantics { heading() }, style = MaterialTheme.typography.labelMedium,
+    Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val line = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .72f)
+        HorizontalDivider(Modifier.weight(1f), color = line)
+        Text(formatChatDay(at), Modifier.semantics { heading() }, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HorizontalDivider(Modifier.weight(1f), color = line)
     }
 }
 
 @Composable
 internal fun ExecutionDetails(steps: List<String>, expanded: Boolean, running: Boolean = false, interrupted: Boolean = false, toggle: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val description = appText(if (expanded) R.string.j_hide else R.string.j_expand)
     Column(Modifier.fillMaxWidth().animateContentSize(tween(180))) {
-        Row(Modifier.heightIn(min = 48.dp)
-            .then(if (steps.isEmpty()) Modifier else Modifier.semantics { stateDescription = appText(if (expanded) R.string.j_expanded else R.string.j_collapsed) }
-                .rowClick(role = Role.Button, label = description, onClick = toggle))
-            .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            if (running) CircularProgressIndicator(Modifier.size(17.dp).padding(1.dp), strokeWidth = 2.dp)
-            else if (!interrupted) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
-            AppSupportingText(if (steps.isEmpty()) appText(R.string.j_working) else appText(R.string.j_process) + " · " + steps.size,
-                Modifier.weight(1f, fill = false))
-            if (steps.isNotEmpty()) AppDropdownArrow(expanded, size = 17.dp, tint = colors.onSurfaceVariant)
-        }
+        ActivityHeader(steps.size, expanded, steps.isNotEmpty(), running, interrupted, toggle)
         if (expanded && steps.isNotEmpty()) ExecutionSteps(steps)
     }
 }
@@ -822,21 +971,19 @@ internal fun ExecutionDetails(steps: List<String>, expanded: Boolean, running: B
 @Composable
 internal fun ExecutionSteps(steps: List<String>) {
     val colors = MaterialTheme.colorScheme
-    val dot = 9.dp
-    val inset = with(LocalDensity.current) { (MaterialTheme.typography.bodySmall.lineHeight.toDp() - dot) / 2 }
-    Column(Modifier.padding(start = 4.dp, bottom = 8.dp)) {
+    val style = MaterialTheme.typography.bodySmall
+    Column(Modifier.padding(top = 6.dp, bottom = 12.dp)) {
         steps.forEachIndexed { index, label ->
             val last = index == steps.lastIndex
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.width(16.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(Modifier.height(inset))
-                    Box(Modifier.size(dot).background(colors.primary.copy(alpha = .76f), RoundedCornerShape(50)))
-                    if (!last) Spacer(Modifier.padding(top = 4.dp).width(1.dp).weight(1f)
-                        .background(colors.primary.copy(alpha = .22f)))
-                }
-                Text(label, Modifier.padding(bottom = if (last) 0.dp else 12.dp),
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            }
+            Text(label, Modifier.fillMaxWidth().drawBehind {
+                val x = if (layoutDirection == LayoutDirection.Ltr) 18.dp.toPx() else size.width - 18.dp.toPx()
+                val y = style.lineHeight.toPx() / 2
+                val rail = colors.primary.copy(alpha = .25f)
+                if (index > 0) drawLine(rail, Offset(x, 0f), Offset(x, y - 6.dp.toPx()), 1.dp.toPx())
+                if (!last) drawLine(rail, Offset(x, y + 6.dp.toPx()), Offset(x, size.height), 1.dp.toPx())
+                drawCircle(colors.primary.copy(alpha = .74f), 3.dp.toPx(), Offset(x, y))
+            }.padding(start = 32.dp, bottom = if (last) 0.dp else 10.dp),
+                style = style, color = colors.onSurfaceVariant)
         }
     }
 }

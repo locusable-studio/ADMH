@@ -31,6 +31,7 @@ import com.locusable.admh.ui.components.AppDropdownArrow
 import com.locusable.admh.ui.components.AppShapes
 import com.locusable.admh.ui.components.AppSupportingText
 import com.locusable.admh.ui.components.rowClick
+import com.locusable.admh.ui.theme.panel
 
 @Composable
 internal fun ChatTaskList(
@@ -43,9 +44,9 @@ internal fun ChatTaskList(
     var activity by rememberSaveable(plan.finished) { mutableStateOf(false) }
     val latest = rows.firstOrNull()
     Column(Modifier.fillMaxWidth()) {
-        PlanActivity(rows, answers, live?.steps.orEmpty(), activity) { activity = !activity }
+        PlanActivity(rows, answers, live?.steps.orEmpty(), activity, running) { activity = !activity }
         Surface(Modifier.fillMaxWidth(), shape = AppShapes.floating,
-            color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            color = MaterialTheme.colorScheme.panel, contentColor = MaterialTheme.colorScheme.onSurface) {
             Column(Modifier.animateContentSize(tween(180))) {
                 TaskHeader(plan, expanded, running) { expanded = !expanded }
                 if (expanded) {
@@ -79,27 +80,40 @@ private fun Modifier.disclosure(expanded: Boolean, toggle: () -> Unit): Modifier
         .rowClick(role = Role.Button, label = appText(if (expanded) R.string.j_hide else R.string.j_expand), onClick = toggle)
 
 @Composable
+internal fun ActivityHeader(count: Int, expanded: Boolean, hasDetails: Boolean, running: Boolean,
+    interrupted: Boolean = false, toggle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val tint = if (expanded || running) colors.primary else colors.onSurfaceVariant
+    val control = if (hasDetails) Modifier.disclosure(expanded, toggle) else Modifier
+    Row(Modifier.padding(vertical = 6.dp).background(colors.surfaceContainer, AppShapes.control)
+        .then(control).heightIn(min = 36.dp).padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (running) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        else Icon(painterResource(if (interrupted) R.drawable.ic_stop else R.drawable.ic_ai), null,
+            Modifier.size(16.dp), tint = tint)
+        Text(appText(if (!hasDetails && running) R.string.j_working else R.string.j_process),
+            Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium,
+            color = tint, fontWeight = FontWeight.Medium)
+        if (count > 0) Text(count.toString(), Modifier.background(colors.panel, CircleShape)
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+            style = MaterialTheme.typography.labelSmall, color = tint)
+        if (hasDetails) AppDropdownArrow(expanded, size = 16.dp, tint = tint)
+    }
+}
+
+@Composable
 private fun PlanActivity(rows: List<JournalMessage>, answers: Map<Long, PreparedMarkdown>, steps: List<String>,
-    expanded: Boolean, toggle: () -> Unit) {
+    expanded: Boolean, running: Boolean, toggle: () -> Unit) {
     val count = rows.sumOf { it.steps.size } + steps.size
     val hasDetails = count > 0 || rows.any { it.plan?.review != true }
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().animateContentSize(tween(180))) {
-        Row(Modifier.heightIn(min = 48.dp)
-            .then(if (hasDetails) Modifier.disclosure(expanded, toggle) else Modifier)
-            .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Icon(painterResource(R.drawable.ic_ai), null, Modifier.size(17.dp), tint = tint)
-            AppSupportingText(appText(R.string.j_process), Modifier.weight(1f, fill = false))
-            if (count > 0) AppSupportingText("· $count")
-            if (hasDetails) AppDropdownArrow(expanded, size = 17.dp, tint = tint)
-        }
+        ActivityHeader(count, expanded, hasDetails, running, toggle = toggle)
         if (expanded && hasDetails) {
             for (row in rows.asReversed()) {
                 if (row.steps.isNotEmpty()) ExecutionSteps(row.steps)
                 if (row.plan?.review != true) {
                     ConversationMessageText(row.text, fromUser = false, prepared = answers[row.id],
-                        modifier = Modifier.padding(start = 30.dp, bottom = 12.dp), highlightVocabulary = true)
+                        modifier = Modifier.padding(start = 32.dp, bottom = 12.dp), highlightVocabulary = true)
                 }
             }
             if (steps.isNotEmpty()) ExecutionSteps(steps)

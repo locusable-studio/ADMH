@@ -502,7 +502,7 @@ class JournalTest {
             assertEquals(delete,model.confirmation)
             assertEquals(old,JournalStore.blocks(db,id=id).single())
             permissions.setAutoApplyDangerous(isolated,true)
-            model.onAutomationEnabled()
+            model.onAutomationEnabled(isolated)
             assertNull(model.confirmation)
             model.handleAnswer(isolated,answer,autoApplyAtSend=false)
             assertEquals(R.string.j_auto_apply_changed, model.error)
@@ -839,14 +839,14 @@ class JournalTest {
         for (request in requests.drop(2)) assertFalse(request.has("prompt_cache_key"))
         for ((i, request) in requests.withIndex()) {
             val input = request.getJSONArray("input")
-            assertEquals(i+1, input.length())
-            for (j in 0 until i) {
+            assertEquals(2*i+1, input.length())
+            for (j in 0 until 2*i) {
                 val old = input.getJSONObject(j)
-                assertEquals("user", old.getString("role"))
+                assertEquals(if (j%2 == 0) "user" else "assistant", old.getString("role"))
                 assertFalse(JSONObject(old.getString("content")).has("now"))
-                assertEquals(requests[j+1].getJSONArray("input").get(j).toString(), old.toString())
+                assertEquals(requests[j/2+1].getJSONArray("input").get(j).toString(), old.toString())
             }
-            val current = JSONObject(input.getJSONObject(i).getString("content"))
+            val current = JSONObject(input.getJSONObject(2*i).getString("content"))
             assertTrue(current.has("now"))
             assertEquals("第 ${i+1} 次提问", current.getString("question"))
         }

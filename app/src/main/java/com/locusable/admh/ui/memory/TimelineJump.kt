@@ -75,6 +75,7 @@ private fun JumpButton(label: Int, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     FilledTonalButton(
         onClick = onClick,
+        elevation = null,
         modifier = Modifier.padding(bottom = 6.dp).semantics { if (updated) liveRegion = LiveRegionMode.Polite },
         colors = if (updated) ButtonDefaults.filledTonalButtonColors(
             containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer,
