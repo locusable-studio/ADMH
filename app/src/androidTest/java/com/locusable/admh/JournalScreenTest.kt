@@ -559,6 +559,11 @@ class JournalScreenTest {
         catch(e:ComposeTimeoutException) { throw AssertionError("Missing $text "+ui.onRoot().printToString().take(2500),e) }
         return rows.onFirst()
     }
+    private fun searchResult(text: String): SemanticsNodeInteraction {
+        val rows = ui.onAllNodes(hasText(text) and !hasSetTextAction())
+        ui.waitUntil(6000) { rows.fetchSemanticsNodes().isNotEmpty() }
+        return rows.onFirst()
+    }
     private fun tap(label:Int) = waitFor(appText(label)).performClick()
     private fun nav(label: Int) = ui.onNode(hasText(appText(label)) and
         SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and hasClickAction())
@@ -1044,7 +1049,7 @@ class JournalScreenTest {
         icon(R.string.j_search)
         ui.onNode(hasSetTextAction()).performTextInput("ADMH")
         ui.onNode(hasSetTextAction()).performImeAction()
-        waitFor("ADMH").performClick()
+        searchResult("ADMH").performClick()
         waitFor(meeting)
         snap("page")
         back()
@@ -1232,9 +1237,9 @@ class JournalScreenTest {
         icon(R.string.j_search)
         ui.onNode(hasSetTextAction()).performTextInput("ADMH")
         ui.onNode(hasSetTextAction()).performImeAction()
-        waitFor("ADMH").assertHasClickAction().assertTextContains(context.resources.getQuantityString(R.plurals.j_count, 1, 1))
+        searchResult("ADMH").assertHasClickAction().assertTextContains(context.resources.getQuantityString(R.plurals.j_count, 1, 1))
         ui.onNodeWithContentDescription("新建页面").assertDoesNotExist()
-        waitFor("ADMH").performClick()
+        searchResult("ADMH").performClick()
         waitFor("讨论产品设计")
         waitFor("ADMH").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         waitFor(appText(R.string.j_pages)).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
@@ -1389,7 +1394,7 @@ class JournalScreenTest {
         icon(R.string.j_search)
         ui.onNode(hasSetTextAction()).performTextInput(speech)
         ui.onNode(hasSetTextAction()).performImeAction()
-        val body = waitFor(speech).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val body = searchResult(speech).assertIsDisplayed().getUnclippedBoundsInRoot()
         val label = appText(R.string.audio_emotion_tag, appText(R.string.audio_emotion_happy))
         val tag = ui.onNodeWithContentDescription(label).assertIsDisplayed().getUnclippedBoundsInRoot()
         Assert.assertTrue(tag.bottom <= body.top)
@@ -1459,7 +1464,9 @@ class JournalScreenTest {
         snap("categories-initial")
         val initialText = textLayout(ui.onNodeWithText(initial, useUnmergedTree = true))
         Assert.assertEquals(1, initialText.lineCount)
-        Assert.assertFalse(initialText.hasVisualOverflow)
+        Assert.assertFalse(initialText.isLineEllipsized(0))
+        Assert.assertEquals(initial.length, initialText.getLineEnd(0, visibleEnd = true))
+        Assert.assertTrue(initialText.size.height >= initialText.multiParagraph.height)
         fun pick(name: String) {
             ui.onNodeWithText(name).performScrollTo().assertIsDisplayed().performClick()
             ui.onNode(isPopup()).assertDoesNotExist()
@@ -1485,8 +1492,10 @@ class JournalScreenTest {
         pick(names.last())
         search.assertTextContains("river")
         icon(R.string.j_task_close_search)
-        tasks.performClick()
-        tasks.assertIsSelected()
+        ui.waitUntil(6000) { ui.onAllNodes(hasText(appText(R.string.j_todo)) and hasClickAction())
+            .fetchSemanticsNodes().isNotEmpty() }
+        nav(R.string.j_todo).performClick()
+        nav(R.string.j_todo).assertIsSelected()
         waitFor(appText(R.string.j_task_empty))
         nav(R.string.cat_title).performClick()
         waitFor(names.last()).assertIsSelected()
