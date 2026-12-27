@@ -103,6 +103,7 @@
     <string name="verifying">Verifying</string>
     <string name="ai_custom_provider">Custom</string>
     <string name="ai_base_url">Service URL</string>
+    <string name="ai_endpoint_path">Endpoint path: %1$s</string>
     <string name="model_name">Model</string>
     <string name="api_key">API key</string>
     <string name="verify">Test connection</string>

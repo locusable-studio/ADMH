@@ -34,6 +34,8 @@
     </plurals>
     <string name="j_ask">Ask about your journal…</string>
     <string name="j_send">Send</string>
+    <string name="j_steer">Add instruction</string>
+    <string name="j_steer_hint">Add a detail or change direction</string>
     <string name="j_stop_answer">Stop answering</string>
     <string name="j_back_to_latest">Jump to latest</string>
     <string name="j_back_to_top">Back to top</string>
@@ -128,7 +130,6 @@
     <string name="j_working">Thinking…</string>
     <string name="j_hide">Collapse</string>
     <string name="j_expand">Expand</string>
-    <string name="j_search_hint">Search entries, entities, chats and transcripts</string>
     <string name="j_search_empty">Enter a keyword to search entries, entities, chats, and transcripts.</string>
     <plurals name="j_transcript_count">
         <item quantity="one">%1$d transcript</item>

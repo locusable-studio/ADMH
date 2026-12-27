@@ -31,6 +31,7 @@ internal fun AppDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
     dismissible: Boolean = true,
+    leadingButton: (@Composable () -> Unit)? = null,
 ) {
     val canDismiss by rememberUpdatedState(dismissible)
     val state = rememberBottomSheetState(
@@ -42,8 +43,10 @@ internal fun AppDialog(
         onDismissRequest = { if (canDismiss) onDismissRequest() },
         sheetState = state,
         sheetGesturesEnabled = dismissible,
-        dragHandle = { if (!compactSheetInput()) BottomSheetDefaults.DragHandle() },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        dragHandle = {
+            if (!compactSheetInput()) BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.outline.copy(alpha = .5f))
+        },
+        containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         val compact = compactSheetInput()
@@ -53,10 +56,13 @@ internal fun AppDialog(
             Box(Modifier.weight(1f, fill = false)) {
                 ProvideTextStyle(MaterialTheme.typography.bodyMedium, content = text)
             }
-            if (!compact) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                itemVerticalAlignment = Alignment.CenterVertically) {
-                dismissButton?.invoke()
-                confirmButton()
+            if (!compact) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                leadingButton?.invoke()
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    itemVerticalAlignment = Alignment.CenterVertically) {
+                    dismissButton?.invoke()
+                    confirmButton()
+                }
             }
         }
     }

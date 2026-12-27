@@ -38,8 +38,9 @@ internal fun searchHighlight(text: String, transcript: Boolean = false): Annotat
     if (text.isEmpty() || (query.isBlank() && terms.isEmpty())) return AnnotatedString(text)
     val ranges = if (transcript && query.isNotBlank()) transcriptMatchRanges(text,query) else literalMatchRanges(text, query)
     val darkTheme = highlightDarkTheme()
-    val highlight = SpanStyle(background = MaterialTheme.colorScheme.tertiaryContainer,
-        color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.SemiBold)
+    val colors = MaterialTheme.colorScheme
+    val highlight = SpanStyle(background = colors.tertiaryContainer.copy(alpha = .78f),
+        color = colors.onTertiaryContainer, fontWeight = FontWeight.SemiBold)
     return buildAnnotatedString {
         append(text)
         ranges.forEach { addStyle(highlight, it.first, it.last + 1) }

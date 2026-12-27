@@ -37,12 +37,14 @@ internal fun fixturePage(context: Context, name: String, description: String): S
     return id
 }
 
-internal fun blockOutput(vararg topics: JSONObject, title: String? = null, root: String? = null): JSONObject {
+internal fun blockOutput(vararg topics: JSONObject, title: String? = null, root: String? = null,
+    overview: String? = null): JSONObject {
     topics.forEach {
         if (!it.has("merge_into")) it.put("merge_into","")
         if (!it.has("related")) it.put("related",JSONArray())
     }
     val event = JSONObject().put("topics",JSONArray(topics.toList())).put("title",title).put("continue_root",root)
+        .put("overview",overview)
     return JSONObject().put("events",JSONArray().put(event)).put("page_descriptions",JSONArray())
 }
 
@@ -502,7 +504,7 @@ class JournalTest {
             assertEquals(delete,model.confirmation)
             assertEquals(old,JournalStore.blocks(db,id=id).single())
             permissions.setAutoApplyDangerous(isolated,true)
-            model.onAutomationEnabled()
+            model.onAutomationEnabled(isolated)
             assertNull(model.confirmation)
             model.handleAnswer(isolated,answer,autoApplyAtSend=false)
             assertEquals(R.string.j_auto_apply_changed, model.error)
@@ -570,7 +572,8 @@ class JournalTest {
             .put("category_ids",JSONArray()).put("kind","todo")
             .put("sources",JSONArray().put(row.id)).put("pages",JSONArray().put(page))
         fun parse(second: JSONObject): List<EntryDraft> {
-            val output = blockOutput(draft().put("kind","note").put("title","Design"),second,title="Meeting")
+            val output = blockOutput(draft().put("kind","note").put("title","Design"),second,title="Meeting",
+                overview="Share the design prototype.")
             val parsed = JournalAgent.parse(output,rows,JournalStore.pages(db,includeUnlinked=true))
             return EventPlanner.plan(parsed,rows,emptyMap())
         }
@@ -673,7 +676,8 @@ class JournalTest {
                 .put("title",title).put("body",texts[i]).put("kind","note").put("merge_into","")
                 .put("pages",JSONArray()).put("people",JSONArray()).put("related",JSONArray(related.toList()))
                 .put("sources",JSONArray().put(input.getJSONArray("segments").getJSONObject(i).getString("id")))
-            val submission = blockOutput(topic(0,"到货",prior.getString("id")),topic(1,"质量"),title="验收")
+            val submission = blockOutput(topic(0,"到货",prior.getString("id")),topic(1,"质量"),title="验收",
+                overview="玻璃柜到货验收，两扇门的锁芯损坏。")
             submission.getJSONArray("events").put(JSONObject().put("topics",JSONArray().put(topic(2,"退款","T2"))))
             resultResponse("organize_journal",submission)
         }
@@ -708,7 +712,8 @@ class JournalTest {
             val update = entry(root.title,"周五扩大到一成用户").put("merge_into",code)
             val topic = entry("回滚条件","崩溃率超过百分之一")
             for (item in listOf(update,topic)) item.put("sources",JSONArray().put(source))
-            resultResponse("organize_journal",blockOutput(update,topic,root=code))
+            resultResponse("organize_journal",blockOutput(update,topic,root=code,
+                overview="新版先给内部账号开放，周五扩大到一成用户，崩溃率超过百分之一就回滚。"))
         }
         val blocks = JournalStore.blocks(db,recordedOnly=true)
         assertEquals(3,blocks.size)
@@ -839,14 +844,14 @@ class JournalTest {
         for (request in requests.drop(2)) assertFalse(request.has("prompt_cache_key"))
         for ((i, request) in requests.withIndex()) {
             val input = request.getJSONArray("input")
-            assertEquals(i+1, input.length())
-            for (j in 0 until i) {
+            assertEquals(2*i+1, input.length())
+            for (j in 0 until 2*i) {
                 val old = input.getJSONObject(j)
-                assertEquals("user", old.getString("role"))
+                assertEquals(if (j%2 == 0) "user" else "assistant", old.getString("role"))
                 assertFalse(JSONObject(old.getString("content")).has("now"))
-                assertEquals(requests[j+1].getJSONArray("input").get(j).toString(), old.toString())
+                assertEquals(requests[j/2+1].getJSONArray("input").get(j).toString(), old.toString())
             }
-            val current = JSONObject(input.getJSONObject(i).getString("content"))
+            val current = JSONObject(input.getJSONObject(2*i).getString("content"))
             assertTrue(current.has("now"))
             assertEquals("第 ${i+1} 次提问", current.getString("question"))
         }
@@ -1053,7 +1058,7 @@ class JournalTest {
         ui.onAllNodesWithText("Meet Lin").onLast().performClick()
         waitFor(appText(R.string.j_detail))
         ui.onNodeWithContentDescription(appText(R.string.back)).performClick()
-        waitFor(appText(R.string.j_pages))
+        waitFor("Meet Lin")
         ui.onNodeWithContentDescription(appText(R.string.j_search)).performClick()
         ui.onNode(hasSetTextAction()).performTextInput("Meet")
         waitFor("Meet Lin")
@@ -1078,16 +1083,22 @@ class JournalTest {
             }
         }
         waitFor("Discuss ADMH")
-        ui.onNodeWithText(appText(R.string.j_pages)).performClick()
-        waitFor("ADMH")
-        ui.onNodeWithText("ADMH").performClick()
+        ui.onNodeWithContentDescription(appText(R.string.j_search)).performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("ADMH")
+        ui.onNode(hasSetTextAction()).performImeAction()
+        val entity = hasText("ADMH") and !hasSetTextAction()
+        ui.waitUntil(6000) { ui.onAllNodes(entity).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(entity).performClick()
+        waitFor(appText(R.string.j_pages))
         waitFor("Discuss ADMH")
         ui.onNodeWithText("Discuss ADMH").performClick()
         waitFor(appText(R.string.j_detail))
         ui.onNodeWithContentDescription(appText(R.string.back)).performClick()
         waitFor("Discuss ADMH")
         ui.onNodeWithContentDescription(appText(R.string.back)).performClick()
-        waitFor(appText(R.string.j_pages))
+        ui.onNode(hasSetTextAction()).assertTextContains("ADMH")
+        ui.onNodeWithContentDescription(appText(R.string.back)).performClick()
+        waitFor("Discuss ADMH")
         ui.onNodeWithText(appText(R.string.j_chat)).performClick()
         waitFor(appText(R.string.j_guide))
     }

@@ -165,6 +165,7 @@ internal object JournalAgent {
             "action_id" to JsonSchema.string().put("description","当前任务的写入工具返回的操作编号"),
             "choices" to journalStrings(),required=listOf("answer","links"))
         val actions = JournalChangeTools(context,question,read,knownPages,progress)
+        val lookup = JournalLookup()
         val tool = JournalSkills.result("answer_journal","提交当前任务的回答和相关记录。由应用执行并继续下一项，不向用户索要确认。",AppPrompts.Journal.answer,schema) { result ->
             val it = turn.sources.restore(result)
             val links = it.getJSONArray("links").journalIds()
@@ -179,6 +180,7 @@ internal object JournalAgent {
                 }
             } else null
             val failed = it.optBoolean("task_failed")
+            if (!failed && choices.isEmpty()) lookup.validate(answering = id.isBlank() && !actions.unchanged)
             val confirmation = actions.select(id,clarifying=choices.isNotEmpty(),failed=failed)
             val answer = Answer(it.getString("answer"),links.toList(),choices,confirmation,
                 appliedText = appliedText,
@@ -188,22 +190,36 @@ internal object JournalAgent {
                 answer.copy(autoApplyAllowed = checkNewNote(config, turn, note, request))
             } else policy.validate(id, answer)
         }
-        val recent = turn.history ?: ChatContext.load(context,question).also { turn.history = it }
+        val session = turn.session
+        val inputs = session?.inputs.orEmpty()
+        val recent = turn.history ?: ChatContext.load(context,turn.clarification ?: inputs.lastOrNull()?.text ?: question,
+            inputs.map { it.id }).also { turn.history = it }
         val current = recent.current
         val now = turn.now ?: (current?.let { java.time.Instant.ofEpochMilli(it.at).atZone(java.time.ZoneId.systemDefault()) }
             ?: ZonedDateTime.now()).also { turn.now = it }
         val time = ConversationTime(now)
-        val conversation = recent.inputs(time) + JSONObject().put("question", question)
+        val conversation = JSONObject().put("question", question)
             .put("auto_apply", turn.autoApplyAtSend).put("now", now.toString())
             .put("weekday",now.dayOfWeek.name).put("task_list", turn.state())
         val handlers = journalTools(context,time,read,details,knownPages,actions,turn,onPlan,
             authorizePlace = { scope -> allowRecordingPlace(config,scope.put("question",question),request) }, progress=progress)
         val catalog = JournalToolCatalog(policy.guard(handlers)) { progress(appText(it)) }
-        runTaskAgent(config,journalInput(*conversation.toTypedArray()),tool,request=request,maxRequests=16,
+        val tools = turn.sources.tools(context,catalog.tools)
+        if (inputs.size > 1) conversation.put("user_instructions",JSONArray(inputs.map {
+            JSONObject().put("text",it.text).put("time",time.local(it.at))
+        }))
+        session?.replay(tools,lookup,conversation)?.let { visibleDetails ->
+            details.keys.retainAll { turn.sources.blockCode(it) in visibleDetails }
+        }
+        if (conversation.has("recovered_reads")) conversation.put("active_range",time.describe(time.bounds()))
+        runTaskAgent(config,recent.inputs(time,conversation),tool,request=request,maxRequests=16,
+            compactInput={ recent.inputs(time,conversation,compact=true) },
             scope={ "${turn.planned}:${turn.size}:${time.scopeKey()}:${JournalStore.changes.value}:${MemoryStore.changes.value}" },
             onCompact={ call ->
                 if (call.name in setOf("read_journal","read_todo","read_subtopic")) details.remove(turn.sources.restore(call.arguments,call.name).getString("id"))
             },
-            tools=turn.sources.tools(context,catalog.tools), availableTools=catalog::available)
+            tools=tools, availableTools={ lookup.available(catalog) },trace=session?.trace(context,turn),
+            onToolResult=lookup::observe,
+            batchReads=JournalToolRegistry.batchReads,recoverChat=true)
     }
 }

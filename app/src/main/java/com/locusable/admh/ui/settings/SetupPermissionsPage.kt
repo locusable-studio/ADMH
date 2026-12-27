@@ -18,15 +18,18 @@ internal fun SetupPermissionsPage() {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsGroup(appText(R.string.j_required)) {
             MicrophonePermissionRow(required.microphone) { MemoryCapturePermissions.refresh(context) }
+            SettingsDivider()
             OptionSwitch(appText(R.string.storage_access_title), appText(R.string.storage_access_description), required.storage) {
                 openPermissionSettings(context,
                     Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")),
                     Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
             }
+            SettingsDivider()
             BackgroundPermissionRows(required.battery)
         }
         SettingsGroup(appText(R.string.permission_optional)) {
             NotificationPermissionRow()
+            SettingsDivider()
             LocationPermissionRow()
         }
     }

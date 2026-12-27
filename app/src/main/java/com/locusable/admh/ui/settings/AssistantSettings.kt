@@ -28,9 +28,11 @@ internal fun CaptureOptions() {
     OptionSwitch(appText(R.string.j_resume),appText(R.string.j_resume_hint),value.resumeRecording) {
         AssistantPreferences.save(context,value.copy(resumeRecording=it))
     }
+    SettingsDivider()
     OptionSwitch(appText(R.string.j_retain),appText(R.string.j_retain_hint),value.retainAudio) {
         AssistantPreferences.save(context,value.copy(retainAudio=it))
     }
+    SettingsDivider()
     RecordingLocationSetting()
 }
 
@@ -97,6 +99,7 @@ internal fun SemanticSearchOptions() {
         loadFailed -> appText(R.string.j_failed)
         else -> progress?.let { appText(R.string.j_indexed, it.first, it.second) }
     }
+    SettingsDivider()
     SettingsRow(appText(R.string.j_rebuild), status, navigates = false,
         enabled = enabled && model == EmbeddingModelState.Ready && !submitting && !indexing) {
         if (submitting) return@SettingsRow

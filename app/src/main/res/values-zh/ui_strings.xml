@@ -103,6 +103,7 @@
     <string name="verifying">正在验证</string>
     <string name="ai_custom_provider">自定义</string>
     <string name="ai_base_url">服务地址</string>
+    <string name="ai_endpoint_path">请求路径：%1$s</string>
     <string name="model_name">模型</string>
     <string name="api_key">API 密钥</string>
     <string name="verify">测试连接</string>

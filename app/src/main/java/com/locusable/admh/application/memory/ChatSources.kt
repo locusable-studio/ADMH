@@ -8,7 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Only typed record fields cross the boundary. Never rewrite user text or confirmation handles. */
-internal class ChatSources {
+internal class ChatSources(private val linkedEntries: () -> Map<String,String> = { emptyMap() }) {
     private val refs = JournalRefs()
 
     fun blockCode(id: String) = refs.knownCode(JournalId.BLOCK,id)
@@ -49,7 +49,14 @@ internal class ChatSources {
     }
 
     fun restore(args: JSONObject, name: String = "answer_journal") =
-        JSONObject(args.toString()).also { visit(it,kind(name),refs::resolve) }
+        JSONObject(args.toString()).also { row ->
+            val kind = kind(name)
+            // A prior answer is a pointer for re-reading, never a current citation or write target.
+            if (kind == JournalId.BLOCK) {
+                val code = row.getString("id")
+                row.put("id",linkedEntries()[code] ?: refs.resolve(kind,code))
+            } else visit(row,kind,refs::resolve)
+        }
 
     private suspend fun expose(context: Context, name: String, result: JSONObject): JSONObject {
         val needed = mutableMapOf<JournalId,MutableSet<String>>()
@@ -75,6 +82,6 @@ internal class ChatSources {
     }
 
     fun tools(context: Context, definitions: Map<String,ToolDefinition<JSONObject>>) = definitions.mapValues { (name,tool) ->
-        tool.copy(execute = { args -> expose(context,name,tool.execute(restore(args,name))) })
+        tool.after { _,output -> expose(context,name,output) }.before { restore(it,name) }
     }
 }

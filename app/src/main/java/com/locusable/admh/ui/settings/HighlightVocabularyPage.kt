@@ -1,6 +1,9 @@
 package com.locusable.admh.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -168,25 +171,23 @@ private fun VocabularyTerms() {
                 }
             }
         }
-        val actions: @Composable () -> Unit = {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        AppDialog(title, dismiss, text = editor, dismissible = !saving,
+            leadingButton = {
                 if (original.isNotEmpty()) {
                     TextButton(enabled = !saving, onClick = { persist(terms - original, R.string.delete_failed) },
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                         Text(appText(R.string.delete))
                     }
                 }
-                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
-                    TextButton(enabled = !saving, onClick = dismiss) {
-                        Text(appText(R.string.cancel))
-                    }
-                    TextButton(enabled = !saving && valid && changed, onClick = { save() }) {
-                        Text(appText(if (saving) R.string.saving else R.string.save))
-                    }
+            },
+            dismissButton = {
+                TextButton(enabled = !saving, onClick = dismiss) { Text(appText(R.string.cancel)) }
+            },
+            confirmButton = {
+                Button(enabled = !saving && valid && changed, onClick = { save() }, elevation = null) {
+                    Text(appText(if (saving) R.string.saving else R.string.save))
                 }
-            }
-        }
-        AppDialog(title, dismiss, text = editor, confirmButton = actions, dismissible = !saving)
+            })
     }
 }
 
@@ -197,13 +198,19 @@ private fun HighlightColorPicker(selectedColor: String, enabled: Boolean, darkTh
             val selected = selectedColor == option.name
             val label = appText(option.label)
             val color = option.color(darkTheme)
+            val source = remember { MutableInteractionSource() }
+            val pressed by source.collectIsPressedAsState()
             Box(
                 Modifier.weight(1f).height(48.dp)
-                    .choiceFeedback(selected, enabled) { if (!selected) onSelect(option.name) }
+                    .choiceFeedback(selected, enabled, highlightSelection = false, source = source) {
+                        if (!selected) onSelect(option.name)
+                    }
                     .semantics { contentDescription = label },
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(24.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+                if (selected) Box(Modifier.size(34.dp).border(2.dp, color, CircleShape))
+                Box(Modifier.size(24.dp).background(if (pressed) color.copy(alpha = .7f) else color, CircleShape),
+                    contentAlignment = Alignment.Center) {
                     if (selected) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp),
                         tint = if (color.luminance() > .179f) Color.Black else Color.White)
                 }

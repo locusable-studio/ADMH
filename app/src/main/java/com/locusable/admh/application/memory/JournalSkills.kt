@@ -87,7 +87,8 @@ internal object JournalSkills {
             禁止添加任何免责声明，不沿用输入或历史记录的免责声明和缺项说明。缺失或不确定的细节直接省略，不虚构对象或任务。
         """.trimIndent()),
         "search_range" to Skill("解析当前问题的时间范围", """
-            结合用户原话、上下文、now 的本地日期和星期理解时间。把日期条件解析为具体起止日期，周从周一开始。用 resolve_search_date_range 选定范围，检查返回的起止时间后再查询，所有数据源和翻页共用此范围。切换范围重新选定，明确查全部历史才重置。日期只作筛选条件，不当关键词。无日期限制直接查询。
+            区分记录时间和内容里的事件时间。“昨天讨论了什么”按昨天的记录查。“说好周五做什么”要查之前的安排和改期，不能只查周五录下的内容。用户限定资料日期时严格遵守。
+            按原话、上下文、now 的本地日期和星期确定日期，周从周一开始。单独调用 resolve_search_date_range，核对返回的起止时间再查，所有数据源和翻页共用此范围。切换范围重新选定，明确查全部历史才重置。日期筛选不放进 query。无日期限制直接查询。
             问某天有哪些实体，用 search_entities 查期间日记涉及的实体，entry_count 只计期间关联。分别问多天时逐日查询，问整个时段时一次查询去重。问首次出现用 date_basis=first_journal，以现存关联日记中最早一篇为准。
             明确问新增或创建时用 date_basis=created。creation_history_complete=false 表示部分历史实体缺少创建时间，不能据此断言没有新增。可在同一范围用 first_journal 补查，将 created_at 为空的首次出现单独说明，不计入确定新增。翻页保留 date_basis 和原筛选条件。禁止添加任何免责声明。
         """.trimIndent()),
@@ -117,7 +118,7 @@ internal object JournalSkills {
     private val tasks = mapOf(
         "organize_journal" to listOf("journal_extraction", "identity"),
         "summarize_journal" to listOf("daily_summary"),
-        "answer_journal" to listOf("journal_changes","search_range"),
+        "answer_journal" to listOf("search_range","journal_changes"),
     )
     private val chat = JournalToolRegistry.bySkill.also { routes ->
         check(routes.keys.all(skills::containsKey))
@@ -129,7 +130,8 @@ internal object JournalSkills {
     fun <T : Any> result(id: String, description: String, prompt: String, schema: JSONObject,
         onSubmission: ((JSONObject) -> Unit)? = null, prepare: suspend (JSONObject) -> T): StructuredResultTool<T> {
         require(id in tasks)
-        return StructuredResultTool(id,description,instructions(id) + "\n" + prompt,schema,onSubmission,prepare)
+        val rules = if (id == "answer_journal") prompt + "\n" + instructions(id) else instructions(id) + "\n" + prompt
+        return StructuredResultTool(id,description,rules,schema,onSubmission,prepare)
     }
 
     fun tool(activate: (List<String>) -> List<String>, progress: (Int) -> Unit) = ToolDefinition(

@@ -255,7 +255,7 @@ class JournalScreenTest {
         ui.setContent {
             AdmhTheme {
                 Column(Modifier.testTag("entries").background(androidx.compose.material3.MaterialTheme.colorScheme.surface)) {
-                    JournalRow(JournalItem(first), emptyMap(), {}, false, {}, belowCalendar = true)
+                    JournalRow(JournalItem(first), emptyMap(), {}, false, {})
                     JournalRow(JournalItem(second), emptyMap(), {}, false, {})
                 }
             }
@@ -557,6 +557,11 @@ class JournalScreenTest {
         val rows=ui.onAllNodesWithText(text)
         try { ui.waitUntil(6000) { rows.fetchSemanticsNodes().isNotEmpty() } }
         catch(e:ComposeTimeoutException) { throw AssertionError("Missing $text "+ui.onRoot().printToString().take(2500),e) }
+        return rows.onFirst()
+    }
+    private fun searchResult(text: String): SemanticsNodeInteraction {
+        val rows = ui.onAllNodes(hasText(text) and !hasSetTextAction())
+        ui.waitUntil(6000) { rows.fetchSemanticsNodes().isNotEmpty() }
         return rows.onFirst()
     }
     private fun tap(label:Int) = waitFor(appText(label)).performClick()
@@ -1044,7 +1049,7 @@ class JournalScreenTest {
         icon(R.string.j_search)
         ui.onNode(hasSetTextAction()).performTextInput("ADMH")
         ui.onNode(hasSetTextAction()).performImeAction()
-        waitFor("ADMH").performClick()
+        searchResult("ADMH").performClick()
         waitFor(meeting)
         snap("page")
         back()
@@ -1232,9 +1237,9 @@ class JournalScreenTest {
         icon(R.string.j_search)
         ui.onNode(hasSetTextAction()).performTextInput("ADMH")
         ui.onNode(hasSetTextAction()).performImeAction()
-        waitFor("ADMH").assertHasClickAction().assertTextContains(context.resources.getQuantityString(R.plurals.j_count, 1, 1))
+        searchResult("ADMH").assertHasClickAction().assertTextContains(context.resources.getQuantityString(R.plurals.j_count, 1, 1))
         ui.onNodeWithContentDescription("新建页面").assertDoesNotExist()
-        waitFor("ADMH").performClick()
+        searchResult("ADMH").performClick()
         waitFor("讨论产品设计")
         waitFor("ADMH").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         waitFor(appText(R.string.j_pages)).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
@@ -1389,7 +1394,7 @@ class JournalScreenTest {
         icon(R.string.j_search)
         ui.onNode(hasSetTextAction()).performTextInput(speech)
         ui.onNode(hasSetTextAction()).performImeAction()
-        val body = waitFor(speech).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val body = searchResult(speech).assertIsDisplayed().getUnclippedBoundsInRoot()
         val label = appText(R.string.audio_emotion_tag, appText(R.string.audio_emotion_happy))
         val tag = ui.onNodeWithContentDescription(label).assertIsDisplayed().getUnclippedBoundsInRoot()
         Assert.assertTrue(tag.bottom <= body.top)
@@ -1437,7 +1442,7 @@ class JournalScreenTest {
         waitFor(name).assertIsSelected()
     }
 
-    @Test fun manyCategoriesUseAPickerAndRestoreEachSearch() {
+    @Test fun manyCategoriesScrollHorizontallyAndRestoreEachSearch() {
         val db = RecordingDatabase.get(context).readableDatabase
         val zh = AppLanguage.locale().language == "zh"
         val names = if (zh) listOf("项目进展", "日常开销", "阅读笔记", "旅行计划", "每周训练与户外活动记录")
@@ -1454,27 +1459,21 @@ class JournalScreenTest {
         categoryButton().performClick()
         val tasks = nav(R.string.j_todo).assertIsNotSelected()
         val initial = JournalCategories.list(db).first().name
-        val button = waitFor(initial).assertIsDisplayed().assertIsSelected()
-        val pickerBounds = button.fetchSemanticsNode().boundsInRoot
-        ui.onNodeWithText(names.first()).assertDoesNotExist()
+        waitFor(initial).assertIsDisplayed().assertIsSelected()
         ui.onNodeWithText(appText(R.string.j_task_empty)).assertDoesNotExist()
         snap("categories-initial")
-        for (label in listOf(initial)) {
-            val layout = textLayout(ui.onNodeWithText(label, useUnmergedTree = true))
-            Assert.assertEquals(label, 1, layout.lineCount)
-            Assert.assertFalse(label, layout.isLineEllipsized(0))
-            Assert.assertEquals(label, label.length, layout.getLineEnd(0, visibleEnd = true))
-        }
+        val initialText = textLayout(ui.onNodeWithText(initial, useUnmergedTree = true))
+        Assert.assertEquals(1, initialText.lineCount)
+        Assert.assertFalse(initialText.isLineEllipsized(0))
+        Assert.assertEquals(initial.length, initialText.getLineEnd(0, visibleEnd = true))
+        Assert.assertTrue(initialText.size.height >= initialText.multiParagraph.height)
         fun pick(name: String) {
-            ui.onNode(hasScrollToIndexAction() and hasAnyAncestor(isPopup())).performScrollToNode(hasText(name))
-            ui.onNode(hasText(name) and hasAnyAncestor(isPopup())).assertIsDisplayed().performClick()
+            ui.onNodeWithText(name).performScrollTo().assertIsDisplayed().performClick()
             ui.onNode(isPopup()).assertDoesNotExist()
         }
-        button.performClick()
         pick(names.last())
         waitFor(if (zh) "周末徒步" else "Weekend hike")
         val current = ui.onNodeWithText(names.last()).assertIsSelected()
-        Assert.assertEquals(pickerBounds.width, current.fetchSemanticsNode().boundsInRoot.width, 1f)
         val text = textLayout(ui.onNodeWithText(names.last(), useUnmergedTree = true))
         Assert.assertEquals(1, text.lineCount)
         if (text.layoutInput.constraints.maxWidth < text.multiParagraph.intrinsics.maxIntrinsicWidth) {
@@ -1482,28 +1481,21 @@ class JournalScreenTest {
         }
         tasks.assertIsDisplayed().assertIsNotSelected()
         snap("categories-selected")
-        current.performClick()
-        ui.onNode(hasText(names.last()) and hasAnyAncestor(isPopup())).assertIsSelected().assertIsDisplayed()
-        val fullName = ui.onNode(hasText(names.last()) and hasAnyAncestor(isPopup()), useUnmergedTree = true)
-        Assert.assertFalse(textLayout(fullName).hasVisualOverflow)
-        Assert.assertEquals(pickerBounds, current.fetchSemanticsNode().boundsInRoot)
-        snap("categories-picker", dialog = true)
-        androidx.test.espresso.Espresso.pressBack()
         ui.onNode(isPopup()).assertDoesNotExist()
         current.assertIsSelected()
         icon(R.string.cat_search)
         val search = ui.onNode(hasSetTextAction())
         search.performTextInput("river")
-        current.performClick()
         pick(names.first())
         search.assert(hasText("river").not())
         search.performTextInput("review")
-        ui.onNodeWithText(names.first()).performClick()
         pick(names.last())
         search.assertTextContains("river")
         icon(R.string.j_task_close_search)
-        tasks.performClick()
-        tasks.assertIsSelected()
+        ui.waitUntil(6000) { ui.onAllNodes(hasText(appText(R.string.j_todo)) and hasClickAction())
+            .fetchSemanticsNodes().isNotEmpty() }
+        nav(R.string.j_todo).performClick()
+        nav(R.string.j_todo).assertIsSelected()
         waitFor(appText(R.string.j_task_empty))
         nav(R.string.cat_title).performClick()
         waitFor(names.last()).assertIsSelected()
@@ -1572,7 +1564,7 @@ class JournalScreenTest {
         val before = preset.getUnclippedBoundsInRoot()
         preset.performClick()
         ui.onNode(isPopup()).assertIsDisplayed()
-        ui.onNodeWithText("OpenAI").assertIsSelected().assertIsDisplayed()
+        ui.onNode(hasText("OpenAI") and hasAnyAncestor(isPopup())).assertIsSelected().assertIsDisplayed()
         snap("provider-picker", dialog = true)
         val url = ui.onNode(hasText(AiProvider.OPENAI.baseUrl) and hasAnyAncestor(isPopup()), useUnmergedTree = true)
         Assert.assertFalse(textLayout(url.assertIsDisplayed()).hasVisualOverflow)
@@ -1668,7 +1660,7 @@ class JournalScreenTest {
         search.assertTextContains("抽屉")
         icon(R.string.j_task_close_search)
         waitFor(extra.name).assertIsSelected()
-        tap(R.string.cat_manage)
+        icon(R.string.cat_manage)
         waitFor(appText(R.string.cat_management))
         waitFor(extra.description).assertTextContains(extra.name).performClick()
         waitFor(appText(R.string.cat_edit))

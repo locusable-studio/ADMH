@@ -33,6 +33,7 @@ internal fun DangerZone(clearInProgress: Boolean, onClearConversation: suspend (
                 autoApply = false
             }
         }
+        SettingsDivider()
         SettingsRow(clearTitle, enabled = !clearInProgress, titleColor = colors.error, navigates = false) { confirmingClear = true }
     }
     if (confirmingEnable) {
@@ -48,7 +49,7 @@ internal fun DangerZone(clearInProgress: Boolean, onClearConversation: suspend (
                     onAutomationEnabled()
                     autoApply = true
                     confirmingEnable = false
-                }, colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)) {
+                }, elevation = null, colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)) {
                     Text(appText(R.string.j_auto_apply_enable))
                 }
             },
@@ -62,6 +63,7 @@ internal fun DangerZone(clearInProgress: Boolean, onClearConversation: suspend (
             confirmButton = {
                 Button(
                     enabled = !clearInProgress,
+                    elevation = null,
                     onClick = {
                         confirmingClear = false
                         scope.launch {

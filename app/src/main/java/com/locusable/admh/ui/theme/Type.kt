@@ -4,11 +4,12 @@ import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.sp
 
 private val Heading = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
-    fontSize = 18.sp, lineHeight = 26.sp, letterSpacing = 0.sp)
-private val PageTitle = Heading.copy(fontSize = 19.sp, lineHeight = 30.sp)
+    fontSize = 18.sp, lineHeight = 26.sp, letterSpacing = 0.sp, lineBreak = LineBreak.Heading)
+private val PageTitle = Heading.copy(fontSize = 21.sp, lineHeight = 28.sp, letterSpacing = (-0.2).sp)
 private val EntryTitle = Heading.copy(fontSize = 17.sp, lineHeight = 25.sp)
 private val ContentTitle = Heading.copy(fontSize = 16.sp, lineHeight = 24.sp)
 private val Subheading = Heading.copy(fontSize = 15.sp, lineHeight = 22.sp)
@@ -22,7 +23,7 @@ val Typography = Typography(
     displayLarge = PageTitle,
     displayMedium = PageTitle,
     displaySmall = PageTitle,
-    headlineLarge = PageTitle,
+    headlineLarge = PageTitle.copy(fontSize = 26.sp, lineHeight = 34.sp, letterSpacing = (-0.5).sp),
     headlineMedium = PageTitle.copy(fontSize=28.sp,lineHeight=39.sp,letterSpacing=(-0.6).sp),
     headlineSmall = PageTitle,
     titleLarge = EntryTitle,
@@ -37,7 +38,7 @@ val Typography = Typography(
     displayLargeEmphasized = PageTitle.copy(fontWeight = FontWeight.Bold),
     displayMediumEmphasized = PageTitle.copy(fontWeight = FontWeight.Bold),
     displaySmallEmphasized = PageTitle.copy(fontWeight = FontWeight.Bold),
-    headlineLargeEmphasized = PageTitle.copy(fontWeight = FontWeight.Bold),
+    headlineLargeEmphasized = PageTitle.copy(fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 34.sp),
     headlineMediumEmphasized = PageTitle.copy(fontWeight = FontWeight.Bold),
     headlineSmallEmphasized = PageTitle.copy(fontWeight = FontWeight.Bold),
     titleLargeEmphasized = EntryTitle.copy(fontWeight = FontWeight.Bold),

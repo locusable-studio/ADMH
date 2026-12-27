@@ -55,12 +55,14 @@ class CategoryEditorTest {
         pause()
         assertEquals(listOf("Track books"), requests)
         name.assertTextContains("Reading")
-        ui.onNodeWithContentDescription("Book").assertIsOn()
+        ui.onNodeWithContentDescription("Book").assertIsSelected()
         ui.onNodeWithContentDescription("Heart").performScrollTo().performClick()
         description.performTextReplacement("Track meals")
         pause()
         name.assertTextContains("Meals")
-        ui.onNodeWithContentDescription("Heart").assertIsOn()
+        ui.onNodeWithContentDescription("Heart").assertIsSelected()
+        ui.onNodeWithContentDescription("Book").assertIsNotSelected()
+        ui.onAllNodes(isSelected() and hasAnyAncestor(isDialog())).assertCountEquals(1)
         name.performTextReplacement("My meals")
         description.performTextReplacement("Track menus")
         pause()
@@ -78,7 +80,7 @@ class CategoryEditorTest {
         ui.runOnIdle { pending.complete("Library" to "book") }
         pause()
         name.assertTextContains("Shelf")
-        ui.onNodeWithContentDescription("Book").assertIsOn()
+        ui.onNodeWithContentDescription("Book").assertIsSelected()
     }
 
     @Test fun changedDescriptionDiscardsStaleAnswersAndFailureLeavesManualEditingAvailable() {
@@ -92,7 +94,7 @@ class CategoryEditorTest {
         pause()
         assertEquals(listOf("First", "Second"), requests)
         ui.onNodeWithText("Stale").assertDoesNotExist()
-        ui.onNodeWithContentDescription("Tag").assertIsOn()
+        ui.onNodeWithContentDescription("Tag").assertIsSelected()
         name.performTextReplacement("Trip")
         ui.onNodeWithText("Save").assertIsEnabled()
     }
@@ -105,7 +107,7 @@ class CategoryEditorTest {
         description.performTextReplacement("记录读完的书")
         pause()
         name.assertTextContains("借阅")
-        ui.onNodeWithContentDescription("日历").assertIsOn()
+        ui.onNodeWithContentDescription("日历").assertIsSelected()
         name.performTextClearance()
         description.performTextReplacement("记录读过的书和作者")
         pause()
@@ -114,7 +116,7 @@ class CategoryEditorTest {
         ui.onNodeWithContentDescription("书本").performScrollTo().performClick()
         pause()
         name.assertTextContains("书单")
-        ui.onNodeWithContentDescription("书本").assertIsOn()
+        ui.onNodeWithContentDescription("书本").assertIsSelected()
         ui.onNodeWithText("保存").assertIsEnabled()
         assertEquals(emptyList<String>(), requests)
     }

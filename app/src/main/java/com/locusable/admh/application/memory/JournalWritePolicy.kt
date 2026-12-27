@@ -36,23 +36,18 @@ internal class JournalWritePolicy(
 
     fun guard(tools: Map<String, ToolDefinition<JSONObject>>) = tools.mapValues { (name, tool) ->
         when {
-            name == JournalTurn.PLAN -> tool.copy(execute = { args ->
-                tool.execute(args).also { plans.clear() }
-            })
-            name in setOf("search_journal", "search_todos", "search_subtopics") -> tool.copy(execute = { args ->
-                tool.execute(args).also { rememberMatch(it, "total", "blocks") }
-            })
-            name == "search_category_entries" -> tool.copy(execute = { args ->
-                tool.execute(args).also { rememberMatch(it, "entry_count", "entries") }
-            })
-            JournalToolRegistry.isProposal(name) -> tool.copy(execute = { args ->
+            name == JournalTurn.PLAN -> tool.after { _,_ -> plans.clear() }
+            name in setOf("search_journal", "search_todos", "search_subtopics") ->
+                tool.after { _,output -> rememberMatch(output, "total", "blocks") }
+            name == "search_category_entries" -> tool.after { _,output -> rememberMatch(output, "entry_count", "entries") }
+            JournalToolRegistry.isProposal(name) -> tool.before { args ->
                 require(!turn.readOnly && turn.blockedBy == null) { "只能在可执行的写入项中准备修改。" }
-                tool.execute(args).also { output ->
-                    if (output.has("action_id")) {
-                        plans[output.getString("action_id")] = Plan(name, args, read)
-                    }
+                args
+            }.after { args,output ->
+                if (output.has("action_id")) {
+                    plans[output.getString("action_id")] = Plan(name, args, read)
                 }
-            })
+            }
             else -> tool
         }
     }

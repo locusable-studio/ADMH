@@ -2,13 +2,14 @@ package com.locusable.admh.ui.memory
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,9 +25,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,11 +41,13 @@ import com.locusable.admh.data.session.SessionStore
 import com.locusable.admh.ui.common.AppIcon
 import com.locusable.admh.ui.components.*
 import com.locusable.admh.ui.settings.SettingsPageTitle
+import com.locusable.admh.ui.theme.panel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 @Composable
@@ -57,7 +60,7 @@ internal fun CategorySymbol(category: JournalCategory, open: (JournalCategory) -
 
 @Composable
 internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: PaddingValues,
-    go: (String) -> Unit) {
+    reselected: Flow<Unit>, go: (String) -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val revision by JournalStore.changes.collectAsState()
@@ -97,46 +100,49 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
                 val title = appText(R.string.cat_title)
                 val manage = appText(R.string.cat_manage)
                 val measurer = rememberTextMeasurer()
-                val titleWidth = measurer.measure(title, MaterialTheme.typography.headlineSmall).size.width
-                val manageWidth = measurer.measure(manage, MaterialTheme.typography.labelLarge).size.width
+                val titleWidth = measurer.measure(title, MaterialTheme.typography.headlineLarge).size.width
                 val compact = categories.isNotEmpty() &&
-                    maxWidth < with(LocalDensity.current) { (titleWidth + manageWidth).toDp() } + 48.dp * 3 + 32.dp
+                    maxWidth < with(LocalDensity.current) { titleWidth.toDp() } + 48.dp * 3 + 16.dp
                 SettingsPageTitle(title, actions = {
                     IconButton({ searching = true }, enabled = categories.isNotEmpty()) {
                         AppIcon(R.drawable.ic_search, appText(R.string.cat_search))
                     }
-                    if (compact) {
-                        IconButton({ managing = true }) { AppIcon(R.drawable.ic_sliders_horizontal, manage) }
-                    } else {
+                    if (!compact) {
                         IconButton({ editing = "" }, enabled = catalog != null) {
                             AppIcon(R.drawable.ic_cat_plus, appText(R.string.cat_create))
                         }
-                        if (categories.isNotEmpty()) TextButton({ managing = true }) { Text(manage) }
                     }
+                    if (categories.isNotEmpty()) IconButton({ managing = true }) { AppIcon(R.drawable.ic_sliders_horizontal, manage) }
                 })
             }
         } else {
-            Row(Modifier.fillMaxWidth().heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(::closeSearch) { AppIcon(R.drawable.ic_back, appText(R.string.j_task_close_search)) }
-                JournalSearchField(query, appText(R.string.cat_search), Modifier.weight(1f)) { terms = terms + (selected to it) }
-            }
+            JournalSearchBar(query, appText(R.string.cat_search), ::closeSearch, R.string.j_task_close_search) { terms = terms + (selected to it) }
         }
         if (failed) CategoryRetry { retry++ }
         if (catalog == null) {
-            if (!failed) JournalProgress(true)
+            if (!failed) AppProgress(true)
             return@Column
         }
-        if (categories.isNotEmpty() && !LocalCompactIme.current) {
-            Spacer(Modifier.height(8.dp))
-            CategoryTabs(categories, index) { id ->
+        val category = categories.getOrNull(index)
+        if (category != null && !LocalCompactIme.current) {
+            if (categories.size == 1) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(painterResource(CategoryIcons.byKey(category.icon).drawable), null,
+                        Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(category.name, Modifier.semantics { heading(); this.selected = true },
+                        style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            } else AppScrollableTabs(categories.map { it.name }, index, categories.map { CategoryIcons.byKey(it.icon).drawable }) { next ->
                 focus.clearFocus()
-                selected = id
+                selected = categories[next].id
             }
         }
-        val category = categories.getOrNull(index)
         if (category != null) tabStates.SaveableStateProvider("category/$selected") {
-            CategoryEntries(category, today, zone, query.orEmpty().trim(), go)
-        } else AppEmptyState(appText(R.string.cat_none_yet), R.drawable.ic_cat_categories)
+            CategoryEntries(category, today, zone, query.orEmpty().trim(), reselected, go)
+        } else if (!failed) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            AppEmptyState(appText(R.string.cat_none_yet), R.drawable.ic_cat_categories)
+        }
     }
     if (catalog == null) return
     val edit = editing
@@ -160,52 +166,8 @@ internal fun JournalCategoriesScreen(today: LocalDate, zone: ZoneId, padding: Pa
 }
 
 @Composable
-private fun CategoryTabs(categories: List<JournalCategory>, selectedIndex: Int, onSelect: (String) -> Unit) {
-    val labels = remember(categories) { categories.map { it.name } }
-    AppSectionTabs(labels, selectedIndex, overflow = { content ->
-        val current = categories.getOrNull(selectedIndex)
-        val single = categories.singleOrNull()
-        val focus = LocalFocusManager.current
-        var choosing by remember(single == null) { mutableStateOf(false) }
-        Row(content.fillMaxWidth().selectableGroup().height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            CategoryTab((current ?: single)?.name ?: appText(R.string.cat_choose), current != null,
-                expanded = if (single == null) choosing else null) {
-                focus.clearFocus()
-                if (single != null) onSelect(single.id) else choosing = true
-            }
-        }
-        if (choosing) AppChoiceDropdown(minOf(maxWidth, 296.dp), selectedIndex, { choosing = false }, alignEnd = true) {
-            items(categories, key = { it.id }) { category ->
-                AppChoiceRow(category.name, category.id == current?.id, CategoryIcons.byKey(category.icon).drawable) {
-                    choosing = false
-                    onSelect(category.id)
-                }
-            }
-        }
-    }) { next -> onSelect(categories[next].id) }
-}
-
-@Composable
-private fun RowScope.CategoryTab(label: String, selected: Boolean, expanded: Boolean? = null, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val tint = if (selected) colors.onPrimaryContainer else colors.onSurface
-    val state = if (expanded == null) Modifier else Modifier.semantics {
-        stateDescription = appText(if (expanded) R.string.j_expanded else R.string.j_collapsed)
-    }
-    Row(Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
-        .choiceFeedback(selected, true, Role.Tab, onClick).then(state).padding(horizontal = 10.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (expanded != null) AppDropdownArrow(expanded, tint = tint)
-    }
-}
-
-@Composable
-private fun CategoryEntries(category: JournalCategory, today: LocalDate, zone: ZoneId, term: String, go: (String) -> Unit) {
+private fun CategoryEntries(category: JournalCategory, today: LocalDate, zone: ZoneId, term: String,
+    reselected: Flow<Unit>, go: (String) -> Unit) {
     val context = LocalContext.current
     val revision by JournalStore.changes.collectAsState()
     var limit by rememberSaveable(term) { mutableIntStateOf(80) }
@@ -234,13 +196,15 @@ private fun CategoryEntries(category: JournalCategory, today: LocalDate, zone: Z
     }
     val rows = entries
     CategoryList(shownTerm, rows?.size, failed, { retry++ },
-        R.string.cat_none_yet, CategoryIcons.byKey(category.icon).drawable) {
+        R.string.cat_none_yet, CategoryIcons.byKey(category.icon).drawable, reselected,
+        pending = term != shownTerm, topInset = 12.dp) {
         if (rows == null) return@CategoryList
-        items(rows.take(limit), key = { it.id }) { entry ->
+        val visible = rows.take(limit)
+        itemsIndexed(visible, key = { _, entry -> entry.id }) { index, entry ->
             val detail = remember(entry, pages) { entry.preview(pages) }
             val time = entry.categoryTime(today,zone)
             JournalPreviewRow(detail.title.text, if (shownTerm.isEmpty()) time else appText(R.string.cat_match_time,time),
-                detail.excerpt(shownTerm, facts[entry.id])) {
+                detail.excerpt(shownTerm, facts[entry.id]), groupIndex = index, groupSize = visible.size) {
                 go("block/${entry.id}?category=${category.id}")
             }
         }
@@ -259,23 +223,27 @@ private fun CategoryRetry(retry: () -> Unit) {
 @Composable
 internal fun CategoryList(
     term: String, itemCount: Int?, failed: Boolean, retry: () -> Unit,
-    emptyLabel: Int, emptyIcon: Int, bottomInset: Dp = 16.dp,
+    emptyLabel: Int, emptyIcon: Int, reselected: Flow<Unit>, pending: Boolean,
+    bottomInset: Dp = 16.dp, topInset: Dp = 0.dp,
     content: LazyListScope.() -> Unit,
 ) {
     val list = key(term) { rememberLazyListState() }
+    LaunchedEffect(list, reselected) {
+        reselected.collect { list.requestScrollToItem(0) }
+    }
     val dragging by list.interactionSource.collectIsDraggedAsState()
     val focus = LocalFocusManager.current
     LaunchedEffect(dragging) { if (dragging) focus.clearFocus() }
     Column(Modifier.fillMaxSize()) {
-        JournalProgress(itemCount == null && !failed)
+        AppProgress((itemCount == null || pending) && !failed)
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             when {
                 failed -> CategoryRetry(retry)
-                itemCount == null -> Unit
+                itemCount == null || (pending && itemCount == 0) -> Unit
                 itemCount == 0 -> AppEmptyState(appText(if (term.isEmpty()) emptyLabel else R.string.no_results),
                     if (term.isEmpty()) emptyIcon else R.drawable.ic_search)
                 else -> CompositionLocalProvider(LocalSearchQuery provides term) {
-                    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = bottomInset),
+                    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = topInset, bottom = bottomInset),
                         content = content)
                 }
             }
@@ -296,15 +264,19 @@ internal fun JournalHistoryRow(
     val colors = MaterialTheme.colorScheme
     val time = entry.categoryTime(today, zone)
     val dot = if (current) colors.primary else colors.outline
-    val action = if (sourceCount == 0) Modifier else Modifier.rowClick(
+    val radiusTop = if (first) 16.dp else 0.dp
+    val radiusBottom = if (last) 16.dp else 0.dp
+    val shape = RoundedCornerShape(radiusTop, radiusTop, radiusBottom, radiusBottom)
+    val action = if (sourceCount == 0) Modifier else Modifier.rowClick(shape = shape,
         label = pluralStringResource(R.plurals.j_transcript_count, sourceCount, sourceCount), onClick = openSources)
-    Column(action.fillMaxWidth().drawBehind {
-        val x = 7.dp.toPx()
+    Column(Modifier.fillMaxWidth().background(colors.panel, shape).then(action).drawBehind {
+        val x = 20.dp.toPx()
         val y = 12.dp.toPx() + 10.sp.toPx()
         drawLine(colors.outlineVariant, Offset(x, if (first) y else 0f),
             Offset(x, if (last) y else size.height), 1.dp.toPx())
+        if (current) drawCircle(dot.copy(alpha = .12f), 8.dp.toPx(), Offset(x, y))
         drawCircle(dot, (if (current) 4.dp else 3.dp).toPx(), Offset(x, y))
-    }.heightIn(min = 48.dp).padding(start = 23.dp, top = 12.dp, bottom = 12.dp),
+    }.heightIn(min = 48.dp).padding(start = 38.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
             val meta = listOfNotNull(time,if (current) appText(R.string.cat_current) else null,
@@ -345,10 +317,9 @@ private fun ManageCategories(categories: List<JournalCategory>, close: () -> Uni
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).rowClick(enabled = !busy, label = appText(R.string.cat_edit)) {
                         edit(category.id)
-                    }.heightIn(min = 56.dp).padding(vertical = 10.dp),
+                    }.heightIn(min = 64.dp).padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(painterResource(CategoryIcons.byKey(category.icon).drawable), null,
-                            Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        AppIconTile(CategoryIcons.byKey(category.icon).drawable)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(category.name, style = MaterialTheme.typography.titleMedium)
                             Text(category.description, style = MaterialTheme.typography.bodySmall,
@@ -367,12 +338,18 @@ private fun ManageCategories(categories: List<JournalCategory>, close: () -> Uni
                         }
                     }
                 }
+                if (index < categories.lastIndex) HorizontalDivider(Modifier.padding(start = 46.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f))
             }
             if (failed) Text(appText(R.string.cat_retry), color = MaterialTheme.colorScheme.error)
         }
-    }, dismissButton = {
-        TextButton({ edit("") }, enabled = !busy) { Text(appText(R.string.cat_create)) }
+    }, leadingButton = {
+        TextButton({ edit("") }, enabled = !busy) {
+            Icon(painterResource(R.drawable.ic_cat_plus), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(appText(R.string.cat_create))
+        }
     }, confirmButton = {
-        TextButton(close, enabled = !busy) { Text(appText(R.string.cat_done)) }
+        Button(close, enabled = !busy, elevation = null) { Text(appText(R.string.cat_done)) }
     })
 }

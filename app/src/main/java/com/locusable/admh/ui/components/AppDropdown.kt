@@ -28,6 +28,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.locusable.admh.R
+import com.locusable.admh.ui.theme.panel
 
 @Composable
 internal fun AppDropdownArrow(
@@ -48,7 +49,8 @@ private data class DropdownPosition(
         val x = if (alignRight) anchorBounds.right - popupContentSize.width else anchorBounds.left
         val up = popupContentSize.height > below && above > below
         val y = if (up) anchorBounds.top - gap - popupContentSize.height else anchorBounds.bottom + gap
-        return IntOffset(x, y)
+        return IntOffset(x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
+            y.coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)))
     }
 }
 
@@ -75,9 +77,9 @@ internal fun BoxScope.AppDropdownPopup(
             onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
             Surface(
                 Modifier.width(width).heightIn(max = available),
-                shape = AppShapes.container, shadowElevation = 6.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f)),
-                color = MaterialTheme.colorScheme.surfaceContainerLow, content = content,
+                shape = AppShapes.container, shadowElevation = 2.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                color = MaterialTheme.colorScheme.panel, contentColor = MaterialTheme.colorScheme.onSurface, content = content,
             )
         }
     }

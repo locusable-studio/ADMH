@@ -1,12 +1,19 @@
 package com.locusable.admh.ui.memory
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
@@ -34,6 +41,7 @@ import com.locusable.admh.ui.components.AppShapes
 import com.locusable.admh.ui.components.LocalSearchQuery
 import com.locusable.admh.ui.components.rowClick
 import com.locusable.admh.ui.components.searchHighlight
+import com.locusable.admh.ui.theme.panel
 import com.locusable.admh.ui.assistant.imageCaption
 import com.mikepenz.markdown.annotator.DefaultAnnotatorSettings
 import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
@@ -53,20 +61,6 @@ internal fun previewText(source: String, query: String, markdown: Boolean = fals
     if (match <= 12) return text
     val start = match - 12
     return "…" + text.substring(if (text[start].isLowSurrogate()) start - 1 else start)
-}
-
-@Composable
-internal fun JournalProgress(waiting: Boolean) {
-    val visible by produceState(false, waiting) {
-        value = false
-        if (waiting) {
-            kotlinx.coroutines.delay(250)
-            value = true
-        }
-    }
-    Box(Modifier.fillMaxWidth().height(4.dp)) {
-        if (waiting && visible) LinearProgressIndicator(Modifier.fillMaxWidth())
-    }
 }
 
 @Composable
@@ -94,7 +88,7 @@ internal fun MessageBubble(
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = if (self) AppShapes.outgoingBubble else AppShapes.incomingBubble
-    val background = if (self) colors.primaryContainer else colors.surfaceContainerLow
+    val background = if (self) colors.primaryContainer else colors.panel
     CompositionLocalProvider(LocalContentColor provides if (self) colors.onPrimaryContainer else colors.onSurface) {
         Column(modifier.background(background, shape).padding(horizontal = 15.dp, vertical = 11.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp), content = content)
@@ -154,7 +148,8 @@ private fun TranscriptHeader(time: String, self: Boolean, labels: @Composable ()
 private fun TranscriptReferences(segmentId: String, links: List<Pair<String, String>>, self: Boolean) {
     val multiple = links.size > 1
     var expanded by rememberSaveable(segmentId, multiple) { mutableStateOf(false) }
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val colors = MaterialTheme.colorScheme
+    val color = colors.onSurfaceVariant
     val style = MaterialTheme.typography.labelSmall
     val align = if (self) TextAlign.End else TextAlign.Start
     val toggle = if (!multiple) Modifier else Modifier
@@ -163,27 +158,29 @@ private fun TranscriptReferences(segmentId: String, links: List<Pair<String, Str
             expanded = !expanded
         }
     Column(horizontalAlignment = if (self) Alignment.End else Alignment.Start) {
-        Row(toggle.padding(horizontal = 5.dp, vertical = 2.dp),
+        Row(toggle.heightIn(min = if (multiple) 36.dp else 24.dp).padding(horizontal = 5.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Icon(painterResource(R.drawable.ic_notebook_text), null, Modifier.size(15.dp), tint = color)
+            Icon(painterResource(R.drawable.ic_notebook_text), null, Modifier.size(16.dp),
+                tint = if (multiple) colors.primary else color)
             Text(links.first().second, Modifier.weight(1f, fill = false), style = style, color = color,
                 textAlign = align, maxLines = if (multiple && !expanded) 1 else Int.MAX_VALUE,
                 overflow = TextOverflow.Ellipsis)
             if (multiple) {
                 Text(if (expanded) appText(R.string.j_hide) else appText(R.string.j_reference_total, links.size),
-                    style = style, color = color)
-                AppDropdownArrow(expanded, size = 14.dp, tint = color)
+                    style = style, color = colors.primary, fontWeight = FontWeight.Medium)
+                AppDropdownArrow(expanded, size = 15.dp, tint = colors.primary)
             }
         }
         if (multiple && expanded) {
             Row(Modifier.padding(horizontal = 12.dp).height(IntrinsicSize.Min)) {
-                if (!self) VerticalDivider()
+                val rail = colors.primary.copy(alpha = .28f)
+                if (!self) VerticalDivider(color = rail)
                 Column(Modifier.weight(1f, fill = false).padding(horizontal = 12.dp),
                     horizontalAlignment = if (self) Alignment.End else Alignment.Start,
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (i in 1 until links.size) Text(links[i].second, style = style, color = color, textAlign = align)
                 }
-                if (self) VerticalDivider()
+                if (self) VerticalDivider(color = rail)
             }
         }
     }
@@ -223,49 +220,70 @@ internal fun JournalSummaryRow(summary: DailySummary, archived: Boolean = false,
     }
     Column(
         Modifier.fillMaxWidth()
-            .background(colors.primaryContainer.copy(alpha = .55f), AppShapes.container)
+            .background(Brush.linearGradient(listOf(
+                colors.primaryContainer.copy(alpha = .54f).compositeOver(colors.panel), colors.panel
+            )), AppShapes.container)
+            .border(1.dp, colors.primary.copy(alpha = .10f), AppShapes.container)
             .rowClick(shape = AppShapes.container, role = Role.Button, onClick = onClick)
-            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Icon(painterResource(R.drawable.ic_ai), null, Modifier.size(16.dp), tint = colors.primary)
+            Icon(painterResource(R.drawable.ic_ai), null, Modifier.size(18.dp), tint = colors.primary)
             Text(appText(if (archived) R.string.j_snapshot else R.string.memory_daily_summary), Modifier.weight(1f), color = colors.primary,
-                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp), tint = colors.primary)
         }
         if (title.isNotBlank()) {
             Text(highlightedPreview(title), Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleMedium, color = colors.onSurface,
+                style = MaterialTheme.typography.titleLarge.copy(lineBreak = LineBreak.Heading), color = colors.onSurface,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (excerpt.isNotBlank() && excerpt.text != title.text) {
-            Text(highlightedPreview(excerpt), style = MaterialTheme.typography.bodySmall,
+            Text(highlightedPreview(excerpt), style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 22.sp),
                 color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
-internal fun PageRow(name: String, count: Int, description: String, onClick: () -> Unit) {
+internal fun PageRow(name: String, count: Int, description: String, index: Int = 0, total: Int = 0, onClick: () -> Unit) {
     JournalPreviewRow(name, pluralStringResource(R.plurals.j_count, count, count), description,
-        wrapMetadata = true, onClick = onClick)
+        wrapMetadata = true, groupIndex = index, groupSize = total, onClick = onClick)
+}
+
+@Composable
+internal fun Modifier.groupedListRow(index: Int, total: Int, onClick: () -> Unit, dividerStart: Dp = 16.dp): Modifier {
+    val shape = AppShapes.groupedItem(index, total, connected = true)
+    val colors = MaterialTheme.colorScheme
+    return fillMaxWidth().background(colors.panel, shape).drawBehind {
+        if (index > 0) {
+            val ltr = layoutDirection == LayoutDirection.Ltr
+            val start = if (ltr) dividerStart else 16.dp
+            val end = if (ltr) 16.dp else dividerStart
+            val y = .5.dp.toPx()
+            drawLine(colors.outlineVariant.copy(alpha = .65f), Offset(start.toPx(), y),
+                Offset(size.width - end.toPx(), y), strokeWidth = 1.dp.toPx())
+        }
+    }.rowClick(shape = shape, onClick = onClick)
 }
 
 @Composable
 internal fun JournalPreviewRow(
     name: String, metadata: String, description: String = "", maxTitleLines: Int = 2,
-    subtopic: Boolean = false, wrapMetadata: Boolean = false, onClick: () -> Unit,
+    subtopic: Boolean = false, wrapMetadata: Boolean = false, groupIndex: Int = 0, groupSize: Int = 0, onClick: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().rowClick(onClick = onClick).heightIn(min = 48.dp).padding(vertical = 12.dp),
+    val row = if (groupSize > 0) Modifier.groupedListRow(groupIndex, groupSize, onClick).padding(horizontal = 16.dp)
+        else Modifier.fillMaxWidth().rowClick(onClick = onClick)
+    Column(row.heightIn(min = 48.dp).padding(vertical = if (groupSize > 0) 14.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val title = if (wrapMetadata) Modifier else Modifier.weight(1f)
-            Text(searchHighlight(name), title.padding(end = 12.dp).alignByBaseline(),
-                style = if (subtopic) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium, maxLines = maxTitleLines, overflow = TextOverflow.Ellipsis)
+            val style = if (subtopic) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium
+            Text(searchHighlight(name), title.padding(end = 12.dp).alignByBaseline(), style = style,
+                maxLines = maxTitleLines, overflow = TextOverflow.Ellipsis)
             JournalListMeta(if (subtopic) metadata + " · " + appText(R.string.j_subtopic) else metadata,
                 Modifier.alignByBaseline())
         }
@@ -284,12 +302,12 @@ private fun EntryExcerpt(summary: String) {
 }
 
 @Composable
-internal fun MessageResult(preview: String, user: Boolean, time: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().rowClick(onClick = onClick).padding(vertical = 12.dp),
+internal fun MessageResult(preview: String, user: Boolean, time: String, index: Int, total: Int, onClick: () -> Unit) {
+    Column(Modifier.groupedListRow(index, total, onClick).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(appText(if (user) R.string.speaker_me else R.string.j_assistant), Modifier.alignByBaseline(),
-                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                 color = if (user) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
             JournalListMeta(time, Modifier.alignByBaseline())
         }

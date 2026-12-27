@@ -32,11 +32,11 @@ internal fun AppEmptyState(title: String, @DrawableRes icon: Int? = null,
     val short = compact || LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 420.dp.roundToPx() }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (compact) 0.dp else verticalPadding),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (icon != null && !short) {
-            Box(Modifier.size(56.dp).background(colors.primaryContainer.copy(alpha = .62f), AppShapes.container),
+            Box(Modifier.size(52.dp).background(colors.primaryContainer.copy(alpha = .38f), AppShapes.container),
                 contentAlignment = Alignment.Center) {
-                Icon(painterResource(icon), null, Modifier.size(26.dp), tint = colors.primary)
+                Icon(painterResource(icon), null, Modifier.size(24.dp), tint = colors.primary)
             }
         }
         Text(title, Modifier.widthIn(max = 280.dp), textAlign = TextAlign.Center,

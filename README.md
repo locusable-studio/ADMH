@@ -49,7 +49,7 @@ These screenshots use fictional conversations. Follow the meeting back to the tr
 
 ### Tasks and categories
 
-Open **Tasks** or **Categories** from the bottom navigation. Tasks has open and completed lists with counts. Categories opens the first category, and shows a menu to switch categories when their tabs no longer fit.
+Open **Tasks** or **Categories** from the bottom navigation. Tasks has open and completed lists with counts. Categories opens the first category, and you can scroll the category tabs horizontally when they no longer fit.
 
 **Track a commitment.** ADMH can create a task when you make a direct commitment in speech that matches your voiceprint, such as “I’ll send everyone the new start time.” Search open and completed tasks by title, description or parent event. Check off a task, undo a status change or reopen a completed task.
 
@@ -74,6 +74,8 @@ Use **Search** from Journal or Chat to find a keyword across entities, entries, 
 | “What did I ask you about the projector last week?” | Look up earlier chat messages and continue the discussion. |
 
 You can combine questions and edits in one message. Chat loads the task planning skill when it identifies multiple goals or finds several records that need separate edits. It then works through the list in order. With [auto-apply](#changes-made-through-chat) off, you can review a proposed change, skip it or cancel the remaining tasks. When the list finishes, the model automatically reads your original request and all the results to give one overall answer. Individual results remain available under **Activity** even if the summary fails.
+
+While Chat is working, type a correction such as “Only look at last week” and send it. Chat saves the instruction, cancels the previous request and replans the remaining work. You can also use **Stop answering**. Both actions leave completed changes in place.
 
 <details>
 <summary><strong>Correct an entry, organize entities, or undo a change</strong></summary>
@@ -135,7 +137,9 @@ Auto-apply must be on when you send the request and when the app applies the cha
 
 When a request covers several records, Chat handles each one in a separate step. You can undo each step individually. Changes to the title and body of the same entry stay together. Merging, splitting and reordering each count as a single operation.
 
-Chat shows the result of a change only after it succeeds. If you review a change first, the result replaces the preview in the same message. Chat saves the change, the reply and its **Activity** together. If Android interrupts a sequence of tasks, Chat checks the last saved message and offers a retry for the unfinished step. Reopening the app does not repeat earlier changes.
+Chat shows the result of a change only after it succeeds. If you review a change first, the result replaces the preview in the same message. Chat saves the change, reply, **Activity** and task progress in one transaction.
+
+If Android interrupts a request, reopening Chat resumes the unfinished step when the model is configured and the auto-apply setting still matches. Chat can rerun local lookups to refresh the evidence. If only the summary was interrupted, Chat regenerates just the summary. A proposal awaiting review must be rebuilt before you can save it. Stopped requests stay stopped.
 
 ### Updates
 
@@ -240,6 +244,8 @@ flowchart TD
 ```
 
 **Find the right records.** The agent starts with journal, entity, transcript and date tools. It loads specialized tools for reading summaries, tracing sources and managing categories. Searches run locally and the model receives relevant results. By default, an entity search for a date range finds entities linked to entries in that period. Chat can also filter by the earliest linked entry or an exact creation date. Older entities without a creation date remain searchable by name.
+
+**Resume a request.** The on-device chat log records message references, task plans, tool names, completion status and selected local search parameters. It omits raw tool responses, executable proposals and API credentials. Clearing the conversation also clears this log.
 
 **Match by meaning.** With the embedding model installed and semantic search enabled, a background worker indexes transcripts, entries and entities on the device. Chat can combine keyword and semantic matches. Chat history uses keyword search. Searching by recording location has a [separate privacy check](#data-and-privacy).
 

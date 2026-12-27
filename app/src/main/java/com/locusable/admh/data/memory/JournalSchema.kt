@@ -157,6 +157,15 @@ internal object JournalSchema {
             arrayOf(appText(R.string.cat_items),appText(R.string.cat_items_description)))
         installIndexesAndTriggers()
         execSQL(entityDatesIndex)
+        createChatEvents(db)
+    }
+
+    fun createChatEvents(db: SQLiteDatabase) = with(db) {
+        execSQL("""CREATE TABLE IF NOT EXISTS journal_chat_event(
+            ID INTEGER PRIMARY KEY AUTOINCREMENT,
+            question_id INTEGER NOT NULL REFERENCES journal_chat(ID) ON DELETE CASCADE,
+            kind TEXT NOT NULL, payload TEXT NOT NULL)""")
+        execSQL("CREATE INDEX IF NOT EXISTS chat_event_turn ON journal_chat_event(question_id,ID)")
     }
 
     private const val entityDatesIndex = "CREATE INDEX IF NOT EXISTS page_created ON page(created_at,ID)"

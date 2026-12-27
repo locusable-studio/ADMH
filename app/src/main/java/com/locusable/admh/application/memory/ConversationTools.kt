@@ -9,6 +9,7 @@ import com.locusable.admh.data.memory.JournalBlock
 import com.locusable.admh.data.memory.JournalFacts
 import com.locusable.admh.data.memory.JournalCategories
 import com.locusable.admh.data.memory.JournalHistory
+import com.locusable.admh.data.memory.JournalId
 import com.locusable.admh.data.memory.JournalMessage
 import com.locusable.admh.data.memory.JournalStore
 import com.locusable.admh.data.memory.MemoryStore
@@ -17,6 +18,7 @@ import com.locusable.admh.data.settings.HighlightVocabulary
 import com.locusable.admh.domain.memory.*
 import com.locusable.admh.tools.JsonSchema
 import com.locusable.admh.tools.ToolDefinition
+import com.locusable.admh.tools.ToolWork
 import java.time.Instant
 import java.time.ZonedDateTime
 import org.json.JSONArray
@@ -46,29 +48,50 @@ internal class ConversationTime(val now: ZonedDateTime) {
 
 /** Keep each request with its replies, including the original goal of long plans. */
 internal class ChatContext private constructor(val current: JournalMessage?, private val history: List<JournalMessage>,
-    private val changes: List<ChangeRecord>) {
+    private val changes: List<ChangeRecord>, private val linkedCodes: Map<String,String>,
+    private val superseded: Set<Long>) {
+    val linkedEntries = linkedCodes.entries.associate { (id,code) -> code to id }
+    fun linkedCode(id: String) = linkedCodes[id]
+
     companion object {
         private const val MAX_TURNS = 12
         private const val MAX_MESSAGES = 64
+        private const val MAX_LINKS = 10
 
-        suspend fun load(context: Context, question: String) = SessionStore.readSnapshot(context) { db ->
+        suspend fun load(context: Context, question: String, activeInputs: List<Long> = emptyList()) = SessionStore.readSnapshot(context) { db ->
             val messages = JournalStore.messages(db,limit=MAX_MESSAGES+1)
             val current = messages.firstOrNull()?.takeIf { it.user && it.text == question }
-            val prior = messages.drop(if (current == null) 0 else 1).take(MAX_MESSAGES)
+            val prior = messages.drop(if (current == null) 0 else 1).filterNot { it.id in activeInputs }.take(MAX_MESSAGES)
             val start = prior.asSequence().filter { it.user }.take(MAX_TURNS).lastOrNull()
-            val history = if (start == null) prior.take(10) else prior.takeWhile { it.id >= start.id }
+            val history = if (start != null) prior.takeWhile { it.id >= start.id }
+                else if (activeInputs.isEmpty()) prior.take(10) else prior
             val since = history.lastOrNull()?.at
             val changes = if (since == null) emptyList() else JournalHistory.list(db,0).takeWhile { it.at >= since }
-            ChatContext(current,history,changes)
+            val links = history.filterNot { it.user }.flatMap { it.links.take(MAX_LINKS) }
+            ChatContext(current,history,changes,JournalId.BLOCK.codes(db,links),activeInputs.dropLast(1).toSet())
         }
     }
 
-    fun inputs(time: ConversationTime): List<JSONObject> {
+    fun inputs(time: ConversationTime, request: JSONObject, compact: Boolean = false): JSONArray {
         val plans = mutableSetOf<Long>()
-        val items = history.mapIndexed { index, row ->
+        // Preserve both sides of the latest exchange, including the goal of a long-running plan.
+        val recent = if (!compact) history else {
+            val goal = history.indexOfFirst { it.user }
+            when {
+                goal < 0 -> history.take(2)
+                goal <= 2 -> history.take(goal + 1)
+                else -> history.take(2) + history[goal]
+            }
+        }
+        val items = recent.mapIndexed { index, row ->
             val item = row.historyItem(time,if (row.user || index < 10) 1200 else 320)
+            if (!row.user && row.links.isNotEmpty()) {
+                val links = row.links.take(MAX_LINKS).mapNotNull(linkedCodes::get)
+                if (links.isNotEmpty()) item.put("linked_entries",JSONArray(links))
+                if (links.size < row.links.size) item.put("links_incomplete",true)
+            }
             val plan = row.plan
-            if (plan != null && plans.add(plan.questionId) && !plan.successful) {
+            if (plan != null && plan.questionId !in superseded && plans.add(plan.questionId) && !plan.successful) {
                 val remaining = plan.tasks.mapIndexedNotNull { i, action ->
                     val status = plan.results.getOrNull(i)
                     if (status == ChatPlan.Result.DONE) null else JSONObject()
@@ -76,17 +99,24 @@ internal class ChatContext private constructor(val current: JournalMessage?, pri
                 }
                 item.put("unfinished_tasks",JSONArray(remaining))
             }
-            item
+            JSONObject().put("role",item.getString("role"))
+                .put("content",JSONObject().put("history",item).toString())
         }
-        val groups = mutableListOf<JSONObject>()
-        for (i in history.indices.reversed()) {
-            if (history[i].user || groups.isEmpty()) groups.add(JSONObject().put("history",JSONArray()))
-            groups.last().getJSONArray("history").put(items[i])
+        val current = JSONObject(request.toString())
+        if (superseded.isNotEmpty()) {
+            val done = history.asReversed().mapNotNull { row ->
+                val plan = row.plan ?: return@mapNotNull null
+                if (plan.questionId !in superseded || plan.review || plan.results.isEmpty()) return@mapNotNull null
+                JSONObject().put("task",plan.tasks[plan.results.lastIndex]).put("status",plan.results.last().name)
+                    .put("applied_action",row.appliedAction).put("message_id",row.id)
+            }
+            if (done.isNotEmpty()) current.put("prior_results",JSONArray(done))
         }
-        if (changes.isNotEmpty()) groups.last().put("recent_changes",JSONArray(changes.map {
+        if (recent.size < history.size) current.put("history_compacted",true)
+        if (changes.isNotEmpty()) current.put("recent_changes",JSONArray(changes.map {
             JSONObject().put("time",time.local(it.at)).put("label",it.label).put("undone",it.undone)
         }))
-        return groups
+        return JSONArray(items.asReversed()).put(JSONObject().put("role","user").put("content",current.toString()))
     }
 }
 
@@ -112,44 +142,54 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
     fun query() = JsonSchema.string().put("maxLength",300)
     fun offset() = number().put("minimum",0).put("maximum",100000)
     fun requiredId() = JsonSchema.string().put("minLength",1)
-    fun readEntry(type: String?) = ToolDefinition(JsonSchema.obj("id" to requiredId(),"offset" to offset(), required=listOf("id")),
-            "按日记 ID 读取当前正文、变更历史、原文 ID、所属实体、父子记录、引用和反向引用。offset 同步翻页，历史按发言时间排序。") { args ->
+    fun readEntry(type: String?) = ToolDefinition.read(JsonSchema.obj("id" to requiredId(),"offset" to offset(), required=listOf("id")),
+            "按本轮查到的日记 ID 或 history.linked_entries 读取当前正文、变更历史、原文 ID、所属实体、父子记录、引用和反向引用。offset 同步翻页，历史按发言时间排序。") { args ->
             progress(appText(R.string.j_detail))
-            SessionStore.readSnapshot(context) { db ->
-                val block = requireNotNull(JournalStore.blocks(db,id=args.getString("id")).singleOrNull()) { "记录不存在" }
-                require(type == null || block.entryType() == type) { "记录类型不符" }
-                read[block.id] = block
-                details[block.id] = block
-                val start = args.optInt("offset")
-                val children = JournalStore.blocks(db,parent=block.id,ascending=true,limit=11,offset=start)
-                val references = JournalStore.related(db,block.id,false,limit=11,offset=start)
-                val backlinks = JournalStore.related(db,block.id,true,limit=11,offset=start)
-                val history = JournalFacts.history(db,block.id,limit=11,offset=start)
-                val size = maxOf(children.size,references.size,backlinks.size,history.size)
-                fun links(rows: Map<String,String>) = JSONArray(rows.entries.take(10).map {
-                    JSONObject().put("id",it.key).put("title",it.value.take(200))
-                })
-                JSONObject().put("id",block.id).put("revision",block.revision).put("title",block.title).put("body",block.body)
-                    .put("kind",block.kind).put("done",block.done)
-                    .apply {
-                        if (history.isNotEmpty() && (start > 0 || history.size > 1 || history.first().second != block.body))
-                            put("fact_history", JSONArray(history.take(10).map { (at,content) ->
-                                JSONObject().put("time",time.local(at)).put("content",content)
-                            }))
-                    }
-                    .put("time",time.local(block.at)).put("parent_id",block.parent)
-                    .put("source_ids",JSONArray(JournalStore.aiSourceIds(db,block.id)))
-                    .put("entity_ids",JSONArray(block.pages))
-                    .put("category_ids",JSONArray(JournalCategories.links(db,listOf(block.id))[block.id].orEmpty()
-                        .filterValues { it != "excluded" }.keys.sorted()))
-                    .put("references",links(references)).put("backlinks",links(backlinks))
-                    .put("entities",JSONArray(JournalStore.pages(db).filter { it.id in block.pages }.map { it.name }))
-                    .put("children",JSONArray(children.take(10).map {
-                        read[it.id] = it
-                        JSONObject().put("id",it.id).put("title",it.title).put("kind",it.kind)
-                            .put("source_ids",JSONArray(JournalStore.aiSourceIds(db,it.id)))
-                    })).put("has_more",size>10).put("next_offset",start+minOf(10,size))
-            }
+            val loaded = mutableMapOf<String,JournalBlock>()
+            ToolWork(load = {
+                SessionStore.readSnapshot(context) { db ->
+                    val block = requireNotNull(JournalStore.blocks(db,id=args.getString("id")).singleOrNull()) { "记录不存在" }
+                    val range = time.bounds()
+                    require(type == null || block.entryType() == type) { "记录类型不符" }
+                    loaded[block.id] = block
+                    val start = args.optInt("offset")
+                    val children = JournalStore.blocks(db,parent=block.id,ascending=true,limit=11,offset=start)
+                    val references = JournalStore.related(db,block.id,false,limit=11,offset=start)
+                    val backlinks = JournalStore.related(db,block.id,true,limit=11,offset=start)
+                    val history = JournalFacts.history(db,block.id,limit=11,offset=start)
+                    val size = maxOf(children.size,references.size,backlinks.size,history.size)
+                    fun links(rows: Map<String,String>) = JSONArray(rows.entries.take(10).map {
+                        JSONObject().put("id",it.key).put("title",it.value.take(200))
+                    })
+                    JSONObject().put("id",block.id).put("revision",block.revision).put("title",block.title).put("body",block.body)
+                        .put("kind",block.kind).put("done",block.done)
+                        .apply {
+                            if (history.isNotEmpty() && (start > 0 || history.size > 1 || history.first().second != block.body))
+                                put("fact_history", JSONArray(history.take(10).map { (at,content) ->
+                                    JSONObject().put("time",time.local(at)).put("content",content)
+                                        .put("outside_query_range",at !in range.first until range.second)
+                                }))
+                        }
+                        .put("time",time.local(block.at)).put("parent_id",block.parent)
+                        .put("outside_query_range",block.at !in range.first until range.second)
+                        .put("source_ids",JSONArray(JournalStore.aiSourceIds(db,block.id)))
+                        .put("entity_ids",JSONArray(block.pages))
+                        .put("category_ids",JSONArray(JournalCategories.links(db,listOf(block.id))[block.id].orEmpty()
+                            .filterValues { it != "excluded" }.keys.sorted()))
+                        .put("references",links(references)).put("backlinks",links(backlinks))
+                        .put("entities",JSONArray(JournalStore.pages(db).filter { it.id in block.pages }.map { it.name }))
+                        .put("children",JSONArray(children.take(10).map {
+                            loaded[it.id] = it
+                            JSONObject().put("id",it.id).put("title",it.title).put("kind",it.kind)
+                                .put("time",time.local(it.at)).put("outside_query_range",it.at !in range.first until range.second)
+                                .put("source_ids",JSONArray(JournalStore.aiSourceIds(db,it.id)))
+                        })).put("has_more",size>10).put("next_offset",start+minOf(10,size))
+                }
+            }, commit = { result ->
+                read.putAll(loaded)
+                val id = result.getString("id")
+                details[id] = loaded.getValue(id)
+            })
         }
     return mapOf(
         "read_daily_summaries" to ToolDefinition(JsonSchema.obj("offset" to offset(), required = emptyList()),
@@ -224,19 +264,21 @@ internal fun conversationTools(context: Context, time: ConversationTime, read: M
         "read_journal" to readEntry(null),
         "read_todo" to readEntry("todo"),
         "read_subtopic" to readEntry("subtopic"),
-        "search_conversation" to ToolDefinition(JsonSchema.obj("query" to query(),"offset" to offset(),
+        "search_conversation" to ToolDefinition.read(JsonSchema.obj("query" to query(),"offset" to offset(),
             "message_id" to JSONObject().put("type","integer").put("minimum",1),required=emptyList()),
             "只检索用户与助手之间的聊天记录。仅用于回看消息或消解追问指代，截断处传 message_id。实体创建查 search_entities，日记查 search_journal，录音原话查 search_sources。") { args ->
             progress(searchStep(R.string.j_recall, args.optString("query").takeUnless { args.has("message_id") }))
             val range = time.bounds()
             val start = args.optInt("offset")
-            val rows = SessionStore.read(context) { db ->
-                JournalStore.messages(db,args.optString("query"),11,id=if (args.has("message_id")) args.getLong("message_id") else null,start=range.first,
-                    end=minOf(range.second,time.now.toInstant().toEpochMilli()),offset=start)
-            }
-            JSONObject().put("query_range",time.describe(range)).put("messages",JSONArray(rows.take(10).map {
-                it.historyItem(time,if (args.has("message_id")) Int.MAX_VALUE else 1500)
-            })).put("has_more",rows.size>10).put("next_offset",start+minOf(10,rows.size))
+            ToolWork(load = {
+                val rows = SessionStore.read(context) { db ->
+                    JournalStore.messages(db,args.optString("query"),11,id=if (args.has("message_id")) args.getLong("message_id") else null,start=range.first,
+                        end=minOf(range.second,time.now.toInstant().toEpochMilli()),offset=start)
+                }
+                JSONObject().put("query_range",time.describe(range)).put("messages",JSONArray(rows.take(10).map {
+                    it.historyItem(time,if (args.has("message_id")) Int.MAX_VALUE else 1500)
+                })).put("has_more",rows.size>10).put("next_offset",start+minOf(10,rows.size))
+            })
         },
         "search_highlight_words" to ToolDefinition(JsonSchema.obj("query" to query(),"offset" to offset(),required=emptyList()),
             "按名称查询高亮词汇和颜色。实体名称用 search_entities 查询。") { args ->

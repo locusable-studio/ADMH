@@ -1,7 +1,5 @@
 package com.locusable.admh.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.clickable
@@ -14,17 +12,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun Modifier.rowFeedback(source: MutableInteractionSource, shape: Shape = AppShapes.control): Modifier {
+internal fun Modifier.rowFeedback(source: MutableInteractionSource, shape: Shape = AppShapes.control,
+    pressOpacity: Float = .055f): Modifier {
     val pressed by source.collectIsPressedAsState()
     val focused by source.collectIsFocusedAsState()
-    val opacity = animateFloatAsState(if (pressed || focused) .09f else 0f,
-        animationSpec = tween(if (pressed) 40 else 130), label = "rowPress")
-    val color = MaterialTheme.colorScheme.onSurface
+    val colors = MaterialTheme.colorScheme
     return drawBehind {
-        if (opacity.value > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), color, alpha = opacity.value)
+        if (pressed || focused) {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            if (pressed) drawOutline(outline, colors.primary, alpha = pressOpacity)
+            if (focused) drawOutline(outline, colors.primary, alpha = .65f, style = Stroke(1.dp.toPx()))
+        }
     }
 }
 
